@@ -8,6 +8,7 @@ import { applyOps, DiffUpdater, emptyMap, makeSession, type DiffInput, type LogE
 import { prepareUpdaterLayer } from "../src/diffUpdater.ts";
 import { classificationRequest, SYSTEM } from "../src/localPrompt.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
+import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
 import { CHATGPT_HOME, CHATGPT_MODEL, chatgptCredentials, classification, completedSse, encodedRequestBody, fakeChatgptFiles, fakeChatgptHttp, jsonRequestBody, sseEvent } from "./fixtures/chatgpt.ts";
 import { collectLog } from "./fixtures/sessionLayers.ts";
 
@@ -19,7 +20,7 @@ const open = Effect.fnUntraced(function* (extraBody: Record<string, unknown>) {
 });
 const provide = <A, E, R>(effect: Effect.Effect<A, E, R>, files: ReturnType<typeof fakeChatgptFiles>, http: ReturnType<typeof fakeChatgptHttp>) => effect.pipe(
   Effect.provideService(FileSystem.FileSystem, files.fs), Effect.provideService(HttpClient.HttpClient, http.client),
-  Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: CHATGPT_HOME }))), Effect.provide(unusedApple), Effect.provide(forbiddenManagedDeps),
+  Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: CHATGPT_HOME }))), Effect.provide(unusedApple), Effect.provide(unusedSpawner), Effect.provide(forbiddenManagedDeps),
 );
 const response = (text: string) => new Response(text, { headers: { "content-type": "text/event-stream" } });
 

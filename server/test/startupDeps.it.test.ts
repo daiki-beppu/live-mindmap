@@ -15,6 +15,7 @@ import { defaultClaude, type ExecutableModel } from "../src/modelSelection.ts";
 import { readModelTransferToken, MODEL_TRANSFER_HEADER } from "../src/modelTransferToken.ts";
 import { SessionSinks } from "../src/sessionSinks.ts";
 import { availableApple, unusedApple } from "./fixtures/appleIntelligence.ts";
+import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
 import { runCliEntry } from "./fixtures/cliEntry.ts";
 import { forbiddenManagedDeps } from "./fixtures/forbiddenManagedDeps.ts";
 import { fakeScreenJpeg } from "./fixtures/screenJpeg.ts";
@@ -77,7 +78,7 @@ const resource = Effect.fnUntraced(function* (realPreparation: boolean, missingH
   const deps = controlledDeps();
   const helpers = controlledHelpers();
   const startupChecks = StartupChecks.layer({ prepareUpdater: realPreparation ? planLayer : () => Effect.succeed({ layer: updaterLayer(() => Effect.succeed({ ops: [] })) }) })
-    .pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), deps.layer, unusedApple, NodeHttpClient.layerUndici)));
+    .pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), deps.layer, unusedApple, unusedSpawner, NodeHttpClient.layerUndici)));
   const sinks = SessionSinks.layer
     .pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), deps.layer, unusedApple, NodeHttpClient.layerUndici)));
   const helpersLayer = missingHelper

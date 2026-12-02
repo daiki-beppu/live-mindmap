@@ -1,4 +1,5 @@
 import { Predicate, Result, Schema, SchemaIssue } from "effect";
+import type { ModelRoute } from "./managedDepsProtocol.ts";
 
 const options = {
   images: Schema.optionalKey(Schema.Boolean),
@@ -11,7 +12,13 @@ const CompatibleDefinition = Schema.Struct({
   apiKeyEnv: Schema.optionalKey(Schema.NonEmptyString), ...options,
 });
 const ChatGPTDefinition = Schema.Struct({ route: Schema.Literal("chatgpt"), model: Schema.NonEmptyString, ...options });
-const ModelDefinition = Schema.Union([ClaudeDefinition, CompatibleDefinition, ChatGPTDefinition]);
+const AntigravityEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"]);
+const AntigravityDefinition = Schema.Struct({
+  route: Schema.Literal("antigravity"),
+  model: Schema.NonEmptyString,
+  effort: Schema.optionalKey(AntigravityEffort),
+});
+const ModelDefinition = Schema.Union([ClaudeDefinition, CompatibleDefinition, ChatGPTDefinition, AntigravityDefinition]);
 const ModelConfig = Schema.Struct({
   default: Schema.optionalKey(Schema.NonEmptyString),
   models: Schema.optionalKey(Schema.Record(Schema.NonEmptyString, ModelDefinition)),
@@ -19,8 +26,30 @@ const ModelConfig = Schema.Struct({
   judges: Schema.optionalKey(Schema.Unknown),
 });
 
-export type ExecutableModel = ((typeof ClaudeDefinition.Type | typeof CompatibleDefinition.Type | typeof ChatGPTDefinition.Type) & { readonly name: string; readonly local: false })
+export type ExecutableModel = ((typeof ClaudeDefinition.Type | typeof CompatibleDefinition.Type | typeof ChatGPTDefinition.Type | typeof AntigravityDefinition.Type) & { readonly name: string; readonly local: false })
   | { readonly name: "apple"; readonly route: "apple"; readonly local: true };
+
+type AssertRoutesAligned =
+  ExecutableModel["route"] extends typeof ModelRoute.Type
+    ? typeof ModelRoute.Type extends ExecutableModel["route"]
+      ? true
+      : never
+    : never;
+const routesAligned: AssertRoutesAligned = true;
+void routesAligned;
+
+export const supportsImages = (model: ExecutableModel | undefined): boolean => {
+  if (model === undefined) return true;
+  switch (model.route) {
+    case "apple":
+    case "antigravity":
+      return false;
+    case "claude":
+    case "chatgpt":
+    case "openai-compatible":
+      return model.images !== false;
+  }
+};
 export const defaultClaude: Extract<ExecutableModel, { route: "claude" }> = { name: "claude", route: "claude", model: "claude-sonnet-5-5", local: false };
 type NamedModel = (typeof ModelDefinition.Type & { readonly name: string }) | { readonly name: "apple"; readonly route: "apple" };
 export type ModelFlags = { readonly model?: string; readonly local?: boolean };
@@ -117,6 +146,7 @@ export const TransferredModel = Schema.Union([
   Schema.Struct({ name: Schema.NonEmptyString, ...ClaudeDefinition.fields, local: Schema.Boolean }),
   Schema.Struct({ name: Schema.NonEmptyString, ...CompatibleDefinition.fields, local: Schema.Boolean }),
   Schema.Struct({ name: Schema.NonEmptyString, ...ChatGPTDefinition.fields, local: Schema.Boolean }),
+  Schema.Struct({ name: Schema.NonEmptyString, ...AntigravityDefinition.fields, local: Schema.Boolean }),
   Schema.Struct({ name: Schema.Literal("apple"), route: Schema.Literal("apple"), local: Schema.Boolean }),
 ]);
 export const acceptTransferredModel = (model: typeof TransferredModel.Type): Refusal | { readonly ok: true; readonly model: ExecutableModel } => {

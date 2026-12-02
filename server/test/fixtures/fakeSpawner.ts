@@ -16,6 +16,11 @@ export const plainEnv = (command: ChildProcess.StandardCommand): Record<string, 
 
 const text = (value: string | undefined) => (value === undefined ? Stream.empty : Stream.succeed(new TextEncoder().encode(value)));
 
+export const unusedSpawner = Layer.succeed(
+  ChildProcessSpawner.ChildProcessSpawner,
+  ChildProcessSpawner.make(() => Effect.die("このテストでは子プロセスを起動しません")),
+);
+
 export function fakeSpawner(behavior: FakeProcess) {
   const commands: ChildProcess.StandardCommand[] = [];
   const layer = Layer.succeed(

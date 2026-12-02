@@ -17,6 +17,7 @@ import { managedLayer, temporaryDeps } from "./fixtures/managedDeps.ts";
 import { startedServer } from "./fixtures/startedServer.ts";
 import { updaterLayer } from "./fixtures/sessionLayers.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
+import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
 
 const sdkSource = (control: string) => `
 import { appendFileSync, existsSync } from 'node:fs';
@@ -131,7 +132,7 @@ describe("712: セッションと管理実体の寿命", () => {
       const server = yield* startedServer({ port: 0, sessionsDir: join(dir, "sessions") }, {
         managedDeps: Layer.succeed(ManagedDeps, deps),
         helpers: helperLayer(launches, Effect.void),
-        sessionSinks: SessionSinks.layer.pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), Layer.succeed(ManagedDeps, deps), unusedApple, NodeHttpClient.layerUndici))), startupChecks: StartupChecks.layer({ prepareUpdater: planLayer }).pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), Layer.succeed(ManagedDeps, deps), unusedApple, NodeHttpClient.layerUndici))),
+        sessionSinks: SessionSinks.layer.pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), Layer.succeed(ManagedDeps, deps), unusedApple, NodeHttpClient.layerUndici))), startupChecks: StartupChecks.layer({ prepareUpdater: planLayer }).pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), Layer.succeed(ManagedDeps, deps), unusedApple, unusedSpawner, NodeHttpClient.layerUndici))),
       });
       const first = yield* accepted(yield* start(server.port));
       yield* accepted(yield* stop(server.port));

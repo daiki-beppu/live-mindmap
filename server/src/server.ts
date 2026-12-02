@@ -2,6 +2,7 @@
 import { NodeChildProcessSpawner, NodeFileSystem, NodeHttpClient, NodePath, NodeRuntime } from "@effect/platform-node";
 import { Cause, ConfigProvider, Effect, Exit, type FileSystem, Layer, Logger, Runtime } from "effect";
 import { HttpServer, type HttpClient } from "effect/http";
+import type { ChildProcessSpawner } from "effect/process";
 import { AudioMix } from "./audioMix.ts";
 import { Readings } from "./readings.ts";
 import { MapCapture } from "./capture.ts";
@@ -34,7 +35,7 @@ export type ListenOptions = {
 
 export type ServerOptions = ListenOptions & {
   depsDir: string;
-  prepareUpdater: StartupChecksDeps<HttpClient.HttpClient | FileSystem.FileSystem | AppleIntelligence | ManagedDeps>["prepareUpdater"];
+  prepareUpdater: StartupChecksDeps<HttpClient.HttpClient | FileSystem.FileSystem | AppleIntelligence | ManagedDeps | ChildProcessSpawner.ChildProcessSpawner>["prepareUpdater"];
   helper: HelperCommand;
 };
 
@@ -58,7 +59,7 @@ export const realLayers = (options: ServerOptions, exportServices: ExportService
     viewing: Layer.merge(Tunnel.layer.pipe(Layer.provide(Layer.mergeAll(managedDeps, layerChildProcessSpawner))), exported),
     helpers: Helpers.layer(options.helper).pipe(Layer.provide(layerChildProcessSpawner)),
     sessionSinks: SessionSinks.layer.pipe(Layer.provide(exported)),
-    startupChecks: StartupChecks.layer({ prepareUpdater: options.prepareUpdater }).pipe(Layer.provide(Layer.mergeAll(NodeFileSystem.layer, NodeHttpClient.layerUndici, AppleIntelligence.layer(appleCommand).pipe(Layer.provide(layerChildProcessSpawner))))),
+    startupChecks: StartupChecks.layer({ prepareUpdater: options.prepareUpdater }).pipe(Layer.provide(Layer.mergeAll(NodeFileSystem.layer, NodeHttpClient.layerUndici, AppleIntelligence.layer(appleCommand).pipe(Layer.provide(layerChildProcessSpawner)), layerChildProcessSpawner))),
   };
 };
 

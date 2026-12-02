@@ -451,7 +451,13 @@ const play = Command.make(
 
 const models = Command.make("models", {}, Effect.fn("models")(function* () {
   const entries = yield* configuredModels();
-  const routes = { claude: "Claude", apple: "子プロセス", "openai-compatible": "OpenAI 互換", chatgpt: "ChatGPT" };
+  const routes: Record<ExecutableModel["route"], string> = {
+    claude: "Claude",
+    apple: "子プロセス",
+    "openai-compatible": "OpenAI 互換",
+    chatgpt: "ChatGPT",
+    antigravity: "Antigravity",
+  };
   yield* write(["名前  経路  ローカル  使えるか", ...entries.map((model) =>
     `${model.name}  ${routes[model.route]}  ${model.local ? "はい" : "-"}  ${model.reason === undefined ? "はい" : `いいえ: ${model.reason}`}`,
   )].join("\n") + "\n");
