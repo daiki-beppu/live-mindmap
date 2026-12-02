@@ -164,8 +164,13 @@ describe("ChatGPT Responses（C03）", () => {
       const body = jsonRequestBody(request);
       expect([request.method, request.url]).toEqual(["POST", "https://api.openai.com/v1/responses"]);
       expect(request.headers.authorization).toBe("Bearer synthetic-access");
+      const sentSchema = (body.text as { format: { schema: Record<string, unknown> } }).format.schema;
+      assertStrictJsonSchema(sentSchema);
       expect(body).toMatchObject({ model: CHATGPT_MODEL.model, store: false, stream: true, instructions: SYSTEM,
-        text: { format: { type: "json_schema", strict: true, schema: expected.jsonSchema } } });
+        text: { format: { type: "json_schema", strict: true, schema: {
+          ...expected.jsonSchema,
+          required: Object.keys((expected.jsonSchema as { properties: Record<string, unknown> }).properties),
+        } } } });
       expect(body.input).toEqual([{ role: "user", content: expected.prompt }]);
       for (const key of ["tools", "previous_response_id", "temperature", "max_tokens", "max_output_tokens", "messages"]) expect(Object.hasOwn(body, key)).toBe(false);
       const applied = applyOps(input.map, result.ops, new Set(["r1"]), { round: 1, at: 1 }, new Map());
