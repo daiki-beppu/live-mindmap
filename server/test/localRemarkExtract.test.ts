@@ -73,9 +73,29 @@ describe("toExtractOps", () => {
     };
     const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "2カ所に絞る。" }), map);
     expect(ops).toEqual([
+      { op: "update", node: "n3", evidence: ["r2"] },
       { op: "add", ref: "新1", parent: "n2", kind: "決定", text: "2カ所に絞る", evidence: ["r2"] },
       { op: "add", ref: "新2", parent: "n1", kind: "TODO", text: "人通りを数える", evidence: ["r2"], assignee: "三輪", due: "今月中" },
     ]);
+  });
+
+  it("同じ応答で子を追加した論点には close を出さない", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "出店計画", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "論点", text: "候補をどう絞るか", evidence: ["r1"] },
+      },
+      order: ["root", "n1", "n2"],
+      nextId: 3,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "n2",
+      項目: [{ 本文: "2カ所に絞る案", 種類: "案", 論点: "", 担当: "", 担当の話者: "", 期限: "" }],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "2カ所に絞る案" }), map);
+    expect(ops).toEqual([{ op: "add", ref: "新1", parent: "n2", kind: "案", text: "2カ所に絞る案", evidence: ["r2"] }]);
   });
 });
 

@@ -26,15 +26,16 @@ const BASE_SYSTEM = `あなたは会議のマインドマップを差分で更�
 
 各項目の書き方:
 1. 本文（45字以内）: その項目だけで意味が通るよう、省略された主語・対象を直前の1発言から補って要約する（例: 「見積もりを取ります」→「新プランの見積もりを取る」）。
-2. 種類: 本文の内容と発言の意図に合うものを1つ選ぶ。
-   - 決定: 会議全体の方針・選択が実際に確定した結論（「〜に絞る」「〜を試す」「〜してもらおう」「〜は外す」「〜してからにする」）。まだ迷っていること（「〜決めないといけない」「〜を検討する」→論点・案）、特定個人の作業引き受け（→TODO）、会議の進行・開始・画面共有（→出さない）は決定にしない。ほとんどの回は決定なし。
-   - TODO: 会議が終わった後に誰かがやる具体的な作業の引き受け・依頼（「〜します」「〜しておきます」「〜を取る」「〜を数える」「〜を調べる」「〜を見てくる」）。会議の場での進行（「画面共有をお願いします」「グラフを出してください」「確認します」）や抽象的な意向（「検討する」）はTODOにしない。ほとんどの回はTODOなし。
+2. 担当・期限（会議後に誰かがやる作業のときだけ）: 担当は文に出た人名（無ければ空文字）、期限は文に出た期限（無ければ空文字）。作業でなければどちらも空文字。
+3. 種類: 本文の内容と発言の意図に合うものを1つ選ぶ。担当や期限がある具体的な作業は必ずTODOにする。
+   - 決定: 会議全体の方針・選択が実際に確定した結論（「〜に絞る」「〜を試す」「〜してもらおう」「〜は外す」「〜してからにする」）。まだ迷っていること（「〜決めないといけない」「〜を検討する」→論点・案）、誰かが後からやる作業（→TODO）、会議の進行・開始・画面共有（→出さない）は決定にしない。ほとんどの回は決定なし。
+   - TODO: 会議が終わった後に誰かがやる具体的な作業の引き受け・依頼（「〜を計算する」「〜の案を出す」「〜に話す」「〜に入れる」「〜を取る」「〜を数える」「〜を調べる」「〜を見てくる」）。会議の場での進行（「画面共有をお願いします」「グラフを出してください」「確認します」）や抽象的な意向（「検討する」）はTODOにしない。ほとんどの回はTODOなし。
    - 論点: 会議で答えを出すべき問い。
    - 案: まだ決まっていない提案・アイデア（「〜してはどうか」「〜という手もある」）。
    - 課題: 問題・リスク・懸念の指摘。
    - 要点: 重要な事実・数字・状況・経緯の共有（必要なものだけ1〜2件）。
-3. 論点（決定のときだけ）: その決定が答えている既存の論点IDか短い問い。決定以外は空文字。
-4. 担当・担当の話者・期限（TODOのときだけ）: 担当は文に出た名前（無ければ空文字）。担当の話者は、名前が出ないまま話し手が自分から引き受けたとき（「私がやります」）だけその発言の話者（例 相手 A / 自分）を書く（それ以外は空文字）。期限は文に出たもの（無ければ空文字）。
+4. 論点（決定のときだけ）: その決定が答えている既存の論点IDか短い問い。決定以外は空文字。
+5. 担当の話者（TODOのときだけ）: 名前が出ないまま話し手が自分から引き受けたとき（「私がやります」）だけその発言の話者（例 相手 A / 自分）を書く（それ以外は空文字）。
 
 議題と済み:
 - 既存の話し中の議題IDをそのまま使うのが基本。全く別のテーマに移ったときだけ「新しい議題」を選び、20字以内の議題名を「題」に書く（1つの会議で数個程度）。
@@ -51,11 +52,11 @@ const NAME_RULES = `
 
 const itemSchema = Schema.Struct({
   本文: Schema.NonEmptyString.check(Schema.isMaxLength(45)),
+  担当: Schema.String.check(Schema.isMaxLength(15)),
+  期限: Schema.String.check(Schema.isMaxLength(15)),
   種類: Schema.Literals(["要点", "論点", "案", "課題", "決定", "TODO"]),
   論点: Schema.String.check(Schema.isMaxLength(30)),
-  担当: Schema.String.check(Schema.isMaxLength(15)),
   担当の話者: Schema.String.check(Schema.isMaxLength(15)),
-  期限: Schema.String.check(Schema.isMaxLength(15)),
 });
 
 export type RemarkExtract = {
@@ -231,21 +232,40 @@ function itemToOps(
   return [{ op: "add", ref, parent, kind: item.種類, text: body, evidence }];
 }
 
+function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidence: string[]) {
+  const existingByText = new Map<string, { id: string; kind: string }>();
+  for (const id of map.order) {
+    const node = map.nodes[id]!;
+    const norm = normalizeText(node.text);
+    if (norm && !existingByText.has(norm)) existingByText.set(norm, { id, kind: node.kind });
+  }
+  const seen = new Set<string>();
+  const uniqueItems: (typeof itemSchema)["Type"][] = [];
+  const evidenceUpdates: DiffOutput["ops"] = [];
+  for (const item of items) {
+    const norm = normalizeText(item.本文.trim());
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    const existing = existingByText.get(norm);
+    if (!existing) {
+      uniqueItems.push(item);
+      continue;
+    }
+    if (existing.kind === item.種類 && !map.nodes[existing.id]?.talkStatus) {
+      evidenceUpdates.push({ op: "update", node: existing.id, evidence });
+    }
+  }
+  return { uniqueItems, evidenceUpdates };
+}
+
 export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap): DiffOutput["ops"] {
   let sequence = 0;
   const nextRef = () => `新${++sequence}`;
   const evidence = [remark.id];
-
-  const existingTexts = new Set(map.order.map((id) => normalizeText(map.nodes[id]!.text)));
-  const uniqueItems = raw.項目.filter((item) => {
-    const norm = normalizeText(item.本文.trim());
-    if (!norm || existingTexts.has(norm)) return false;
-    existingTexts.add(norm);
-    return true;
-  });
+  const { uniqueItems, evidenceUpdates } = partitionItems(raw.項目, map, evidence);
 
   const { topic, topicOps } = resolveTopic(raw, uniqueItems.length > 0, map, evidence, nextRef);
-  const ops: DiffOutput["ops"] = [...topicOps];
+  const ops: DiffOutput["ops"] = [...topicOps, ...evidenceUpdates];
   const points = new Map(openPoints(map, topic).map((p) => [p.id, p.text]));
   for (const item of uniqueItems) {
     ops.push(...itemToOps(item, topic, points, evidence, nextRef));
@@ -256,7 +276,8 @@ export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap
   for (const node of new Set(raw.補足の削除 ?? [])) {
     ops.push({ op: "delete", node });
   }
-  if (raw.済み !== "なし" && raw.済み !== topic) ops.push({ op: "close", node: raw.済み });
+  const touchedNodes = new Set(ops.flatMap((op) => (op.op === "add" ? [op.parent] : op.op === "update" ? [op.node] : [])));
+  if (raw.済み !== "なし" && raw.済み !== topic && !touchedNodes.has(raw.済み)) ops.push({ op: "close", node: raw.済み });
   return ops;
 }
 
