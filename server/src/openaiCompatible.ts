@@ -6,6 +6,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { probeRequest, SYSTEM } from "./localPrompt.ts";
 import type { Classify, LocalModel } from "./localDiffUpdater.ts";
+import type { ExtractModel } from "./localRemarkExtract.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
 
 class CompatibleFailed extends Schema.TaggedError<CompatibleFailed>()("CompatibleFailed", { message: Schema.String }) {}
@@ -64,9 +65,14 @@ export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<Exe
     Effect.map(toAnswers),
     Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) ? error : new CompatibleFailed({ message: "互換モデルの読みの応答が不正です" })),
   );
+  const extract: ExtractModel["extract"] = (input) => exchange(input.system, input.prompt, input.jsonSchema).pipe(
+    Effect.flatMap((content) => Schema.decodeEffect(Schema.fromJsonString(input.schema), { onExcessProperty: "error" })(content).pipe(
+      Effect.mapError(() => new CompatibleFailed({ message: "互換モデルの項目抽出が不正です" })),
+    )),
+  );
   const update = (input: DiffInput) => exchange(DIFF_SYSTEM, buildPrompt(input), HTTP_DIFF_OUTPUT_SCHEMA).pipe(
     Effect.flatMap(decodeHttpDiffOutput),
     Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) ? error : new CompatibleFailed({ message: "互換モデルの差分操作が不正です" })),
   );
-  return { classify, katakana, update };
+  return { classify, extract, katakana, update };
 });

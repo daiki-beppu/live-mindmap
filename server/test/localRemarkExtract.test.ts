@@ -1,0 +1,107 @@
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+import { DiffUpdater, emptyMap, type DiffInput, type MeetingMap, type Remark } from "../src/core/index.ts";
+import { extractRequest, localExtractUpdaterLayer, toExtractOps, type RemarkExtract } from "../src/localRemarkExtract.ts";
+
+const remark = (fields: Partial<Remark> & Pick<Remark, "id" | "start">): Remark => ({
+  track: "相手",
+  end: fields.start + 1,
+  text: "本文",
+  ...fields,
+});
+
+describe("extractRequest", () => {
+  it("anyOf を含まないフラットなスキーマを作り、項目内で 本文 が 種類 より先、最上位で 項目 が最後になる", () => {
+    const req = extractRequest(emptyMap("定例"), [], remark({ id: "r1", start: 0, text: "新案を試す。" }));
+    const rootSchema = req.jsonSchema as {
+      properties: Record<string, unknown>;
+      required: string[];
+    };
+    expect(Object.keys(rootSchema.properties).at(-1)).toBe("項目");
+    const itemSchema = (rootSchema.properties["項目"] as { items: { properties: Record<string, unknown> } }).items;
+    expect(JSON.stringify(itemSchema)).not.toContain("\"anyOf\"");
+    const itemKeys = Object.keys(itemSchema.properties);
+    expect(itemKeys.indexOf("本文")).toBeLessThan(itemKeys.indexOf("種類"));
+  });
+
+  it("話し中の議題配下の既存の決定と TODO をマップに表示し、直前の発言は最新1件だけ渡す", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "出店計画", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "論点", text: "候補地", evidence: ["r1"] },
+        n3: { id: "n3", parent: "n2", kind: "決定", text: "2カ所に絞る", evidence: ["r1"] },
+        n4: { id: "n4", parent: "n1", kind: "TODO", text: "人通りを数える", evidence: ["r2"] },
+      },
+      order: ["root", "n1", "n2", "n3", "n4"],
+      nextId: 5,
+    };
+    const recent = [
+      remark({ id: "r1", start: 10, text: "古い発言" }),
+      remark({ id: "r2", start: 20, text: "直前の発言" }),
+    ];
+    const req = extractRequest(map, recent, remark({ id: "r3", start: 30, text: "新しい発言" }));
+    expect(req.prompt).toContain("n3 決定: 2カ所に絞る");
+    expect(req.prompt).toContain("n4 TODO: 人通りを数える");
+    expect(req.prompt).not.toContain("古い発言");
+    expect(req.prompt).toContain("直前の発言");
+    expect(req.prompt).toContain("新しい発言");
+  });
+});
+
+describe("toExtractOps", () => {
+  it("決定・TODO・案・済みを操作へ変換し、既存ノードや同一発言内の重複本文を除外する", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "出店計画", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "論点", text: "候補をどう絞るか", evidence: ["r1"] },
+        n3: { id: "n3", parent: "n1", kind: "TODO", text: "既存タスク", evidence: ["r1"] },
+      },
+      order: ["root", "n1", "n2", "n3"],
+      nextId: 4,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      項目: [
+        { 本文: "既存タスク。", 種類: "TODO", 論点: "", 担当: "", 担当の話者: "", 期限: "" },
+        { 本文: "2カ所に絞る", 種類: "決定", 論点: "n2", 担当: "", 担当の話者: "", 期限: "" },
+        { 本文: "2カ所に絞る。", 種類: "TODO", 論点: "", 担当: "", 担当の話者: "", 期限: "" },
+        { 本文: "人通りを数える", 種類: "TODO", 論点: "", 担当: "三輪", 担当の話者: "", 期限: "今月中" },
+      ],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "2カ所に絞る。" }), map);
+    expect(ops).toEqual([
+      { op: "add", ref: "新1", parent: "n2", kind: "決定", text: "2カ所に絞る", evidence: ["r2"] },
+      { op: "add", ref: "新2", parent: "n1", kind: "TODO", text: "人通りを数える", evidence: ["r2"], assignee: "三輪", due: "今月中" },
+    ]);
+  });
+});
+
+describe("localExtractUpdaterLayer", () => {
+  it("1回の呼び出しで先頭1発言だけを処理し、processedRemarks: 1 と推定名を返す", async () => {
+    const raw: RemarkExtract = {
+      議題: { id: "新しい議題", 題: "導入" },
+      済み: "なし",
+      名前: [{ label: "相手 A", name: "田中", evidence: "r1", basis: "名乗り" }],
+      項目: [{ 本文: "試験導入する", 種類: "案", 論点: "", 担当: "", 担当の話者: "", 期限: "" }],
+    };
+    const input: DiffInput = {
+      map: emptyMap("定例"),
+      recent: [],
+      fresh: [
+        remark({ id: "r1", start: 0, speaker: "相手 A", text: "田中です。試験導入しましょう。" }),
+        remark({ id: "r2", start: 5, speaker: "相手 A", text: "次の発言" }),
+      ],
+    };
+    const output = await Effect.runPromise(
+      Effect.flatMap(DiffUpdater, (u) => u.update(input)).pipe(
+        Effect.provide(localExtractUpdaterLayer({ extract: () => Effect.succeed(raw), katakana: () => Effect.succeed([]) })),
+      ),
+    );
+    expect(output.processedRemarks).toBe(1);
+    expect(output.names).toEqual(raw.名前);
+    expect(output.ops).toHaveLength(2);
+  });
+});
