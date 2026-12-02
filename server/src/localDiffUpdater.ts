@@ -6,6 +6,9 @@ const SENTENCE_LIMIT = 3;
 export type Classify = (request: ReturnType<typeof classificationRequest>) => Effect.Effect<Classification, DiffUpdateError>;
 export type LocalModel = { readonly classify: Classify; readonly katakana: KatakanaAsk };
 const blank = (text: string) => text.trim() === "" || /^(なし|無し|未定|不明|-|―|N\/A)$/i.test(text.trim());
+const isRetryableClassifyError = (error: DiffUpdateError): boolean =>
+  error._tag === "CompatibleFailed"
+  || (error._tag === "CompatibleUnavailable" && error.message.includes("HTTP 500"));
 
 function openPoints(map: MeetingMap, topic: string): string[] {
   return children(map, topic).filter((node) => !node.talkStatus).flatMap((node) => [
@@ -94,11 +97,26 @@ export const localUpdaterLayer = ({ classify, katakana }: LocalModel) => Layer.s
     const ops: DiffOutput["ops"] = [];
     const names: InferredSpeakerName[] = [];
     let sequence = 0;
+    const append = (raw: Classification, chunk: readonly Sentence[]) => {
+      ops.push(...toOps(raw, chunk, map, ops, () => `新${++sequence}`));
+      names.push(...raw.名前);
+    };
     for (let offset = 0; offset < selected.length; offset += SENTENCE_LIMIT) {
       const sentences = selected.slice(offset, offset + SENTENCE_LIMIT);
-      const raw = yield* classify(classificationRequest(map, recent, sentences, speakerNames));
-      ops.push(...toOps(raw, sentences, map, ops, () => `新${++sequence}`));
-      names.push(...raw.名前);
+      if (sentences.length === 1) {
+        append(yield* classify(classificationRequest(map, recent, sentences, speakerNames)), sentences);
+        continue;
+      }
+      const raw = yield* classify(classificationRequest(map, recent, sentences, speakerNames)).pipe(
+        Effect.catch((error) => isRetryableClassifyError(error) ? Effect.succeed(null) : Effect.fail(error)),
+      );
+      if (raw !== null) {
+        append(raw, sentences);
+        continue;
+      }
+      for (const sentence of sentences) {
+        append(yield* classify(classificationRequest(map, recent, [sentence], speakerNames)), [sentence]);
+      }
     }
     return { ops, processedRemarks, ...(names.length > 0 ? { names } : {}) };
   }),
