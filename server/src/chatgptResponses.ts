@@ -1,7 +1,7 @@
 import { buildPrompt, DIFF_SYSTEM } from "./claudePrompt.ts";
 import { type DiffInput } from "./core/index.ts";
 import { decodeHttpDiffOutput, HTTP_DIFF_OUTPUT_SCHEMA } from "./httpDiffOutput.ts";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Predicate, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { DiffUpdatePaused } from "./core/index.ts";
 import { accessToken, ChatgptEndpoints } from "./chatgptAuth.ts";
@@ -14,6 +14,28 @@ import type { ExecutableModel } from "./modelSelection.ts";
 const Event = Schema.Struct({ type: Schema.String, delta: Schema.optionalKey(Schema.String),
   response: Schema.optionalKey(Schema.Struct({ status: Schema.optionalKey(Schema.String) })) });
 const UsageLimit = Schema.Struct({ error: Schema.Struct({ code: Schema.Literal("subscription_sharing_usage_limit_exceeded") }) });
+const ErrorBody = Schema.Struct({ error: Schema.Struct({ message: Schema.NonEmptyString }) });
+
+const mapSchemaRecord = (value: unknown): Record<string, unknown> | undefined =>
+  Predicate.isObject(value) && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toStrictJsonSchema(v)]))
+    : undefined;
+
+const toStrictJsonSchema = (node: unknown): unknown => {
+  if (!Predicate.isObject(node) || Array.isArray(node)) return node;
+  const record: Record<string, unknown> = { ...node };
+  const properties = mapSchemaRecord(record.properties);
+  if (properties !== undefined) record.properties = properties;
+  const defs = mapSchemaRecord(record.$defs);
+  if (defs !== undefined) record.$defs = defs;
+  if (Array.isArray(record.anyOf)) record.anyOf = record.anyOf.map(toStrictJsonSchema);
+  if (record.items !== undefined) record.items = toStrictJsonSchema(record.items);
+  if (record.type === "object") {
+    record.required = Object.keys(properties ?? {});
+    record.additionalProperties = false;
+  }
+  return record;
+};
 
 const readSse = Effect.fnUntraced(function* (stream: Stream.Stream<Uint8Array, import("effect/http").HttpClientError.HttpClientError>) {
   let text = "", data: string[] = [];
@@ -57,9 +79,17 @@ export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<Execut
       HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
       HttpClientRequest.bodyJson({ model: model.model, instructions,
         input: [{ role: "user", content: prompt }], store: false, stream: true,
-        text: { format: { type: "json_schema", name: "diff", strict: true, schema: jsonSchema } },
+        text: { format: { type: "json_schema", name: "diff", strict: true, schema: toStrictJsonSchema(jsonSchema) } },
       }), Effect.flatMap(client.execute),
     );
+    if (response.status === 400) {
+      const parsed = yield* response.text.pipe(
+        Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(ErrorBody))),
+        Effect.result,
+      );
+      const detail = parsed._tag === "Success" ? parsed.success.error.message.replaceAll(/[\r\n]+/g, " ").trim() : "";
+      return yield* new ChatgptUnavailable({ message: detail ? `ChatGPT が HTTP 400 を返しました: ${detail}` : "ChatGPT が HTTP 400 を返しました" });
+    }
     if (response.status === 401) return yield* chatgptRefusal("ChatGPT のトークンが期限切れか、利用できません");
     if (response.status === 403) return yield* chatgptRefusal("ChatGPT の対象プラン（Plus・Pro）ではないか、プラン利用が許可されていません");
     if (response.status === 429) {

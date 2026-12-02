@@ -164,8 +164,13 @@ describe("ChatGPT Responses（C03）", () => {
       const body = jsonRequestBody(request);
       expect([request.method, request.url]).toEqual(["POST", "https://api.openai.com/v1/responses"]);
       expect(request.headers.authorization).toBe("Bearer synthetic-access");
+      const sentSchema = (body.text as { format: { schema: Record<string, unknown> } }).format.schema;
+      assertStrictJsonSchema(sentSchema);
       expect(body).toMatchObject({ model: CHATGPT_MODEL.model, store: false, stream: true, instructions: SYSTEM,
-        text: { format: { type: "json_schema", strict: true, schema: expected.jsonSchema } } });
+        text: { format: { type: "json_schema", strict: true, schema: {
+          ...expected.jsonSchema,
+          required: Object.keys((expected.jsonSchema as { properties: Record<string, unknown> }).properties),
+        } } } });
       expect(body.input).toEqual([{ role: "user", content: expected.prompt }]);
       for (const key of ["tools", "previous_response_id", "temperature", "max_tokens", "max_output_tokens", "messages"]) expect(Object.hasOwn(body, key)).toBe(false);
       const applied = applyOps(input.map, result.ops, new Set(["r1"]), { round: 1, at: 1 }, new Map());
@@ -233,6 +238,42 @@ describe("ChatGPT Responses（C03）", () => {
       expect(Result.isFailure(yield* Effect.result(updater.update(input)))).toBe(true);
       expect(http.requests).toHaveLength(2);
     }), files, http);
+  }));
+
+  it.effect("probe と判断軸なしの分類要求の双方が strict JSON Schema を送り、省略可能キーを含む応答を受け取れる", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const schemaRequest = Schema.Struct({ text: Schema.Struct({ format: Schema.Struct({ schema: Schema.Unknown }) }) });
+    const http = fakeChatgptHttp((request) => {
+      const body = Schema.decodeUnknownSync(schemaRequest)(jsonRequestBody(request));
+      assertStrictJsonSchema(body.text.format.schema);
+      return response(completedSse({ ...probe, 補足の削除: [], 脱線: [] }));
+    });
+    yield* provide(Effect.gen(function* () {
+      const updater = yield* open({});
+      const result = yield* updater.update({ ...input, fresh: [{ ...input.fresh[0]!, text: "はい。" }] });
+      expect(http.requests).toHaveLength(2);
+      expect(result.ops).toEqual([]);
+    }), files, http);
+  }));
+
+  it.effect("HTTP 400 の JSON エラーは error.message を含めて返し、login chatgpt を案内しない", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const detail = "Invalid schema for response_format 'diff': Missing '補足の削除'.";
+    const http = fakeChatgptHttp(() => new Response(JSON.stringify({
+      error: { message: detail, type: "invalid_request_error", param: "text.format.schema", code: "invalid_json_schema" },
+    }), { status: 400, headers: { "content-type": "application/json" } }));
+    const error = yield* provide(Effect.flip(open({})), files, http);
+    expect(error.message).toContain("400");
+    expect(error.message).toContain(detail);
+    expect(error.message).not.toContain("login chatgpt");
+  }));
+
+  it.effect("HTTP 400 の非 JSON 応答でも 400 を返し、login chatgpt を案内しない", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const http = fakeChatgptHttp(() => new Response("bad request", { status: 400, headers: { "content-type": "text/plain" } }));
+    const error = yield* provide(Effect.flip(open({})), files, http);
+    expect(error.message).toContain("400");
+    expect(error.message).not.toContain("login chatgpt");
   }));
 });
 
