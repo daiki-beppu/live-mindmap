@@ -126,6 +126,33 @@ describe("toExtractOps", () => {
       { op: "add", ref: "新3", parent: "n1", kind: "TODO", text: "現地確認を行う", evidence: ["r2"] },
     ]);
   });
+
+  it("画面共有TODOを除外し、検討TODOを論点へ、案を出す決定をTODOへ、開始/報告決定を要点へ正規化し、類似議題を再利用する", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "夕方の品切れ対策", evidence: ["r1"] },
+      },
+      order: ["root", "n1"],
+      nextId: 2,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "新しい議題", 題: "夕方の品切れ対策案" },
+      済み: "なし",
+      項目: [
+        { 本文: "三輪さん画面の共有をお願いします", 担当: "", 期限: "", 種類: "TODO", 論点: "", 担当の話者: "" },
+        { 本文: "作量調整の仕組みを検討する", 担当: "", 期限: "", 種類: "TODO", 論点: "", 担当の話者: "" },
+        { 本文: "北口の見直し案を出します。", 担当: "葛西", 期限: "来週", 種類: "決定", 論点: "", 担当の話者: "" },
+        { 本文: "第三四半期のレビューを開始する", 担当: "", 期限: "", 種類: "決定", 論点: "", 担当の話者: "" },
+      ],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r2", start: 30, text: "見直し案を出します" }), map);
+    expect(ops).toEqual([
+      { op: "add", ref: "新1", parent: "n1", kind: "論点", text: "作量調整の仕組みを検討する", evidence: ["r2"] },
+      { op: "add", ref: "新2", parent: "n1", kind: "TODO", text: "北口の見直し案を出します。", evidence: ["r2"], assignee: "葛西", due: "来週" },
+      { op: "add", ref: "新3", parent: "n1", kind: "要点", text: "第三四半期のレビューを開始する", evidence: ["r2"] },
+    ]);
+  });
 });
 
 describe("localExtractUpdaterLayer", () => {

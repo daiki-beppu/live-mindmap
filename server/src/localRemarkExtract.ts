@@ -41,11 +41,21 @@ function diceSimilarity(a: string, b: string): number {
   return (2 * overlap) / (a.length - 1 + (b.length - 1));
 }
 
-function normalizeKind(kind: (typeof itemSchema)["Type"]["種類"], text: string): (typeof itemSchema)["Type"]["種類"] {
-  if (kind !== "決定") return kind;
+const FACILITATION_TODO = /画面の?共有/;
+
+function normalizeKind(kind: (typeof itemSchema)["Type"]["種類"], text: string): (typeof itemSchema)["Type"]["種類"] | null {
   const trimmed = text.replace(/[。！!？?]+$/g, "");
-  if (/(決めないといけない|決める必要がある)$/.test(trimmed)) return "論点";
-  if (/(提案する|検討する)$/.test(trimmed)) return "案";
+  if (kind === "TODO") {
+    if (FACILITATION_TODO.test(trimmed)) return null;
+    if (/(検討する|考える)$/.test(trimmed)) return "論点";
+    return kind;
+  }
+  if (kind !== "決定") return kind;
+  if (/(案|見積もり|見積)を出(す|します)$/.test(trimmed)) return "TODO";
+  if (/(決めないといけない|決める必要がある|決めたいことがある)$/.test(trimmed)) return "論点";
+  if (/(提案する|検討する|選択肢にしたい)$/.test(trimmed)) return "案";
+  if (/(指摘する|指摘した)$/.test(trimmed)) return "課題";
+  if (/(を開始する|の報告を行う)$/.test(trimmed)) return "要点";
   return kind;
 }
 
@@ -214,10 +224,13 @@ function resolveTopic(
 ): { topic: string; topicOps: DiffOutput["ops"] } {
   if (raw.議題.id !== "新しい議題") return { topic: raw.議題.id, topicOps: [] };
   const title = raw.議題.題.trim();
+  const openTopics = children(map, ROOT_ID).filter((node) => node.kind === "議題" && !node.talkStatus);
   if (!hasItems || title === "") {
-    const fallback = children(map, ROOT_ID).filter((node) => node.kind === "議題" && !node.talkStatus).at(-1);
-    return { topic: fallback?.id ?? ROOT_ID, topicOps: [] };
+    return { topic: openTopics.at(-1)?.id ?? ROOT_ID, topicOps: [] };
   }
+  const titleNorm = normalizeText(title);
+  const similarOpen = openTopics.find((node) => diceSimilarity(titleNorm, normalizeText(node.text)) >= SIMILARITY_THRESHOLD);
+  if (similarOpen) return { topic: similarOpen.id, topicOps: [] };
   const ref = nextRef();
   const digression = raw.脱線?.find((item) => item.id === "新しい議題")?.digression;
   const op: DiffOutput["ops"][number] = {
@@ -287,6 +300,7 @@ function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidenc
     if (!norm || seenNorms.some((s) => diceSimilarity(norm, s) >= SIMILARITY_THRESHOLD)) continue;
     seenNorms.push(norm);
     const kind = normalizeKind(rawItem.種類, body);
+    if (kind === null) continue;
     const item = kind === rawItem.種類 ? rawItem : { ...rawItem, 種類: kind };
     const existing = findSimilarNode(norm, kind, existingNodes);
     if (!existing) {
