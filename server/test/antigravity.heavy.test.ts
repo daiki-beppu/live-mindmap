@@ -40,10 +40,15 @@ rl.on("line", (line) => {
     result: { status: "SUCCESS", response: JSON.stringify(payload), usage },
   }) + "\\n");
 });
-rl.on("close", () => {
-  appendFileSync(${JSON.stringify(markerFile)}, "stdin-eof\\n");
+let recorded = false;
+const finish = (reason) => {
+  if (recorded) return;
+  recorded = true;
+  appendFileSync(${JSON.stringify(markerFile)}, reason + "\\n");
   process.exit(0);
-});
+};
+rl.on("close", () => finish("stopped"));
+process.on("SIGTERM", () => finish("stopped"));
 `;
 
 const waitForFile = Effect.fnUntraced(function* (path: string, expected: string, timeoutMs = 5_000) {
@@ -113,7 +118,7 @@ describe("Antigravity CLI 実プロセス境界（heavy IT）", () => {
     yield* session.flush;
 
     yield* Scope.close(sessionScope, Exit.void);
-    yield* waitForFile(markerPath, "stdin-eof");
+    yield* waitForFile(markerPath, "stopped");
 
     const lines = (yield* Effect.tryPromise(() => readFile(join(sessionDir, LOG_FILE), "utf8")))
       .trim()
