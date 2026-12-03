@@ -97,6 +97,35 @@ describe("toExtractOps", () => {
     const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "2カ所に絞る案" }), map);
     expect(ops).toEqual([{ op: "add", ref: "新1", parent: "n2", kind: "案", text: "2カ所に絞る案", evidence: ["r2"] }]);
   });
+
+  it("空文字・相手/自分の担当を除外し、類似TODOは重複追加せず根拠追記し、未決表現の決定は論点・案へ落とす", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "レジ対策", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "TODO", text: "セルフレジの見積もりを取ってもらえますか", evidence: ["r1"] },
+      },
+      order: ["root", "n1", "n2"],
+      nextId: 3,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      項目: [
+        { 本文: "セルフレジの見積もりを取ります。", 担当: "相手", 期限: "空文字", 種類: "TODO", 論点: "", 担当の話者: "" },
+        { 本文: "11月に人を増やすか決めないといけない", 担当: "", 期限: "", 種類: "決定", 論点: "", 担当の話者: "" },
+        { 本文: "来月の議題に含めるように提案する。", 担当: "", 期限: "", 種類: "決定", 論点: "", 担当の話者: "" },
+        { 本文: "現地確認を行う", 担当: "相手", 期限: "空文字", 種類: "TODO", 論点: "", 担当の話者: "" },
+      ],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r2", start: 20, text: "見積もりを取ります。" }), map);
+    expect(ops).toEqual([
+      { op: "update", node: "n2", evidence: ["r2"] },
+      { op: "add", ref: "新1", parent: "n1", kind: "論点", text: "11月に人を増やすか決めないといけない", evidence: ["r2"] },
+      { op: "add", ref: "新2", parent: "新1", kind: "案", text: "来月の議題に含めるように提案する。", evidence: ["r2"] },
+      { op: "add", ref: "新3", parent: "n1", kind: "TODO", text: "現地確認を行う", evidence: ["r2"] },
+    ]);
+  });
 });
 
 describe("localExtractUpdaterLayer", () => {

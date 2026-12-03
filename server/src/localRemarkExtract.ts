@@ -17,8 +17,37 @@ import { nameOfSpeaker, remarkLine } from "./remarkLine.ts";
 
 const MAX_ITEMS = 4;
 const LABELED_SPEAKER = /^相手 [A-Z]/;
-const blank = (text: string) => text.trim() === "" || /^(なし|無し|未定|不明|-|―|N\/A)$/i.test(text.trim());
+const SIMILARITY_THRESHOLD = 0.65;
+const blank = (text: string) => text.trim() === "" || /^(なし|無し|未定|不明|空文字|空|-|―|N\/A)$/i.test(text.trim());
+const genericTrack = (text: string) => /^(相手|自分)$/.test(text.trim());
 const normalizeText = (text: string) => text.replaceAll(/[\s。、.,!！?？]/g, "");
+
+function bigrams(text: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (let i = 0; i < text.length - 1; i++) {
+    const gram = text.slice(i, i + 2);
+    counts.set(gram, (counts.get(gram) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function diceSimilarity(a: string, b: string): number {
+  if (a === b) return 1;
+  if (a.length < 6 || b.length < 6) return 0;
+  const ga = bigrams(a);
+  const gb = bigrams(b);
+  let overlap = 0;
+  for (const [gram, count] of ga) overlap += Math.min(count, gb.get(gram) ?? 0);
+  return (2 * overlap) / (a.length - 1 + (b.length - 1));
+}
+
+function normalizeKind(kind: (typeof itemSchema)["Type"]["種類"], text: string): (typeof itemSchema)["Type"]["種類"] {
+  if (kind !== "決定") return kind;
+  const trimmed = text.replace(/[。！!？?]+$/g, "");
+  if (/(決めないといけない|決める必要がある)$/.test(trimmed)) return "論点";
+  if (/(提案する|検討する)$/.test(trimmed)) return "案";
+  return kind;
+}
 
 const BASE_SYSTEM = `あなたは会議のマインドマップを差分で更新する係です。
 「新しい発言」だけから、マップに新しく残すべき重要な項目を 0〜4 件抽出してください。
@@ -26,16 +55,16 @@ const BASE_SYSTEM = `あなたは会議のマインドマップを差分で更�
 
 各項目の書き方:
 1. 本文（45字以内）: その項目だけで意味が通るよう、省略された主語・対象を直前の1発言から補って要約する（例: 「見積もりを取ります」→「新プランの見積もりを取る」）。
-2. 担当・期限（会議後に誰かがやる作業のときだけ）: 担当は文に出た人名（無ければ空文字）、期限は文に出た期限（無ければ空文字）。作業でなければどちらも空文字。
+2. 担当・期限（会議後に誰かがやる作業のときだけ）: 担当は文に出た個人名（無ければ ""。「相手」「自分」は入れない）、期限は文に出た期限（無ければ ""）。作業でなければどちらも ""。
 3. 種類: 本文の内容と発言の意図に合うものを1つ選ぶ。担当や期限がある具体的な作業は必ずTODOにする。
-   - 決定: 会議全体の方針・選択が実際に確定した結論（「〜に絞る」「〜を試す」「〜してもらおう」「〜は外す」「〜してからにする」）。まだ迷っていること（「〜決めないといけない」「〜を検討する」→論点・案）、誰かが後からやる作業（→TODO）、会議の進行・開始・画面共有（→出さない）は決定にしない。ほとんどの回は決定なし。
-   - TODO: 会議が終わった後に誰かがやる具体的な作業の引き受け・依頼（「〜を計算する」「〜の案を出す」「〜に話す」「〜に入れる」「〜を取る」「〜を数える」「〜を調べる」「〜を見てくる」）。会議の場での進行（「画面共有をお願いします」「グラフを出してください」「確認します」）や抽象的な意向（「検討する」）はTODOにしない。ほとんどの回はTODOなし。
+   - 決定: 会議全体の方針・選択が実際に確定した結論（「〜に絞る」「〜を試す」「〜してもらおう」「〜は外す」「〜してからにする」）。まだ迷っていること（「〜決めないといけない」「〜を検討する」「〜を提案する」→論点・案）、誰かが後からやる作業（→TODO）、会議の開始・進行・議題読み上げ・報告開始（「〜を開始する」「〜の報告を行う」「巻き気味で行く」「〜を確認する」→要点または出さない）は決定にしない。ほとんどの回は決定なし。
+   - TODO: 会議が終わった後に誰かがやる具体的な作業の引き受け・依頼（「〜を計算する」「〜の案を出す」「〜に話す」「〜に入れる」「〜を取る」「〜を数える」「〜を調べる」「〜を見てくる」）。会議の場での進行（「画面共有をお願いします」「グラフを出してください」「進捗を確認する」「宿題を確認する」）や抽象的な意向（「検討する」）はTODOにしない。ほとんどの回はTODOなし。
    - 論点: 会議で答えを出すべき問い。
    - 案: まだ決まっていない提案・アイデア（「〜してはどうか」「〜という手もある」）。
    - 課題: 問題・リスク・懸念の指摘。
    - 要点: 重要な事実・数字・状況・経緯の共有（必要なものだけ1〜2件）。
-4. 論点（決定のときだけ）: その決定が答えている既存の論点IDか短い問い。決定以外は空文字。
-5. 担当の話者（TODOのときだけ）: 名前が出ないまま話し手が自分から引き受けたとき（「私がやります」）だけその発言の話者（例 相手 A / 自分）を書く（それ以外は空文字）。
+4. 論点（決定のときだけ）: その決定が答えている既存の論点IDか短い問い。決定以外は ""。
+5. 担当の話者（TODOのときだけ）: 名前が出ないまま話し手が自分から引き受けたとき（「私がやります」）だけその発言の話者（例 相手 A / 自分）を書く（それ以外は ""）。
 
 議題と済み:
 - 既存の話し中の議題IDをそのまま使うのが基本。全く別のテーマに移ったときだけ「新しい議題」を選び、20字以内の議題名を「題」に書く（1つの会議で数個程度）。
@@ -170,7 +199,7 @@ function openPoints(map: MeetingMap, topic: string): { id: string; text: string 
 
 function workAssignment(item: (typeof itemSchema)["Type"]) {
   return {
-    ...(blank(item.担当) ? {} : { assignee: item.担当.trim() }),
+    ...(blank(item.担当) || genericTrack(item.担当) ? {} : { assignee: item.担当.trim() }),
     ...(blank(item.担当の話者) ? {} : { assigneeSpeaker: item.担当の話者.trim() }),
     ...(blank(item.期限) ? {} : { due: item.期限.trim() }),
   };
@@ -232,26 +261,40 @@ function itemToOps(
   return [{ op: "add", ref, parent, kind: item.種類, text: body, evidence }];
 }
 
+function findSimilarNode(
+  norm: string,
+  kind: string,
+  existingNodes: readonly { id: string; kind: string; norm: string; open: boolean }[],
+) {
+  const exact = existingNodes.find((n) => n.norm === norm);
+  if (exact) return exact;
+  return existingNodes.find((n) => n.kind === kind && n.open && diceSimilarity(norm, n.norm) >= SIMILARITY_THRESHOLD);
+}
+
 function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidence: string[]) {
-  const existingByText = new Map<string, { id: string; kind: string }>();
-  for (const id of map.order) {
+  const existingNodes = map.order.flatMap((id) => {
     const node = map.nodes[id]!;
     const norm = normalizeText(node.text);
-    if (norm && !existingByText.has(norm)) existingByText.set(norm, { id, kind: node.kind });
-  }
-  const seen = new Set<string>();
+    return norm ? [{ id, kind: node.kind, norm, open: !node.talkStatus }] : [];
+  });
+  const seenNorms: string[] = [];
   const uniqueItems: (typeof itemSchema)["Type"][] = [];
   const evidenceUpdates: DiffOutput["ops"] = [];
-  for (const item of items) {
-    const norm = normalizeText(item.本文.trim());
-    if (!norm || seen.has(norm)) continue;
-    seen.add(norm);
-    const existing = existingByText.get(norm);
+  const updatedIds = new Set<string>();
+  for (const rawItem of items) {
+    const body = rawItem.本文.trim();
+    const norm = normalizeText(body);
+    if (!norm || seenNorms.some((s) => diceSimilarity(norm, s) >= SIMILARITY_THRESHOLD)) continue;
+    seenNorms.push(norm);
+    const kind = normalizeKind(rawItem.種類, body);
+    const item = kind === rawItem.種類 ? rawItem : { ...rawItem, 種類: kind };
+    const existing = findSimilarNode(norm, kind, existingNodes);
     if (!existing) {
       uniqueItems.push(item);
       continue;
     }
-    if (existing.kind === item.種類 && !map.nodes[existing.id]?.talkStatus) {
+    if (existing.kind === kind && existing.open && !updatedIds.has(existing.id)) {
+      updatedIds.add(existing.id);
       evidenceUpdates.push({ op: "update", node: existing.id, evidence });
     }
   }
