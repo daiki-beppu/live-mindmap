@@ -219,7 +219,7 @@ const decodeResultPayload = <A>(
   const decodeStrict = Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" });
   const raw = result.structured_output !== undefined
     ? Effect.succeed(result.structured_output)
-    : Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(extractJsonText(result.response ?? ""));
+    : Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(extractJsonText(result.response ?? ""));
   return raw.pipe(
     Effect.flatMap(decodeStrict),
     Effect.mapError((e) => new AntigravityOutputInvalid({ message: `${label}の出力が不正: ${e.message}`, issue: e.issue })),
@@ -450,25 +450,25 @@ export const prepareAntigravity: (
         );
       }));
 
-      const discard = (o: OpenProcess) =>
-        Ref.update(current, (c) => (Option.isSome(c) && c.value.scope === o.scope ? Option.none() : c)).pipe(
-          Effect.andThen(Scope.close(o.scope, Exit.void)),
+      const replaceIfSame = (target: Scope.Closeable, next: (prev: OpenProcess) => Option.Option<OpenProcess>) =>
+        Ref.update(current, (state) => (Option.isSome(state) && state.value.scope === target ? next(state.value) : state));
+
+      const closeAndClear = (proc: OpenProcess) =>
+        replaceIfSame(proc.scope, () => Option.none()).pipe(
+          Effect.andThen(Scope.close(proc.scope, Exit.void)),
         );
 
-      const advance = (o: OpenProcess, f: (x: OpenProcess) => OpenProcess) =>
-        Ref.update(current, (c) => (Option.isSome(c) && c.value.scope === o.scope ? Option.some(f(c.value)) : c));
-
-      const shouldRenew = Effect.fnUntraced(function* (o: OpenProcess, hasCriteria: boolean) {
-        if (o.calls >= SESSION_RENEW_CALLS) return true;
-        if (o.sent !== undefined && o.hasCriteria !== hasCriteria) return true;
-        return yield* o.isExited;
+      const shouldRenew = Effect.fnUntraced(function* (proc: OpenProcess, hasCriteria: boolean) {
+        if (proc.calls >= SESSION_RENEW_CALLS) return true;
+        if (proc.sent !== undefined && proc.hasCriteria !== hasCriteria) return true;
+        return yield* proc.isExited;
       });
 
       const ensureProcess = Effect.fnUntraced(function* (hasCriteria: boolean) {
         const existing = yield* Ref.get(current);
         if (Option.isSome(existing)) {
           if (!(yield* shouldRenew(existing.value, hasCriteria))) return existing.value;
-          yield* discard(existing.value);
+          yield* closeAndClear(existing.value);
         }
         const opened = yield* acquireProcess(spawner, binary, model, layerScope).pipe(
           Effect.mapError((error) => new AntigravityQueryFailed({ message: error.message, cause: error })),
@@ -480,21 +480,21 @@ export const prepareAntigravity: (
       const update = Effect.fn("DiffUpdater.update")(function* (input: DiffInput): Effect.fn.Return<DiffResult, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
         if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
         const hasCriteria = Boolean(input.criteria?.length);
-        const o = yield* ensureProcess(hasCriteria);
+        const proc = yield* ensureProcess(hasCriteria);
         return yield* Effect.gen(function* () {
-          const prompt = buildDiffTurnPrompt(input, o.sent);
-          yield* advance(o, (x) => ({ ...x, calls: x.calls + 1, hasCriteria, sent: input.map }));
-          const offered = yield* Queue.offer(o.input, encodeUserTurn(prompt));
+          const prompt = buildDiffTurnPrompt(input, proc.sent);
+          yield* replaceIfSame(proc.scope, (prev) => Option.some({ ...prev, calls: prev.calls + 1, hasCriteria, sent: input.map }));
+          const offered = yield* Queue.offer(proc.input, encodeUserTurn(prompt));
           if (!offered) {
             return yield* new AntigravityQueryFailed({ message: "Antigravity の標準入力が閉じています", cause: "stdin closed" });
           }
-          const result = yield* awaitTurnResult(o, "差分更新");
+          const result = yield* awaitTurnResult(proc, "差分更新");
           const decoded = yield* decodeResultPayload(hasCriteria ? DiffOperations : PlainDiffOperations, result, "差分更新");
-          const { usage, next } = computeUsageDelta(result.usage, o.prevUsage, o.resolvedModel);
-          yield* advance(o, (x) => ({ ...x, prevUsage: next }));
+          const { usage, next } = computeUsageDelta(result.usage, proc.prevUsage, proc.resolvedModel);
+          yield* replaceIfSame(proc.scope, (prev) => Option.some({ ...prev, prevUsage: next }));
           return { ...decoded, ...(usage === undefined ? {} : { usage }) };
         }).pipe(
-          Effect.onError(() => discard(o)),
+          Effect.onError(() => closeAndClear(proc)),
         );
       });
 
