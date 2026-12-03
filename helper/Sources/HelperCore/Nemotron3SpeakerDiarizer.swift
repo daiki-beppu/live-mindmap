@@ -88,13 +88,12 @@ public final class Nemotron3SpeakerDiarizer: SpeakerDiarizer, @unchecked Sendabl
         _ update: SpeakerSegmentUpdate, shift: Double, mixing: SlotMixTracker? = nil,
         to continuation: AsyncThrowingStream<SpeakerDiarization, Error>.Continuation
     ) {
-        let updated = update.segments
-        for segment in updated {
+        for segment in update.segments {
             continuation.yield(.segment(SpeakerSegment(
                 start: segment.start + shift, end: segment.end + shift, slot: segment.slot, isFinal: segment.isFinal
             )))
         }
-        if let result = mixing?.update(finalized: updated) {
+        if let result = mixing?.update(finalized: update.closedUtterances) {
             for item in result.centroids {
                 continuation.yield(.centroid(slot: item.slot, centroid: item.centroid))
             }
@@ -103,7 +102,7 @@ public final class Nemotron3SpeakerDiarizer: SpeakerDiarizer, @unchecked Sendabl
             }
         }
         continuation.yield(.settled(to: update.settled + shift))
-        mixing?.discard(before: update.settled)
+        mixing?.discard(before: update.audioRetainedFrom)
     }
 
     static func modelURL(in directory: URL) -> URL {

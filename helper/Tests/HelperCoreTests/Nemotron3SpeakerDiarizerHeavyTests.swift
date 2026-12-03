@@ -153,7 +153,7 @@ struct Nemotron3SpeakerDiarizerHeavyTests {
 
         let confirmed = segments.filter(\.isFinal)
         #expect(!confirmed.isEmpty, "確定の区間が 1 件も届かなかった（全 \(segments.count) 件）")
-        #expect(segments.contains { !$0.isFinal }, "仮の区間が 1 件も届かなかった（全 \(segments.count) 件）")
+        #expect(confirmed.count == segments.count, "確定済みの塊から仮の区間が混ざった（確定 \(confirmed.count) / 全 \(segments.count) 件）")
         for segment in segments {
             #expect(segment.start.isFinite && segment.end.isFinite && segment.end >= segment.start)
             #expect((0..<8).contains(segment.slot))

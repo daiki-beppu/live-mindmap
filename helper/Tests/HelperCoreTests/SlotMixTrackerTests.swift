@@ -275,4 +275,41 @@ struct SlotMixTrackerTests {
         #expect(centroid.count == 8)
         #expect(centroid[2] > 0.99)
     }
+
+    @Test("塊をまたぐ長い発話は、確定位置が先に進んでも閉じるまで音声を保持し、閉じた時に通しの区間を埋め込む")
+    func multiChunkUtteranceRetainsAudioUntilClosed() async throws {
+        let embedder = FakeSpeakerEmbedder()
+        let tracker = SlotMixTracker(embedder: embedder)
+        tracker.append(samples16k: audio([(0, 4, 0.2)]))
+
+        var timeline = SpeakerSegmentTimeline()
+        func chunk(active: Bool, frames: Int) -> [Float] {
+            (0..<frames).flatMap { _ in (0..<8).map { slot in active && slot == 2 ? Float(1) : Float(0) } }
+        }
+        let first = timeline.append(probabilities: chunk(active: true, frames: 150), frameCount: 150)
+        let second = timeline.append(probabilities: chunk(active: true, frames: 150), frameCount: 150)
+        let closing = timeline.append(probabilities: chunk(active: false, frames: 50), frameCount: 50)
+
+        let stream = AsyncThrowingStream<SpeakerDiarization, Error> { continuation in
+            Nemotron3SpeakerDiarizer.yield(first, shift: 1, mixing: tracker, to: continuation)
+            Nemotron3SpeakerDiarizer.yield(second, shift: 1, mixing: tracker, to: continuation)
+            Nemotron3SpeakerDiarizer.yield(closing, shift: 1, mixing: tracker, to: continuation)
+            continuation.finish()
+        }
+        var received: [SpeakerDiarization] = []
+        for try await element in stream { received.append(element) }
+
+        #expect(embedder.calls.map(\.count) == [3 * rate])
+        #expect(Set(embedder.calls[0]) == [0.2])
+        let settled = received.compactMap { element -> Double? in
+            if case .settled(let to) = element { return to }
+            return nil
+        }
+        #expect(settled == [2.5, 4.0, 4.5])
+        let centroids = received.compactMap { element -> Int? in
+            if case .centroid(let slot, _) = element { return slot }
+            return nil
+        }
+        #expect(centroids == [2])
+    }
 }

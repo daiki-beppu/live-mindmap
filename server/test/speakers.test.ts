@@ -436,6 +436,33 @@ describe("createSpeakerAttribution: 確定を待ってから出す", () => {
 
     expect(pairs(attribution.drain())).toEqual([[undefined, "あい"]]);
   });
+
+  it("塊の境目で分かれた同じ枠の確定区間は 1 つにつなぎ、末尾の 0.5 秒未満が隣の枠に寄せられない", () => {
+    const attribution = createSpeakerAttribution();
+    attribution.speaker(speakerEvent(0, 0, 2.56));
+    attribution.speaker(settledEvent(2.56));
+    attribution.speaker(speakerEvent(0, 2.56, 2.8));
+    attribution.speaker(speakerEvent(1, 2.8, 5));
+    attribution.speaker(settledEvent(5));
+
+    const out = attribution.remarks([remarkOf([["つづき", 2.56, 2.8], ["つぎの話者", 2.8, 5]])], 5000);
+
+    expect(pairs(out)).toEqual([["相手 A", "つづき"], ["相手 B", "つぎの話者"]]);
+  });
+
+  it("2 つの枠が重なって塊をまたぐとき、枠ごとに連続した確定区間がつながる", () => {
+    const attribution = createSpeakerAttribution();
+    attribution.speaker(speakerEvent(0, 0, 2.56));
+    attribution.speaker(speakerEvent(1, 1, 2.56));
+    attribution.speaker(settledEvent(2.56));
+    attribution.speaker(speakerEvent(0, 2.56, 2.8));
+    attribution.speaker(speakerEvent(1, 2.56, 5));
+    attribution.speaker(settledEvent(5));
+
+    expect(attribution.previewSegments()).toEqual([seg(0, 0, 2.8), seg(1, 1, 5)]);
+    const out = attribution.remarks([remarkOf([["前半", 2.56, 2.8], ["後半", 2.8, 5]])], 5000);
+    expect(pairs(out)).toEqual([["相手 A", "前半"], ["相手 B", "後半"]]);
+  });
 });
 
 describe("createSpeakerAttribution: speaker-off", () => {

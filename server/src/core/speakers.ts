@@ -171,6 +171,19 @@ export type SpeakerAttributionOptions = { rules?: SpeakerRules; observe?: (recor
 type Held = { remark: SettledRemark; heldAt: number };
 type SlotState = "linked" | "new";
 
+const appendFinalSegment = (segments: Segment[], slot: number, start: number, end: number): void => {
+  for (let i = segments.length - 1; i >= 0; i--) {
+    const existing = segments[i]!;
+    if (existing.slot !== slot) continue;
+    if (start <= existing.end + EPSILON && end >= existing.start - EPSILON) {
+      segments[i] = { slot, start: Math.min(existing.start, start), end: Math.max(existing.end, end) };
+      return;
+    }
+    break;
+  }
+  segments.push({ slot, start, end });
+};
+
 // ヘルパーを起動し直すと Nemotron 3 の枠は振り直される。
 export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe }: SpeakerAttributionOptions = {}) {
   let off = false;
@@ -183,7 +196,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe }: Spe
   let renumbered = false;
 
   let segments: Segment[] = [];
-  // 確定区間の end からは判定しない（FluidAudio は確定区間を枠の番号順に、閉じたものだけ流すので、end の最大値は「揃った」を保証しない）
+  // 確定区間の end からは判定しない（確定区間は枠の番号順に届くため、end の最大値は「揃った」を保証しない）
   let settledTo = Number.NEGATIVE_INFINITY;
   let slotLabels = new Map<number, string>();
   let slotStates = new Map<number, SlotState>();
@@ -314,7 +327,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe }: Spe
         return release();
       }
       see(event.slot);
-      if (event.final) segments.push({ start: event.start, end: event.end, slot: event.slot });
+      if (event.final) appendFinalSegment(segments, event.slot, event.start, event.end);
       else provisionalAwaitingSettled.push({ start: event.start, end: event.end, slot: event.slot });
       return [];
     },
