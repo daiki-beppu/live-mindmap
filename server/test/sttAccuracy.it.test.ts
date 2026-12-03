@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { command } from "../bench/sttAccuracy.ts";
+import { SETTLE_QUIET_MS } from "../src/core/index.ts";
 import { runCommand, taggedFailure, temporaryDirectory } from "./benchRun.ts";
 
 describe("sttAccuracy の Command", () => {
@@ -60,7 +61,7 @@ describe("sttAccuracy の Command", () => {
     expect(settled.stdout).toContain("| 5 | 0.0% | 0 | 0 | 0 |");
   }).pipe(Effect.scoped));
 
-  it.effect("--settle は確定結果の end が 1 秒の期限の前か後かで採点が変わる（到着の時刻ではなく end で測る）", () => Effect.gen(function* () {
+  it.effect("--settle は確定結果の end が静かな間の期限の前か後かで採点が変わる（到着の時刻ではなく end で測る）", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
     const timeline = join(dir, "timeline.tsv");
     writeFileSync(timeline, "真壁\t0.00\t3.00\tあいう\n");
@@ -73,9 +74,10 @@ describe("sttAccuracy の Command", () => {
       return runCommand(command, [timeline, jsonl, "--settle"]);
     };
 
+    const quietSec = SETTLE_QUIET_MS / 1000;
     const before = yield* run("before", 2.5, 5);
     expect(before.stdout).toContain("| 3 | 0.0% | 0 | 0 | 0 |");
-    const after = yield* run("after", 3, 5);
+    const after = yield* run("after", 2 + quietSec, 5);
     expect(after.stdout).toContain("| 3 | 33.3% | 0 | 1 | 0 |");
   }).pipe(Effect.scoped));
 

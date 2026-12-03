@@ -44,9 +44,9 @@ describe("途中結果から発言を出す", () => {
       yield* settling.partial(partial("相手", 10, 11, "ひとつめ"));
       yield* settling.partial(partial("相手", 11, 11.25, "ふたつめ"));
 
-      yield* settling.partial(partial("自分", 0, 12, "x"));
+      yield* settling.partial(partial("自分", 0, 11 + T / 1000, "x"));
       expect(texts(emitted)).toEqual(["ひとつめ"]);
-      yield* settling.partial(partial("自分", 0, 12.25, "x"));
+      yield* settling.partial(partial("自分", 0, 11.25 + T / 1000, "x"));
       expect(texts(emitted)).toEqual(["ひとつめ", "ふたつめ"]);
     }));
 
@@ -67,7 +67,7 @@ describe("途中結果から発言を出す", () => {
       const { settling, emitted } = yield* setup();
 
       yield* settling.partial(partial("相手", 10, 12, "あしたの"));
-      yield* settling.partial(partial("自分", 0, 13, "x"));
+      yield* settling.partial(partial("自分", 0, 12 + T / 1000, "x"));
       expect(texts(emitted)).toEqual(["あしたの"]);
       yield* settling.final(final("相手", 10.5, 12.5, "明日の会議。"));
 
@@ -81,7 +81,7 @@ describe("途中結果から発言を出す", () => {
 
       yield* settling.partial(partial("相手", 10, 11, "ひとつめ"));
       yield* settling.partial(partial("相手", 11, 11.75, "ふたつめ"));
-      yield* settling.partial(partial("自分", 0, 12, "x"));
+      yield* settling.partial(partial("自分", 0, 11 + T / 1000, "x"));
       expect(texts(emitted)).toEqual(["ひとつめ"]);
 
       yield* settling.final(final("相手", 10, 12.5, "ひとつめ、ふたつめ。"));
@@ -111,7 +111,7 @@ describe("音声の時刻で締める（Issue #1083）", () => {
       const { settling, emitted } = yield* setup();
 
       yield* settling.partial(partial("相手", 10, 11, "あ"));
-      yield* settling.final({ track: "自分", start: 0, end: 12, text: "自分の確定。" });
+      yield* settling.final({ track: "自分", start: 0, end: 11 + T / 1000, text: "自分の確定。" });
 
       expect(texts(emitted)).toEqual(["あ", "自分の確定。"]);
     }));
@@ -121,7 +121,7 @@ describe("音声の時刻で締める（Issue #1083）", () => {
       const { settling, emitted } = yield* setup();
 
       yield* settling.partial(partial("相手", 10, 11, "あ"));
-      yield* settling.partial(partial("相手", 12, 13, "い"));
+      yield* settling.partial(partial("相手", 12, 11 + T / 1000, "い"));
 
       expect(emitted).toEqual([{ track: "相手", start: 10, end: 11, text: "あ" }]);
     }));
@@ -178,7 +178,7 @@ describe("音声の時刻で締める（Issue #1083）", () => {
           const { settling, emitted } = yield* setup();
           yield* settling.partial(partial("相手", 10, 11, "あ"));
           yield* TestClock.adjust(gap);
-          if (withTick) yield* settling.partial(partial("自分", 0, 12, "x"));
+          if (withTick) yield* settling.partial(partial("自分", 0, 11 + T / 1000, "x"));
           yield* settling.partial(partial("相手", 10, 15, "あいうえお"));
           yield* settling.drain;
           return emitted.map((r) => [r.track, r.start, r.end, r.text]);
@@ -367,7 +367,7 @@ describe("どの出口から出た発言にも同じ規則で話者が付く（I
       for (const s of [segment(3, 0, 2), segment(1, 2, 4), segment(3, 4, 6), segment(9, 6, 8), settledTo(8)]) yield* settling.speaker(s);
 
       yield* settling.partial(heardPartial(0, 2, "ひとつめ", [span(0, 4, 0, 2)]));
-      yield* settling.partial(partial("自分", 0, 3, "x"));
+      yield* settling.partial(partial("自分", 0, 2 + T / 1000, "x"));
       yield* settling.final({ ...final("相手", 2, 4, "ふたつめ"), wordTimes: [span(0, 4, 2, 4)] });
       yield* settling.partial(heardPartial(4, 6, "みっつめ", [span(0, 4, 4, 6)]));
       yield* settling.partial(heardPartial(6, 8, "よっつめ", [span(0, 4, 6, 8)]));
