@@ -9,6 +9,7 @@ import { DiffUpdater, emptyMap } from "../src/core/index.ts";
 import { ManagedDeps, ManagedDepsFailed } from "../src/managedDeps.ts";
 import type { AgentSdk } from "../src/claude.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
+import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({ query: () => { throw new Error("通常依存の SDK を呼びました"); } }));
 const load = vi.fn((_name: string) => Effect.fail(new ManagedDepsFailed({ message: "管理 SDK がありません" })));
@@ -36,7 +37,7 @@ effectIt.effect("Claude の準備で取得した SDK を再読込せず、更新
     load: loaded as unknown as ManagedDeps["Service"]["load"],
   }));
   const layer = yield* prepareUpdaterLayer(defaultClaude).pipe(Effect.provide(Layer.mergeAll(
-    deps, unusedApple,
+    deps, unusedApple, unusedSpawner,
     Layer.succeed(HttpClient.HttpClient, HttpClient.make(() => Effect.die("Claude は HTTP 準備を使いません"))),
     Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
   )));
@@ -69,7 +70,7 @@ const localPreparation = (status: number) => {
     }) } }] }), { status, headers: { "content-type": "application/json" } }));
   }));
   const prepare = prepareUpdaterLayer(localModel).pipe(Effect.provide(apple),
-    Effect.provide(managedDeps), Effect.provideService(HttpClient.HttpClient, client), Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})));
+    Effect.provide(managedDeps), Effect.provide(unusedSpawner), Effect.provideService(HttpClient.HttpClient, client), Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})));
   return { prepare, requests };
 };
 

@@ -20,7 +20,7 @@ import {
   type Snapshot,
 } from "./core/index.ts";
 import { errorMessage, fileReason, formatIssues, oneLine } from "./truthFile.ts";
-import type { ExecutableModel } from "./modelSelection.ts";
+import { supportsImages, type ExecutableModel } from "./modelSelection.ts";
 import type { NotIntakeFrame, SendFrame } from "./viewers.ts";
 
 export const EXPORT_FILE = "export.json";
@@ -287,7 +287,7 @@ const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, logShift
       readScreen: (file) => fs.readFile(join(dir, SCREENS_DIR, file)).pipe(Effect.orDie),
     }),
   );
-  const images = model === undefined || (model.route !== "apple" && model.images !== false);
+  const images = supportsImages(model);
   const options = { title: title ?? basename(dir), criteria, images, logShiftMs, carriedTerms };
   const session = yield* (updater === undefined ? makeTranscriptSession(options) : makeSession(options).pipe(Effect.provideService(DiffUpdater, updater))).pipe(Effect.provide(log));
   yield* serialized(Effect.gen(function* () {

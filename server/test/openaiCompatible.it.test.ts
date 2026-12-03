@@ -28,9 +28,10 @@ import { fakeScreenJpeg } from "./fixtures/screenJpeg.ts";
 import { startedServer } from "./fixtures/startedServer.ts";
 import { MODEL_TRANSFER_HEADER, modelTransferTokenPath } from "../src/modelTransferToken.ts";
 import { forbiddenManagedDeps } from "./fixtures/forbiddenManagedDeps.ts";
+import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
 
 const listener = vi.hoisted(() => ({ open: vi.fn() }));
-const prepareUpdaterLayer: (plan: UpdatePlan) => Effect.Effect<{ layer: Layer.Layer<DiffUpdater, UpdaterUnavailable> }, UpdaterUnavailable, HttpClient.HttpClient | FileSystem.FileSystem | AppleIntelligence | Scope.Scope> = (plan) => planLayer(plan).pipe(Effect.provide(forbiddenManagedDeps));
+const prepareUpdaterLayer: (plan: UpdatePlan) => Effect.Effect<{ layer: Layer.Layer<DiffUpdater, UpdaterUnavailable> }, UpdaterUnavailable, HttpClient.HttpClient | FileSystem.FileSystem | AppleIntelligence | Scope.Scope> = (plan) => planLayer(plan).pipe(Effect.provide(forbiddenManagedDeps), Effect.provide(unusedSpawner));
 vi.mock("../src/http.ts", async (original) => {
   const { fakeListener } = await import("./fakeListener.ts");
   const actual = await original<typeof import("../src/http.ts")>();
@@ -320,7 +321,7 @@ describe("互換モデルの実行配線（C01・invRefusedIsInert）", () => {
     }) }));
     const server = yield* startedServer({ port: 0, sessionsDir: join(root, "sessions") }, {
       helpers,
-      sessionSinks: SessionSinks.layer.pipe(Layer.provide(Layer.mergeAll(forbiddenManagedDeps, fakeExportServices(), NodeHttpClient.layerUndici, unusedApple))), startupChecks: StartupChecks.layer({ prepareUpdater: planLayer }).pipe(Layer.provide(Layer.mergeAll(readyManagedDeps, fakeExportServices(), NodeHttpClient.layerUndici, unusedApple))),
+      sessionSinks: SessionSinks.layer.pipe(Layer.provide(Layer.mergeAll(forbiddenManagedDeps, fakeExportServices(), NodeHttpClient.layerUndici, unusedApple))), startupChecks: StartupChecks.layer({ prepareUpdater: planLayer }).pipe(Layer.provide(Layer.mergeAll(readyManagedDeps, fakeExportServices(), NodeHttpClient.layerUndici, unusedApple, unusedSpawner))),
       managedDeps: readyManagedDeps,
     }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnvRecord({ SYNTHETIC_PROCESS_KEY: "synthetic-key" })));
     const config = join(root, "config.json");

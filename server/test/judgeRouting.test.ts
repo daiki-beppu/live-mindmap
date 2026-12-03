@@ -9,6 +9,7 @@ import { ManagedDeps } from "../src/managedDeps.ts";
 import type { AgentSdk } from "../src/claude.ts";
 import type { JudgeModel } from "../src/judgeSelection.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
+import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({ query: () => { throw new Error("通常依存の SDK を呼びました"); } }));
 
@@ -60,7 +61,7 @@ const run = Effect.fnUntraced(function* (plan: UpdatePlan, p: number, env: Recor
   const sdk = fakeSdk();
   const http = fakeJudgeHttp(p);
   const { layer, notice } = yield* planLayer(plan).pipe(Effect.provide(Layer.mergeAll(
-    sdk.deps, unusedApple, Layer.succeed(HttpClient.HttpClient, http.client),
+    sdk.deps, unusedApple, unusedSpawner, Layer.succeed(HttpClient.HttpClient, http.client),
     Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
     ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)),
   )));
@@ -117,7 +118,7 @@ effectIt.effect("振り分けの 2 本の query は、それぞれ自分の前�
   const sdk = fakeSdk();
   const http = fakeJudgeHttp([0.9, 0.1, 0.9, 0.1]);
   const { layer } = yield* planLayer(routed(judge)).pipe(Effect.provide(Layer.mergeAll(
-    sdk.deps, unusedApple, Layer.succeed(HttpClient.HttpClient, http.client),
+    sdk.deps, unusedApple, unusedSpawner, Layer.succeed(HttpClient.HttpClient, http.client),
     Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
     ConfigProvider.layer(ConfigProvider.fromEnvRecord({ TYPESAFE_AI_API_KEY: "synthetic-key" })),
   )));
@@ -155,7 +156,7 @@ effectIt.effect("振り分けの Haiku の query は effort low、Sonnet の que
   const sdk = fakeSdk();
   const http = fakeJudgeHttp([0.9, 0.1]);
   const { layer } = yield* planLayer(routed(judge)).pipe(Effect.provide(Layer.mergeAll(
-    sdk.deps, unusedApple, Layer.succeed(HttpClient.HttpClient, http.client),
+    sdk.deps, unusedApple, unusedSpawner, Layer.succeed(HttpClient.HttpClient, http.client),
     Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
     ConfigProvider.layer(ConfigProvider.fromEnvRecord({ TYPESAFE_AI_API_KEY: "synthetic-key" })),
   )));

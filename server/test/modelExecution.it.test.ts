@@ -1,5 +1,6 @@
 import { StartupChecks } from "../src/startupChecks.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
+import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
 import { helperChecks } from "./fixtures/helperCheck.ts";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -124,7 +125,7 @@ describe("選択したモデルの実行と記録（Issue #663）", () => {
       helpers: helpers.layer, managedDeps: deps,
       sessionSinks: SessionSinks.layer.pipe(
         Layer.provide(Layer.mergeAll(fakeExportServices(), deps, unusedApple, NodeHttpClient.layerUndici))), startupChecks: StartupChecks.layer({ prepareUpdater: planLayer }).pipe(
-        Layer.provide(Layer.mergeAll(fakeExportServices(), deps, unusedApple, NodeHttpClient.layerUndici))),
+        Layer.provide(Layer.mergeAll(fakeExportServices(), deps, unusedApple, unusedSpawner, NodeHttpClient.layerUndici))),
     });
     const post = () => Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/session/start`, {
       method: "POST", headers: { "content-type": "application/json" },
@@ -154,7 +155,7 @@ describe("選択したモデルの実行と記録（Issue #663）", () => {
     const server = yield* startedServer({ port: 0, sessionsDir }, {
       helpers: helpers.layer,
       managedDeps,
-      sessionSinks: SessionSinks.layer.pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), managedDeps, unusedApple, NodeHttpClient.layerUndici))), startupChecks: StartupChecks.layer({ prepareUpdater: planLayer }).pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), managedDeps, unusedApple, NodeHttpClient.layerUndici))),
+      sessionSinks: SessionSinks.layer.pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), managedDeps, unusedApple, NodeHttpClient.layerUndici))), startupChecks: StartupChecks.layer({ prepareUpdater: planLayer }).pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), managedDeps, unusedApple, unusedSpawner, NodeHttpClient.layerUndici))),
     });
     const deps = dependencies(root, { LIVE_MINDMAP_PORT: String(server.port), LIVE_MINDMAP_MODEL: "careful" });
     yield* runCli(["start", "--app", "us.zoom.xos", "--no-audio", "--model", "fast"]).pipe(Effect.provide(deps.layer));
@@ -173,7 +174,7 @@ describe("選択したモデルの実行と記録（Issue #663）", () => {
     const server = yield* startedServer({ port: 0, sessionsDir }, {
       helpers: helpers.layer,
       managedDeps,
-      sessionSinks: SessionSinks.layer.pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), managedDeps, unusedApple, NodeHttpClient.layerUndici))), startupChecks: StartupChecks.layer({ prepareUpdater: planLayer }).pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), managedDeps, unusedApple, NodeHttpClient.layerUndici))),
+      sessionSinks: SessionSinks.layer.pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), managedDeps, unusedApple, NodeHttpClient.layerUndici))), startupChecks: StartupChecks.layer({ prepareUpdater: planLayer }).pipe(Layer.provide(Layer.mergeAll(fakeExportServices(), managedDeps, unusedApple, unusedSpawner, NodeHttpClient.layerUndici))),
     });
     const post = (model: unknown) => Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/session/start`, {
       method: "POST", headers: { "content-type": "application/json" },

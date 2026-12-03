@@ -226,6 +226,7 @@ describe("開始せずに確かめる CLI check", () => {
     { model: "remote", route: "claude", state: "ready", need: "required", ready: true, code: 0 },
     { model: "claude", route: "openai-compatible", state: "missing", need: "optional", ready: true, code: 0 },
     { model: "account", route: "chatgpt", state: "missing", need: "optional", ready: true, code: 0 },
+    { model: "agy", route: "antigravity", state: "missing", need: "optional", ready: true, code: 0 },
     { model: "apple", route: "apple", state: "missing", need: "optional", ready: true, code: 0 },
   ] as const)("$model / $route の Claude $state は $need として exit $code を返す", ({ model, route, state, need, ready, code }) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;

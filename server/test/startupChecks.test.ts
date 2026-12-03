@@ -51,8 +51,9 @@ const rows = [...mapRows, { entry: "resume", route: "claude", screen: false }, {
 const nonClaudeRows = [
   { route: "openai-compatible", plan: { kind: "single", model: { name: "remote", route: "openai-compatible", model: "synthetic", url: "http://127.0.0.1:1/v1", local: false } } },
   { route: "chatgpt", plan: { kind: "single", model: { name: "account", route: "chatgpt", model: "synthetic", local: false } } },
+  { route: "antigravity", plan: { kind: "single", model: { name: "agy", route: "antigravity", model: "synthetic", local: false } } },
   { route: "apple", plan: { kind: "single", model: { name: "apple", route: "apple", local: true } } },
-] as const satisfies ReadonlyArray<{ readonly route: "openai-compatible" | "chatgpt" | "apple"; readonly plan: UpdatePlan }>;
+] as const satisfies ReadonlyArray<{ readonly route: "openai-compatible" | "chatgpt" | "antigravity" | "apple"; readonly plan: UpdatePlan }>;
 
 describe("開始前の確かめ", () => {
   beforeEach(() => vi.stubEnv("ANTHROPIC_API_KEY", "synthetic-key"));

@@ -5,6 +5,7 @@ import { ChildProcessSpawner, type ChildProcess } from "effect/process";
 import { AppleIntelligence } from "../src/appleIntelligence.ts";
 import { prepareUpdaterLayer } from "../src/diffUpdater.ts";
 import { forbiddenManagedDeps } from "./fixtures/forbiddenManagedDeps.ts";
+import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
 import { settleUntil } from "./fixtures/sessionLayers.ts";
 
 const fakeProcess = Effect.fnUntraced(function* (stdoutGate: Effect.Effect<void>) {
@@ -143,6 +144,7 @@ describe("Apple Intelligence の子プロセス", () => {
     const client = HttpClient.make(() => { requests++; return Effect.die("拒否した宛先へ推論要求を送りました"); });
     const launching = yield* Effect.forkChild(Effect.scoped(Effect.result(prepareUpdaterLayer({ name: "apple", route: "apple", local: true }).pipe(
       Effect.provide(forbiddenManagedDeps),
+      Effect.provide(unusedSpawner),
       Effect.provideService(AppleIntelligence, AppleIntelligence.of({ ...apple,
         availability: Effect.succeed({ osVersion: "27.0", availability: { status: "available" } }),
       })), Effect.provideService(HttpClient.HttpClient, client), Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),

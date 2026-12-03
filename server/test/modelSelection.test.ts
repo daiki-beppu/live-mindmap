@@ -163,6 +163,39 @@ describe("モデル選択（Issue #663）", () => {
     expect(result.lines).toHaveLength(1);
   });
 
+  it("Antigravity は model 必須・effort 任意で、images・maxTokens・extraBody・url・apiKeyEnv を拒む", () => {
+    const valid = {
+      models: {
+        neon: { route: "antigravity", model: "gemini-4-neon-medium" },
+        carbon: { route: "antigravity", model: "gemini-4-carbon", effort: "low" },
+      },
+    };
+    expect(select({ model: "neon" }, undefined, valid)).toEqual({
+      ok: true,
+      model: { name: "neon", route: "antigravity", model: "gemini-4-neon-medium", local: false },
+      local: false,
+    });
+    expect(select({ model: "carbon" }, undefined, valid)).toEqual({
+      ok: true,
+      model: { name: "carbon", route: "antigravity", model: "gemini-4-carbon", effort: "low", local: false },
+      local: false,
+    });
+    expect(select({ local: true, model: "neon" }, undefined, valid).ok).toBe(false);
+    for (const bad of [
+      { route: "antigravity" },
+      { route: "antigravity", model: "" },
+      { route: "antigravity", model: "gemini-4-carbon", effort: "ultra" },
+      { route: "antigravity", model: "gemini-4-carbon", images: true },
+      { route: "antigravity", model: "gemini-4-carbon", maxTokens: 1024 },
+      { route: "antigravity", model: "gemini-4-carbon", extraBody: { a: 1 } },
+      { route: "antigravity", model: "gemini-4-carbon", url: "https://test.invalid/v1" },
+      { route: "antigravity", model: "gemini-4-carbon", apiKeyEnv: "KEY" },
+    ]) {
+      const result = select({ model: "bad" }, undefined, { models: { bad } });
+      expect(result.ok).toBe(false);
+    }
+  });
+
   it("7 項目を持つ OpenAI 互換の定義は設定エラーにならない", () => {
     const config = { models: { compatible: {
       route: "openai-compatible", model: "qwen", url: "http://localhost:11434/v1",

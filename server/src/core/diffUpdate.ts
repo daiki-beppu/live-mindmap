@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-export const DiffUpdateReason = Schema.Literals(["ChatGPT の利用上限", "Claude の利用上限"]);
+export const DiffUpdateReason = Schema.Literals(["ChatGPT の利用上限", "Claude の利用上限", "Antigravity の利用上限"]);
 export const DiffUpdateState = Schema.Union([
   Schema.Struct({ status: Schema.Literal("running") }),
   Schema.Struct({ status: Schema.Literal("restarting") }),

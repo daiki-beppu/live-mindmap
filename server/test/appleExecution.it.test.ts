@@ -19,6 +19,7 @@ import { Helpers, type HelperLaunchOptions, type HelperExitInfo } from "../src/h
 import { SessionSinks } from "../src/sessionSinks.ts";
 import { EXPORT_FILE, LOG_FILE } from "../src/sessionFiles.ts";
 import { fakeExportServices } from "./fixtures/exportServices.ts";
+import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
 import { fakeScreenJpeg } from "./fixtures/screenJpeg.ts";
 import { startedServer } from "./fixtures/startedServer.ts";
 import { fakeListener } from "./fakeListener.ts";
@@ -125,7 +126,7 @@ describe("apple を使う開始・再生の配線", () => {
     const process = yield* appleProcess();
     const helper = audioHelper();
     const startupChecks = StartupChecks.layer({ prepareUpdater: planLayer }).pipe(
-      Layer.provide(Layer.mergeAll(readyManagedDeps, fakeExportServices(), NodeHttpClient.layerUndici, process.layer)),
+      Layer.provide(Layer.mergeAll(readyManagedDeps, fakeExportServices(), NodeHttpClient.layerUndici, process.layer, unusedSpawner)),
     );
     const sinks = SessionSinks.layer.pipe(
       Layer.provide(Layer.mergeAll(readyManagedDeps, fakeExportServices(), NodeHttpClient.layerUndici, process.layer)),

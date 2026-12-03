@@ -8,6 +8,7 @@ import { type JudgeModel } from "./judgeSelection.ts";
 import { HAIKU, routedUpdater, SONNET } from "./routedDiffUpdater.ts";
 import { makeSystemOne } from "./systemOne.ts";
 import { localUpdaterLayer } from "./localDiffUpdater.ts";
+import { prepareAntigravity } from "./antigravity.ts";
 import { prepareChatgpt } from "./chatgptResponses.ts";
 import { prepareCompatible } from "./openaiCompatible.ts";
 import { appleRefusal } from "./modelSelection.ts";
@@ -41,6 +42,7 @@ export const claudeUpdaterLayer = (model: Extract<ExecutableModel, { route: "cla
 
 export const prepareUpdaterLayer = Effect.fnUntraced(function* (model: ExecutableModel) {
   if (model.route === "claude") return yield* prepareClaude(model);
+  if (model.route === "antigravity") return yield* prepareAntigravity(model);
   if (model.route === "apple") {
     const state = yield* (yield* AppleIntelligence).availability;
     const refusal = appleRefusal(state);

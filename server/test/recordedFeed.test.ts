@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Clock, Deferred, Effect, Fiber, Ref } from "effect";
 import { TestClock } from "effect/testing";
-import type { DiffUpdateState, Track } from "../src/core/index.ts";
+import type { DiffUpdateReason, DiffUpdateState, Track } from "../src/core/index.ts";
 import { recordedFeed } from "../src/recordedFeed.ts";
 import type { Inlet } from "../src/remarkFlow.ts";
 import type { CorrectedRemark } from "../src/sessionVocabulary.ts";
@@ -42,7 +42,7 @@ const makeFeed = Effect.fnUntraced(function* (options: {
   const arrivals: Arrival[] = [];
   const times: number[] = [];
   const progress: { position: number; rounds: number }[] = [];
-  const notices: ({ reason: typeof pausedState.reason | "Claude の利用上限"; retryAt: number } | undefined)[] = [];
+  const notices: ({ reason: typeof DiffUpdateReason.Type; retryAt: number } | undefined)[] = [];
   const order: string[] = [];
   const record = Effect.fnUntraced(function* (arrival: Arrival) {
     times.push(yield* Clock.currentTimeMillis);

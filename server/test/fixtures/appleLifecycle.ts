@@ -5,6 +5,7 @@ import { AppleIntelligence } from "../../src/appleIntelligence.ts";
 import { prepareUpdaterLayer } from "../../src/diffUpdater.ts";
 import type { DiffUpdateState, Session } from "../../src/core/index.ts";
 import { classification, fakeChatgptHttp, jsonRequestBody } from "./chatgpt.ts";
+import { unusedSpawner } from "./fakeSpawner.ts";
 import { forbiddenManagedDeps } from "./forbiddenManagedDeps.ts";
 
 export const appleModel = { name: "apple", route: "apple", local: true } as const;
@@ -59,7 +60,7 @@ export const fakeAppleLifecycle = Effect.fnUntraced(function* (scripts: readonly
   })));
   const apple = AppleIntelligence.layer({ command: "fake-apple", args: [] }).pipe(Layer.provide(spawner));
   const deps = Layer.mergeAll(apple, Layer.succeed(HttpClient.HttpClient, http.client),
-    Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})), forbiddenManagedDeps);
+    Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})), forbiddenManagedDeps, unusedSpawner);
   return {
     processes, control, requests: http.requests, deps,
     prepare: prepareUpdaterLayer(appleModel).pipe(Effect.provide(deps)),

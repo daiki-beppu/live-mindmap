@@ -47,8 +47,18 @@ export const acceptPlan = (body: PlanBody): AcceptedPlan => {
   return { ok: true, plan: routed(body.judge) };
 };
 
-export const needsTransferToken = (plan: UpdatePlan): boolean =>
-  plan.kind === "routed" || plan.model.route === "openai-compatible" || plan.model.route === "chatgpt";
+export const needsTransferToken = (plan: UpdatePlan): boolean => {
+  if (plan.kind === "routed") return true;
+  switch (plan.model.route) {
+    case "openai-compatible":
+    case "chatgpt":
+    case "antigravity":
+      return true;
+    case "claude":
+    case "apple":
+      return false;
+  }
+};
 
 export const planLayer = Effect.fnUntraced(function* (plan: UpdatePlan) {
   if (plan.kind === "single") return { layer: yield* prepareUpdaterLayer(plan.model) };
