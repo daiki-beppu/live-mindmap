@@ -29,6 +29,9 @@ export function beginPoolSession(pool: VocabularyPool): { pool: VocabularyPool; 
 export type WordUsage = { readonly surface: string; readonly romaji: string | null; readonly spoken: boolean; readonly user: boolean };
 export type SessionUsage = { readonly session: number; readonly words: ReadonlyArray<WordUsage> };
 
+const resolvePoolRomaji = (before: PoolWord | undefined, now: WordUsage | undefined): string | null =>
+  now?.user === true && now.romaji !== null ? now.romaji : (before?.romaji ?? now?.romaji ?? null);
+
 export function finishPoolSession(pool: VocabularyPool, usage: SessionUsage): VocabularyPool {
   const sessions = Math.max(pool.sessions, usage.session);
   const prior = new Map(pool.words.map((w) => [w.surface, w] as const));
@@ -39,7 +42,7 @@ export function finishPoolSession(pool: VocabularyPool, usage: SessionUsage): Vo
     const now = used.get(surface);
     const user = before?.source === "user" || now?.user === true;
     const lastSpoken = now?.spoken === true ? Math.max(before?.lastSpoken ?? 0, usage.session) : (before?.lastSpoken ?? 0);
-    const romaji = before?.romaji ?? now?.romaji ?? null;
+    const romaji = resolvePoolRomaji(before, now);
     if (romaji === null && !user) return [];
     if (!user && sessions - lastSpoken >= POOL_DROP_AFTER_SESSIONS) return [];
     return [{ surface, romaji, source: user ? "user" : "spoken", lastSpoken }];
@@ -84,7 +87,8 @@ export const sessionVocabularyUsage = Effect.fnUntraced(function* <E>(events: St
         const e = yield* decodeVocab(event).pipe(Effect.mapError(invalid));
         for (const w of e.words) {
           const known = vocab.get(w.surface);
-          vocab.set(w.surface, { surface: w.surface, romaji: known?.romaji ?? w.romaji, user: (known?.user ?? false) || w.source === "user" });
+          const romaji = w.source === "user" && w.romaji !== null ? w.romaji : (known?.romaji ?? w.romaji);
+          vocab.set(w.surface, { surface: w.surface, romaji, user: (known?.user ?? false) || w.source === "user" });
         }
       } else if (type === RemarkEvent.fields.type.literal) {
         yield* decodeRemark(event).pipe(Effect.mapError(invalid));

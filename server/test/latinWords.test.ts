@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAbbreviation, katakanaTable, wordsForKatakana } from "../src/core/index.ts";
+import { isAbbreviation, katakanaTable, parseVocabEntry, wordsForKatakana } from "../src/core/index.ts";
 
 describe("isAbbreviation", () => {
   it.each([
@@ -90,5 +90,23 @@ describe("katakanaTable（モデルの返り値の正規化）", () => {
 
   it("答えが空なら表も空", () => {
     expect(entries(katakanaTable(["Notion"], []))).toEqual([]);
+  });
+});
+
+describe("parseVocabEntry", () => {
+  it.each([
+    ["新羽\tにっぱ", { surface: "新羽", reading: "にっぱ" }],
+    ["新羽\tにっぱ\tメモ", { surface: "新羽", reading: "にっぱ" }],
+    [" 久我 \t くが ", { surface: "久我", reading: "くが" }],
+    ["港南", { surface: "港南" }],
+    [" 港南 ", { surface: "港南" }],
+    ["港南\t", { surface: "港南" }],
+    ["港南\t   ", { surface: "港南" }],
+    ["港南\t\tメモ", { surface: "港南" }],
+    ["", undefined],
+    ["   ", undefined],
+    ["\tにっぱ", undefined],
+  ] as const)("%s", (raw, expected) => {
+    expect(parseVocabEntry(raw)).toEqual(expected);
   });
 });

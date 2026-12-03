@@ -121,7 +121,7 @@ describe("sessionVocabulary", () => {
       const wordTimes = [{ location: 0, length: 3, start: 1, end: 2 }];
       const input = { ...remark(3), wordTimes };
       const corrected = yield* vocabulary.correct(input);
-      expect(seen).toEqual([{ vocabulary: [{ surface: "港南店", romaji: "kounanten" }], text: garbled.text, words: garbled.words, commonWords: ["開発"] }]);
+      expect(seen).toEqual([{ vocabulary: [{ surface: "港南店", romaji: "kounanten", source: "user" }], text: garbled.text, words: garbled.words, commonWords: ["開発"] }]);
       expect(corrected).toEqual({ rest: { track: "相手", start: 2, end: 3, text: "港南店に行きます" }, original: { raw: garbled.text, words: garbled.words }, wordTimes, replacements });
       expect(yield* vocabulary.correct({ track: "相手", start: 1, end: 2, text: garbled.text })).toEqual({
         rest: { track: "相手", start: 1, end: 2, text: garbled.text }, original: undefined, wordTimes: undefined, replacements: [],
@@ -420,5 +420,45 @@ describe("modelReadings", () => {
       { surface: "Notion", romaji: null, source: "user" }, { surface: "港南店", romaji: null, source: "user" },
     ] }]);
     expect((yield* vocabulary.correct(remark(3))).rest.text).toBe(garbled.text);
+  }));
+
+  it.effect("タブ区切りの読み指定はモデルを呼ばず指定した読みでreadingsを引く", () => Effect.gen(function* () {
+    const model = models({ 新羽: "ニッパ" });
+    const reading = reader({ にっぱ: "nippa" });
+    const { vocabulary, lines } = yield* open(modelReadings(model.katakana, reading.readings));
+    yield* vocabulary.addUser(["新羽\tにっぱ"]).pipe(Effect.asVoid);
+    yield* vocabulary.settled;
+    expect(model.calls).toEqual([]);
+    expect(reading.calls).toEqual([["にっぱ"]]);
+    expect(lines).toEqual([{ type: "vocab", words: [{ surface: "新羽", romaji: "nippa", source: "user" }] }]);
+    const nippa = utterance(["にっぱ", "nippa"], ["駅", "eki"]);
+    expect((yield* vocabulary.correct({ track: "相手", start: 1, end: 2, ...nippa })).rest.text).toBe("新羽駅");
+  }));
+
+  it.effect("英字の語にタブ区切りで読みを指定するとモデルなしでも補正できる", () => Effect.gen(function* () {
+    const reading = reader({ ユーアイパス: "yuuaipasu" });
+    const { vocabulary, lines } = yield* open(modelReadings(undefined, reading.readings));
+    yield* vocabulary.addUser(["UiPath\tユーアイパス"]).pipe(Effect.asVoid);
+    yield* vocabulary.settled;
+    expect(reading.calls).toEqual([["ユーアイパス"]]);
+    expect(lines).toEqual([{ type: "vocab", words: [{ surface: "UiPath", romaji: "yuuaipasu", source: "user" }] }]);
+    const uipath = utterance(["ユーアイパス", "yuuaipasu"], ["を", "wo"], ["使う", "tsukau"]);
+    expect((yield* vocabulary.correct({ track: "相手", start: 1, end: 2, ...uipath })).rest.text).toBe("UiPathを使う");
+  }));
+
+  it.effect("carriedにある語もタブ区切りの読み指定で上書きできる", () => Effect.gen(function* () {
+    const reading = reader({ にっぱ: "nippa" });
+    const { vocabulary, lines } = yield* open(modelReadings(undefined, reading.readings), {
+      carried: [{ surface: "新羽", romaji: "atarashiu" }],
+    });
+    yield* vocabulary.addUser(["新羽\tにっぱ"]).pipe(Effect.asVoid);
+    yield* vocabulary.settled;
+    expect(reading.calls).toEqual([["にっぱ"]]);
+    expect(lines).toEqual([
+      { type: "vocab", words: [{ surface: "新羽", romaji: "atarashiu", source: "carried" }] },
+      { type: "vocab", words: [{ surface: "新羽", romaji: "nippa", source: "user" }] },
+    ]);
+    const nippa = utterance(["にっぱ", "nippa"], ["駅", "eki"]);
+    expect((yield* vocabulary.correct({ track: "相手", start: 1, end: 2, ...nippa })).rest.text).toBe("新羽駅");
   }));
 });

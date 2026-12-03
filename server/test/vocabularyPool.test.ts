@@ -143,13 +143,28 @@ describe("finishPoolSession（終了）", () => {
     expect(entry(pool, "足した")).toMatchObject({ romaji: null, source: "user", lastSpoken: 0 });
   });
 
-  it("溜まりに romaji null の足した語があるとき、後のセッションで読みが分かればその読みで埋まる。溜まりの読みは上書きしない", () => {
+  it("溜まりに romaji null の足した語があるとき、後のセッションで読みが分かればその読みで埋まる。user の読みが null なら溜まりの読みを保つ", () => {
     const pool = finishPoolSession(
       { sessions: 2, words: [{ surface: "葛西", romaji: null, source: "user", lastSpoken: 0 }, { surface: "港南店", romaji: "kounanten", source: "user", lastSpoken: 0 }] },
-      usageOf(2, word("葛西", { user: true, romaji: "kasai" }), word("港南店", { user: true, romaji: "別" })),
+      usageOf(2, word("葛西", { user: true, romaji: "kasai" }), word("港南店", { user: true, romaji: null })),
     );
     expect(entry(pool, "葛西")).toMatchObject({ romaji: "kasai", source: "user" });
     expect(entry(pool, "港南店")).toMatchObject({ romaji: "kounanten" });
+  });
+
+  it("利用者が読みつきで足した語（user かつ romaji が非 null）は、溜まりの既存の読みを上書きする", () => {
+    const pool = finishPoolSession(
+      {
+        sessions: 2,
+        words: [
+          { surface: "新羽", romaji: "shinba", source: "spoken", lastSpoken: 1 },
+          { surface: "久我", romaji: "kuga-old", source: "user", lastSpoken: 0 },
+        ],
+      },
+      usageOf(2, word("新羽", { user: true, romaji: "nippa" }), word("久我", { user: true, romaji: "kuga" })),
+    );
+    expect(entry(pool, "新羽")).toMatchObject({ romaji: "nippa", source: "user", lastSpoken: 1 });
+    expect(entry(pool, "久我")).toMatchObject({ romaji: "kuga", source: "user", lastSpoken: 0 });
   });
 
   it("始めたセッションの数は、溜まりの数とログのセッション番号の大きい方になる", () => {
@@ -274,6 +289,16 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
       vocab({ surface: "葛西", romaji: "別", source: "screen" }),
     ]);
     expect(usage!.words).toEqual([{ surface: "葛西", romaji: "kasai", spoken: false, user: true }]);
+  }));
+
+  it.effect("carried に古い読みがあっても、同じセッションの user の行に非 null の読みがあれば user の読みで上書きする", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 2 },
+      vocab({ surface: "新羽", romaji: "shinba", source: "carried" }),
+      vocab({ surface: "新羽", romaji: "nippa", source: "user" }),
+    ]);
+    expect(usage!.words).toEqual([{ surface: "新羽", romaji: "nippa", spoken: false, user: true }]);
   }));
 
   it.effect("vocab-pool の行が無いログ（play のフォルダ・古いログ）は undefined を返す", () => Effect.gen(function* () {

@@ -574,7 +574,7 @@ describe("play <セッションのフォルダ>: 今の規則で発言を直し�
       const lines = logLines(replay);
       expect(remarkLineOf(lines, "r1")).toMatchObject({ remark: { text: `差し替え:${ZENDESK_UTTERANCE.raw}` } });
       expect(remarkTexts(lines)).not.toContain(CORRECTED);
-      expect(seen).toEqual([{ vocabulary: [{ surface: "Zendesk", romaji: "zendesuku" }], text: ZENDESK_UTTERANCE.raw }]);
+      expect(seen).toEqual([{ vocabulary: [{ surface: "Zendesk", romaji: "zendesuku", source: "user" }], text: ZENDESK_UTTERANCE.raw }]);
     }));
 
   it.effect("raw と words の無い古い発言は直さずに流れ、新しいログにも raw と words を付けない。同じログの words 付きの発言は直る", () =>
