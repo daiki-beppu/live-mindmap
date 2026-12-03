@@ -15,9 +15,11 @@ import {
 import { digressionTopicsOf, supplementsOf } from "./localPrompt.ts";
 import { nameOfSpeaker, remarkLine } from "./remarkLine.ts";
 
-const MAX_ITEMS = 4;
+const MAX_ITEMS = 3;
+const MAX_VISIBLE_OPEN_TOPICS = 4;
 const LABELED_SPEAKER = /^相手 [A-Z]/;
 const SIMILARITY_THRESHOLD = 0.65;
+const OVERLAP_THRESHOLD = 0.75;
 const blank = (text: string) => text.trim() === "" || /^(なし|無し|未定|不明|空文字|空|-|―|N\/A)$/i.test(text.trim());
 const genericTrack = (text: string) => /^(相手|自分)$/.test(text.trim());
 const normalizeText = (text: string) => text.replaceAll(/[\s。、.,!！?？]/g, "");
@@ -31,36 +33,44 @@ function bigrams(text: string): Map<string, number> {
   return counts;
 }
 
-function diceSimilarity(a: string, b: string): number {
-  if (a === b) return 1;
-  if (a.length < 6 || b.length < 6) return 0;
+function isSimilarText(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length < 6 || b.length < 6) return false;
   const ga = bigrams(a);
   const gb = bigrams(b);
   let overlap = 0;
   for (const [gram, count] of ga) overlap += Math.min(count, gb.get(gram) ?? 0);
-  return (2 * overlap) / (a.length - 1 + (b.length - 1));
+  const minLen = Math.min(a.length - 1, b.length - 1);
+  if (minLen >= 7 && overlap / minLen >= OVERLAP_THRESHOLD) return true;
+  return (2 * overlap) / (a.length - 1 + (b.length - 1)) >= SIMILARITY_THRESHOLD;
 }
 
 const FACILITATION_TODO = /画面の?共有/;
+const DECISION_REWRITES: readonly (readonly [RegExp, (typeof itemSchema)["Type"]["種類"]])[] = [
+  [/(案|見積もり|見積)を出(す|します)$/, "TODO"],
+  [/(決めないといけない|決める必要がある|決めたいことがある)$/, "論点"],
+  [/(提案する|検討する|選択肢にしたい)$/, "案"],
+  [/(指摘する|指摘した)$/, "課題"],
+  [/(を開始する|の報告を行う)$/, "要点"],
+];
 
-function normalizeKind(kind: (typeof itemSchema)["Type"]["種類"], text: string): (typeof itemSchema)["Type"]["種類"] | null {
+function normalizeKind(
+  item: (typeof itemSchema)["Type"],
+  text: string,
+): (typeof itemSchema)["Type"]["種類"] | null {
   const trimmed = text.replace(/[。！!？?]+$/g, "");
-  if (kind === "TODO") {
+  if (item.種類 === "TODO") {
     if (FACILITATION_TODO.test(trimmed)) return null;
     if (/(検討する|考える)$/.test(trimmed)) return "論点";
-    return kind;
+    const hasOwnerOrDue = (!blank(item.担当) && !genericTrack(item.担当)) || !blank(item.期限);
+    return !hasOwnerOrDue && /確認する$/.test(trimmed) ? "要点" : item.種類;
   }
-  if (kind !== "決定") return kind;
-  if (/(案|見積もり|見積)を出(す|します)$/.test(trimmed)) return "TODO";
-  if (/(決めないといけない|決める必要がある|決めたいことがある)$/.test(trimmed)) return "論点";
-  if (/(提案する|検討する|選択肢にしたい)$/.test(trimmed)) return "案";
-  if (/(指摘する|指摘した)$/.test(trimmed)) return "課題";
-  if (/(を開始する|の報告を行う)$/.test(trimmed)) return "要点";
-  return kind;
+  if (item.種類 !== "決定") return item.種類;
+  return DECISION_REWRITES.find(([pattern]) => pattern.test(trimmed))?.[1] ?? item.種類;
 }
 
 const BASE_SYSTEM = `あなたは会議のマインドマップを差分で更新する係です。
-「新しい発言」だけから、マップに新しく残すべき重要な項目を 0〜4 件抽出してください。
+「新しい発言」だけから、マップに新しく残すべき重要な項目を 0〜3 件抽出してください。
 重要: 「直前の1発言」や「現在のマップ」に既にある内容は二度出さない。相づち・つなぎ・会議の進行だけなら空配列 [] にする。発言の中に決定とTODOの両方があれば両方とも抽出する。
 
 各項目の書き方:
@@ -120,23 +130,30 @@ export type ExtractModel = {
 };
 
 function renderOpenMap(map: MeetingMap) {
+  const openTopics = children(map, ROOT_ID).filter((node) => node.kind === "議題" && !node.talkStatus);
+  const visibleTopics = openTopics.slice(-MAX_VISIBLE_OPEN_TOPICS);
   const topics: string[] = [];
   const closable: string[] = [];
   const lines = [`- root 会議: ${map.nodes[ROOT_ID]!.text}`];
-  const appendChildren = (id: string, depth: number) => {
+  const appendChildren = (id: string, depth: number, showOutcomes: boolean) => {
     const indent = "  ".repeat(depth);
     for (const node of children(map, id)) {
       if (node.talkStatus) continue;
-      const isContainer = node.kind === "議題" || node.kind === "論点";
-      if (!isContainer && node.kind !== "決定" && node.kind !== "TODO") continue;
-      lines.push(`${indent}- ${node.id} ${node.kind}: ${node.text}`);
-      if (!isContainer) continue;
-      if (node.kind === "議題") topics.push(node.id);
-      closable.push(node.id);
-      appendChildren(node.id, depth + 1);
+      if (node.kind === "論点") {
+        lines.push(`${indent}- ${node.id} 論点: ${node.text}`);
+        closable.push(node.id);
+        appendChildren(node.id, depth + 1, showOutcomes);
+      } else if (showOutcomes && (node.kind === "決定" || node.kind === "TODO")) {
+        lines.push(`${indent}- ${node.id} ${node.kind}: ${node.text}`);
+      }
     }
   };
-  appendChildren(ROOT_ID, 1);
+  visibleTopics.forEach((topic, idx) => {
+    lines.push(`  - ${topic.id} 議題: ${topic.text}`);
+    topics.push(topic.id);
+    closable.push(topic.id);
+    appendChildren(topic.id, 2, idx >= visibleTopics.length - 2);
+  });
   return { lines, topics, closable };
 }
 
@@ -229,7 +246,7 @@ function resolveTopic(
     return { topic: openTopics.at(-1)?.id ?? ROOT_ID, topicOps: [] };
   }
   const titleNorm = normalizeText(title);
-  const similarOpen = openTopics.find((node) => diceSimilarity(titleNorm, normalizeText(node.text)) >= SIMILARITY_THRESHOLD);
+  const similarOpen = openTopics.find((node) => isSimilarText(titleNorm, normalizeText(node.text)));
   if (similarOpen) return { topic: similarOpen.id, topicOps: [] };
   const ref = nextRef();
   const digression = raw.脱線?.find((item) => item.id === "新しい議題")?.digression;
@@ -281,7 +298,7 @@ function findSimilarNode(
 ) {
   const exact = existingNodes.find((n) => n.norm === norm);
   if (exact) return exact;
-  return existingNodes.find((n) => n.kind === kind && n.open && diceSimilarity(norm, n.norm) >= SIMILARITY_THRESHOLD);
+  return existingNodes.find((n) => n.kind === kind && n.open && isSimilarText(norm, n.norm));
 }
 
 function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidence: string[]) {
@@ -297,9 +314,9 @@ function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidenc
   for (const rawItem of items) {
     const body = rawItem.本文.trim();
     const norm = normalizeText(body);
-    if (!norm || seenNorms.some((s) => diceSimilarity(norm, s) >= SIMILARITY_THRESHOLD)) continue;
+    if (!norm || seenNorms.some((s) => isSimilarText(norm, s))) continue;
     seenNorms.push(norm);
-    const kind = normalizeKind(rawItem.種類, body);
+    const kind = normalizeKind(rawItem, body);
     if (kind === null) continue;
     const item = kind === rawItem.種類 ? rawItem : { ...rawItem, 種類: kind };
     const existing = findSimilarNode(norm, kind, existingNodes);

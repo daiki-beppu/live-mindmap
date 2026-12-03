@@ -153,6 +153,32 @@ describe("toExtractOps", () => {
       { op: "add", ref: "新3", parent: "n1", kind: "要点", text: "第三四半期のレビューを開始する", evidence: ["r2"] },
     ]);
   });
+
+  it("包含類似の振り返りTODOは既存TODOへ根拠追記し、担当・期限なしの確認するTODOは要点へ落とす", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "北口対策", evidence: ["r1"], talkStatus: "済み" },
+        n2: { id: "n2", parent: "n1", kind: "TODO", text: "北口の作る量の見直し案を出す", evidence: ["r1"] },
+        n3: { id: "n3", parent: "root", kind: "議題", text: "まとめ", evidence: ["r2"] },
+      },
+      order: ["root", "n1", "n2", "n3"],
+      nextId: 4,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n3", 題: "" },
+      済み: "なし",
+      項目: [
+        { 本文: "葛西さんが北口の作る量の見直し案を来週の水曜までに", 担当: "葛西", 期限: "来週の水曜", 種類: "TODO", 論点: "", 担当の話者: "" },
+        { 本文: "宿題を先に確認する", 担当: "", 期限: "", 種類: "TODO", 論点: "", 担当の話者: "" },
+      ],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r3", start: 40, text: "振り返り" }), map);
+    expect(ops).toEqual([
+      { op: "update", node: "n2", evidence: ["r3"] },
+      { op: "add", ref: "新1", parent: "n3", kind: "要点", text: "宿題を先に確認する", evidence: ["r3"] },
+    ]);
+  });
 });
 
 describe("localExtractUpdaterLayer", () => {

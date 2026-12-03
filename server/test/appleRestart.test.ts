@@ -59,7 +59,7 @@ describe("互換経路と Apple の通常失敗・文数上限", () => {
     ] });
     expect(fake.requests).toHaveLength(2);
     const body = Schema.decodeUnknownSync(compatibleRequest)(jsonRequestBody(fake.requests[1]!));
-    expect(body.response_format.json_schema.schema.properties.項目).toEqual({ maxItems: 4 });
+    expect(body.response_format.json_schema.schema.properties.項目).toEqual({ maxItems: 3 });
     expect(body.messages.find((message) => message.role === "user")!.content).toContain("第一文。第二文？第三文！第四文。");
     expect(result.processedRemarks).toBe(1);
   }));
