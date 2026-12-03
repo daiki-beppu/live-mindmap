@@ -59,7 +59,8 @@ export const prepareAppleUpdater = Effect.fnUntraced(function* (model: Extract<E
     return state.model;
   });
   const extract: ExtractModel["extract"] = (request) => Effect.flatMap(running(), (m) => m.extract(request));
+  const verify: NonNullable<ExtractModel["verify"]> = (request) => Effect.flatMap(running(), (m) => m.verify!(request));
   const katakana: ExtractModel["katakana"] = (words) => Effect.flatMap(running(), (m) => m.katakana(words));
-  const updater = yield* DiffUpdater.pipe(Effect.provide(localExtractUpdaterLayer({ extract, katakana })));
+  const updater = yield* DiffUpdater.pipe(Effect.provide(localExtractUpdaterLayer({ extract, verify, katakana })));
   return Layer.succeed(DiffUpdater, DiffUpdater.of({ ...updater, lifecycle: Stream.fromQueue(notifications) }));
 });

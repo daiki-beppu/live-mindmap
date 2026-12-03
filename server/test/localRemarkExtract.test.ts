@@ -206,4 +206,59 @@ describe("localExtractUpdaterLayer", () => {
     expect(output.names).toEqual(raw.名前);
     expect(output.ops).toHaveLength(2);
   });
+
+  it("verify が渡されたとき、決定・TODO 候補だけ原文照合し、合意なし・不要・宿題転換・検証失敗フォールバックを反映する", async () => {
+    const raw: RemarkExtract = {
+      議題: { id: "新しい議題", 題: "企画" },
+      済み: "なし",
+      項目: [
+        { 本文: "案として検討したい", 担当: "", 期限: "", 種類: "決定", 論点: "", 担当の話者: "" },
+        { 本文: "型の中身を宿題として残す", 担当: "", 期限: "", 種類: "決定", 論点: "", 担当の話者: "" },
+        { 本文: "資料を作成する", 担当: "", 期限: "", 種類: "TODO", 論点: "", 担当の話者: "" },
+      ],
+    };
+    const replies = [
+      Effect.succeed({ 根拠: "提案のみ", 会議で合意済みか: false, 種類: "決定" as const }),
+      Effect.succeed({ 根拠: "宿題として残す", 会議で合意済みか: false, 種類: "TODO" as const }),
+      Effect.succeed({ 根拠: "原文に無い", 会議後の宿題か: false, 種類: "不要" as const }),
+    ];
+    let i = 0;
+    const output = await Effect.runPromise(
+      Effect.flatMap(DiffUpdater, (u) => u.update({
+        map: emptyMap("定例"),
+        recent: [],
+        fresh: [remark({ id: "r1", start: 0, text: "型の中身を宿題として残す。" })],
+      })).pipe(
+        Effect.provide(localExtractUpdaterLayer({
+          extract: () => Effect.succeed(raw),
+          verify: () => replies[i++]!,
+          katakana: () => Effect.succeed([]),
+        })),
+      ),
+    );
+    expect(output.ops).toEqual([
+      { op: "add", ref: "新1", parent: "root", kind: "議題", text: "企画", evidence: ["r1"] },
+      { op: "add", ref: "新2", parent: "新1", kind: "案", text: "案として検討したい", evidence: ["r1"] },
+      { op: "add", ref: "新3", parent: "新1", kind: "TODO", text: "型の中身を宿題として残す", evidence: ["r1"] },
+    ]);
+  });
+
+  it("直前の話し中議題が子4件未満かつ 済み=なし なら、新しい議題を作らず直前の話し中議題を再利用する", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "現状確認", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "要点", text: "売上は横ばい", evidence: ["r1"] },
+      },
+      order: ["root", "n1", "n2"],
+      nextId: 3,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "新しい議題", 題: "別の細分化議題" },
+      済み: "なし",
+      項目: [{ 本文: "客単価は上昇", 担当: "", 期限: "", 種類: "要点", 論点: "", 担当の話者: "" }],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "客単価は上昇" }), map);
+    expect(ops).toEqual([{ op: "add", ref: "新1", parent: "n1", kind: "要点", text: "客単価は上昇", evidence: ["r2"] }]);
+  });
 });

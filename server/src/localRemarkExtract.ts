@@ -124,10 +124,86 @@ export type ExtractRequest = {
   readonly jsonSchema: object;
 };
 
+export type VerifyVerdict =
+  | { readonly 根拠: string; readonly 会議で合意済みか: boolean; readonly 種類: "決定" | "TODO" | "案" | "要点" | "不要" }
+  | { readonly 根拠: string; readonly 会議後の宿題か: boolean; readonly 種類: "TODO" | "案" | "課題" | "要点" | "不要" };
+
+export type VerifyRequest = {
+  readonly system: string;
+  readonly prompt: string;
+  readonly schema: Schema.Codec<VerifyVerdict>;
+  readonly jsonSchema: object;
+};
+
 export type ExtractModel = {
   readonly extract: (request: ExtractRequest) => Effect.Effect<RemarkExtract, DiffUpdateError>;
+  readonly verify?: (request: VerifyRequest) => Effect.Effect<VerifyVerdict, DiffUpdateError>;
   readonly katakana: KatakanaAsk;
 };
+
+const MIN_TOPIC_CHILDREN = 4;
+
+const VERIFY_DECISION_SYSTEM = `あなたは会議の発言を原文と照合して分類する係です。
+まず「根拠」に原文中の決め手（例:「2つに絞る」「2割減らす」「宿題として残す」「会議の開始案内だけ」）を25字以内で書き、その後に「会議で合意済みか」と「種類」を答えてください。
+
+- 決定: 会議として方向・選択・ルールが明確に合意された結論（「〜に絞る」「〜減らす」「〜を試す」「〜にする」「〜の場を設ける」「〜で行こう」「〜で決まり」）。
+- TODO: 会議全体の方針ではなく、特定の人が会議後にやる宿題・作業（「〜を宿題として残す」「〜の案を出す」「〜の見積もりを取る」）。
+- 案: まだ合意されていない提案・アイデア（「〜してはどうか」「〜かもしれない」）。
+- 要点: 会議の開始・進行・議題読み上げ・過去の経緯や現状の説明・確認。
+- 不要: 原文に根拠が無い内容。`;
+
+const VERIFY_TODO_SYSTEM = `あなたは会議の発言から「会議後に誰かがやる具体的な宿題（TODO）」かどうかを原文と照合する係です。
+まず「根拠」に原文中の該当表現（無ければ「原文に具体的な宿題なし」）を25字以内で書き、次に「会議後の宿題か」（boolean）、最後に「種類」を答えてください。
+
+会議後の宿題か = true（種類は TODO）にする条件（すべて満たすこと）:
+1. 原文に具体的な行動（「〜を出す」「〜を計算する」「〜を取る」「〜を数える」「〜を聞く」「〜にインタビューする」「〜を話す」「〜を宿題として残す」「〜を議題に入れる」）が実際に書かれている。
+2. 会議の場での進行・時間配分（「20分後に〜」「〜を教えて」「確認します」「始めます」）ではなく、会議が終わった後にやる作業である。
+3. 単なる感想・願望・仮説（「〜かもしれない」「〜したい」「〜してほしいことがある」）ではなく、誰かがやる作業として引き受け・依頼されている。
+
+条件を満たさなければ 会議後の宿題か = false にし、案・課題・要点・不要 のいずれかを選ぶ。`;
+
+const decisionVerifySchema = Schema.Struct({
+  根拠: Schema.NonEmptyString.check(Schema.isMaxLength(30)),
+  会議で合意済みか: Schema.Boolean,
+  種類: Schema.Literals(["決定", "TODO", "案", "要点", "不要"]),
+});
+
+const todoVerifySchema = Schema.Struct({
+  根拠: Schema.NonEmptyString.check(Schema.isMaxLength(30)),
+  会議後の宿題か: Schema.Boolean,
+  種類: Schema.Literals(["TODO", "案", "課題", "要点", "不要"]),
+});
+
+const decisionVerifyJsonSchema = Schema.toJsonSchemaDocument(decisionVerifySchema, { onExcessProperty: "error" }).schema;
+const todoVerifyJsonSchema = Schema.toJsonSchemaDocument(todoVerifySchema, { onExcessProperty: "error" }).schema;
+
+function verifyOutcomeRequest(kind: "決定" | "TODO", text: string, remark: Remark, recent: DiffInput["recent"]): VerifyRequest {
+  const prev = recent.at(-1);
+  const isDec = kind === "決定";
+  const prompt = [
+    "## 直前の発言（参考）",
+    prev ? prev.text : "（なし）",
+    "",
+    "## 対象の発言（原文）",
+    remark.text,
+    "",
+    "## 検証する項目",
+    `本文: ${text}`,
+  ].join("\n");
+  return {
+    system: isDec ? VERIFY_DECISION_SYSTEM : VERIFY_TODO_SYSTEM,
+    prompt,
+    schema: (isDec ? decisionVerifySchema : todoVerifySchema) as unknown as Schema.Codec<VerifyVerdict>,
+    jsonSchema: isDec ? decisionVerifyJsonSchema : todoVerifyJsonSchema,
+  };
+}
+
+function resolveVerifiedKind(original: "決定" | "TODO", verdict: VerifyVerdict): (typeof itemSchema)["Type"]["種類"] | null {
+  if (verdict.種類 === "不要") return null;
+  if (original === "決定" && "会議で合意済みか" in verdict && !verdict.会議で合意済みか && verdict.種類 === "決定") return "案";
+  if (original === "TODO" && "会議後の宿題か" in verdict && !verdict.会議後の宿題か && verdict.種類 === "TODO") return "要点";
+  return verdict.種類;
+}
 
 function renderOpenMap(map: MeetingMap) {
   const openTopics = children(map, ROOT_ID).filter((node) => node.kind === "議題" && !node.talkStatus);
@@ -248,6 +324,10 @@ function resolveTopic(
   const titleNorm = normalizeText(title);
   const similarOpen = openTopics.find((node) => isSimilarText(titleNorm, normalizeText(node.text)));
   if (similarOpen) return { topic: similarOpen.id, topicOps: [] };
+  const latestOpen = openTopics.at(-1);
+  if (latestOpen && raw.済み === "なし" && children(map, latestOpen.id).length < MIN_TOPIC_CHILDREN) {
+    return { topic: latestOpen.id, topicOps: [] };
+  }
   const ref = nextRef();
   const digression = raw.脱線?.find((item) => item.id === "新しい議題")?.digression;
   const op: DiffOutput["ops"][number] = {
@@ -355,11 +435,36 @@ export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap
   return ops;
 }
 
-export const localExtractUpdaterLayer = ({ extract, katakana }: ExtractModel) => Layer.succeed(DiffUpdater, DiffUpdater.of({
+const verifyItems = Effect.fnUntraced(function* (
+  items: RemarkExtract["項目"],
+  remark: Remark,
+  recent: DiffInput["recent"],
+  verify: NonNullable<ExtractModel["verify"]>,
+) {
+  const verified: (typeof itemSchema)["Type"][] = [];
+  for (const item of items) {
+    const body = item.本文.trim();
+    const kind = normalizeKind(item, body);
+    if (kind === null) continue;
+    if (kind !== "決定" && kind !== "TODO") {
+      verified.push(kind === item.種類 ? item : { ...item, 種類: kind });
+      continue;
+    }
+    const verdict = yield* verify(verifyOutcomeRequest(kind, body, remark, recent)).pipe(
+      Effect.catch(() => Effect.succeed(null)),
+    );
+    const finalKind = verdict === null ? kind : resolveVerifiedKind(kind, verdict);
+    if (finalKind !== null) verified.push({ ...item, 種類: finalKind });
+  }
+  return verified;
+});
+
+export const localExtractUpdaterLayer = ({ extract, verify, katakana }: ExtractModel) => Layer.succeed(DiffUpdater, DiffUpdater.of({
   update: Effect.fnUntraced(function* ({ map, recent, fresh, speakerNames }: DiffInput): Effect.fn.Return<DiffOutput, DiffUpdateError> {
     const remark = fresh[0]!;
     const raw = yield* extract(extractRequest(map, recent, remark, speakerNames));
-    const ops = toExtractOps(raw, remark, map);
+    const verified = verify ? { ...raw, 項目: yield* verifyItems(raw.項目, remark, recent, verify) } : raw;
+    const ops = toExtractOps(verified, remark, map);
     const names = [...(raw.名前 ?? [])];
     return { ops, processedRemarks: 1, ...(names.length > 0 ? { names } : {}) };
   }),

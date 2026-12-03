@@ -70,9 +70,14 @@ export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<Exe
       Effect.mapError(() => new CompatibleFailed({ message: "互換モデルの項目抽出が不正です" })),
     )),
   );
+  const verify: NonNullable<ExtractModel["verify"]> = (input) => exchange(input.system, input.prompt, input.jsonSchema).pipe(
+    Effect.flatMap((content) => Schema.decodeEffect(Schema.fromJsonString(input.schema), { onExcessProperty: "error" })(content).pipe(
+      Effect.mapError(() => new CompatibleFailed({ message: "互換モデルの項目検証が不正です" })),
+    )),
+  );
   const update = (input: DiffInput) => exchange(DIFF_SYSTEM, buildPrompt(input), HTTP_DIFF_OUTPUT_SCHEMA).pipe(
     Effect.flatMap(decodeHttpDiffOutput),
     Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) ? error : new CompatibleFailed({ message: "互換モデルの差分操作が不正です" })),
   );
-  return { classify, extract, katakana, update };
+  return { classify, extract, verify, katakana, update };
 });
