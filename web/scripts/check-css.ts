@@ -7,6 +7,11 @@ type Violation = { path: string; line: number; message: string };
 
 const MARKER_CLASSES = new Set(["evidence__meta", "review-seek__preview-chapter"]);
 const CSS_PATH = "web/src/styles.css";
+const UTILITY_CLASS = /^(?:flex|grid|block|inline(?:-block|-flex)?|hidden|relative|absolute|fixed|sticky|p[trblxy]?-\d+|m[trblxy]?-\d+|gap-\d+|w-\d+|h-\d+|text-(?:xs|sm|base|lg|xl)|font-(?:bold|semibold|medium|normal)|bg-|rounded|opacity-\d+|justify-|items-)/;
+const RESET_CSS_IMPORT = /@import\s+[^;]*(?:tailwindcss|preflight|normalize|reset)/gi;
+const DYNAMIC_BEM = /(?:__|--)\$\{/g;
+const STATIC_STYLE_CALL = /h\.Style\(\s*\{([^{}]+)\}\s*\)/g;
+const STATIC_PROP_VALUE = /^\s*(?:["'][\w-]+["']|[\w-]+)\s*:\s*(?:"[^"]*"|'[^']*')\s*$/;
 const lineAt = (source: string, offset: number): number => source.slice(0, offset).split("\n").length;
 
 function stringLiterals(source: string): TextSpan[] {
@@ -97,10 +102,37 @@ function checkClasses(files: readonly SourceFile[], classes: ReadonlyMap<string,
   const names = new Set(references.map((reference) => reference.name));
   const undefinedClasses = references.filter(({ name }) => (name.includes("__") || name.includes("--")) && !classes.has(name) && !MARKER_CLASSES.has(name));
   const unusedClasses = [...classes].filter(([name]) => !names.has(name) && !MARKER_CLASSES.has(name));
+  const utilityClasses = [...classes].filter(([name]) => UTILITY_CLASS.test(name));
   return [
     ...undefinedClasses.map(({ name, path, line }) => ({ path, line, message: `CSS にクラス ${name} がありません` })),
     ...unusedClasses.map(([name, offset]) => ({ path: CSS_PATH, line: lineAt(css, offset), message: `未使用のクラス ${name}` })),
+    ...utilityClasses.map(([name, offset]) => ({ path: CSS_PATH, line: lineAt(css, offset), message: `ユーティリティのようなクラス ${name} は作らず、意味のクラス名（BEM）を使う` })),
   ];
+}
+
+function checkResetImports(css: string): Violation[] {
+  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, (text) => text.replace(/[^\n]/g, " "));
+  return [...withoutComments.matchAll(RESET_CSS_IMPORT)].map((match) => ({
+    path: CSS_PATH,
+    line: lineAt(css, match.index),
+    message: "リセット用の CSS（Tailwind/Preflight/normalize）は入れない",
+  }));
+}
+
+function checkTsStyleRules(files: readonly SourceFile[]): Violation[] {
+  const violations: Violation[] = [];
+  for (const { path, content } of files) {
+    for (const match of content.matchAll(DYNAMIC_BEM)) {
+      violations.push({ path, line: lineAt(content, match.index), message: "BEM クラス名はテンプレートで組み立てず、完全な文字列リテラルで書く" });
+    }
+    for (const match of content.matchAll(STATIC_STYLE_CALL)) {
+      const entries = match[1]!.split(",").map((s) => s.trim()).filter(Boolean);
+      if (entries.length > 0 && entries.every((entry) => STATIC_PROP_VALUE.test(entry))) {
+        violations.push({ path, line: lineAt(content, match.index), message: "静的な値だけの h.Style は使わず、web/src/styles.css のクラスに書く" });
+      }
+    }
+  }
+  return violations;
 }
 
 function checkDeclarations(rules: ReturnType<typeof cssRules>, css: string): Violation[] {
@@ -120,9 +152,20 @@ function checkDeclarations(rules: ReturnType<typeof cssRules>, css: string): Vio
   }));
 }
 
-const root = join(import.meta.dirname, "../..");
-const css = readFileSync(join(root, CSS_PATH), "utf8");
-const rules = cssRules(css);
-const classes = new Map(rules.flatMap((rule) => [...rule.selector.matchAll(/\.([a-zA-Z_][\w-]*)/g)].map((match) => [match[1]!, rule.selectorOffset + match.index] as const)));
-const files = readSources(root, "web/src", [".ts", ".tsx"]).filter((file) => !/\.test\.tsx?$/.test(file.path));
-reportViolations([...checkClasses(files, classes, css), ...checkDeclarations(rules, css)]);
+export function findCssViolations(files: readonly SourceFile[], css: string): Violation[] {
+  const rules = cssRules(css);
+  const classes = new Map(rules.flatMap((rule) => [...rule.selector.matchAll(/\.([a-zA-Z_][\w-]*)/g)].map((match) => [match[1]!, rule.selectorOffset + match.index] as const)));
+  return [
+    ...checkClasses(files, classes, css),
+    ...checkResetImports(css),
+    ...checkTsStyleRules(files),
+    ...checkDeclarations(rules, css),
+  ];
+}
+
+if (import.meta.main) {
+  const root = join(import.meta.dirname, "../..");
+  const css = readFileSync(join(root, CSS_PATH), "utf8");
+  const files = readSources(root, "web/src", [".ts", ".tsx"]).filter((file) => !/\.test\.tsx?$/.test(file.path));
+  reportViolations(findCssViolations(files, css));
+}
