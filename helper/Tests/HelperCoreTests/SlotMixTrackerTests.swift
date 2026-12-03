@@ -312,4 +312,32 @@ struct SlotMixTrackerTests {
         }
         #expect(centroids == [2])
     }
+
+    @Test("途中に重なりがある発話は、2 秒以上の単独区間だけを埋め込み、重なり区間の音声を含めない")
+    func overlapInMiddleEmbedsOnlySoloSubIntervals() async throws {
+        let embedder = FakeSpeakerEmbedder()
+        let tracker = SlotMixTracker(embedder: embedder)
+        tracker.append(samples16k: audio([(0, 2.5, 0.1), (2.5, 3.5, 0.9), (3.5, 6.0, 0.2), (6.0, 6.5, 0.5)]))
+
+        var timeline = SpeakerSegmentTimeline()
+        func active(_ slot: Int, _ frame: Int) -> Bool {
+            if slot == 2 { return (0..<600).contains(frame) }
+            if slot == 5 { return (250..<350).contains(frame) }
+            return false
+        }
+        let predictions: [Float] = (0..<650).flatMap { (frame: Int) -> [Float] in
+            (0..<8).map { (slot: Int) -> Float in active(slot, frame) ? 1 : 0 }
+        }
+        let update = timeline.append(probabilities: predictions, frameCount: 650)
+
+        let stream = AsyncThrowingStream<SpeakerDiarization, Error> { continuation in
+            Nemotron3SpeakerDiarizer.yield(update, shift: 0, mixing: tracker, to: continuation)
+            continuation.finish()
+        }
+        for try await _ in stream {}
+
+        #expect(embedder.calls.map(\.count) == [Int(2.5 * Double(rate)), Int(2.5 * Double(rate))])
+        #expect(Set(embedder.calls[0]) == [0.1])
+        #expect(Set(embedder.calls[1]) == [0.2])
+    }
 }

@@ -24,7 +24,7 @@ struct SettledPositionTests {
             + Array(repeating: Float(0.51), count: 8) + Array(repeating: Float(0.5), count: 8), frameCount: 3)
         let expected = (0..<8).map { SpeakerSegment(start: 0.01, end: 0.02, slot: $0, isFinal: true) }
         #expect(update.segments == expected)
-        #expect(update.closedUtterances == expected)
+        #expect(update.closedUtterances.isEmpty)
         #expect(update.settled == 0.03)
         #expect(update.audioRetainedFrom == 0.03)
     }
@@ -51,8 +51,8 @@ struct SettledPositionTests {
         #expect(closed.audioRetainedFrom == 0.06)
     }
 
-    @Test("複数の未閉鎖区間では音声保持の開始だけ最も早い開始を保ち、確定位置は処理済み末尾まで進む")
-    func earliestOpenSlotHoldsAudioRetentionWhileSettledAdvances() {
+    @Test("重なりが起きると単独発話を閉じて重なりを除外しつつ、確定区間には両方の枠を残す")
+    func overlapClosesSoloUtteranceWhileSegmentsKeepBothSlots() {
         var timeline = SpeakerSegmentTimeline()
         let first = timeline.append(probabilities: probabilities([[], [7], [0, 7]]), frameCount: 3)
         #expect(first.segments == [
@@ -60,14 +60,37 @@ struct SettledPositionTests {
             SpeakerSegment(start: 0.01, end: 0.03, slot: 7, isFinal: true),
         ])
         #expect(first.settled == 0.03)
-        #expect(first.closedUtterances.isEmpty)
-        #expect(first.audioRetainedFrom == 0.01)
+        #expect(first.closedUtterances == [SpeakerSegment(start: 0.01, end: 0.02, slot: 7, isFinal: true)])
+        #expect(first.audioRetainedFrom == 0.03)
 
         let next = timeline.append(probabilities: probabilities([[0]]), frameCount: 1)
         #expect(next.segments == [SpeakerSegment(start: 0.03, end: 0.04, slot: 0, isFinal: true)])
         #expect(next.settled == 0.04)
-        #expect(next.closedUtterances == [SpeakerSegment(start: 0.01, end: 0.03, slot: 7, isFinal: true)])
-        #expect(next.audioRetainedFrom == 0.02)
+        #expect(next.closedUtterances.isEmpty)
+        #expect(next.audioRetainedFrom == 0.03)
+
+        let ended = timeline.finish()
+        #expect(ended.closedUtterances == [SpeakerSegment(start: 0.03, end: 0.04, slot: 0, isFinal: true)])
+        #expect(ended.audioRetainedFrom == 0.04)
+    }
+
+    @Test("発話の途中に重なりが入ると、重なりを除外して前後の単独区間を別の closedUtterances として返す")
+    func overlapInMiddleSplitsSoloUtterances() {
+        var timeline = SpeakerSegmentTimeline()
+        let update = timeline.append(
+            probabilities: probabilities([[2], [2], [2, 5], [2, 5], [2], [2], []]),
+            frameCount: 7
+        )
+        #expect(update.segments == [
+            SpeakerSegment(start: 0, end: 0.06, slot: 2, isFinal: true),
+            SpeakerSegment(start: 0.02, end: 0.04, slot: 5, isFinal: true),
+        ])
+        #expect(update.closedUtterances == [
+            SpeakerSegment(start: 0, end: 0.02, slot: 2, isFinal: true),
+            SpeakerSegment(start: 0.04, end: 0.06, slot: 2, isFinal: true),
+        ])
+        #expect(update.settled == 0.07)
+        #expect(update.audioRetainedFrom == 0.07)
     }
 
     @Test("無音の塊でも処理した末尾まで位置が進む")
