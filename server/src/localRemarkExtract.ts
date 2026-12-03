@@ -17,6 +17,8 @@ import { nameOfSpeaker, remarkLine } from "./remarkLine.ts";
 
 const MAX_ITEMS = 3;
 const MAX_VISIBLE_OPEN_TOPICS = 4;
+const MAX_ATTACHABLE_PARENTS = 6;
+const CROWDED_TOPIC_CHILDREN = 8;
 const LABELED_SPEAKER = /^相手 [A-Z]/;
 const SIMILARITY_THRESHOLD = 0.65;
 const OVERLAP_THRESHOLD = 0.75;
@@ -46,7 +48,7 @@ function isSimilarText(a: string, b: string): boolean {
 }
 
 const FACILITATION_TODO = /画面の?共有/;
-const DECISION_REWRITES: readonly (readonly [RegExp, (typeof itemSchema)["Type"]["種類"]])[] = [
+const DECISION_REWRITES: readonly (readonly [RegExp, ItemKind])[] = [
   [/(案|見積もり|見積)を出(す|します)$/, "TODO"],
   [/(決めないといけない|決める必要がある|決めたいことがある)$/, "論点"],
   [/(提案する|検討する|選択肢にしたい)$/, "案"],
@@ -55,9 +57,9 @@ const DECISION_REWRITES: readonly (readonly [RegExp, (typeof itemSchema)["Type"]
 ];
 
 function normalizeKind(
-  item: (typeof itemSchema)["Type"],
+  item: ExtractItem,
   text: string,
-): (typeof itemSchema)["Type"]["種類"] | null {
+): ItemKind | null {
   const trimmed = text.replace(/[。！!？?]+$/g, "");
   if (item.種類 === "TODO") {
     if (FACILITATION_TODO.test(trimmed)) return null;
@@ -83,11 +85,12 @@ const BASE_SYSTEM = `あなたは会議のマインドマップを差分で更�
    - 案: まだ決まっていない提案・アイデア（「〜してはどうか」「〜という手もある」）。
    - 課題: 問題・リスク・懸念の指摘。
    - 要点: 重要な事実・数字・状況・経緯の共有（必要なものだけ1〜2件）。
-4. 論点（決定のときだけ）: その決定が答えている既存の論点IDか短い問い。決定以外は ""。
-5. 担当の話者（TODOのときだけ）: 名前が出ないまま話し手が自分から引き受けたとき（「私がやります」）だけその発言の話者（例 相手 A / 自分）を書く（それ以外は ""）。
+4. 親: 既存の論点・案・課題・要点を具体化・補足・理由づけ・反論する項目なら、その親ノードIDを選ぶ（議題直下に並べすぎず階層化する）。独立した新しい論点やTODOは「議題直下」。
+5. 論点（決定のときだけ）: その決定が答えている既存の論点IDか短い問い。決定以外は ""。
+6. 担当の話者（TODOのときだけ）: 名前が出ないまま話し手が自分から引き受けたとき（「私がやります」）だけその発言の話者（例 相手 A / 自分）を書く（それ以外は ""）。
 
 議題と済み:
-- 既存の話し中の議題IDをそのまま使うのが基本。全く別のテーマに移ったときだけ「新しい議題」を選び、20字以内の議題名を「題」に書く（1つの会議で数個程度）。
+- 既存の話し中の議題IDをそのまま使うのが基本。ただし1つの議題に子が8件以上たまり別の観点・店舗・テーマへ移ったら、詰め込まず「新しい議題」を選び、20字以内の議題名を「題」に書く。
 - 新しい議題へ移るときは、終わった前の議題IDを「済み」に入れる。結論が出て終わった論点IDでもよい。終わっていなければ「なし」。`;
 
 const SUPPLEMENT_RULES = `
@@ -99,11 +102,25 @@ const DIGRESSION_RULES = `
 const NAME_RULES = `
 名前: 行頭の「相手 A」「相手 B」に付けられる名前。確かなときだけ入れ、無ければ空配列。根拠は本人の名乗り（「田中です」）と呼びかけ直後の応答（「田中さん、どうですか」の次の発言）の2つだけ。推測・複数呼びかけ・話題に出ただけの名前は入れない。`;
 
-const itemSchema = Schema.Struct({
+const itemKindSchema = Schema.Literals(["要点", "論点", "案", "課題", "決定", "TODO"]);
+type ItemKind = (typeof itemKindSchema)["Type"];
+
+type ExtractItem = {
+  readonly 本文: string;
+  readonly 担当: string;
+  readonly 期限: string;
+  readonly 種類: ItemKind;
+  readonly 親?: string;
+  readonly 論点: string;
+  readonly 担当の話者: string;
+};
+
+const makeItemSchema = (attachable: readonly string[]) => Schema.Struct({
   本文: Schema.NonEmptyString.check(Schema.isMaxLength(45)),
   担当: Schema.String.check(Schema.isMaxLength(15)),
   期限: Schema.String.check(Schema.isMaxLength(15)),
-  種類: Schema.Literals(["要点", "論点", "案", "課題", "決定", "TODO"]),
+  種類: itemKindSchema,
+  ...(attachable.length > 0 ? { 親: Schema.Literals(["議題直下", ...attachable]) } : {}),
   論点: Schema.String.check(Schema.isMaxLength(30)),
   担当の話者: Schema.String.check(Schema.isMaxLength(15)),
 });
@@ -114,7 +131,7 @@ export type RemarkExtract = {
   readonly 名前?: readonly InferredSpeakerName[];
   readonly 補足の削除?: readonly string[];
   readonly 脱線?: readonly { readonly id: string; readonly digression: boolean; readonly evidence: string }[];
-  readonly 項目: readonly (typeof itemSchema)["Type"][];
+  readonly 項目: readonly ExtractItem[];
 };
 
 export type ExtractRequest = {
@@ -198,7 +215,7 @@ function verifyOutcomeRequest(kind: "決定" | "TODO", text: string, remark: Rem
   };
 }
 
-function resolveVerifiedKind(original: "決定" | "TODO", verdict: VerifyVerdict): (typeof itemSchema)["Type"]["種類"] | null {
+function resolveVerifiedKind(original: "決定" | "TODO", verdict: VerifyVerdict): ItemKind | null {
   if (verdict.種類 === "不要") return null;
   if (original === "決定" && "会議で合意済みか" in verdict && !verdict.会議で合意済みか && verdict.種類 === "決定") return "案";
   if (original === "TODO" && "会議後の宿題か" in verdict && !verdict.会議後の宿題か && verdict.種類 === "TODO") return "要点";
@@ -210,27 +227,37 @@ function renderOpenMap(map: MeetingMap) {
   const visibleTopics = openTopics.slice(-MAX_VISIBLE_OPEN_TOPICS);
   const topics: string[] = [];
   const closable: string[] = [];
+  const attachable: string[] = [];
   const lines = [`- root 会議: ${map.nodes[ROOT_ID]!.text}`];
-  const appendChildren = (id: string, depth: number, showOutcomes: boolean) => {
+  const appendChildren = (id: string, depth: number, detailed: boolean) => {
     const indent = "  ".repeat(depth);
-    for (const node of children(map, id)) {
-      if (node.talkStatus) continue;
+    const kids = children(map, id).filter((node) => !node.talkStatus);
+    const recentAttachIds = detailed
+      ? new Set(kids.filter((n) => n.kind === "案" || n.kind === "要点" || n.kind === "課題").slice(-3).map((n) => n.id))
+      : new Set<string>();
+    for (const node of kids) {
       if (node.kind === "論点") {
         lines.push(`${indent}- ${node.id} 論点: ${node.text}`);
         closable.push(node.id);
-        appendChildren(node.id, depth + 1, showOutcomes);
-      } else if (showOutcomes && (node.kind === "決定" || node.kind === "TODO")) {
+        if (detailed) attachable.push(node.id);
+        appendChildren(node.id, depth + 1, detailed);
+      } else if (detailed && (node.kind === "決定" || node.kind === "TODO")) {
         lines.push(`${indent}- ${node.id} ${node.kind}: ${node.text}`);
+      } else if (recentAttachIds.has(node.id)) {
+        lines.push(`${indent}- ${node.id} ${node.kind}: ${node.text}`);
+        attachable.push(node.id);
       }
     }
   };
   visibleTopics.forEach((topic, idx) => {
-    lines.push(`  - ${topic.id} 議題: ${topic.text}`);
+    const directCount = children(map, topic.id).length;
+    const crowdNote = directCount >= CROWDED_TOPIC_CHILDREN ? `（子${directCount}件・別話題は新しい議題へ）` : "";
+    lines.push(`  - ${topic.id} 議題: ${topic.text}${crowdNote}`);
     topics.push(topic.id);
     closable.push(topic.id);
     appendChildren(topic.id, 2, idx >= visibleTopics.length - 2);
   });
-  return { lines, topics, closable };
+  return { lines, topics, closable, attachable: attachable.slice(-MAX_ATTACHABLE_PARENTS) };
 }
 
 export function extractRequest(
@@ -239,7 +266,7 @@ export function extractRequest(
   remark: Remark,
   speakerNames?: DiffInput["speakerNames"],
 ): ExtractRequest {
-  const { lines, topics, closable } = renderOpenMap(map);
+  const { lines, topics, closable, attachable } = renderOpenMap(map);
   const lastRecent = recent.slice(-1);
   const hasLabeledSpeaker = [...lastRecent, remark].some((r) => r.speaker !== undefined && LABELED_SPEAKER.test(r.speaker));
   const supplements = supplementsOf(map);
@@ -261,7 +288,7 @@ export function extractRequest(
           }))),
         }
       : {}),
-    項目: Schema.Array(itemSchema).check(Schema.isMaxLength(MAX_ITEMS)),
+    項目: Schema.Array(makeItemSchema(attachable)).check(Schema.isMaxLength(MAX_ITEMS)),
   };
   const schema = Schema.Struct(fields);
 
@@ -300,7 +327,7 @@ function openPoints(map: MeetingMap, topic: string): { id: string; text: string 
   ]);
 }
 
-function workAssignment(item: (typeof itemSchema)["Type"]) {
+function workAssignment(item: ExtractItem) {
   return {
     ...(blank(item.担当) || genericTrack(item.担当) ? {} : { assignee: item.担当.trim() }),
     ...(blank(item.担当の話者) ? {} : { assigneeSpeaker: item.担当の話者.trim() }),
@@ -342,10 +369,30 @@ function resolveTopic(
   return { topic: ref, topicOps: [op] };
 }
 
-function itemToOps(
-  item: (typeof itemSchema)["Type"],
+const ATTACHABLE_PARENT_KINDS = new Set(["論点", "案", "要点", "課題"]);
+
+function resolveItemParent(
+  item: ExtractItem,
   topic: string,
   points: Map<string, string>,
+  map: MeetingMap,
+): string {
+  const explicit = item.親;
+  if (explicit && explicit !== "議題直下") {
+    const node = map.nodes[explicit];
+    if (node && !node.talkStatus && ATTACHABLE_PARENT_KINDS.has(node.kind)) return explicit;
+  }
+  if ((item.種類 === "案" || item.種類 === "課題") && points.size >= 1) {
+    return [...points.keys()].at(-1)!;
+  }
+  return topic;
+}
+
+function itemToOps(
+  item: ExtractItem,
+  topic: string,
+  points: Map<string, string>,
+  map: MeetingMap,
   evidence: string[],
   nextRef: () => string,
 ): DiffOutput["ops"] {
@@ -365,7 +412,7 @@ function itemToOps(
   if (item.種類 === "TODO") {
     return [{ op: "add", ref: nextRef(), parent: topic, kind: "TODO", text: body, evidence, ...workAssignment(item) }];
   }
-  const parent = item.種類 === "案" && points.size === 1 ? [...points.keys()][0]! : topic;
+  const parent = resolveItemParent(item, topic, points, map);
   const ref = nextRef();
   if (item.種類 === "論点") points.set(ref, body);
   return [{ op: "add", ref, parent, kind: item.種類, text: body, evidence }];
@@ -388,7 +435,7 @@ function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidenc
     return norm ? [{ id, kind: node.kind, norm, open: !node.talkStatus }] : [];
   });
   const seenNorms: string[] = [];
-  const uniqueItems: (typeof itemSchema)["Type"][] = [];
+  const uniqueItems: ExtractItem[] = [];
   const evidenceUpdates: DiffOutput["ops"] = [];
   const updatedIds = new Set<string>();
   for (const rawItem of items) {
@@ -422,7 +469,7 @@ export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap
   const ops: DiffOutput["ops"] = [...topicOps, ...evidenceUpdates];
   const points = new Map(openPoints(map, topic).map((p) => [p.id, p.text]));
   for (const item of uniqueItems) {
-    ops.push(...itemToOps(item, topic, points, evidence, nextRef));
+    ops.push(...itemToOps(item, topic, points, map, evidence, nextRef));
   }
   for (const item of raw.脱線 ?? []) {
     if (item.id !== "新しい議題") ops.push({ op: "update", node: item.id, digression: item.digression, evidence: [item.evidence] });
@@ -431,7 +478,14 @@ export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap
     ops.push({ op: "delete", node });
   }
   const touchedNodes = new Set(ops.flatMap((op) => (op.op === "add" ? [op.parent] : op.op === "update" ? [op.node] : [])));
-  if (raw.済み !== "なし" && raw.済み !== topic && !touchedNodes.has(raw.済み)) ops.push({ op: "close", node: raw.済み });
+  if (raw.済み !== "なし" && raw.済み !== topic && !touchedNodes.has(raw.済み)) {
+    ops.push({ op: "close", node: raw.済み });
+  } else if (topicOps.length > 0 && raw.済み === "なし") {
+    const prevOpen = children(map, ROOT_ID).filter((node) => node.kind === "議題" && !node.talkStatus).at(-1);
+    if (prevOpen && children(map, prevOpen.id).length >= CROWDED_TOPIC_CHILDREN && !touchedNodes.has(prevOpen.id)) {
+      ops.push({ op: "close", node: prevOpen.id });
+    }
+  }
   return ops;
 }
 
@@ -441,7 +495,7 @@ const verifyItems = Effect.fnUntraced(function* (
   recent: DiffInput["recent"],
   verify: NonNullable<ExtractModel["verify"]>,
 ) {
-  const verified: (typeof itemSchema)["Type"][] = [];
+  const verified: ExtractItem[] = [];
   for (const item of items) {
     const body = item.本文.trim();
     const kind = normalizeKind(item, body);

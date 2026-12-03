@@ -261,4 +261,29 @@ describe("localExtractUpdaterLayer", () => {
     const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "客単価は上昇" }), map);
     expect(ops).toEqual([{ op: "add", ref: "新1", parent: "n1", kind: "要点", text: "客単価は上昇", evidence: ["r2"] }]);
   });
+
+  it("親ノード指定で論点・案・要点の配下にネストでき、子8件以上の前議題は新議題作成時に自動クローズする", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "品切れ対策", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "論点", text: "夕方にどう打つか", evidence: ["r1"] },
+        n3: { id: "n3", parent: "n2", kind: "案", text: "4時に追加焼き", evidence: ["r1"] },
+      },
+      order: ["root", "n1", "n2", "n3"],
+      nextId: 4,
+    };
+    const req = extractRequest(map, [], remark({ id: "r2", start: 10, text: "フォロワー2000人" }));
+    const itemProps = ((req.jsonSchema as { properties: { 項目: { items: { properties: Record<string, unknown> } } } }).properties.項目.items.properties);
+    expect(itemProps["親"]).toBeDefined();
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      項目: [
+        { 本文: "SNS告知は遅れると怒られる", 担当: "", 期限: "", 種類: "課題", 親: "n3", 論点: "", 担当の話者: "" },
+      ],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "遅れると怒られる" }), map);
+    expect(ops).toEqual([{ op: "add", ref: "新1", parent: "n3", kind: "課題", text: "SNS告知は遅れると怒られる", evidence: ["r2"] }]);
+  });
 });
