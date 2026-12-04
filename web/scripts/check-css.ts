@@ -152,6 +152,26 @@ function checkDeclarations(rules: ReturnType<typeof cssRules>, css: string): Vio
   }));
 }
 
+function checkDuplicateBlocks(rules: ReturnType<typeof cssRules>, css: string): Violation[] {
+  const seen = new Map<string, { selector: string; offset: number }>();
+  const violations: Violation[] = [];
+  for (const rule of rules) {
+    if (rule.selector === ":root" || rule.declarations.length < 4) continue;
+    const signature = rule.declarations.map((d) => `${d.name.toLowerCase()}:${d.value.replace(/\s+/g, " ")}`).sort().join(";");
+    const prior = seen.get(signature);
+    if (prior) {
+      violations.push({
+        path: CSS_PATH,
+        line: lineAt(css, rule.selectorOffset),
+        message: `${rule.selector} は ${prior.selector} と宣言が完全一致しています。セレクタをまとめて重複を消してください`,
+      });
+    } else {
+      seen.set(signature, { selector: rule.selector, offset: rule.selectorOffset });
+    }
+  }
+  return violations;
+}
+
 export function findCssViolations(files: readonly SourceFile[], css: string): Violation[] {
   const rules = cssRules(css);
   const classes = new Map(rules.flatMap((rule) => [...rule.selector.matchAll(/\.([a-zA-Z_][\w-]*)/g)].map((match) => [match[1]!, rule.selectorOffset + match.index] as const)));
@@ -160,6 +180,7 @@ export function findCssViolations(files: readonly SourceFile[], css: string): Vi
     ...checkResetImports(css),
     ...checkTsStyleRules(files),
     ...checkDeclarations(rules, css),
+    ...checkDuplicateBlocks(rules, css),
   ];
 }
 

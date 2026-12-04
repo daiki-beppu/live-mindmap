@@ -1,4 +1,4 @@
-// 依存の更新の決まりは仕様 #1838。仕上げの手順は docs/agents/dependency-updates.md をグループ名で引く。
+// 依存の更新の決まりは仕様 #1838。固定版の一致は pnpm typecheck（check-repo-invariants / check-managed-lock）が検査する。
 // lock の再生成の Node は root の .nvmrc から Renovate が読む。constraints.node は置かない（.nvmrc と二重になり、
 // renovate-config の manager がその値を別の更新として拾う）。
 {

@@ -25,4 +25,12 @@ describe("check-css", () => {
       "静的な値だけの h.Style は使わず、web/src/styles.css のクラスに書く",
     ]);
   });
+
+  it("rejects duplicated CSS declaration blocks with 4+ declarations", () => {
+    const css = ".panel__a { display: flex; gap: 4px; margin: 0; padding: 8px; }\n.panel__b { padding: 8px; margin: 0; gap: 4px; display: flex; }\n";
+    const files = [{ path: "web/src/a.ts", content: 'const c = "panel__a panel__b";' }];
+    expect(findCssViolations(files, css).map((v) => v.message)).toEqual([
+      ".panel__b は .panel__a と宣言が完全一致しています。セレクタをまとめて重複を消してください",
+    ]);
+  });
 });
