@@ -45,7 +45,11 @@ const temporaryDirectory = Effect.acquireRelease(
   Effect.tryPromise(() => mkdtemp(join(tmpdir(), "live-mindmap-compatible-"))),
   (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
 );
-type Body = { model: string; messages: { role: string; content: string }[]; response_format: { json_schema: { schema: { properties: { 文: { maxItems: number } } } } } };
+type Body = {
+  model: string;
+  messages: { role: string; content: string }[];
+  response_format: { json_schema: { schema: { properties: { 文?: { maxItems: number }; 項目?: { items?: { properties?: { 親?: unknown } } } } } } };
+};
 const loopback = Effect.fnUntraced(function* (afterRequest: (call: number) => void) {
   const requests: { path: string; body: Body; authorization: string | undefined; transferToken: string | string[] | undefined }[] = [];
   const server: Server = createServer((req, res) => {
@@ -57,13 +61,25 @@ const loopback = Effect.fnUntraced(function* (afterRequest: (call: number) => vo
       requests.push({ path: req.url!, body, authorization: req.headers.authorization, transferToken: req.headers[MODEL_TRANSFER_HEADER] });
       afterRequest(requests.length);
       const missing = body.model === "missing-model";
+      const properties = body.response_format.json_schema.schema.properties;
+      const content = properties.文 !== undefined
+        ? {
+            議題: { id: "新しい議題", 題: "採用" },
+            文: Array.from({ length: properties.文.maxItems }, () => ({ 種類: "説明", text: "採用の進め方" })),
+            済み: "なし", 名前: [],
+          }
+        : {
+            議題: { id: "新しい議題", 題: "採用" },
+            済み: "なし",
+            項目: [{
+              本文: "採用の進め方", 担当: "", 期限: "", 種類: "要点",
+              ...(properties.項目?.items?.properties?.親 !== undefined ? { 親: "議題直下" } : {}),
+              論点: "", 担当の話者: "",
+            }],
+          };
       res.writeHead(missing ? 404 : 200, { "content-type": "application/json" });
       res.end(JSON.stringify(missing ? { error: { code: "model_not_found", message: "model not found" } } : {
-        choices: [{ message: { role: "assistant", content: JSON.stringify({
-          議題: { id: "新しい議題", 題: "採用" },
-          文: Array.from({ length: body.response_format.json_schema.schema.properties.文.maxItems }, () => ({ 種類: "説明", text: "採用の進め方" })),
-          済み: "なし", 名前: [],
-        }) } }],
+        choices: [{ message: { role: "assistant", content: JSON.stringify(content) } }],
       }));
     });
   });
@@ -126,7 +142,7 @@ describe("互換モデルの実行配線（C01・invRefusedIsInert）", () => {
     const result = yield* runEntry(root, 0, ["play", join(import.meta.dirname, "fixtures/short.transcript.json"), "--model", "compatible"]);
     expect(result).toMatchObject({ code: 0, stderr: "補足なしで始めます\n" });
     expect(remote.requests.length).toBeGreaterThan(0);
-    expect(remote.requests.every((request) => request.path === "/v1/chat/completions" && "文" in request.body.response_format.json_schema.schema.properties)).toBe(true);
+    expect(remote.requests.every((request) => request.path === "/v1/chat/completions" && ("文" in request.body.response_format.json_schema.schema.properties || "項目" in request.body.response_format.json_schema.schema.properties))).toBe(true);
   }));
 
   it.live("play --modelでループバックHTTPからマップ・根拠・ログ・書き出しまで届く", () => Effect.gen(function* () {
@@ -302,9 +318,13 @@ describe("互換モデルの実行配線（C01・invRefusedIsInert）", () => {
       req.setEncoding("utf8");
       req.on("data", (chunk: string) => { text += chunk; });
       req.on("end", () => {
-        requests.push({ path: req.url!, authorization: req.headers.authorization, body: JSON.parse(text) });
+        const body = JSON.parse(text) as { response_format: { json_schema: { schema: { properties: Record<string, unknown> } } } };
+        requests.push({ path: req.url!, authorization: req.headers.authorization, body });
+        const content = "文" in body.response_format.json_schema.schema.properties
+          ? { 議題: { id: "新しい議題", 題: "採用" }, 文: [{ 種類: "説明", text: "採用の進め方" }], 済み: "なし", 名前: [] }
+          : { 議題: { id: "新しい議題", 題: "採用" }, 済み: "なし", 項目: [{ 本文: "採用の進め方", 担当: "", 期限: "", 種類: "要点", 論点: "", 担当の話者: "" }] };
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ 議題: { id: "新しい議題", 題: "採用" }, 文: [{ 種類: "説明", text: "採用の進め方" }], 済み: "なし", 名前: [] }) } }] }));
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }));
       });
     });
     let sayRemark: (() => void) | undefined;

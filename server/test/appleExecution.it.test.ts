@@ -47,13 +47,17 @@ const appleProcess = Effect.fnUntraced(function* () {
     req.on("data", (chunk: string) => { text += chunk; });
     req.on("end", () => {
       requests.push({ url: req.url!, alive: state.opened > state.closed });
-      const body = JSON.parse(text) as { response_format: { json_schema: { schema: { properties: { 文: { maxItems: number } } } } } };
+      const body = JSON.parse(text) as { response_format: { json_schema: { schema: { properties: { 文?: { maxItems: number }; 項目?: { maxItems: number } } } } } };
+      const properties = body.response_format.json_schema.schema.properties;
+      const content = properties.項目 !== undefined
+        ? { 議題: { id: "新しい議題", 題: "採用" }, 済み: "なし", 項目: [{ 本文: "面接官は3人", 担当: "", 期限: "", 種類: "要点", 論点: "", 担当の話者: "" }] }
+        : {
+            議題: { id: "新しい議題", 題: "採用" },
+            文: Array.from({ length: properties.文!.maxItems }, () => ({ 種類: "説明", text: "面接官は3人" })),
+            済み: "なし", 名前: [],
+          };
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: JSON.stringify({
-        議題: { id: "新しい議題", 題: "採用" },
-        文: Array.from({ length: body.response_format.json_schema.schema.properties.文.maxItems }, () => ({ 種類: "説明", text: "面接官は3人" })),
-        済み: "なし", 名前: [],
-      }) } }] }));
+      res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: JSON.stringify(content) } }] }));
     });
   });
   yield* Effect.acquireRelease(

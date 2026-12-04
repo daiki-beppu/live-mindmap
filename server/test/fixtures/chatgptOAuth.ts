@@ -80,8 +80,23 @@ function handleResponses(state: OAuthState, req: IncomingMessage, url: URL, text
     res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: { code: "subscription_sharing_user_not_eligible" } }));
     return;
   }
-  const schema = body.text as { format: { schema: { properties: { 文: { maxItems: number } } } } };
-  const answer = classification(Array.from({ length: schema.format.schema.properties.文.maxItems }, () => ({ 種類: "説明", text: "採用の進め方" })));
+  const schema = body.text as { format: { schema: { properties: { 文?: { maxItems: number }; ops?: unknown } } } };
+  let answer: unknown;
+  if (schema.format.schema.properties.文 !== undefined) {
+    answer = classification(Array.from({ length: schema.format.schema.properties.文.maxItems }, () => ({ 種類: "説明", text: "採用の進め方" })));
+  } else {
+    const content = ((body.input as { content?: string }[] | undefined)?.[0]?.content ?? "");
+    const section = content.split("## 新しい発言")[1] ?? content;
+    const evidence = [...section.matchAll(/^(r\d+)\b/gm)].map((m) => m[1]!);
+    const call = state.responses.length;
+    answer = {
+      ops: evidence.length === 0 ? [] : [
+        { op: "add", ref: `t-${call}`, parent: "root", kind: "議題", text: "採用", evidence, assignee: null, assigneeSpeaker: null, criteria: null, due: null, digression: null },
+        { op: "add", ref: `p-${call}`, parent: `t-${call}`, kind: "要点", text: "採用の進め方", evidence, assignee: null, assigneeSpeaker: null, criteria: null, due: null, digression: null },
+      ],
+      names: null,
+    };
+  }
   res.writeHead(200, { "content-type": "text/event-stream" }).end(completedSse(answer));
 }
 

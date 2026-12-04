@@ -56,6 +56,25 @@ export type Classification = {
   readonly 補足の削除?: readonly string[];
 };
 
+export function supplementsOf(map: MeetingMap) {
+  return map.order.flatMap((id) => {
+    const node = map.nodes[id]!;
+    if (node.kind !== "補足") return [];
+    const parent = map.nodes[node.parent]!;
+    return [{ id, kind: node.kind, text: node.text, parent: { id: parent.id, kind: parent.kind, text: parent.text } }];
+  });
+}
+
+export function digressionTopicsOf(map: MeetingMap) {
+  return map.order.flatMap((id) => {
+    const n = map.nodes[id]!;
+    if (n.kind !== "議題") return [];
+    const ancestors: string[] = [];
+    for (let p = n.parent; p !== null; p = map.nodes[p]!.parent) ancestors.push(p);
+    return [{ id, text: n.text, ancestors, digression: n.digression === true, talkStatus: n.talkStatus ?? "話し中" }];
+  });
+}
+
 export function classificationRequest(map: MeetingMap, recent: DiffInput["recent"], sentences: readonly Sentence[], speakerNames?: DiffInput["speakerNames"]) {
   const topics: string[] = [], points: string[] = [], closable: string[] = [];
   const lines = [`- root 会議: ${map.nodes[ROOT_ID]!.text}`];
@@ -69,19 +88,8 @@ export function classificationRequest(map: MeetingMap, recent: DiffInput["recent
     }
   };
   walk(ROOT_ID, 1);
-  const supplements = map.order.flatMap((id) => {
-    const node = map.nodes[id]!;
-    if (node.kind !== "補足") return [];
-    const parent = map.nodes[node.parent]!;
-    return [{ id, kind: node.kind, text: node.text, parent: { id: parent.id, kind: parent.kind, text: parent.text } }];
-  });
-  const digressionTopics = map.order.flatMap((id) => {
-    const n = map.nodes[id]!;
-    if (n.kind !== "議題") return [];
-    const ancestors: string[] = [];
-    for (let p = n.parent; p !== null; p = map.nodes[p]!.parent) ancestors.push(p);
-    return [{ id, text: n.text, ancestors, digression: n.digression === true, talkStatus: n.talkStatus ?? "話し中" }];
-  });
+  const supplements = supplementsOf(map);
+  const digressionTopics = digressionTopicsOf(map);
   // 文を最後に生成させる（Issue #795）。Apple は最後の文の text で崩れると上限まで出し続けるので、その後ろに必須の項目を置かない
   const schema = Schema.Struct({
     議題: Schema.Struct({ id: Schema.Literals([...topics, "新しい議題"]), 題: Schema.String.check(Schema.isMaxLength(20)) }),

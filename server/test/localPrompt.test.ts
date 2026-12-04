@@ -1,6 +1,6 @@
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
-import { DiffUpdater, emptyMap, type DiffInput, type Remark } from "../src/core/index.ts";
+import { DiffUpdater, emptyMap, type DiffInput, type DiffUpdateError, type Remark } from "../src/core/index.ts";
 import { localUpdaterLayer } from "../src/localDiffUpdater.ts";
 import { classificationRequest, splitSentences, type Classification } from "../src/localPrompt.ts";
 
@@ -138,5 +138,105 @@ describe("分類経路の名前", () => {
     const text = "一。二。三。田中です。";
     expect((await run(text, [[], [name]])).names).toEqual([name]);
     expect((await run(text, [[name], []])).names).toEqual([name]);
+  });
+});
+
+describe("localUpdaterLayer: classify の再試行と1文フォールバック", () => {
+  const runUpdate = (fresh: Remark[], classify: Parameters<typeof localUpdaterLayer>[0]["classify"]) =>
+    Effect.runPromise(Effect.exit(
+      Effect.flatMap(DiffUpdater, (updater) => updater.update({ map: emptyMap("定例"), recent: [], fresh }))
+        .pipe(Effect.provide(localUpdaterLayer({ classify, katakana: () => Effect.succeed([]) }))),
+    ));
+
+  it("複数文チャンクが HTTP 500 で落ちたら1文ずつに分割して再試行し、先行 ops と名前を引き継いで全句の ops を積む", async () => {
+    const prompts: string[] = [];
+    const name = { label: "相手 A", name: "佐藤", evidence: "r1", basis: "名乗り" } as const;
+    const replies: Classification[] = [
+      { 議題: { id: "root", 題: "" }, 文: [{ 種類: "問い", text: "進め方は？" }], 済み: "なし", 名前: [] },
+      { 議題: { id: "root", 題: "" }, 文: [{ 種類: "提案", text: "案Aにする" }], 済み: "なし", 名前: [name] },
+      { 議題: { id: "root", 題: "" }, 文: [{ 種類: "懸念", text: "期限が短い" }], 済み: "なし", 名前: [] },
+    ];
+    let singleIndex = 0;
+    const exit = await runUpdate(
+      [remark({ id: "r1", start: 0, speaker: "相手 A", text: "進め方は？佐藤です、案Aにする。期限が短い。" })],
+      (request) => {
+        prompts.push(request.prompt);
+        if (prompts.length === 1) {
+          return Effect.fail({ _tag: "CompatibleUnavailable", message: "HTTP 500: validation failed" });
+        }
+        return Effect.succeed(replies[singleIndex++]!);
+      },
+    );
+
+    expect(Exit.isSuccess(exit)).toBe(true);
+    if (!Exit.isSuccess(exit)) return;
+    expect(prompts).toHaveLength(4);
+    expect(prompts[0]).toContain("新しい発言（3 文）");
+    expect(prompts.slice(1).every((p) => p.includes("新しい発言（1 文）"))).toBe(true);
+    const adds = exit.value.ops.filter((op) => op.op === "add");
+    expect(adds.map((op) => op.kind)).toEqual(["論点", "案", "課題"]);
+    expect(adds[1]!.parent).toBe(adds[0]!.ref);
+    expect(exit.value.names).toEqual([name]);
+  });
+
+  it("複数文チャンクが CompatibleFailed で落ちたら1文ずつに分割して再試行する", async () => {
+    let calls = 0;
+    const reply = (text: string): Classification => ({ 議題: { id: "root", 題: "" }, 文: [{ 種類: "説明", text }], 済み: "なし", 名前: [] });
+    const exit = await runUpdate(
+      [remark({ id: "r1", start: 0, text: "一文目。二文目。" })],
+      () => {
+        calls++;
+        if (calls === 1) return Effect.fail({ _tag: "CompatibleFailed", message: "schema mismatch" });
+        return Effect.succeed(reply(calls === 2 ? "一文目" : "二文目"));
+      },
+    );
+
+    expect(calls).toBe(3);
+    expect(Exit.isSuccess(exit)).toBe(true);
+    if (!Exit.isSuccess(exit)) return;
+    expect(exit.value.ops.filter((op) => op.op === "add").map((op) => op.text)).toEqual(["一文目", "二文目"]);
+  });
+
+  it("1文チャンクは HTTP 500 でも再試行せず失敗を返す", async () => {
+    let calls = 0;
+    const exit = await runUpdate(
+      [remark({ id: "r1", start: 0, text: "完了しました。" })],
+      () => {
+        calls++;
+        return Effect.fail({ _tag: "CompatibleUnavailable", message: "HTTP 500: internal error" });
+      },
+    );
+
+    expect(calls).toBe(1);
+    expect(Exit.isFailure(exit)).toBe(true);
+  });
+
+  it.each<DiffUpdateError>([
+    { _tag: "AppleRestarting", message: "restarting" },
+    { _tag: "DiffUpdateStopped", message: "stopped" },
+    { _tag: "CompatibleUnavailable", message: "ECONNREFUSED" },
+    { _tag: "CompatibleUnavailable", message: "HTTP 404: not found" },
+  ])("非再試行エラー ($_tag: $message) は複数文でも1文でも再試行せず即座に失敗する", async (error) => {
+    let multiCalls = 0;
+    const multiExit = await runUpdate(
+      [remark({ id: "r1", start: 0, text: "一文目。二文目。" })],
+      () => {
+        multiCalls++;
+        return Effect.fail(error);
+      },
+    );
+    expect(multiCalls).toBe(1);
+    expect(Exit.isFailure(multiExit)).toBe(true);
+
+    let singleCalls = 0;
+    const singleExit = await runUpdate(
+      [remark({ id: "r1", start: 0, text: "一文だけ。" })],
+      () => {
+        singleCalls++;
+        return Effect.fail(error);
+      },
+    );
+    expect(singleCalls).toBe(1);
+    expect(Exit.isFailure(singleExit)).toBe(true);
   });
 });

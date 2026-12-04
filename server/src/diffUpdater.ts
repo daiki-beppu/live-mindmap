@@ -7,7 +7,7 @@ import { type ExecutableModel } from "./modelSelection.ts";
 import { type JudgeModel } from "./judgeSelection.ts";
 import { HAIKU, routedUpdater, SONNET } from "./routedDiffUpdater.ts";
 import { makeSystemOne } from "./systemOne.ts";
-import { localUpdaterLayer } from "./localDiffUpdater.ts";
+import { localExtractUpdaterLayer } from "./localRemarkExtract.ts";
 import { prepareAntigravity } from "./antigravity.ts";
 import { prepareChatgpt } from "./chatgptResponses.ts";
 import { prepareCompatible } from "./openaiCompatible.ts";
@@ -49,9 +49,13 @@ export const prepareUpdaterLayer = Effect.fnUntraced(function* (model: Executabl
     if (refusal !== undefined) return yield* new UpdaterUnavailable({ message: refusal.join("\n") });
     return yield* prepareAppleUpdater(model);
   }
-  const remote = yield* (model.route === "chatgpt" ? prepareChatgpt(model) : prepareCompatible(model));
+  if (model.route === "chatgpt") {
+    const remote = yield* prepareChatgpt(model);
+    return Layer.succeed(DiffUpdater, DiffUpdater.of({ update: remote.update, katakana: remote.katakana }));
+  }
+  const remote = yield* prepareCompatible(model);
   return Layer.effect(DiffUpdater, Effect.gen(function* () {
-    const legacy = Context.get(yield* Layer.build(localUpdaterLayer(remote)), DiffUpdater);
-    return DiffUpdater.of({ ...legacy, update: (input) => input.criteria?.length ? remote.update(input) : legacy.update(input) });
+    const compact = Context.get(yield* Layer.build(localExtractUpdaterLayer(remote)), DiffUpdater);
+    return DiffUpdater.of({ ...compact, update: (input) => input.criteria?.length ? remote.update(input) : compact.update(input) });
   }));
 }, Effect.mapError((failure) => Schema.is(UpdaterUnavailable)(failure) ? failure : new UpdaterUnavailable({ message: failure.message })));
