@@ -98,7 +98,7 @@
       "type": "partial",
       "track": "自分",
       "start": 33,
-      "end": 34.5,
+      "end": 37,
       "text": "はい",
       "duplicate": false
     },
@@ -106,7 +106,7 @@
       "type": "partial",
       "track": "相手",
       "start": 31,
-      "end": 35,
+      "end": 37.5,
       "text": "来週のリリースは金曜に",
       "duplicate": false
     },
@@ -114,7 +114,7 @@
       "type": "partial",
       "track": "自分",
       "start": 33,
-      "end": 35.5,
+      "end": 38,
       "text": "はい、了解です",
       "duplicate": false
     }
