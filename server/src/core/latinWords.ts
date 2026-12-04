@@ -23,3 +23,11 @@ export const katakanaTable = (asked: ReadonlyArray<string>, answered: ReadonlyAr
   }
   return new Map([...first].filter(([, katakana]) => KATAKANA_READING.test(katakana)));
 };
+
+export const parseVocabEntry = (raw: string): { readonly surface: string; readonly reading?: string } | undefined => {
+  const [head = "", second] = raw.split("\t");
+  const surface = head.trim();
+  if (surface === "") return undefined;
+  const reading = second?.trim() ?? "";
+  return reading === "" ? { surface } : { surface, reading };
+};

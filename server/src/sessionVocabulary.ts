@@ -1,12 +1,15 @@
 import { Context, Effect, Fiber, FiberSet, Ref, type Scope } from "effect";
 import {
-  correctRemark, katakanaTable, requestScreenWords, wordsForKatakana,
+  correctRemark, katakanaTable, parseVocabEntry, requestScreenWords, wordsForKatakana,
   type SessionWriteFailed, type DiffUpdater, type LogEvent, type PoolWord, type Replacement,
   type ScreenVocabularyState, type SettledRemark, type VocabularyWord,
 } from "./core/index.ts";
 import type { Readings } from "./readings.ts";
 
-export type ReadingSource = (surfaces: ReadonlyArray<string>) => Effect.Effect<ReadonlyMap<string, string>>;
+export type ReadingSource = (
+  surfaces: ReadonlyArray<string>,
+  explicit?: ReadonlyMap<string, string>,
+) => Effect.Effect<ReadonlyMap<string, string>>;
 export type VocabLogLine = Extract<LogEvent, { type: "vocab" }>;
 
 export type CorrectedRemark = {
@@ -21,20 +24,26 @@ export const RemarkCorrection = Context.Reference("live-mindmap/RemarkCorrection
 });
 
 export const modelReadings = (katakana: DiffUpdater["Service"]["katakana"], readings: Readings["Service"]): ReadingSource =>
-  Effect.fnUntraced(function* (surfaces) {
-    const asked = wordsForKatakana(surfaces);
+  Effect.fnUntraced(function* (surfaces, explicit) {
+    const autoSurfaces = explicit === undefined ? surfaces : surfaces.filter((surface) => !explicit.has(surface));
+    const asked = wordsForKatakana(autoSurfaces);
     const askedSet = new Set(asked);
     const answered = asked.length > 0 && katakana !== undefined
       ? yield* katakana(asked).pipe(Effect.catch(() => Effect.succeed([])))
       : [];
     const table = katakanaTable(asked, answered);
-    const toRead = [...new Set([...surfaces.filter((surface) => !askedSet.has(surface)), ...table.values()])];
+    const direct = surfaces.flatMap((surface) => {
+      const given = explicit?.get(surface);
+      if (given !== undefined) return [given];
+      return askedSet.has(surface) ? [] : [surface];
+    });
+    const toRead = [...new Set([...direct, ...table.values()])];
     const read = toRead.length === 0
       ? []
       : yield* readings.readings(toRead).pipe(Effect.catchTag("ReadingsFailed", () => Effect.succeed([])));
     const romajiOf = new Map(read.map((r) => [r.surface, r.romaji] as const));
     return new Map(surfaces.flatMap((surface) => {
-      const key = askedSet.has(surface) ? table.get(surface) : surface;
+      const key = explicit?.get(surface) ?? (askedSet.has(surface) ? table.get(surface) : surface);
       const romaji = key === undefined ? undefined : romajiOf.get(key);
       return romaji ? [[surface, romaji] as const] : [];
     }));
@@ -63,21 +72,24 @@ export const makeSessionVocabulary = Effect.fnUntraced(function* (options: {
   if (carried.length > 0) {
     yield* Effect.uninterruptible(Effect.gen(function* () {
       yield* log({ type: "vocab", words: carried.map((w) => ({ surface: w.surface, romaji: w.romaji, source: "carried" })) });
-      yield* Ref.set(vocabulary, carried.flatMap((w) => w.romaji === null ? [] : [{ surface: w.surface, romaji: w.romaji }]));
+      yield* Ref.set(vocabulary, carried.flatMap((w) => w.romaji === null ? [] : [{ surface: w.surface, romaji: w.romaji, source: "carried" as const }]));
     }));
   }
 
-  const add = (surfaces: ReadonlyArray<string>, source: "user" | "screen", from?: number) =>
+  const add = (surfaces: ReadonlyArray<string>, source: "user" | "screen", from?: number, explicit?: ReadonlyMap<string, string>) =>
     Effect.uninterruptible(Effect.gen(function* () {
-      const found = yield* Effect.interruptible(read(surfaces)).pipe(
+      const found = yield* Effect.interruptible(read(surfaces, explicit)).pipe(
         Effect.onInterrupt(() => log({ type: "vocab", words: surfaces.map((surface) => ({ surface, romaji: null, source })) })),
       );
       const words = surfaces.map((surface) => ({ surface, romaji: found.get(surface) || null, source }));
       yield* log({ type: "vocab", words });
       const excluded = words.filter((word) => word.romaji === null).map((word) => word.surface);
       if (options.excluded !== undefined && excluded.length > 0) yield* options.excluded(excluded);
-      const usable = words.flatMap((w) => w.romaji === null ? [] : [{ surface: w.surface, romaji: w.romaji, ...(from === undefined ? {} : { from }) }]);
-      yield* Ref.update(vocabulary, (current) => [...current, ...usable]);
+      const usable = words.flatMap((w) => w.romaji === null ? [] : [{ surface: w.surface, romaji: w.romaji, source, ...(from === undefined ? {} : { from }) }]);
+      const overridden = explicit === undefined ? undefined : new Set(usable.filter((w) => explicit.has(w.surface)).map((w) => w.surface));
+      yield* Ref.update(vocabulary, (current) => overridden && overridden.size > 0
+        ? [...current.filter((w) => !overridden.has(w.surface)), ...usable]
+        : [...current, ...usable]);
     }));
 
   const correct = Effect.fnUntraced(function* (settled: SettledRemark) {
@@ -92,12 +104,22 @@ export const makeSessionVocabulary = Effect.fnUntraced(function* (options: {
   return {
     correct,
     addUser: (words) => Effect.uninterruptible(Effect.gen(function* () {
-      const fresh = yield* Ref.modify(screenState, (state) => {
-        const surfaces = [...new Set(words.filter((w) => w !== "" && !state.requested.has(w)))];
-        return [surfaces, { ...state, requested: new Set([...state.requested, ...surfaces]) }] as const;
+      const { surfaces, explicit } = yield* Ref.modify(screenState, (state) => {
+        const surfaces: string[] = [];
+        const seen = new Set<string>();
+        const explicit = new Map<string, string>();
+        for (const raw of words) {
+          const entry = parseVocabEntry(raw);
+          if (entry === undefined || seen.has(entry.surface)) continue;
+          if (entry.reading === undefined && state.requested.has(entry.surface)) continue;
+          seen.add(entry.surface);
+          surfaces.push(entry.surface);
+          if (entry.reading !== undefined) explicit.set(entry.surface, entry.reading);
+        }
+        return [{ surfaces, explicit }, { ...state, requested: new Set([...state.requested, ...surfaces]) }] as const;
       });
-      if (fresh.length === 0) return Effect.void;
-      return Fiber.join(yield* FiberSet.run(adds, add(fresh, "user"), { startImmediately: true }));
+      if (surfaces.length === 0) return Effect.void;
+      return Fiber.join(yield* FiberSet.run(adds, add(surfaces, "user", undefined, explicit.size > 0 ? explicit : undefined), { startImmediately: true }));
     })),
     addScreen: (lines, from) => Effect.uninterruptible(Effect.gen(function* () {
       if (lines === undefined || lines.length === 0) return Effect.void;

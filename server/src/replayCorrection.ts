@@ -8,7 +8,7 @@ export const logReadings = (vocab: ReadonlyArray<VocabLine>): ReadingSource => {
   const readingOf = new Map<string, string>();
   for (const line of vocab) {
     for (const word of line.words) {
-      if (word.romaji !== null && !readingOf.has(word.surface)) readingOf.set(word.surface, word.romaji);
+      if (word.romaji !== null && (word.source === "user" || !readingOf.has(word.surface))) readingOf.set(word.surface, word.romaji);
     }
   }
   return (surfaces) => Effect.sync(() => new Map(surfaces.flatMap((surface) => {

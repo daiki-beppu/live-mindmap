@@ -51,6 +51,14 @@ describe("logReadings", () => {
     expect(yield* read([])).toEqual(new Map());
   }));
 
+  it.effect("carried に古い読みがあっても、user の行の非 null の読みで上書きする", () => Effect.gen(function* () {
+    const read = logReadings([
+      { type: "vocab", words: [{ surface: "新羽", romaji: "shinba", source: "carried" }] },
+      { type: "vocab", words: [{ surface: "新羽", romaji: "nippa", source: "user" }] },
+    ]);
+    expect(yield* read(["新羽"])).toEqual(new Map([["新羽", "nippa"]]));
+  }));
+
   it.effect("vocabの行が無ければ読みのキーを返さない", () => Effect.gen(function* () {
     expect(yield* logReadings([])(["Zendesk"])).toEqual(new Map());
   }));

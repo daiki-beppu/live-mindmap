@@ -19,17 +19,21 @@ const final = (track: SettledRemark["track"], start: number, end: number, text: 
   text,
   ...extra,
 });
+const clocks = new WeakMap<object, number>();
 const tick = (s: ReturnType<typeof createRemarkSettler>, ms: number): SettledRemark[] => {
+  clocks.set(s, Math.max(clocks.get(s) ?? 0, ms));
   let end = ms / 1000;
   while (end * 1000 < ms) end *= 1 + Number.EPSILON;
   return s.partial(partial("自分", 0, end, "x"));
 };
+const settle = (s: ReturnType<typeof createRemarkSettler>, end: number): SettledRemark[] =>
+  tick(s, Math.max(end * 1000, clocks.get(s) ?? 0) + T);
 const brief = (rs: SettledRemark[]) => rs.map((r) => [r.track, r.start, r.end, r.text]);
 const rounded = (rs: SettledRemark[]) => rs.map((r) => [r.track, Math.round(r.start * 1000) / 1000, Math.round(r.end * 1000) / 1000, r.text]);
 
 describe("途中結果から発言を出す時刻", () => {
-  it("T は 1 秒", () => {
-    expect(SETTLE_QUIET_MS).toBe(1000);
+  it("T は 3.5 秒", () => {
+    expect(SETTLE_QUIET_MS).toBe(3500);
   });
 
   it("更新が続いた発話は、最後の途中結果の end から T 経ったとき、最後の本文・区間で 1 件だけ出る", () => {
@@ -68,19 +72,19 @@ describe("途中結果から発言を出す時刻", () => {
     const s = createRemarkSettler();
     s.partial(partial("相手", 10, 11, "あ"));
 
-    const fired = s.partial(partial("相手", 12, 13, "い"));
+    const fired = s.partial(partial("相手", 12, 11 + T / 1000, "い"));
 
     expect(brief(fired)).toEqual([["相手", 10, 11, "あ"]]);
-    expect(brief(tick(s, quiet(13)))).toEqual([["相手", 12, 13, "い"]]);
+    expect(brief(tick(s, quiet(11 + T / 1000)))).toEqual([["相手", 12, 11 + T / 1000, "い"]]);
   });
 
   it("1 秒の規則は結果の end で測る: T に 1ms 足りない end の結果は、同じ発話の更新になる", () => {
     const s = createRemarkSettler();
     s.partial(partial("相手", 10, 11, "あ"));
 
-    expect(s.partial(partial("相手", 10, sec(11999), "あい"))).toEqual([]);
-    expect(tick(s, 11999 + T - 1)).toEqual([]);
-    expect(brief(tick(s, 11999 + T))).toEqual([["相手", 10, sec(11999), "あい"]]);
+    expect(s.partial(partial("相手", 10, sec(11000 + T - 1), "あい"))).toEqual([]);
+    expect(tick(s, 11000 + T - 1 + T - 1)).toEqual([]);
+    expect(brief(tick(s, 11000 + T - 1 + T))).toEqual([["相手", 10, sec(11000 + T - 1), "あい"]]);
   });
 
   it("時計を進める境界: 最後の end から T に 1ms 足りなければ出ず、T 経つと出る", () => {
@@ -95,7 +99,7 @@ describe("途中結果から発言を出す時刻", () => {
     const run = (withTick: boolean) => {
       const s = createRemarkSettler();
       const out = [...s.partial(partial("相手", 10, 11, "あ"))];
-      if (withTick) out.push(...s.partial(partial("自分", 0, 12, "x")));
+      if (withTick) out.push(...s.partial(partial("自分", 0, 11 + T / 1000, "x")));
       out.push(...s.partial(partial("相手", 10, 15, "あいうえお")), ...s.drain());
       return brief(out);
     };
@@ -138,11 +142,11 @@ describe("発言を締める時計は結果の end（Issue #1083）", () => {
     const s = createRemarkSettler();
     s.partial(partial("相手", 10, 11, "あ"));
 
-    const own = s.final(final("自分", 0, 12, "自分の確定。"));
+    const own = s.final(final("自分", 0, 11 + T / 1000, "自分の確定。"));
 
     expect(brief(own)).toEqual([
       ["相手", 10, 11, "あ"],
-      ["自分", 0, 12, "自分の確定。"],
+      ["自分", 0, 11 + T / 1000, "自分の確定。"],
     ]);
   });
 
@@ -150,7 +154,7 @@ describe("発言を締める時計は結果の end（Issue #1083）", () => {
     const s = createRemarkSettler();
     s.partial(partial("相手", 10, 11, "あ"));
 
-    expect(brief(s.partial(partial("自分", 0, 12, "自分の途中")))).toEqual([["相手", 10, 11, "あ"]]);
+    expect(brief(s.partial(partial("自分", 0, 11 + T / 1000, "自分の途中")))).toEqual([["相手", 10, 11, "あ"]]);
     expect(s.drain()).toEqual([]);
   });
 
@@ -167,13 +171,13 @@ describe("発言を締める時計は結果の end（Issue #1083）", () => {
   it("1 秒の規則の境界は他のトラックの end でも同じ: T に 1ms 足りなければ出ず、T 経つと出る", () => {
     const early = createRemarkSettler();
     early.partial(partial("相手", 10, 11, "あ"));
-    expect(brief(early.final(final("自分", 0, sec(11999), "自分")))).toEqual([["自分", 0, sec(11999), "自分"]]);
+    expect(brief(early.final(final("自分", 0, sec(11000 + T - 1), "自分")))).toEqual([["自分", 0, sec(11000 + T - 1), "自分"]]);
 
     const exact = createRemarkSettler();
     exact.partial(partial("相手", 10, 11, "あ"));
-    expect(brief(exact.final(final("自分", 0, 12, "自分")))).toEqual([
+    expect(brief(exact.final(final("自分", 0, 11 + T / 1000, "自分")))).toEqual([
       ["相手", 10, 11, "あ"],
-      ["自分", 0, 12, "自分"],
+      ["自分", 0, 11 + T / 1000, "自分"],
     ]);
   });
 
@@ -313,7 +317,7 @@ describe("確定結果が先に届いた発話", () => {
     const finals = s.final(final("相手", 10.5, 13, "確定"));
 
     expect(brief(finals)).toEqual([["相手", 10.5, 13, "確定"]]);
-    expect(brief(tick(s, quiet(13.25)))).toEqual([["相手", 13, 13.25, "後ろで外れる"]]);
+    expect(brief(settle(s, 13.25))).toEqual([["相手", 13, 13.25, "後ろで外れる"]]);
   });
 
   it("別のトラックの発話は覆わない", () => {
@@ -377,7 +381,7 @@ describe("出した発言と重なる発言", () => {
 
     s.partial(partial("相手", 12, 15, "あいうえお"));
 
-    expect(brief(tick(s, quiet(15)))).toEqual([["相手", 12, 15, "あいうえお"]]);
+    expect(brief(settle(s, 15))).toEqual([["相手", 12, 15, "あいうえお"]]);
   });
 
   it("同じ始まりのまま延びた発言は、直前に出した本文の分を除いた残りが、直前の end から始まる", () => {
@@ -387,7 +391,7 @@ describe("出した発言と重なる発言", () => {
 
     s.partial(partial("相手", 10, 15, "あいうえお"));
 
-    expect(brief(tick(s, quiet(15)))).toEqual([["相手", 12, 15, "えお"]]);
+    expect(brief(settle(s, 15))).toEqual([["相手", 12, 15, "えお"]]);
   });
 
   it("同じ始まりで全文を送り直す途中結果が 3 回続いても、出した本文を二度と出さない", () => {
@@ -396,10 +400,10 @@ describe("出した発言と重なる発言", () => {
     expect(brief(tick(s, quiet(12)))).toEqual([["相手", 10, 12, "あいう"]]);
 
     s.partial(partial("相手", 10, 15, "あいうえお"));
-    expect(brief(tick(s, quiet(15)))).toEqual([["相手", 12, 15, "えお"]]);
+    expect(brief(settle(s, 15))).toEqual([["相手", 12, 15, "えお"]]);
 
     s.partial(partial("相手", 10, 18, "あいうえおかき"));
-    expect(brief(tick(s, quiet(18)))).toEqual([["相手", 15, 18, "かき"]]);
+    expect(brief(settle(s, 18))).toEqual([["相手", 15, 18, "かき"]]);
   });
 
   it("前の部分が書き換わった全文は、延びた分だけが、書き換えずに出る", () => {
@@ -409,7 +413,7 @@ describe("出した発言と重なる発言", () => {
 
     s.partial(partial("相手", 10, 15, "今日はシ子度です"));
 
-    expect(brief(tick(s, quiet(15)))).toEqual([["相手", 12, 15, "です"]]);
+    expect(brief(settle(s, 15))).toEqual([["相手", 12, 15, "です"]]);
   });
 
   it("書き換えの後にさらに同じ始まりで延びても、出した本文を二度と出さない", () => {
@@ -417,11 +421,11 @@ describe("出した発言と重なる発言", () => {
     s.partial(partial("相手", 10, 12, "今日はシ子ど"));
     expect(brief(tick(s, quiet(12)))).toEqual([["相手", 10, 12, "今日はシ子ど"]]);
     s.partial(partial("相手", 10, 15, "今日はシ子度です"));
-    expect(brief(tick(s, quiet(15)))).toEqual([["相手", 12, 15, "です"]]);
+    expect(brief(settle(s, 15))).toEqual([["相手", 12, 15, "です"]]);
 
     s.partial(partial("相手", 10, 18, "今日はシ子度ですね明日"));
 
-    expect(brief(tick(s, quiet(18)))).toEqual([["相手", 15, 18, "ね明日"]]);
+    expect(brief(settle(s, 18))).toEqual([["相手", 15, 18, "ね明日"]]);
   });
 
   it.each([
@@ -434,7 +438,7 @@ describe("出した発言と重なる発言", () => {
       s.partial(partial("相手", 10, 12, first));
       expect(brief(tick(s, quiet(12)))).toEqual([["相手", 10, 12, first]]);
       s.partial(partial("相手", 10, 15, next));
-      expect(brief(tick(s, quiet(15)))).toEqual([["相手", 12, 15, expected]]);
+      expect(brief(settle(s, 15))).toEqual([["相手", 12, 15, expected]]);
     }
   });
 
@@ -444,10 +448,10 @@ describe("出した発言と重なる発言", () => {
     expect(brief(tick(s, quiet(12)))).toEqual([["相手", 10, 12, "今日はシ子ど"]]);
 
     s.partial(partial("相手", 10, 14, "今日はシ子度"));
-    expect(tick(s, quiet(14))).toEqual([]);
+    expect(settle(s, 14)).toEqual([]);
 
     s.partial(partial("相手", 10, 16, "今日はシ子度です"));
-    expect(brief(tick(s, quiet(16)))).toEqual([["相手", 12, 16, "です"]]);
+    expect(brief(settle(s, 16))).toEqual([["相手", 12, 16, "です"]]);
   });
 
   it("補助平面の文字を含む本文でも、直前に出した本文の分を除いた残りが出る", () => {
@@ -457,7 +461,7 @@ describe("出した発言と重なる発言", () => {
 
     s.partial(partial("相手", 10, 15, "𠮷野"));
 
-    expect(brief(tick(s, quiet(15)))).toEqual([["相手", 12, 15, "野"]]);
+    expect(brief(settle(s, 15))).toEqual([["相手", 12, 15, "野"]]);
   });
 
   it("補助平面の文字の後に 2 文字続くときも、出した本文の分だけを除く", () => {
@@ -467,7 +471,7 @@ describe("出した発言と重なる発言", () => {
 
     s.partial(partial("相手", 10, 15, "𠮷野家"));
 
-    expect(brief(tick(s, quiet(15)))).toEqual([["相手", 12, 15, "野家"]]);
+    expect(brief(settle(s, 15))).toEqual([["相手", 12, 15, "野家"]]);
   });
 
   it("出した本文が補助平面の文字を含む 2 文字でも、残りの先頭の文字を落とさない", () => {
@@ -477,7 +481,7 @@ describe("出した発言と重なる発言", () => {
 
     s.partial(partial("相手", 10, 15, "𠮷田さん"));
 
-    expect(brief(tick(s, quiet(15)))).toEqual([["相手", 12, 15, "さん"]]);
+    expect(brief(settle(s, 15))).toEqual([["相手", 12, 15, "さん"]]);
   });
 
   describe.each(["due", "final の途中結果出力", "final の確定結果出力", "drain"])("切り出し後の本文検証: %s", (exit) => {
@@ -498,7 +502,7 @@ describe("出した発言と重なる発言", () => {
 
       switch (exit) {
         case "due":
-          expect(tick(s, quiet(15))).toEqual(out);
+          expect(settle(s, 15)).toEqual(out);
           break;
         case "final の途中結果出力":
           expect(s.final(final("相手", 9.5, 15.5, `${second}。`))).toEqual(out);
@@ -514,7 +518,7 @@ describe("出した発言と重なる発言", () => {
       expect(tick(s, 17000)).toEqual([]);
       expect(s.drain()).toEqual([]);
       s.partial(partial("相手", 14, 18, "野山"));
-      expect(tick(s, quiet(18))).toEqual([final("相手", nextStart, 18, nextText)]);
+      expect(settle(s, 18)).toEqual([final("相手", nextStart, 18, nextText)]);
       expect(tick(s, quiet(18) * 10)).toEqual([]);
       expect(s.drain()).toEqual([]);
     });
@@ -568,7 +572,7 @@ describe("出した発言と重なる発言", () => {
 
     s.partial(partial("相手", 14, 18, "えおかき"));
 
-    expect(brief(tick(s, quiet(18)))).toEqual([["相手", 15, 18, "かき"]]);
+    expect(brief(settle(s, 18))).toEqual([["相手", 15, 18, "かき"]]);
   });
 
   it("区間の端だけが食い込み本文が重ならないときは、本文をそのまま、start だけずらして出す", () => {
@@ -578,7 +582,7 @@ describe("出した発言と重なる発言", () => {
 
     s.partial(partial("相手", 14.7, 18, "かきく"));
 
-    expect(brief(tick(s, quiet(18)))).toEqual([["相手", 15, 18, "かきく"]]);
+    expect(brief(settle(s, 18))).toEqual([["相手", 15, 18, "かきく"]]);
   });
 
   it("本文を比べるときは句読点・空白を無視し、出す本文は元のまま切り出す", () => {
@@ -588,7 +592,7 @@ describe("出した発言と重なる発言", () => {
 
     s.partial(partial("相手", 10, 15, "あいうえお。"));
 
-    expect(brief(tick(s, quiet(15)))).toEqual([["相手", 12, 15, "えお。"]]);
+    expect(brief(settle(s, 15))).toEqual([["相手", 12, 15, "えお。"]]);
   });
 
   it("切った結果、句読点・空白だけになる発言は出さない", () => {
@@ -598,7 +602,7 @@ describe("出した発言と重なる発言", () => {
 
     s.partial(partial("相手", 10, 13, "あいう。"));
 
-    expect(tick(s, quiet(13))).toEqual([]);
+    expect(settle(s, 13)).toEqual([]);
   });
 
   it("final が覆った途中結果をまとめて出すときも、同じ切り方になる", () => {
@@ -636,7 +640,7 @@ describe("出した発言と重なる発言", () => {
 
     s.partial(partial("相手", 14, 18, "えおかき"));
 
-    expect(brief(tick(s, quiet(18)))).toEqual([["相手", 15, 18, "かき"]]);
+    expect(brief(settle(s, 18))).toEqual([["相手", 15, 18, "かき"]]);
   });
 
   it("出さなかった発言は、あとの due / drain でも出てこない", () => {
@@ -792,7 +796,7 @@ describe("words の運搬（Issue #639）", () => {
     it("final（途中結果の期限を越えた end の確定結果の分岐）: 出す未出の発話に、その途中結果の words が付く", () => {
       const s = createRemarkSettler();
       s.partial(partialW("相手", 10, 12, "あいう", wordsOf("あい", "う")));
-      const out = s.final(finalW("相手", 10, 13, "別の確定", wordsOf("別", "の", "確定")));
+      const out = s.final(finalW("相手", 10, 12 + T / 1000, "別の確定", wordsOf("別", "の", "確定")));
 
       expect(brief(out)).toEqual([["相手", 10, 12, "あいう"]]);
       expect(wordsOfRemark(out[0])).toEqual(wordsOf("あい", "う"));
@@ -842,7 +846,7 @@ describe("words の運搬（Issue #639）", () => {
       s.partial(partialW("相手", 10, 12, first, wordsOf(first)));
       expect(brief(tick(s, quiet(12)))).toEqual([["相手", 10, 12, first]]);
       s.partial(partialW("相手", 10, 15, second, secondWords));
-      const out = tick(s, quiet(15));
+      const out = settle(s, 15);
       expect(out).toHaveLength(1);
       return out[0]!;
     };
@@ -954,10 +958,10 @@ describe("words の運搬（Issue #639）", () => {
       s.partial(partialW("相手", 10, 12, "あいう", wordsOf("あい", "う")));
       expect(brief(tick(s, quiet(12)))).toEqual([["相手", 10, 12, "あいう"]]);
       s.partial(partialW("相手", 10, 15, "あいうえお", wordsOf("あい", "う", "え", "お")));
-      expect(wordsOfRemark(tick(s, quiet(15))[0])).toEqual([w("え", 0), w("お", 1)]);
+      expect(wordsOfRemark(settle(s, 15)[0])).toEqual([w("え", 0), w("お", 1)]);
 
       s.partial(partialW("相手", 10, 18, "あいうえおかき", wordsOf("あい", "う", "え", "お", "かき")));
-      const out = tick(s, quiet(18));
+      const out = settle(s, 18);
 
       expect(brief(out)).toEqual([["相手", 15, 18, "かき"]]);
       expect(wordsOfRemark(out[0])).toEqual([w("かき", 0)]);
@@ -1116,7 +1120,7 @@ describe("文の終わりが落ち着いたら出す（Issue #996）", () => {
 
       s.partial(pt("あいう。え", 15000));
 
-      expect(brief(tick(s, 15000 + S))).toEqual([["相手", 12, 14, "う。"]]);
+      expect(brief(tick(s, Math.max(15000, 12000 + T) + S))).toEqual([["相手", 12, 14, "う。"]]);
     });
 
     it("文の終わりで 2 回に分けて出した後に全文が届いたら、残りだけが出る（直前の発言 1 件の記憶では前の文が再び出る）", () => {
@@ -1163,7 +1167,7 @@ describe("文の終わりが落ち着いたら出す（Issue #996）", () => {
       expect(tick(s, 15000 + T)).toEqual([]);
       s.partial(partial("相手", 12, 18, "かきくけこ"));
 
-      expect(brief(tick(s, quiet(18)))).toEqual([["相手", 15, 18, "かきくけこ"]]);
+      expect(brief(settle(s, 18))).toEqual([["相手", 15, 18, "かきくけこ"]]);
     });
 
     it("文の終わりの経路: 捨てられた途中結果の後の発言は、確定結果の end の後ろから全文が出る", () => {
@@ -1253,7 +1257,7 @@ describe("文の終わりが落ち着いたら出す（Issue #996）", () => {
       expect(texts(tick(s, quiet(12)))).toEqual(["はい"]);
       s.partial(partial("相手", 10, 15, "あ、はい続き"));
 
-      expect(brief(tick(s, quiet(15)))).toEqual([["相手", 12, 15, "続き"]]);
+      expect(brief(settle(s, 15))).toEqual([["相手", 12, 15, "続き"]]);
     });
   });
 
@@ -1405,7 +1409,7 @@ describe("wordTimes の運搬（Issue #1019）", () => {
     it("final（途中結果の期限を越えた end の確定結果の分岐）: 出す未出の発話に、その途中結果の wordTimes が付く", () => {
       const s = createRemarkSettler();
       s.partial(partialT("相手", 10, 12, "あいう", timesOf("あいう")));
-      const out = s.final(finalT("相手", 10, 13, "別の確定", timesOf("別の確定", 20)));
+      const out = s.final(finalT("相手", 10, 12 + T / 1000, "別の確定", timesOf("別の確定", 20)));
 
       expect(brief(out)).toEqual([["相手", 10, 12, "あいう"]]);
       expect(timesOfRemark(out[0])).toEqual(timesOf("あいう"));
@@ -1496,7 +1500,7 @@ describe("wordTimes の運搬（Issue #1019）", () => {
       s.partial(partialT("相手", 10, 12, first, timesOf(first)));
       expect(brief(tick(s, quiet(12)))).toEqual([["相手", 10, 12, first]]);
       s.partial({ ...partialT("相手", 10, 15, second, secondTimes), ...(secondWords === undefined ? {} : { words: secondWords }) });
-      const out = tick(s, quiet(15));
+      const out = settle(s, 15);
       expect(out).toHaveLength(1);
       return out[0]!;
     };
@@ -1551,7 +1555,7 @@ describe("unemittedTail（字幕へ渡す、まだ発言になっていない分
 
     expect(s.unemittedTail(extended).text).toBe("金曜に");
     expect(s.unemittedTail(extended).text).toBe("金曜に");
-    expect(tick(s, quiet(2.5)).map((r) => r.text)).toEqual(["金曜に"]);
+    expect(settle(s, 2.5).map((r) => r.text)).toEqual(["金曜に"]);
   });
 
   it("同じ発話の記録の後に同じトラックの別の発話を出していれば、トラック全体の関所でも突き合わせる（関所が捨てる分は字幕にも出さない）", () => {
@@ -1559,12 +1563,12 @@ describe("unemittedTail（字幕へ渡す、まだ発言になっていない分
     s.partial(partial("相手", 0, 1.2, "来週のリリースは"));
     tick(s, quiet(1.2));
     s.partial(partial("相手", 2.5, 3, "金曜にします"));
-    expect(tick(s, quiet(3)).map((r) => r.text)).toEqual(["金曜にします"]);
+    expect(settle(s, 3).map((r) => r.text)).toEqual(["金曜にします"]);
     const late = partial("相手", 0, 4.5, "来週のリリースは金曜にします");
     s.partial(late);
 
     expect(s.unemittedTail(late).text).toBe("");
-    expect(tick(s, quiet(4.5))).toEqual([]);
+    expect(settle(s, 4.5)).toEqual([]);
   });
 
   it("自分の途中結果は発言にならないので、そのまま返す", () => {

@@ -3,7 +3,7 @@ import { compact, createRemarkGate, endsAfter, overlapEnd, passAfter, type Emitt
 import type { Remark } from "./remark.ts";
 import { cutWords, keepWordsBefore, type Word, type WordTime } from "./words.ts";
 
-export const SETTLE_QUIET_MS = 1000;
+export const SETTLE_QUIET_MS = 3500;
 export const SETTLE_SENTENCE_MS = 50;
 
 const EPSILON = 1e-6;

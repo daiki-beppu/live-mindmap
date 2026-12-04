@@ -1,6 +1,6 @@
 import type { Word, WordTime } from "./words.ts";
 
-export type VocabularyWord = { readonly surface: string; readonly romaji: string };
+export type VocabularyWord = { readonly surface: string; readonly romaji: string; readonly source?: "user" | "screen" | "carried" };
 
 export type Replacement = {
   readonly location: number;
@@ -23,6 +23,28 @@ const KEY_REWRITES: ReadonlyArray<readonly [string, string]> = [
   ["~tsu", ""], ["~", ""],
   ["sh", "s"], ["ch", "t"], ["ts", "t"], ["j", "z"], ["dz", "z"], ["f", "h"], ["l", "r"], ["v", "b"], ["-", ""], ["'", ""],
 ];
+
+const LETTER_ROMAJI: Readonly<Record<string, string>> = {
+  A: "ei", B: "bi", C: "shi", D: "di", E: "i", F: "efu", G: "ji", H: "eichi", I: "ai", J: "jei",
+  K: "kei", L: "eru", M: "emu", N: "enu", O: "ou", P: "pi", Q: "kyu", R: "aru", S: "esu", T: "ti",
+  U: "yu", V: "bui", W: "daburyu", X: "ekkusu", Y: "wai", Z: "zetto",
+};
+
+const ACRONYM_LETTERS = /^[A-Za-z]{3,5}$/;
+const TWO_UPPER = /[A-Z].*[A-Z]/;
+const SINGLE_UPPER = /^[A-Z]$/;
+
+function acronymKey(surface: string): string | undefined {
+  const normalized = surface.normalize("NFKC");
+  if (!ACRONYM_LETTERS.test(normalized) || !TWO_UPPER.test(normalized)) return undefined;
+  return matchKey([...normalized].map((c) => LETTER_ROMAJI[c.toUpperCase()]!).join(""));
+}
+
+function wordRomaji(word: Word): string {
+  return SINGLE_UPPER.test(word.surface) && word.romaji === word.surface
+    ? (LETTER_ROMAJI[word.surface] ?? word.romaji)
+    : word.romaji;
+}
 
 function matchKey(romaji: string): string {
   let s = romaji.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
@@ -61,61 +83,83 @@ function similarity(a: string, b: string): number {
 
 const HIRAGANA = /^[ぁ-ゟ]+$/;
 const PUNCTUATION_OR_SPACE = /^[\p{P}\s]*$/u;
+const WHITESPACE_ONLY = /^\s+$/;
+const OPTIONAL_WHITESPACE = /^\s*$/;
 export const normalizeSurface = (s: string): string => s.normalize("NFKC").toLowerCase();
 const isHiraganaOnly = (s: string): boolean => HIRAGANA.test(s);
 const isLatinOnly = (s: string): boolean => /^[A-Za-z]+$/.test(s.normalize("NFKC"));
 
-type Term = { readonly surface: string; readonly key: string; readonly latin: boolean };
+type Term = { readonly surface: string; readonly key: string; readonly latin: boolean; readonly user: boolean };
 type Candidate = { readonly location: number; readonly length: number; readonly span: string; readonly term: Term; readonly score: number };
 
-function spanOf(terms: readonly Term[], text: string, words: readonly Word[], i: number, j: number): { location: number; length: number; span: string } | undefined {
+function spanOf(terms: readonly Term[], text: string, words: readonly Word[], i: number, j: number): { location: number; length: number; span: string; hiraganaEdge: boolean } | undefined {
   const first = words[i]!;
   const word = words[j]!;
-  if (isHiraganaOnly(first.surface) || isHiraganaOnly(word.surface)) return undefined;
   const location = first.location;
   const length = word.location + word.length - location;
   const span = text.slice(location, location + length);
   const chars = [...span];
-  if (chars.length < 2 || isHiraganaOnly(chars[0]!) || isHiraganaOnly(chars[chars.length - 1]!)) return undefined;
+  if (chars.length < 2) return undefined;
   const normalizedSpan = normalizeSurface(span);
   if (terms.some((term) => normalizedSpan.includes(normalizeSurface(term.surface)))) return undefined;
-  return { location, length, span };
+  const hiraganaEdge =
+    isHiraganaOnly(first.surface) ||
+    isHiraganaOnly(word.surface) ||
+    isHiraganaOnly(chars[0]!) ||
+    isHiraganaOnly(chars[chars.length - 1]!);
+  return { location, length, span, hiraganaEdge };
 }
 
-function scoreOf(term: Term, spanKey: string, isCommon: boolean): number | undefined {
-  if (isCommon && !term.latin) return undefined;
+function scoreOf(term: Term, spanKey: string, isCommon: boolean, hiraganaEdge: boolean, hiraganaOnly: boolean): number | undefined {
+  if (isCommon && hiraganaOnly) return undefined;
+  if (isCommon && !term.latin && !term.user) return undefined;
   const ratio = spanKey.length / term.key.length;
   if (ratio < MIN_LENGTH_RATIO || ratio > MAX_LENGTH_RATIO) return undefined;
   const score = similarity(spanKey, term.key);
+  if (hiraganaEdge && score < 1) return undefined;
+  if (isCommon && !term.latin && score < 1) return undefined;
   if (term.key.length <= EXACT_ONLY_KEY_LENGTH && score < 1) return undefined;
   return score < MIN_SCORE ? undefined : score;
 }
 
-function bestTerm(terms: readonly Term[], span: string, spanKey: string, kanaWords: readonly string[], commonWords: ReadonlySet<string>): { term: Term; score: number } | undefined {
+function bestTerm(terms: readonly Term[], span: string, spanKey: string, kanaWords: readonly string[], commonWords: ReadonlySet<string>, hiraganaEdge: boolean): { term: Term; score: number } | undefined {
   let best: { term: Term; score: number } | undefined;
   const isCommon = commonWords.has(span);
+  const hiraganaOnly = isHiraganaOnly(span);
   for (const term of terms) {
-    const score = scoreOf(term, spanKey, isCommon);
+    const score = scoreOf(term, spanKey, isCommon, hiraganaEdge, hiraganaOnly);
     if (score !== undefined && (best === undefined || score > best.score)) best = { term, score };
   }
   if (best === undefined) return undefined;
   return best.score < 1 && kanaWords.some((word) => !best.term.surface.includes(word)) ? undefined : best;
 }
 
+function stepSpan(text: string, words: readonly Word[], i: number, j: number): "break" | "skip" | "take" {
+  const word = words[j]!;
+  if (j > i) {
+    const gap = text.slice(words[j - 1]!.location + words[j - 1]!.length, word.location);
+    if (!OPTIONAL_WHITESPACE.test(gap)) return "break";
+    if (WHITESPACE_ONLY.test(word.surface)) return "skip";
+  }
+  return word.romaji === "" || PUNCTUATION_OR_SPACE.test(word.surface) ? "break" : "take";
+}
+
 function candidatesFrom(terms: readonly Term[], text: string, words: readonly Word[], commonWords: ReadonlySet<string>, i: number): Candidate[] {
   const found: Candidate[] = [];
   let romaji = "";
-  for (let j = i; j < Math.min(i + MAX_SPAN_WORDS, words.length); j++) {
-    const word = words[j]!;
-    if (word.romaji === "" || PUNCTUATION_OR_SPACE.test(word.surface)) break;
-    if (j > i && text.slice(words[j - 1]!.location + words[j - 1]!.length, word.location) !== "") break;
-    romaji += word.romaji;
+  let count = 0;
+  for (let j = i; j < words.length && count < MAX_SPAN_WORDS; j++) {
+    const step = stepSpan(text, words, i, j);
+    if (step === "break") break;
+    if (step === "skip") continue;
+    count++;
+    romaji += wordRomaji(words[j]!);
     const spanKey = matchKey(romaji);
     if (spanKey.length < MIN_SPAN_KEY_LENGTH) continue;
     const area = spanOf(terms, text, words, i, j);
     const kanaWords = words.slice(i, j + 1).map((w) => w.surface).filter(isHiraganaOnly);
-    const best = area && bestTerm(terms, area.span, spanKey, kanaWords, commonWords);
-    if (area && best) found.push({ ...area, term: best.term, score: best.score });
+    const best = area && bestTerm(terms, area.span, spanKey, kanaWords, commonWords, area.hiraganaEdge);
+    if (area && best) found.push({ location: area.location, length: area.length, span: area.span, term: best.term, score: best.score });
   }
   return found;
 }
@@ -124,11 +168,19 @@ function findCandidates(terms: readonly Term[], text: string, words: readonly Wo
   return words.flatMap((_, i) => candidatesFrom(terms, text, words, commonWords, i));
 }
 
+function termsOf(v: VocabularyWord): Term[] {
+  const key = matchKey(v.romaji);
+  const user = v.source === "user";
+  const result: Term[] = key === "" ? [] : [{ surface: v.surface, key, latin: isLatinOnly(v.surface), user }];
+  const spoken = acronymKey(v.surface);
+  if (spoken !== undefined && spoken !== "" && spoken !== key) {
+    result.push({ surface: v.surface, key: spoken, latin: false, user });
+  }
+  return result;
+}
+
 export function correctRemark(vocabulary: readonly VocabularyWord[], text: string, words: readonly Word[], commonWords: ReadonlySet<string>): Correction {
-  const terms: Term[] = vocabulary.flatMap((v) => {
-    const key = matchKey(v.romaji);
-    return key === "" ? [] : [{ surface: v.surface, key, latin: isLatinOnly(v.surface) }];
-  });
+  const terms: Term[] = vocabulary.flatMap(termsOf);
   if (terms.length === 0 || words.length === 0) return { text, replacements: [] };
 
   const ranked = findCandidates(terms, text, words, commonWords).sort((a, b) => (a.score !== b.score ? b.score - a.score : b.length - a.length));

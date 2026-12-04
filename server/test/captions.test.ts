@@ -488,10 +488,13 @@ describe("補正つきの未反映の発言（replacements）の字幕用の本�
 });
 
 describe("発言になった分を除いた途中結果（settler.unemittedTail）を盤へ渡す", () => {
-  const settle = (settler: ReturnType<typeof createRemarkSettler>, p: HelperPartial): SettledRemark[] => [
-    ...settler.partial(p),
-    ...settler.partial({ track: "自分", start: 0, end: p.end + SETTLE_QUIET_MS / 1000, text: "時計", duplicate: false }),
-  ];
+  const clocks = new WeakMap<object, number>();
+  const settle = (settler: ReturnType<typeof createRemarkSettler>, p: HelperPartial): SettledRemark[] => {
+    const out = settler.partial(p);
+    const next = Math.max(clocks.get(settler) ?? 0, p.end) + SETTLE_QUIET_MS / 1000;
+    clocks.set(settler, next);
+    return [...out, ...settler.partial({ track: "自分", start: 0, end: next, text: "時計", duplicate: false })];
+  };
   const texts = (bubbles: readonly CaptionBubble[]) => bubbles.filter((b) => b.track === "相手").map((b) => b.text);
 
   it("発言「来週のリリースは」の後に、同じ区切りが「来週のリリースは金曜に」へ延びても、字幕は「来週のリリースは」「金曜に」で、同じ文字が二重に出ない", () => {

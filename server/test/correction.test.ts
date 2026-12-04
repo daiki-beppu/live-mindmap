@@ -15,7 +15,8 @@ const utterance = (...tokens: Token[]): { text: string; words: Word[] } => {
   return { text: tokens.map(([surface]) => surface).join(""), words };
 };
 
-const vocab = (surface: string, romaji: string): VocabularyWord => ({ surface, romaji });
+const vocab = (surface: string, romaji: string, source?: VocabularyWord["source"]): VocabularyWord =>
+  source === undefined ? { surface, romaji } : { surface, romaji, source };
 
 const correct = (vocabulary: VocabularyWord[], ...tokens: Token[]) => correctWith([], vocabulary, ...tokens);
 
@@ -116,6 +117,107 @@ describe("correctRemark: 正しく直す", () => {
   });
 });
 
+describe("correctRemark: 英字の略語（1 字ずつの読み）", () => {
+  it("SKU（romaji: SKU）がカタカナの 1 字読み（エスケイユー）を置き換える", () => {
+    const result = correct([vocab("SKU", "SKU")], ["エスケイユー", "esukeiyū"], ["を", "wo"], ["増やす", "fuyasu"]);
+    expect(result.text).toBe("SKUを増やす");
+    expect(result.replacements).toEqual([{ location: 0, length: 6, span: "エスケイユー", surface: "SKU", score: 1 }]);
+  });
+
+  it("SKU（romaji: SKU）が混在表記（スケU: suke + yū）を近似一致で置き換える", () => {
+    const result = correct([vocab("SKU", "SKU")], ["スケ", "suke"], ["U", "yū"], ["ごと", "goto"]);
+    expect(result.text).toBe("SKUごと");
+    expect(result.replacements).toHaveLength(1);
+    expect(result.replacements[0]).toMatchObject({ location: 0, length: 3, span: "スケU", surface: "SKU" });
+    expect(result.replacements[0]!.score).toBeCloseTo(6 / 7, 10);
+  });
+
+  it("空白トークンを挟んだエスケ U を SKU に置き換える", () => {
+    const result = correct([vocab("SKU", "SKU")], ["エスケ", "esuke"], [" ", ""], ["U", "yū"], ["ごと", "goto"]);
+    expect(result.text).toBe("SKUごと");
+    expect(result.replacements).toEqual([{ location: 0, length: 5, span: "エスケ U", surface: "SKU", score: 1 }]);
+  });
+
+  it("空白トークンを挟んだスケ U を SKU に置き換える", () => {
+    const result = correct([vocab("SKU", "SKU")], ["スケ", "suke"], [" ", ""], ["U", "yū"], ["ごと", "goto"]);
+    expect(result.text).toBe("SKUごと");
+    expect(result.replacements).toHaveLength(1);
+    expect(result.replacements[0]).toMatchObject({ location: 0, length: 4, span: "スケ U", surface: "SKU" });
+    expect(result.replacements[0]!.score).toBeCloseTo(6 / 7, 10);
+  });
+
+  it("句読点を挟んだエスケ、U は区間を区切り置き換えない", () => {
+    const result = correct([vocab("SKU", "SKU")], ["エスケ", "esuke"], ["、", "､"], ["U", "yū"], ["ごと", "goto"]);
+    expect(result).toEqual({ text: "エスケ、Uごと", replacements: [] });
+  });
+
+  it("API（romaji: API）がカタカナの 1 字読み（エーピーアイ）を置き換える", () => {
+    const result = correct([vocab("API", "API")], ["エーピーアイ", "ēpīai"], ["で", "de"], ["呼ぶ", "yobu"]);
+    expect(result.text).toBe("APIで呼ぶ");
+    expect(result.replacements).toEqual([{ location: 0, length: 6, span: "エーピーアイ", surface: "API", score: 1 }]);
+  });
+
+  it("すでに英字の略語が本文にある場合は大小文字を問わず直さない", () => {
+    expect(correct([vocab("SKU", "SKU")], ["SKU", "SKU"], ["を", "wo"], ["見る", "miru"])).toEqual({
+      text: "SKUを見る",
+      replacements: [],
+    });
+    expect(correct([vocab("SKU", "SKU")], ["sku", "sku"], ["を", "wo"], ["見る", "miru"])).toEqual({
+      text: "skuを見る",
+      replacements: [],
+    });
+  });
+
+  it("元の romaji キーによる一致も引き続き動く", () => {
+    const result = correct([vocab("SQL", "shīkueru")], ["シークエル", "shīkueru"], ["を", "wo"], ["書く", "kaku"]);
+    expect(result.text).toBe("SQLを書く");
+    expect(result.replacements).toEqual([{ location: 0, length: 5, span: "シークエル", surface: "SQL", score: 1 }]);
+  });
+
+  it("大文字を 2 つ以上含む混在略語（PoC）がカタカナの 1 字読み（ピーオシー）を置き換える", () => {
+    const result = correct([vocab("PoC", "po~tsuku")], ["ピー", "pī"], ["オ", "o"], ["シー", "shī"], ["を", "wo"], ["進める", "susumeru"]);
+    expect(result.text).toBe("PoCを進める");
+    expect(result.replacements).toEqual([{ location: 0, length: 5, span: "ピーオシー", surface: "PoC", score: 1 }]);
+  });
+
+  it("トークンが ASCII 大文字 1 字で romaji がそのままの語（U:U）は 1 字読みに展開して照合する（Uアパス→UiPath）", () => {
+    const result = correct([vocab("UiPath", "yūpāsu")], ["U", "U"], ["ア", "a"], ["パス", "pasu"], ["で", "de"], ["自動", "jidou"]);
+    expect(result.text).toBe("UiPathで自動");
+    expect(result.replacements).toHaveLength(1);
+    expect(result.replacements[0]).toMatchObject({ location: 0, length: 4, span: "Uアパス", surface: "UiPath" });
+    expect(result.replacements[0]!.score).toBeCloseTo(6 / 7, 10);
+  });
+
+  it("大文字が 1 つ以下の通常の英単語（Slack・slack）には 1 字ずつの略語キーを付けない", () => {
+    expect(correct([vocab("Slack", "surakku")], ["エスエルエイシーケイ", "esuerueishīkei"])).toEqual({
+      text: "エスエルエイシーケイ",
+      replacements: [],
+    });
+    expect(correct([vocab("slack", "surakku")], ["エスエルエイシーケイ", "esuerueishīkei"])).toEqual({
+      text: "エスエルエイシーケイ",
+      replacements: [],
+    });
+  });
+
+  it("2 文字の略語（EC・CI）には 1 字ずつの略語キーを付けず、一般的な語（医師・試合）を置き換えない", () => {
+    expect(correctWith(["医師"], [vocab("EC", "EC")], ["医師", "ishi"])).toEqual({
+      text: "医師",
+      replacements: [],
+    });
+    expect(correctWith(["試合"], [vocab("CI", "CI")], ["試合", "shiai"])).toEqual({
+      text: "試合",
+      replacements: [],
+    });
+  });
+
+  it("3 文字以上の略語の 1 字読みでも、ふつうの語の一覧に載る語（しお）は CEO に置き換えない", () => {
+    expect(correctWith(["しお"], [vocab("CEO", "CEO")], ["しお", "shio"])).toEqual({
+      text: "しお",
+      replacements: [],
+    });
+  });
+});
+
 describe("correctRemark: 近さ（1 − 距離 ÷ 長い方の長さ）", () => {
   it("近さが 0.8 ちょうどなら置き換える。置き換えの一覧に近さが入る", () => {
     const result = correct([vocab("山田工房", "yamadakoubou")], ["ヤメダコブ", "yamedakobu"]);
@@ -153,20 +255,32 @@ describe("correctRemark: 直さない（守り）", () => {
     expect(result).toEqual({ text: "龍が来た", replacements: [] });
   });
 
-  it("端の語がひらがなだけの区間は候補にしない", () => {
-    const result = correct([vocab("港南店", "kounanten")], ["こうなん", "kounan"], ["店", "ten"], ["に", "ni"], ["行く", "iku"]);
-    expect(result.text).toBe("こうなん店に行く");
+  it("端の語がひらがなだけの区間は、近似一致（score < 1）なら直さない", () => {
+    const result = correct([vocab("港南店", "kounanten")], ["こうな", "kouna"], ["店", "ten"], ["に", "ni"], ["行く", "iku"]);
+    expect(result.text).toBe("こうな店に行く");
     expect(result.replacements).toEqual([]);
   });
 
-  it("区間の最初の文字がひらがななら、語がひらがなだけでなくても候補にしない", () => {
-    const result = correct([vocab("野々村", "nonomura")], ["お野村", "nonomura"]);
+  it("区間の最初の文字がひらがななら、語がひらがなだけでなくても近似一致（score < 1）は直さない", () => {
+    const result = correct([vocab("野々村", "nonomura")], ["お野村", "nonomuru"]);
     expect(result).toEqual({ text: "お野村", replacements: [] });
   });
 
-  it("区間の最後の文字がひらがななら、語がひらがなだけでなくても候補にしない", () => {
-    const result = correct([vocab("野々村", "nonomura")], ["野野村ん", "nonomura"]);
+  it("区間の最後の文字がひらがななら、語がひらがなだけでなくても近似一致（score < 1）は直さない", () => {
+    const result = correct([vocab("野々村", "nonomura")], ["野野村ん", "nonomuru"]);
     expect(result).toEqual({ text: "野野村ん", replacements: [] });
+  });
+
+  it("端がひらがなでも、読みが完全一致（score === 1）なら直す（みなポ→ミナポ）", () => {
+    const result = correct([vocab("ミナポ", "minapo")], ["みな", "mina"], ["ポ", "po"]);
+    expect(result.text).toBe("ミナポ");
+    expect(result.replacements).toEqual([{ location: 0, length: 3, span: "みなポ", surface: "ミナポ", score: 1 }]);
+  });
+
+  it("ひらがなだけの区間でも、ふつうの語の一覧に無くて読みが完全一致（score === 1）なら直す（ゆず→ユズ）", () => {
+    const result = correct([vocab("ユズ", "yuzu")], ["ゆず", "yuzu"]);
+    expect(result.text).toBe("ユズ");
+    expect(result.replacements).toEqual([{ location: 0, length: 2, span: "ゆず", surface: "ユズ", score: 1 }]);
   });
 
   it("すでに正しい表記の区間は直さない（置き換えの一覧にも出ない）", () => {
@@ -224,14 +338,16 @@ describe("correctRemark: 直さない（守り）", () => {
     expect(result).toEqual({ text: "江南、店", replacements: [] });
   });
 
-  it("空白をまたぐ区間は作らない（空白の語がある場合も、語の間に本文が挟まる場合も）", () => {
+  it("空白だけの語や空白だけの隙間はまたいで直せるが、空白以外の隙間はまたがない", () => {
     const withToken = correct([vocab("港南店", "kounanten")], ["江南", "kounan"], [" ", ""], ["店", "ten"]);
-    expect(withToken).toEqual({ text: "江南 店", replacements: [] });
+    expect(withToken.text).toBe("港南店");
+    expect(withToken.replacements).toEqual([{ location: 0, length: 4, span: "江南 店", surface: "港南店", score: 1 }]);
     const words: Word[] = [
       { surface: "江南", romaji: "kounan", location: 0, length: 2 },
       { surface: "店", romaji: "ten", location: 3, length: 1 },
     ];
-    expect(correctRemark([vocab("港南店", "kounanten")], "江南 店", words, new Set())).toEqual({ text: "江南 店", replacements: [] });
+    expect(correctRemark([vocab("港南店", "kounanten")], "江南 店", words, new Set()).text).toBe("港南店");
+    expect(correctRemark([vocab("港南店", "kounanten")], "江南・店", words, new Set())).toEqual({ text: "江南・店", replacements: [] });
   });
 
   it("読みが空の語（読みが無い語）を含む区間は作らない", () => {
@@ -315,6 +431,31 @@ describe("correctRemark: ふつうの語の一覧の守り（Issue #641）", () 
   it("一覧は区間の表記と丸ごと同じものだけに効く。区間を含むだけの語・区間の一部だけの語は守りにならない", () => {
     const result = correctWith(["江南店舗", "江南"], [vocab("港南店", "kounanten")], ["江南", "kounan"], ["店", "ten"]);
     expect(result.text).toBe("港南店");
+  });
+
+  it("一覧に載る区間でも、user 由来の語なら読みの完全一致で置き換える（江南→港南）", () => {
+    const result = correctWith(["江南"], [vocab("港南", "kounan", "user")], ["江南", "kounan"]);
+    expect(result.text).toBe("港南");
+    expect(result.replacements).toEqual([{ location: 0, length: 2, span: "江南", surface: "港南", score: 1 }]);
+  });
+
+  it("一覧に載る区間では、user 由来の語でも近似一致（score < 1）は置き換えない", () => {
+    const result = correctWith(["開発"], [vocab("改札", "kaisatsu", "user")], ["開発", "kaihatsu"]);
+    expect(result).toEqual({ text: "開発", replacements: [] });
+  });
+
+  it("一覧に載るひらがなだけの区間は、user 由来の語で完全一致しても置き換えない（しよう→仕様にしない）", () => {
+    const result = correctWith(["しよう"], [vocab("仕様", "shiyou", "user")], ["しよう", "shiyou"]);
+    expect(result).toEqual({ text: "しよう", replacements: [] });
+  });
+
+  it.each<[string, VocabularyWord["source"]]>([
+    ["carried", "carried"],
+    ["screen", "screen"],
+    ["source なし", undefined],
+  ])("一覧に載る区間は %s 由来の語では完全一致でも置き換えない", (_label, source) => {
+    const result = correctWith(["江南"], [vocab("港南", "kounan", source)], ["江南", "kounan"]);
+    expect(result).toEqual({ text: "江南", replacements: [] });
   });
 });
 

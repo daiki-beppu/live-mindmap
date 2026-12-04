@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Layer, type Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { makeSession, type CaptionsFrame, type DiffInput, type LogEvent, type SettledRemark, type SpeakerLogEvent } from "../src/core/index.ts";
+import { makeSession, SETTLE_QUIET_MS, type CaptionsFrame, type DiffInput, type LogEvent, type SettledRemark, type SpeakerLogEvent } from "../src/core/index.ts";
 import { directFeed, makeRemarkFlow, type Feed, type Inlet } from "../src/remarkFlow.ts";
 import { makeSessionVocabulary } from "../src/sessionVocabulary.ts";
 import { SPEAKING_INTERVAL_MS } from "../src/speakingRelay.ts";
@@ -131,7 +131,7 @@ describe("remarkFlow", () => {
   it.effect("捨てた確定結果は次の発言番号を消費しない", () => Effect.gen(function* () {
     const h = yield* setup();
     yield* h.flow.partial(partial("相手", 10, 12, "あしたの会議"));
-    yield* h.flow.partial(partial("自分", 0, 13, "時計を進める"));
+    yield* h.flow.partial(partial("自分", 0, 12 + SETTLE_QUIET_MS / 1000, "時計を進める"));
     expect(h.lines().map((l) => l.remark.id)).toEqual(["r1"]);
     yield* h.flow.final(final("相手", 10.5, 12.5, "明日の会議。"));
     yield* h.flow.final(final("相手", 20, 22, "つぎの発言"));
@@ -160,7 +160,7 @@ describe("remarkFlow", () => {
     const h = yield* setup();
     yield* h.flow.partial(partial("相手", 5, 7.5, "あしたの"));
     yield* h.flow.partial(partial("相手", 5, 8, "あしたの会議は"));
-    yield* h.flow.partial(partial("自分", 0, 9, "時計を進める"));
+    yield* h.flow.partial(partial("自分", 0, 8 + SETTLE_QUIET_MS / 1000, "時計を進める"));
     yield* h.session.idle;
     const expected = { id: "r1", track: "相手", start: 5, end: 8, text: "あしたの会議は" };
     expect(h.lines().map((l) => l.remark)).toEqual([expected]);
