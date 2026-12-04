@@ -19,4 +19,8 @@ describe("check-ignored-failures", () => {
   it("行頭がコメントの行は見ない。ignoreCause など別の名前には当たらない", () => {
     expect(linesOf("// x.pipe(Effect.ignore)\nx.pipe(Effect.ignoreCause);\n")).toEqual([]);
   });
+
+  it("Effect.catch(() => Effect.void) で全ての失敗を黙って捨てると、その行を指す", () => {
+    expect(linesOf("x.pipe(Effect.catch(() => Effect.void));\ny.pipe(Effect.catchTag('Err', () => Effect.void));\n")).toEqual([1]);
+  });
 });
