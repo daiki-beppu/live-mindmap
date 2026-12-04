@@ -1,13 +1,13 @@
 import { Console, Effect, Exit, Layer, Queue, Ref, Result, Schema, Scope, Stream, type Cause } from "effect";
 import { AppleIntelligence } from "./appleIntelligence.ts";
 import { DiffUpdater, DiffUpdateStopped, type DiffUpdateLifecycle } from "./core/index.ts";
-import { localUpdaterLayer, type Classify, type LocalModel } from "./localDiffUpdater.ts";
+import { localExtractUpdaterLayer, type ExtractModel } from "./localRemarkExtract.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { prepareCompatible } from "./openaiCompatible.ts";
 
 const MAX_RESTARTS = 3;
 class AppleRestarting extends Schema.TaggedError<AppleRestarting>()("AppleRestarting", { message: Schema.String }) {}
-type Availability = { readonly status: "running"; readonly model: LocalModel } |
+type Availability = { readonly status: "running"; readonly model: ExtractModel } |
   { readonly status: "restarting" } | DiffUpdateStopped;
 
 export const prepareAppleUpdater = Effect.fnUntraced(function* (model: Extract<ExecutableModel, { route: "apple" }>) {
@@ -58,8 +58,9 @@ export const prepareAppleUpdater = Effect.fnUntraced(function* (model: Extract<E
     if (state.status === "restarting") return yield* new AppleRestarting({ message: "Apple Intelligence を再起動しています" });
     return state.model;
   });
-  const classify: Classify = (request) => Effect.flatMap(running(), (m) => m.classify(request));
-  const katakana: LocalModel["katakana"] = (words) => Effect.flatMap(running(), (m) => m.katakana(words));
-  const updater = yield* DiffUpdater.pipe(Effect.provide(localUpdaterLayer({ classify, katakana })));
+  const extract: ExtractModel["extract"] = (request) => Effect.flatMap(running(), (m) => m.extract(request));
+  const verify: NonNullable<ExtractModel["verify"]> = (request) => Effect.flatMap(running(), (m) => m.verify!(request));
+  const katakana: ExtractModel["katakana"] = (words) => Effect.flatMap(running(), (m) => m.katakana(words));
+  const updater = yield* DiffUpdater.pipe(Effect.provide(localExtractUpdaterLayer({ extract, verify, katakana })));
   return Layer.succeed(DiffUpdater, DiffUpdater.of({ ...updater, lifecycle: Stream.fromQueue(notifications) }));
 });

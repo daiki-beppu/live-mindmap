@@ -12,7 +12,10 @@ const input = { map: emptyMap("定例"), recent: [], fresh: [{ id: "r1", track: 
 const compatibleRequest = Schema.Struct({
   messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })),
   response_format: Schema.Struct({ json_schema: Schema.Struct({ schema: Schema.Struct({
-    properties: Schema.Struct({ 文: Schema.Struct({ minItems: Schema.Number, maxItems: Schema.Number }) }),
+    properties: Schema.Struct({
+      文: Schema.optionalKey(Schema.Struct({ minItems: Schema.Number, maxItems: Schema.Number })),
+      項目: Schema.optionalKey(Schema.Struct({ maxItems: Schema.Number })),
+    }),
   }) }) }),
 });
 
@@ -47,35 +50,18 @@ describe("互換経路と Apple の通常失敗・文数上限", () => {
     expect(fake.processes.every((process) => !process.closed)).toBe(true);
   }));
 
-  it.effect("Apple は長い1発言を3文以内に分け、各文を一度ずつ送る", () => Effect.gen(function* () {
-    const fake = yield* fakeAppleLifecycle([{}]);
-    const updater = yield* DiffUpdater.pipe(Effect.provide(yield* fake.prepare));
-    const sentences = ["第一文。", "第二文？", "第三文！", "第四文?", "第五文!", "第六文。", "第七文。"];
-    const result = yield* updater.update({ ...input, fresh: [{ ...input.fresh[0]!, text: sentences.join("") }] });
-    const bodies = fake.requests.slice(1).map((request) => Schema.decodeUnknownSync(compatibleRequest)(jsonRequestBody(request)));
-    expect(bodies.map((body) => body.response_format.json_schema.schema.properties.文)).toEqual([
-      { minItems: 3, maxItems: 3 }, { minItems: 3, maxItems: 3 }, { minItems: 1, maxItems: 1 },
-    ]);
-    const batches = bodies.map((body) => body.messages.find((message) => message.role === "user")!.content
-      .split("\n").filter((line) => /^\d+\. /.test(line)).map((line) => line.split(": ")[1]));
-    expect(batches.map((batch) => batch.length)).toEqual([3, 3, 1]);
-    expect(batches.flat()).toEqual(sentences);
-    expect(result.processedRemarks).toBe(1);
-  }));
-
-  it.effect("Apple は3文に収まる発言の先頭部分だけを送り、その処理済み件数を返す", () => Effect.gen(function* () {
+  it.effect("Apple は発言単位のフラットな項目抽出スキーマで1発言ずつ処理する", () => Effect.gen(function* () {
     const fake = yield* fakeAppleLifecycle([{}]);
     const updater = yield* DiffUpdater.pipe(Effect.provide(yield* fake.prepare));
     const result = yield* updater.update({ ...input, fresh: [
-      { ...input.fresh[0]!, text: "第一文。第二文。" },
-      { ...input.fresh[0]!, id: "r2", text: "第三文。" },
-      { ...input.fresh[0]!, id: "r3", text: "第四文。" },
+      { ...input.fresh[0]!, text: "第一文。第二文？第三文！第四文。" },
+      { ...input.fresh[0]!, id: "r2", text: "次の発言です。" },
     ] });
     expect(fake.requests).toHaveLength(2);
     const body = Schema.decodeUnknownSync(compatibleRequest)(jsonRequestBody(fake.requests[1]!));
-    const lines = body.messages.find((message) => message.role === "user")!.content.split("\n").filter((line) => /^\d+\. /.test(line));
-    expect(lines.map((line) => line.split(": ")[1])).toEqual(["第一文。", "第二文。", "第三文。"]);
-    expect(result.processedRemarks).toBe(2);
+    expect(body.response_format.json_schema.schema.properties.項目).toEqual({ maxItems: 3 });
+    expect(body.messages.find((message) => message.role === "user")!.content).toContain("第一文。第二文？第三文！第四文。");
+    expect(result.processedRemarks).toBe(1);
   }));
 });
 

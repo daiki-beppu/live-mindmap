@@ -5,8 +5,8 @@ import { Clock, ConfigProvider, Context, Effect, FileSystem, Layer, Result, Sche
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { applyOps, DiffUpdater, emptyMap, makeSession, type DiffInput, type LogEvent } from "../src/core/index.ts";
+import { buildPrompt, DIFF_SYSTEM } from "../src/claudePrompt.ts";
 import { prepareUpdaterLayer } from "../src/diffUpdater.ts";
-import { classificationRequest, SYSTEM } from "../src/localPrompt.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
 import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
 import { CHATGPT_HOME, CHATGPT_MODEL, chatgptCredentials, classification, completedSse, encodedRequestBody, fakeChatgptFiles, fakeChatgptHttp, jsonRequestBody, sseEvent } from "./fixtures/chatgpt.ts";
@@ -14,6 +14,10 @@ import { collectLog } from "./fixtures/sessionLayers.ts";
 
 const input: DiffInput = { map: emptyMap("定例"), recent: [], fresh: [{ id: "r1", track: "相手", start: 0, end: 1, text: "面接官は3人です。求人票を直します！" }] };
 const probe = classification([{ 種類: "なし" }]);
+const addOp = (fields: { ref: string; parent: string; kind: string; text: string; evidence: string[]; assignee?: string | null; due?: string | null }) => ({
+  op: "add", assignee: null, assigneeSpeaker: null, criteria: null, due: null, digression: null, ...fields,
+});
+const diffResponse = (ops: readonly object[]) => ({ ops, names: null });
 const open = Effect.fnUntraced(function* (extraBody: Record<string, unknown>) {
   const layer = yield* prepareUpdaterLayer({ ...CHATGPT_MODEL, extraBody });
   return Context.get(yield* Effect.provide(Effect.context<DiffUpdater>(), layer), DiffUpdater);
@@ -26,21 +30,17 @@ const response = (text: string) => new Response(text, { headers: { "content-type
 
 const responsesRequest = Schema.Struct({
   input: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })),
-  text: Schema.Struct({ format: Schema.Struct({ schema: Schema.Struct({
-    properties: Schema.Struct({ 文: Schema.Struct({ minItems: Schema.Number, maxItems: Schema.Number }) }),
-  }) }) }),
 });
 
-describe("ChatGPT の文数上限と通常失敗後の状態", () => {
+describe("ChatGPT の差分更新と通常失敗後の状態", () => {
   it.effect.each([false, true])("判断軸の有無=%sでも補足を Responses へ提示し、削除結果を受け取る", (withCriteria) => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
     const map = applyOps(emptyMap("運用"), [{ op: "add", ref: "t", parent: "root", kind: "議題", text: "SLA", evidence: ["r1"] }], new Set(["r1"]), { round: 1, at: 1 }, new Map()).map;
     map.nodes.n2 = { id: "n2", parent: "n1", kind: "補足", text: "サービス水準の合意", evidence: ["r1"], origin: "会議の外" };
     map.order.push("n2");
     map.nextId = 3;
-    const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe : withCriteria
-      ? { ops: [{ op: "delete", node: "n2" }], names: null }
-      : { ...probe, 補足の削除: ["n2"] })));
+    const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe
+      : diffResponse([{ op: "delete", node: "n2" }]))));
     yield* provide(Effect.gen(function* () {
       const updater = yield* open({});
       const result = yield* updater.update({ ...input, map, fresh: [{ ...input.fresh[0]!, text: "その説明は違う意味です。" }], ...(withCriteria ? { criteria: ["運用負荷"] } : {}) });
@@ -71,46 +71,21 @@ describe("ChatGPT の文数上限と通常失敗後の状態", () => {
     }), files, http);
   }));
 
-  it.effect("長い1発言を3文以内の Responses 要求に分け、各文を一度ずつ送る", () => Effect.gen(function* () {
+  it.effect("判断軸がなくても複数の発言を1回の差分更新要求でまとめて送る", () => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
-    const http = fakeChatgptHttp((request) => {
-      const body = Schema.decodeUnknownSync(responsesRequest)(jsonRequestBody(request));
-      return response(completedSse(classification(Array.from({ length: body.text.format.schema.properties.文.maxItems }, () => ({ 種類: "なし" })))));
-    });
+    const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe : diffResponse([]))));
     yield* provide(Effect.gen(function* () {
       const updater = yield* open({});
-      const sentences = ["第一文。", "第二文？", "第三文！", "第四文?", "第五文!", "第六文。", "第七文。"];
-      const result = yield* updater.update({ ...input, fresh: [{ ...input.fresh[0]!, text: sentences.join("") }] });
-      const bodies = http.requests.slice(1).map((request) => Schema.decodeUnknownSync(responsesRequest)(jsonRequestBody(request)));
-      expect(bodies.map((body) => body.text.format.schema.properties.文)).toEqual([
-        { minItems: 3, maxItems: 3 }, { minItems: 3, maxItems: 3 }, { minItems: 1, maxItems: 1 },
-      ]);
-      const batches = bodies.map((body) => body.input[0]!.content.split("\n")
-        .filter((line) => /^\d+\. /.test(line)).map((line) => line.split(": ")[1]));
-      expect(batches.map((batch) => batch.length)).toEqual([3, 3, 1]);
-      expect(batches.flat()).toEqual(sentences);
-      expect(result.processedRemarks).toBe(1);
-    }), files, http);
-  }));
-
-  it.effect("3文に収まる発言の先頭部分だけを Responses に送り、その処理済み件数を返す", () => Effect.gen(function* () {
-    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
-    const http = fakeChatgptHttp((request) => {
-      const body = Schema.decodeUnknownSync(responsesRequest)(jsonRequestBody(request));
-      return response(completedSse(classification(Array.from({ length: body.text.format.schema.properties.文.maxItems }, () => ({ 種類: "なし" })))));
-    });
-    yield* provide(Effect.gen(function* () {
-      const updater = yield* open({});
-      const result = yield* updater.update({ ...input, fresh: [
-        { ...input.fresh[0]!, text: "第一文。第二文。" },
-        { ...input.fresh[0]!, id: "r2", text: "第三文。" },
-        { ...input.fresh[0]!, id: "r3", text: "第四文。" },
-      ] });
+      const fresh = [
+        { ...input.fresh[0]!, text: "第一文。第二文。第三文。第四文。" },
+        { ...input.fresh[0]!, id: "r2", text: "第五文。" },
+        { ...input.fresh[0]!, id: "r3", text: "第六文。" },
+      ];
+      const result = yield* updater.update({ ...input, fresh });
       expect(http.requests).toHaveLength(2);
       const body = Schema.decodeUnknownSync(responsesRequest)(jsonRequestBody(http.requests[1]!));
-      const lines = body.input[0]!.content.split("\n").filter((line) => /^\d+\. /.test(line));
-      expect(lines.map((line) => line.split(": ")[1])).toEqual(["第一文。", "第二文。", "第三文。"]);
-      expect(result.processedRemarks).toBe(2);
+      for (const sentence of ["第一文。", "第四文。", "第五文。", "第六文。"]) expect(body.input[0]!.content).toContain(sentence);
+      expect(result.ops).toEqual([]);
     }), files, http);
   }));
 
@@ -118,7 +93,7 @@ describe("ChatGPT の文数上限と通常失敗後の状態", () => {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
     const http = fakeChatgptHttp((_request, call) => call === 3
       ? new Response(JSON.stringify({ error: { code: "server_error" } }), { status: 500 })
-      : response(completedSse(call === 1 ? probe : classification([{ 種類: "説明", text: "面接官は3人" }]))));
+      : response(completedSse(call === 1 ? probe : diffResponse([addOp({ ref: "t1", parent: "root", kind: "議題", text: "採用", evidence: ["r1"] })]))));
     yield* provide(Effect.gen(function* () {
       const layer = yield* prepareUpdaterLayer(CHATGPT_MODEL);
       const events: LogEvent[] = [];
@@ -146,9 +121,13 @@ describe("ChatGPT の文数上限と通常失敗後の状態", () => {
 });
 
 describe("ChatGPT Responses（C03）", () => {
-  it.effect("strict な分類要求を Responses に送り、UTF-8・イベント境界をまたぐ SSE から操作へ届く", () => Effect.gen(function* () {
+  it.effect("strict な差分更新要求を Responses に送り、UTF-8・イベント境界をまたぐ SSE から操作へ届く", () => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
-    const answer = classification([{ 種類: "説明", text: "面接官は3人" }, { 種類: "作業", text: "求人票を直す", 担当: "佐藤", 担当の話者: "", 期限: "来週" }]);
+    const answer = diffResponse([
+      addOp({ ref: "t1", parent: "root", kind: "議題", text: "採用", evidence: ["r1"] }),
+      addOp({ ref: "p1", parent: "t1", kind: "要点", text: "面接官は3人", evidence: ["r1"] }),
+      addOp({ ref: "d1", parent: "t1", kind: "TODO", text: "求人票を直す", evidence: ["r1"], assignee: "佐藤", due: "来週" }),
+    ]);
     const http = fakeChatgptHttp((_request, call) => {
       const bytes = new TextEncoder().encode(completedSse(call === 1 ? probe : answer));
       return new Response(new ReadableStream<Uint8Array>({ start(controller) {
@@ -161,18 +140,14 @@ describe("ChatGPT Responses（C03）", () => {
       const result = yield* updater.update(input);
       expect(http.requests).toHaveLength(2);
       const request = http.requests[1]!;
-      const expected = classificationRequest(input.map, input.recent, input.fresh.flatMap((r) => r.text.split(/(?<=[。！])/).filter(Boolean).map((text) => ({ remark: r, text }))));
       const body = jsonRequestBody(request);
       expect([request.method, request.url]).toEqual(["POST", "https://api.openai.com/v1/responses"]);
       expect(request.headers.authorization).toBe("Bearer synthetic-access");
       const sentSchema = (body.text as { format: { schema: Record<string, unknown> } }).format.schema;
       assertStrictJsonSchema(sentSchema);
-      expect(body).toMatchObject({ model: CHATGPT_MODEL.model, store: false, stream: true, instructions: SYSTEM,
-        text: { format: { type: "json_schema", strict: true, schema: {
-          ...expected.jsonSchema,
-          required: Object.keys((expected.jsonSchema as { properties: Record<string, unknown> }).properties),
-        } } } });
-      expect(body.input).toEqual([{ role: "user", content: expected.prompt }]);
+      expect(body).toMatchObject({ model: CHATGPT_MODEL.model, store: false, stream: true, instructions: DIFF_SYSTEM,
+        text: { format: { type: "json_schema", strict: true } } });
+      expect(body.input).toEqual([{ role: "user", content: buildPrompt(input) }]);
       for (const key of ["tools", "previous_response_id", "temperature", "max_tokens", "max_output_tokens", "messages"]) expect(Object.hasOwn(body, key)).toBe(false);
       const applied = applyOps(input.map, result.ops, new Set(["r1"]), { round: 1, at: 1 }, new Map());
       expect(applied.dropped).toEqual([]);
@@ -180,11 +155,10 @@ describe("ChatGPT Responses（C03）", () => {
         ["議題", "採用", ["r1"]], ["要点", "面接官は3人", ["r1"]], ["TODO", "求人票を直す", ["r1"]],
       ]);
       expect(Object.values(applied.map.nodes).find((n) => n.kind === "TODO")).toMatchObject({ assignee: "佐藤", due: "来週" });
-      expect(result.processedRemarks).toBe(1);
     }), files, http);
   }));
 
-  it.effect("katakana は語を 1 回の要求にまとめ、読みの instructions・schema で送り、語ごとのカタカナを返す。分類の要求とは別の instructions と schema", () => Effect.gen(function* () {
+  it.effect("katakana は語を 1 回の要求にまとめ、読みの instructions・schema で送り、語ごとのカタカナを返す。差分更新の要求とは別の instructions と schema", () => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
     const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe
       : { readings: [{ word: "Notion", katakana: "ノーション" }, { word: "Figma", katakana: "フィグマ" }] })));
@@ -195,7 +169,7 @@ describe("ChatGPT Responses（C03）", () => {
       expect(http.requests).toHaveLength(2);
       const body = jsonRequestBody(http.requests[1]!);
       expect(body).toMatchObject({ model: CHATGPT_MODEL.model, store: false, stream: true, text: { format: { type: "json_schema", strict: true } } });
-      expect(body.instructions).not.toBe(SYSTEM);
+      expect(body.instructions).not.toBe(DIFF_SYSTEM);
       expect(JSON.stringify(body.input)).toContain("Notion");
       expect(JSON.stringify(body.input)).toContain("Figma");
       expect(JSON.stringify((body.text as { format: { schema: unknown } }).format.schema)).toContain("readings");
@@ -220,7 +194,7 @@ describe("ChatGPT Responses（C03）", () => {
   ])("生成済みの JSON があっても $name は操作として返さない", ({ terminal }) => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
     const http = fakeChatgptHttp((_request, call) => response(call === 1 ? completedSse(probe)
-      : sseEvent({ type: "response.output_text.delta", delta: JSON.stringify(classification([{ 種類: "説明", text: "生成済み" }, { 種類: "なし" }])) }) + terminal));
+      : sseEvent({ type: "response.output_text.delta", delta: JSON.stringify(diffResponse([addOp({ ref: "t1", parent: "root", kind: "議題", text: "生成済み", evidence: ["r1"] })])) }) + terminal));
     yield* provide(Effect.gen(function* () {
       const updater = yield* open({});
       expect(Result.isFailure(yield* Effect.result(updater.update(input)))).toBe(true);
@@ -229,11 +203,11 @@ describe("ChatGPT Responses（C03）", () => {
   }));
 
   it.effect.each([
-    { condition: "未定義の種類", sentences: [{ 種類: "自由操作", text: "不正" }, { 種類: "なし" }] },
-    { condition: "入力より少ない文", sentences: [{ 種類: "説明", text: "1文だけ" }] },
-  ])("completed でも $condition は拒否する", ({ sentences }) => Effect.gen(function* () {
+    { condition: "未定義の操作", payload: diffResponse([{ op: "unknown" }]) },
+    { condition: "必須属性の欠落", payload: diffResponse([{ op: "add", ref: "t1", parent: "root", kind: "議題", text: "採用", evidence: ["r1"] }]) },
+  ])("completed でも $condition は拒否する", ({ payload }) => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
-    const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe : classification(sentences))));
+    const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe : payload)));
     yield* provide(Effect.gen(function* () {
       const updater = yield* open({});
       expect(Result.isFailure(yield* Effect.result(updater.update(input)))).toBe(true);
@@ -241,13 +215,13 @@ describe("ChatGPT Responses（C03）", () => {
     }), files, http);
   }));
 
-  it.effect("probe と判断軸なしの分類要求の双方が strict JSON Schema を送り、省略可能キーを含む応答を受け取れる", () => Effect.gen(function* () {
+  it.effect("probe と判断軸なしの更新要求の双方が strict JSON Schema を送り、応答を受け取れる", () => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
     const schemaRequest = Schema.Struct({ text: Schema.Struct({ format: Schema.Struct({ schema: Schema.Unknown }) }) });
-    const http = fakeChatgptHttp((request) => {
+    const http = fakeChatgptHttp((request, call) => {
       const body = Schema.decodeUnknownSync(schemaRequest)(jsonRequestBody(request));
       assertStrictJsonSchema(body.text.format.schema);
-      return response(completedSse({ ...probe, 補足の削除: [], 脱線: [] }));
+      return response(completedSse(call === 1 ? { ...probe, 補足の削除: [], 脱線: [] } : diffResponse([])));
     });
     yield* provide(Effect.gen(function* () {
       const updater = yield* open({});
@@ -303,13 +277,12 @@ describe("資格情報の期限前更新（C02）", () => {
     const now = yield* Clock.currentTimeMillis;
     const files = fakeChatgptFiles(chatgptCredentials(now + 3_600_000));
     const forms: URLSearchParams[] = [];
-    const http = fakeChatgptHttp((request) => {
+    const http = fakeChatgptHttp((request, call) => {
       if (request.url.endsWith("/oauth/token")) {
         forms.push(new URLSearchParams(encodedRequestBody(request)));
         return new Response(JSON.stringify({ access_token: "rotated-access", refresh_token: "rotated-refresh", expires_in: 3600, token_type: "Bearer", scope: "openid offline_access resource.invoke chatgpt.tokens.use.direct" }), { headers: { "content-type": "application/json" } });
       }
-      const body = jsonRequestBody(request) as { text: { format: { schema: { properties: { 文: { maxItems: number } } } } } };
-      return response(completedSse(classification(Array.from({ length: body.text.format.schema.properties.文.maxItems }, () => ({ 種類: "なし" })))));
+      return response(completedSse(call === 1 ? probe : diffResponse([])));
     });
     yield* provide(Effect.gen(function* () {
       const updater = yield* open({});

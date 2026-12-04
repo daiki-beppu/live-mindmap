@@ -65,9 +65,10 @@ const localPreparation = (status: number) => {
   }));
   const client = HttpClient.make((request) => Effect.sync(() => {
     requests.push(request.url);
-    return HttpClientResponse.fromWeb(request, new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
-      議題: { id: "新しい議題", 題: "採用" }, 文: [{ 種類: "説明", text: "面接官は3人" }], 済み: "なし", 名前: [],
-    }) } }] }), { status, headers: { "content-type": "application/json" } }));
+    const content = requests.length === 1
+      ? { 議題: { id: "新しい議題", 題: "採用" }, 文: [{ 種類: "説明", text: "面接官は3人" }], 済み: "なし", 名前: [] }
+      : { 議題: { id: "新しい議題", 題: "採用" }, 済み: "なし", 項目: [{ 本文: "面接官は3人", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "" }] };
+    return HttpClientResponse.fromWeb(request, new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status, headers: { "content-type": "application/json" } }));
   }));
   const prepare = prepareUpdaterLayer(localModel).pipe(Effect.provide(apple),
     Effect.provide(managedDeps), Effect.provide(unusedSpawner), Effect.provideService(HttpClient.HttpClient, client), Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})));
