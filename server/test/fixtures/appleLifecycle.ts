@@ -21,10 +21,13 @@ export const fakeAppleLifecycle = Effect.fnUntraced(function* (scripts: readonly
   const control: { holdResponse?: Deferred.Deferred<void>; status: number } = { status: 200 };
   const http = fakeChatgptHttp((request) => Effect.gen(function* () {
     if (control.holdResponse) yield* Deferred.await(control.holdResponse);
-    const body = jsonRequestBody(request) as { response_format: { json_schema: { schema: { properties: { 文?: { maxItems: number }; 項目?: { maxItems: number }; readings?: unknown } } } } };
+    const body = jsonRequestBody(request) as { response_format: { json_schema: { schema: { properties: { 文?: { maxItems: number }; 項目?: { maxItems: number; items?: { properties?: { 親?: unknown } } }; readings?: unknown } } } } };
     const properties = body.response_format.json_schema.schema.properties;
     const content = properties.項目 !== undefined
-      ? { 議題: { id: "新しい議題", 題: "面接" }, 済み: "なし", 項目: [{ 本文: "面接官は3人", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "" }] }
+      ? {
+          議題: { id: "新しい議題", 題: "採用" }, 済み: "なし",
+          項目: [{ 本文: "面接官は3人", 種類: "要点", ...(properties.項目.items?.properties?.親 !== undefined ? { 親: "議題直下" } : {}), 論点: "", 担当: "", 担当の話者: "", 期限: "" }],
+        }
       : properties.文 === undefined
       ? { readings: [{ word: "Notion", katakana: "ノーション" }] }
       : classification(Array.from({ length: properties.文.maxItems }, () => ({ 種類: "説明", text: "面接官は3人" })));
