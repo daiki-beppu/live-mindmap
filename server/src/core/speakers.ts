@@ -264,17 +264,22 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe }: Spe
 
   const isSettled = (r: SettledRemark) => settledTo >= r.end - EPSILON;
 
-  const attribute = (r: SettledRemark): SettledRemark[] => {
-    const cuts = splitBySpeaker(r, segments, rules);
+  const emitCuts = (cuts: readonly SpeakerCut[]): SettledRemark[] => {
     if (cuts.length > 1) observe?.({ type: "cut", pieces: cuts.length });
     return cuts.map(({ remark, slot }) => (slot === undefined || isUnlabeled(slot) ? remark : { ...remark, speaker: labelOf(slot) }));
   };
 
+  const attribute = (r: SettledRemark): SettledRemark[] => emitCuts(splitBySpeaker(r, segments, rules));
+
   const release = (): SettledRemark[] => {
     const out: SettledRemark[] = [];
     for (let head = held[0]; head !== undefined; head = held[0]) {
-      if (isSettled(head.remark)) out.push(...attribute(head.remark));
-      else if (rules.waitLimit && head.heldAt + SPEAKER_WAIT_MS <= clock) {
+      const timedOut = rules.waitLimit && head.heldAt + SPEAKER_WAIT_MS <= clock;
+      if (isSettled(head.remark)) {
+        const cuts = splitBySpeaker(head.remark, segments, rules);
+        if (!timedOut && renumbered && cuts.some(({ slot }) => slot !== undefined && isPending(slot))) break;
+        out.push(...emitCuts(cuts));
+      } else if (timedOut) {
         observe?.({ type: "timeout" });
         out.push(head.remark);
       } else break;
@@ -314,11 +319,11 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe }: Spe
         const label = slotLabels.get(event.slot);
         if (label !== undefined) revertedLabels.add(label);
         observe?.({ type: "mixed", slot: event.slot, ...(label === undefined ? {} : { label }) });
-        return [];
+        return release();
       }
       if (event.type === "speaker-centroid") {
         onCentroid(event.slot, event.centroid);
-        return [];
+        return release();
       }
       if (event.type === "speaker-settled") {
         settledTo = Math.max(settledTo, event.to);

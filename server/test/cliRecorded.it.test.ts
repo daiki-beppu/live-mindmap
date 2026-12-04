@@ -890,7 +890,7 @@ describe("cli recorded <file> 起動し直しをまたいだ話者のつなぎ�
   const near = (i: number): number[] => UNIT[i]!.map((v, k) => (k === i ? 0.95 : k === (i + 1) % 4 ? Math.sqrt(1 - 0.95 ** 2) : 0));
   const speak = (slot: number, start: number, text: string) => [speakerSegment(start, start + 2, slot), settled(start + 2.5), ...remarkEvents({ start, end: start + 2, text })];
 
-  it.live("落ちる前にラベルが付いた 2 人は、読み直した後に枠の番号が入れ替わっても同じラベルで出る。重心が届くまでの発言は話者なしで、起動し直す前の発言のラベルは変わらない", () => Effect.gen(function* () {
+  it.live("落ちる前にラベルが付いた 2 人は、読み直した後に枠の番号が入れ替わっても同じラベルで出る。重心がすぐ届いた発言にもつないだラベルが付き、起動し直す前の発言のラベルは変わらない", () => Effect.gen(function* () {
     const r = yield* resource(THREE, fakeUpdater(), {
       attempts: [
         { duration: 40, remarks: [], events: [centroid(0, UNIT[0]), centroid(1, UNIT[1]), ...speak(0, 0, "一人目の発言です"), ...speak(1, 2, "二人目の発言です")], exit: { code: 1, signal: null } },
@@ -903,7 +903,7 @@ describe("cli recorded <file> 起動し直しをまたいだ話者のつなぎ�
     expect(remarkLines(r.sessionsDir).map((x) => [x.text, x.speaker])).toEqual([
       ["一人目の発言です", "相手 A"],
       ["二人目の発言です", "相手 B"],
-      ["分かる前の発言です", undefined],
+      ["分かる前の発言です", "相手 A"],
       ["A に戻った発言です", "相手 A"],
       ["B に戻った発言です", "相手 B"],
     ]);

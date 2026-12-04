@@ -219,11 +219,11 @@ describe("オフライン出力の流し直し（arrival の順に settler と�
     }
   }));
 
-  it.effect("起動し直しの旗は arrival の軸（最初の arrival からの秒）で効き、指定した時刻以降の枠は照らし合わせ前は話者なし、近い重心の後は前のラベルにつながる", () => Effect.gen(function* () {
+  it.effect("起動し直しの旗は arrival の軸（最初の arrival からの秒）で効き、指定した時刻以降の枠は待ち時間内に近い重心が届けば前のラベルにつながる", () => Effect.gen(function* () {
     const restarted = yield* replayOffline(numbered(offlineRestartLog), { restartAt: 10 });
     const plain = yield* replayOffline(numbered(offlineRestartLog));
 
-    expect(restarted.remarks.map((r) => r.speaker)).toEqual(["相手 A", "相手 B", undefined, "相手 A"]);
+    expect(restarted.remarks.map((r) => r.speaker)).toEqual(["相手 A", "相手 B", "相手 A", "相手 A"]);
     expect(restarted.links[0]).toMatchObject({ slot: 2, result: "linked", label: "相手 A" });
     expect(restarted.restarts).toHaveLength(1);
     expect(restarted.restarts[0]).toMatchObject({ source: "flag" });
@@ -239,7 +239,7 @@ describe("オフライン出力の流し直し（arrival の順に settler と�
     const result = yield* replayOffline(numbered([head, ...shifted]), { restartAt: 15 });
 
     expect(result.restarts).toEqual([{ at: 17, source: "flag" }]);
-    expect(result.remarks.map((r) => r.speaker)).toEqual(["相手 A", "相手 B", undefined, "相手 A"]);
+    expect(result.remarks.map((r) => r.speaker)).toEqual(["相手 A", "相手 B", "相手 A", "相手 A"]);
     expect(result.links[0]).toMatchObject({ slot: 2, result: "linked", label: "相手 A" });
   }));
 
@@ -352,10 +352,10 @@ describe("仮のラベル（replayOffline の tentativeLabels）", () => {
     expect(tentatives(result)).toEqual([["相手 B", "相手 A"], ["相手 B", "相手 B"]]);
   }));
 
-  it.effect("起動し直しの旗と併せても、仮のラベルは起動し直しの後の区間で決める（照らし合わせ前の枠は仮も確定も話者なし）", () => Effect.gen(function* () {
+  it.effect("起動し直しの旗と併せても、仮のラベルは起動し直しの後の区間で決める（照らし合わせ前の仮は話者なし、重心が届いた確定はつないだラベル）", () => Effect.gen(function* () {
     const result = yield* replayOffline(numbered(offlineRestartLog), { tentativeLabels: true, restartAt: 10 });
 
-    expect(tentatives(result)).toEqual([["相手 A", "相手 A"], ["相手 B", "相手 B"], [undefined, undefined], ["相手 A", "相手 A"]]);
+    expect(tentatives(result)).toEqual([["相手 A", "相手 A"], ["相手 B", "相手 B"], [undefined, "相手 A"], ["相手 A", "相手 A"]]);
   }));
 
   it.effect("tentativeLabels がなければ、結果に仮のラベルは現れない（CLI の JSON は変わらない）", () => Effect.gen(function* () {

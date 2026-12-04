@@ -863,19 +863,21 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     expect(spokenBy(attribution, 2, 20)).toEqual(["相手 A"]);
   });
 
-  it("起動し直した後、同じ番号の枠でも、重心が届くまでは旧ラベルを付けない（話者なし）", () => {
+  it("起動し直した後、同じ番号の枠でも、重心が届くまでは旧ラベルを付けない（待ち時間を過ぎると話者なし）", () => {
     const attribution = firstRun();
     attribution.restart();
 
-    expect(spokenBy(attribution, 0, 20)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 20)).toEqual([]);
+    expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
   });
 
-  it("照らし合わせが済むまでに出た発言は話者なしのまま変わらず、済んだ後の発言から付く", () => {
+  it("照らし合わせが済む前に時間切れで出た発言は話者なしのまま変わらず、済んだ後の発言から付く", () => {
     const attribution = firstRun();
     attribution.restart();
     attribution.speaker(speakerEvent(0, 20, 22));
     attribution.speaker(settledEvent(22));
-    const [earlier] = attribution.remarks([heard("まえ", 20, 22)], 22_000);
+    expect(attribution.remarks([heard("まえ", 20, 22)], 22_000)).toEqual([]);
+    const [earlier] = attribution.remarks([], 22_000 + SPEAKER_WAIT_MS);
     const snapshot = structuredClone(earlier);
 
     attribution.speaker(centroidEvent(0, NEAR_B));
@@ -883,6 +885,48 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     expect(spokenBy(attribution, 0, 30)).toEqual(["相手 B"]);
     expect(earlier).toEqual(snapshot);
     expect(earlier!.speaker).toBeUndefined();
+  });
+
+  it("起動し直した後の未確定枠の確定済み発言は 5 秒まで保留し、speaker-centroid でつながり次第そのラベル付きで出す", () => {
+    const attribution = firstRun();
+    attribution.restart();
+    attribution.speaker(speakerEvent(0, 20, 22));
+    attribution.speaker(settledEvent(22));
+
+    expect(attribution.remarks([heard("あとでつながる", 20, 22)], 22_000)).toEqual([]);
+    expect(attribution.heldRemarks()).toHaveLength(1);
+    expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS - 1)).toEqual([]);
+
+    expect(pairs(attribution.speaker(centroidEvent(0, NEAR_B)))).toEqual([["相手 B", "あとでつながる"]]);
+    expect(attribution.heldRemarks()).toEqual([]);
+  });
+
+  it("起動し直した後の未確定枠の確定済み発言は、5 秒以内に重心が届かなければ時間切れで話者なしで出す（未確定の timeout には数えない）", () => {
+    const records: SpeakerRecord[] = [];
+    const attribution = createSpeakerAttribution({ observe: (r) => records.push(r) });
+    attribution.speaker(speakerEvent(0, 10, 12));
+    attribution.speaker(centroidEvent(0, A));
+    attribution.speaker(settledEvent(12));
+    attribution.remarks([heard("あ", 10, 12)], 12_000);
+    attribution.restart();
+    attribution.speaker(speakerEvent(0, 20, 22));
+    attribution.speaker(settledEvent(22));
+
+    expect(attribution.remarks([heard("とどかない", 20, 22)], 22_000)).toEqual([]);
+    expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS - 1)).toEqual([]);
+    expect(pairs(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS))).toEqual([[undefined, "とどかない"]]);
+    expect(records.filter((r) => r.type === "timeout")).toEqual([]);
+  });
+
+  it("起動し直した後の未確定枠の確定済み発言は、speaker-mixed が届けば 5 秒を待たずに話者なしで出す", () => {
+    const attribution = firstRun();
+    attribution.restart();
+    attribution.speaker(speakerEvent(0, 20, 22));
+    attribution.speaker(settledEvent(22));
+
+    expect(attribution.remarks([heard("こんにゅう", 20, 22)], 22_000)).toEqual([]);
+    expect(pairs(attribution.speaker(mixedEvent(0)))).toEqual([[undefined, "こんにゅう"]]);
+    expect(attribution.heldRemarks()).toEqual([]);
   });
 
   it("どのラベルとも cos 0.6 未満の新しい枠は、まだ使っていない次のラベルになる（初めて話したときに振る）", () => {
@@ -927,8 +971,10 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     attribution.restart();
     attribution.speaker(centroidEvent(0, MID));
 
-    expect(spokenBy(attribution, 0, 20)).toEqual([undefined]);
-    expect(spokenBy(attribution, 0, 30)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 20)).toEqual([]);
+    expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 30)).toEqual([]);
+    expect(attribution.remarks([], 32_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
   });
 
   it("2 つ以上のラベルと 0.9 以上で一致する新しい枠は、話者なしのまま", () => {
@@ -936,14 +982,16 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     attribution.restart();
     attribution.speaker(centroidEvent(0, unit(1, 0.3, 0)));
 
-    expect(spokenBy(attribution, 0, 20)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 20)).toEqual([]);
+    expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
   });
 
-  it("迷っていた枠は、次の重心で照らし合わせ直す。決まったら、決まった後の発言から付く", () => {
+  it("迷っていた枠は、次の重心で照らし合わせ直す。時間切れで出た発言は話者なしで、決まった後の発言から付く", () => {
     const attribution = firstRun();
     attribution.restart();
     attribution.speaker(centroidEvent(0, MID));
-    expect(spokenBy(attribution, 0, 20)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 20)).toEqual([]);
+    expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
 
     attribution.speaker(centroidEvent(0, NEAR_A));
 
@@ -1117,10 +1165,11 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     attribution.restart();
 
     expect(attribution.speaker(centroidEvent(0, NEAR_A, "自分"))).toEqual([]);
-    expect(spokenBy(attribution, 0, 20)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 20)).toEqual([]);
+    expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
   });
 
-  it("speaker-centroid を受けても、何も出さない（発言を出すのは speaker-settled と時間切れだけ）", () => {
+  it("speaker-settled が届く前に speaker-centroid を受けても、未確定の保留は出さない", () => {
     const attribution = firstRun();
     attribution.restart();
     attribution.speaker(speakerEvent(0, 20, 22));
