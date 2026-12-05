@@ -287,16 +287,21 @@ jobs:
         run: bash helper/scripts/build-webrtc-apm.sh
         timeout-minutes: 5
       - id: swift
-        run: echo "version=$(swift --version 2>&1 | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+        env:
+          PACKAGE_GRAPH: ${{ hashFiles('helper/Package.swift', 'helper/Package.resolved') }}
+        run: |
+          version=$(swift --version 2>&1 | shasum | cut -c1-12)
+          echo "build-key=helper-build-${RUNNER_OS}-${version}-${PACKAGE_GRAPH}" >> "$GITHUB_OUTPUT"
       # PR で保存したキャッシュは他の PR から使えないので、保存は main の push だけ
+      # .build には依存の checkout も入るので、異なる依存構成のキャッシュにはフォールバックしない
       - id: build-cache
         if: inputs.restore-caches
         uses: actions/cache/restore@v6
         timeout-minutes: 5
         with:
           path: helper/.build
-          key: helper-build-${{ runner.os }}-${{ steps.swift.outputs.version }}-${{ hashFiles('helper/Package.swift', 'helper/Sources/**', 'helper/Tests/**', 'helper/scripts/build-webrtc-apm.sh', 'helper/Package.resolved') }}
-          restore-keys: helper-build-${{ runner.os }}-${{ steps.swift.outputs.version }}-
+          key: ${{ steps.swift.outputs.build-key }}-${{ hashFiles('helper/Sources/**', 'helper/Tests/**', 'helper/scripts/build-webrtc-apm.sh') }}
+          restore-keys: ${{ steps.swift.outputs.build-key }}-
       # checkout で mtime が変わるので、中身のハッシュで比べて変わっていないファイルはコンパイルしない
       - run: swift build --build-tests -Xswiftc -enable-incremental-file-hashing
         timeout-minutes: 10
@@ -330,6 +335,11 @@ jobs:
             ~/Library/Application Support/FluidAudio/Models/speaker-diarization
           key: speaker-models-${{ runner.os }}-${{ hashFiles('helper/Package.resolved', 'helper/scripts/fetch-speaker-models.sh') }}
       - if: matrix.layer != 'unit-it' && steps.speaker-models.outputs.cache-hit != 'true' && steps.speaker-models-restore.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - if: matrix.layer != 'unit-it' && steps.speaker-models.outputs.cache-hit != 'true' && steps.speaker-models-restore.outputs.cache-hit != 'true'
         run: bash helper/scripts/fetch-speaker-models.sh
         timeout-minutes: 5
       - name: heavy IT
@@ -341,7 +351,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: helper/.build
-          key: helper-build-${{ runner.os }}-${{ steps.swift.outputs.version }}-${{ hashFiles('helper/Package.swift', 'helper/Sources/**', 'helper/Tests/**', 'helper/scripts/build-webrtc-apm.sh', 'helper/Package.resolved') }}
+          key: ${{ steps.swift.outputs.build-key }}-${{ hashFiles('helper/Sources/**', 'helper/Tests/**', 'helper/scripts/build-webrtc-apm.sh') }}
       - if: inputs.save-shared-caches && !inputs.restore-caches
         uses: actions/cache/save@v6
         timeout-minutes: 5

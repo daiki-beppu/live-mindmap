@@ -5,7 +5,7 @@ HELPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HELPER="$HELPER_DIR/.build/release/live-mindmap-helper"
 
 if [ ! -x "$HELPER" ]; then
-  swift build -c release --package-path "$HELPER_DIR"
+  node "$HELPER_DIR/scripts/build-release.mjs"
 fi
 
 "$HELPER" install-speaker-models

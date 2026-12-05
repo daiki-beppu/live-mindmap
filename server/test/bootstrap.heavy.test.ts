@@ -16,7 +16,7 @@ import { setTimeout } from "node:timers/promises";
 const [command, ...args] = process.argv.slice(2);
 if (command === "corepack" && args.join(" ") === "enable") process.exit(0);
 const stage = command === "pnpm" && args.join(" ") === "install --frozen-lockfile" ? "install"
-  : command === "swift" && args.join(" ") === "package resolve --package-path helper" ? "resolve"
+  : command === "swift" && args.join(" ") === "package resolve --package-path helper --force-resolved-versions" ? "resolve"
   : command === "aec3" && args.length === 0 ? "aec3" : undefined;
 if (!stage) {
   console.error("fixture:unexpected " + command + " " + args.join(" "));
@@ -63,7 +63,7 @@ async function runBootstrap(failures: readonly Stage[]) {
     for (const path of [bin, home, join(dir, "scripts"), join(dir, "helper/scripts")]) {
       mkdirSync(path, { recursive: true });
     }
-    for (const file of [".nvmrc", "package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "scripts/setup-deps.sh"]) {
+    for (const file of [".nvmrc", "package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "scripts/setup-deps.sh", "helper/scripts/resolve-swift.mjs"]) {
       copyFileSync(join(root, file), join(dir, file));
     }
     if (existsSync(join(root, "scripts/bootstrap.sh"))) {

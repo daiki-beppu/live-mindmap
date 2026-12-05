@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 let optimizeForScreenComparisonInTests: SwiftSetting = .unsafeFlags(["-O"], .when(configuration: .debug))
@@ -21,7 +21,7 @@ let package = Package(
     ],
     dependencies: [
         // 版が変わると話者分離の結果が変わり得るので範囲にせず固定し、上げるときは speakerAccuracy を測る（#1838）。
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.17.6"),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.0", traits: ["Diarizer", "NemoTextProcessing"]),
     ],
     targets: [
         .target(

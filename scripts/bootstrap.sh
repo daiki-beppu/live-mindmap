@@ -15,7 +15,7 @@ run_stage install bash scripts/setup-deps.sh &
 pids+=("$!")
 run_stage aec3 bash helper/scripts/build-webrtc-apm.sh &
 pids+=("$!")
-run_stage resolve swift package resolve --package-path helper &
+run_stage resolve node helper/scripts/resolve-swift.mjs &
 pids+=("$!")
 
 failed=()

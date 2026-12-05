@@ -29,5 +29,8 @@ scripts:
       cp -R "$APM_ROOT/lib" "$APM_ROOT/src" "$APM/"
       # abseil は本体の src を指す絶対パスのリンクなので、写した src を指し直す
       ln -sfn "$ORCA_WORKTREE_PATH/$APM/src/subprojects/$(basename "$(readlink "$APM_ROOT/abseil")")" "$APM/abseil"
+      if [ -f "$APM_ROOT/.macos-deployment-target" ]; then
+        cp -p "$APM_ROOT/.macos-deployment-target" "$APM/"
+      fi
       echo "copied $APM"
     fi

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build-apm": "bash scripts/build-webrtc-apm.sh",
+    "build:release": "node scripts/build-release.mjs",
     "fetch-speaker-models": "bash scripts/fetch-speaker-models.sh",
     "test": "pnpm typecheck && node --test scripts/checkTestLayers.test.ts && swift test --skip-build --skip 'ITTests/|HeavyTests/'",
     "test:it": "pnpm typecheck && swift test --skip-build --filter 'ITTests/'",
