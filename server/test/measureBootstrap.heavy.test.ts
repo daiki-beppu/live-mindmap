@@ -161,7 +161,7 @@ type RunOptions = { commit?: string; failure?: string; hold?: string; signal?: N
 function createSourceRepository(repo: string) {
   mkdirSync(repo);
   execFileSync("git", ["init", "--quiet", "--initial-branch=main", repo]);
-  const files = [entry, "scripts/bootstrap.sh", "scripts/setup-deps.sh", ".nvmrc", "package.json", "pnpm-lock.yaml", "helper/scripts/fetch-speaker-models.sh"];
+  const files = [entry, "scripts/bootstrap.sh", "scripts/setup-deps.sh", ".nvmrc", "package.json", "pnpm-lock.yaml", "helper/scripts/fetch-speaker-models.sh", "helper/scripts/resolve-swift.mjs"];
   let history = "commit refs/heads/main\nmark :1\ncommitter Fixture <fixture@example.invalid> 1700000000 +0000\ndata 5\nfirst\n";
   for (const file of files) {
     const content = readFileSync(join(root, file));

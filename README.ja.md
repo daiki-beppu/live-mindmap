@@ -126,12 +126,14 @@ cli review [/Users/<名前>/.live-mindmap/sessions/<開始時刻>] [--self-only]
 - `相手` のトラックは、ヘルパーが声で話者を分け（FluidAudio の Nemotron 3 fast32。音声は Mac の外に出ない）、字幕とマップで「相手 A」のようなラベルで呼ぶ。ラベルはセッションの中で初めて話した順に振る。声で区別できなかった発言はラベルなしの `相手` になる。枠は 8 つで、別の声が混ざったと分かったラベルは、それ以降付けない。`自分` のトラックには話者分離をかけない（`cli recorded` の録画は 1 本なら `相手` に、`--self` の 2 本なら `相手` にだけかけ、1 本の録音では自分の声も 1 人に数える。確実に分けたいときは `--self` を使う）。分離のモデルが無いときも、認識とセッションは止めずに続ける（詳しくは [helper の README](helper/README.md)）。
 - ヘルパーの WebSocket にはサーバーだけがつなぐ。ポートはサーバーが空きを選んで渡す。
 - サーバーの知らない type のヘルパーイベントは読み飛ばし、会議を続ける。ヘルパーの起動ごと・type ごとに一度だけ、標準エラーに type と作り直すコマンド（`swift build -c release --package-path helper`）を知らせる。ヘルパーが起動し直されたら、同じ type でも再び一度知らせる。
-- ヘルパーの実行ファイルは、最適化ありのビルドの `helper/.build/release/live-mindmap-helper`（`pnpm dev` が `swift build -c release` でビルドする）。最適化なし（debug）のビルドは CPU を 5 倍ほど使い、負荷の高い Mac では入力の滞留で数分おきに止まるので、会議では使わない。`LIVE_MINDMAP_HELPER` で差し替えられる。既定の実行ファイルが無いままサーバーを起動すると、ビルドのコマンドを示して終わる。
+- ヘルパーの実行ファイルは、最適化ありのビルドの `helper/.build/release/live-mindmap-helper`。`pnpm dev` は同じ Git リポジトリの worktree 間で、入力と Swift ツールチェーンが一致する release 成果物を再利用する。依存の指定を変更したときは `swift package resolve --package-path helper` でロックファイルを更新する。最適化なし（debug）のビルドは CPU を 5 倍ほど使い、負荷の高い Mac では入力の滞留で数分おきに止まるので、会議では使わない。`LIVE_MINDMAP_HELPER` で差し替えられる。既定の実行ファイルが無いままサーバーを起動すると、ビルドのコマンドを示して終わる。
 - `pnpm dev` の実行中は 4319 をサーバーが使うので、`play` を同時に動かすときは `LIVE_MINDMAP_PORT` を変える（表示の proxy 先も同じ値を使う）。
 
 ### 初回の準備
 
 CI と同じ Node.js 26（`.nvmrc` に指定）を用意してください。別の major では `pnpm bootstrap` が止まります。clone したら一度だけ `pnpm bootstrap` を流し、それから `pnpm dev` を起動します。`pnpm bootstrap` は Node・pnpm の確認とパッケージのインストール、WebRTC の音声処理ライブラリのビルド、Swift パッケージの取得を並行して行い、最後に pre-push hook を有効にします。パッケージのインストールは、前回成功時から lockfile が変わっていなければ省略します。
+
+ヘルパーのビルドには Swift 6.2 以上が必要です。FluidAudio の初回取得では、`helper/Package.resolved` で固定したコミットだけを浅く取得します。浅い取得が失敗した場合は、SwiftPM の通常の取得で再試行します。
 
 CLI で導入する対象は次の 4 つです。容量は CLI が表示する目安です。
 
