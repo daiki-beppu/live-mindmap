@@ -1,0 +1,16 @@
+# Recorded meetings, replay, and restore
+
+## Choosing the command
+
+- **`recorded`.** Build a session from a recorded audio or video file. Use `--no-map` when the user wants only corrected, speaker-labelled remarks saved without calling a map model.
+- **`play`.** Build a map from a transcript file or replay a past session folder (including one saved with `recorded --no-map`).
+- **`restore`.** Rebuild the map from the latest session's log without calling the diff-update model.
+
+Run `live-mindmap check --for recorded` (with `--no-map` when skipping map generation) or `live-mindmap check --for play` before starting.
+
+## Cost, re-runs, and model destination
+
+- Do not ask about model cost before a user-requested `recorded` or `play`.
+- Ask before proposing a re-run or a model comparison, because it adds model calls.
+- If `recorded` fails and the CLI message notes that you can rebuild from the start by running `recorded` again, treat that as a fact and ask the user before re-running.
+- If a run fails or is rejected, do not retry by changing `--local`, `--model`, or `--judge`. Report the reason and ask how to proceed.
