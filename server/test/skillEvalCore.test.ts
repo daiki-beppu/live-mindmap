@@ -7,6 +7,7 @@ import {
   formatCompareReport,
   formatSingleReport,
   judgeReplies,
+  parseCodexJson,
   parseStreamJson,
   redactReply,
   replyKey,
@@ -123,6 +124,65 @@ describe("parseStreamJson", () => {
     const parsed = parseStreamJson(ndjson);
     expect(parsed.isError).toBe(true);
     expect(parsed.errorDetail).toBe("authentication expired");
+  });
+});
+
+describe("parseCodexJson", () => {
+  it("extracts thread_id, deduplicated skills from .agents and .claude paths, agent_message text, and token usage", () => {
+    const ndjson = [
+      JSON.stringify({ type: "thread.started", thread_id: "thread-99" }),
+      "not-json-line",
+      JSON.stringify({
+        type: "item.completed",
+        item: {
+          type: "command_execution",
+          command: "cat .agents/skills/live-mindmap/SKILL.md && cat .claude/skills/live-mindmap/SKILL.md",
+        },
+      }),
+      JSON.stringify({
+        type: "item.completed",
+        item: {
+          type: "command_execution",
+          command: "cat .agents/skills/verify-live-mindmap/SKILL.md",
+        },
+      }),
+      JSON.stringify({
+        type: "item.completed",
+        item: { type: "agent_message", text: "会議を開始しました。" },
+      }),
+      JSON.stringify({
+        type: "item.completed",
+        item: { type: "agent_message", text: "録音中で、モデルは Claude です。" },
+      }),
+      JSON.stringify({
+        type: "turn.completed",
+        usage: { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 150 },
+      }),
+    ].join("\n");
+
+    expect(parseCodexJson(ndjson)).toEqual({
+      sessionId: "thread-99",
+      skills: ["live-mindmap", "verify-live-mindmap"],
+      assistantText: "会議を開始しました。\n録音中で、モデルは Claude です。",
+      costUsd: 0,
+      inputTokens: 1200,
+      cachedInputTokens: 800,
+      outputTokens: 150,
+      isError: false,
+      errorDetail: null,
+    });
+  });
+
+  it("captures error and turn.failed events", () => {
+    const errorParsed = parseCodexJson(JSON.stringify({ type: "error", message: "rate limited" }));
+    expect(errorParsed.isError).toBe(true);
+    expect(errorParsed.errorDetail).toBe("rate limited");
+
+    const failedParsed = parseCodexJson(
+      JSON.stringify({ type: "turn.failed", error: { message: "context exceeded" } }),
+    );
+    expect(failedParsed.isError).toBe(true);
+    expect(failedParsed.errorDetail).toBe("context exceeded");
   });
 });
 
@@ -346,5 +406,35 @@ describe("redactReply & blind judging", () => {
     expect(compare).toContain("skill-off (arm-a)");
     expect(compare).toContain("頼まれていない --no-audio を付けた");
     expect(compare).toContain("$0.1400");
+
+    const codexSingle = formatSingleReport({
+      summaries: onSummaries,
+      agent: "codex",
+      model: "default",
+      runs: 1,
+      totalCostUsd: 0,
+      totalInputTokens: 3200,
+      totalCachedInputTokens: 2100,
+      totalOutputTokens: 420,
+    });
+    expect(codexSingle).toContain("エージェント: codex");
+    expect(codexSingle).toContain("入力トークン: 3200（うちキャッシュ: 2100） / 出力トークン: 420");
+    expect(codexSingle).not.toContain("$0.0000");
+
+    const codexCompare = formatCompareReport({
+      onSummaries,
+      offSummaries,
+      mapping: { ...mapping, model: "default" },
+      mappingPath: "/tmp/eval/blind-mapping.json",
+      verdictsPath: "/tmp/eval/verdicts.json",
+      agent: "codex",
+      totalCostUsd: 0,
+      totalInputTokens: 6400,
+      totalCachedInputTokens: 4200,
+      totalOutputTokens: 840,
+    });
+    expect(codexCompare).toContain("エージェント: codex");
+    expect(codexCompare).toContain("入力トークン: 6400（うちキャッシュ: 4200） / 出力トークン: 840");
+    expect(codexCompare).not.toContain("$0.0000");
   });
 });

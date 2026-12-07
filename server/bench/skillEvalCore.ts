@@ -13,11 +13,17 @@ export interface WrapperCall {
   readonly routed: "stub" | "forward";
 }
 
+export type AgentKind = "claude" | "codex";
+export type JudgeKind = "claude" | "codex";
+
 export interface ParsedTurn {
   readonly sessionId: string | null;
   readonly skills: readonly string[];
   readonly assistantText: string;
   readonly costUsd: number;
+  readonly inputTokens?: number;
+  readonly cachedInputTokens?: number;
+  readonly outputTokens?: number;
   readonly isError: boolean;
   readonly errorDetail: string | null;
 }
@@ -56,6 +62,9 @@ export interface TrialTrace {
   readonly runIndex: number;
   readonly turns: readonly TurnTrace[];
   readonly totalCostUsd: number;
+  readonly totalInputTokens?: number;
+  readonly totalCachedInputTokens?: number;
+  readonly totalOutputTokens?: number;
 }
 
 export interface BlindReplyItem {
@@ -176,6 +185,97 @@ export function parseStreamJson(ndjson: string): ParsedTurn {
     skills: state.skills,
     assistantText: state.texts.length > 0 ? state.texts.join("\n") : (state.resultFallback ?? ""),
     costUsd: state.costUsd,
+    isError: state.isError,
+    errorDetail: state.errorDetail,
+  };
+}
+
+const CODEX_SKILL_RE = /(?:\.agents|\.claude)\/skills\/([a-zA-Z0-9._-]+)\/SKILL\.md/g;
+
+interface CodexState {
+  sessionId: string | null;
+  readonly skills: Set<string>;
+  readonly texts: string[];
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  isError: boolean;
+  errorDetail: string | null;
+}
+
+const collectCodexSkills = (command: string, skills: Set<string>): void => {
+  for (const match of command.matchAll(CODEX_SKILL_RE)) {
+    const name = match[1];
+    if (name !== undefined && name !== "") skills.add(name);
+  }
+};
+
+const applyCodexItem = (state: CodexState, item: Record<string, unknown>): void => {
+  if (item.type === "command_execution" && typeof item.command === "string") {
+    collectCodexSkills(item.command, state.skills);
+  } else if (item.type === "agent_message" && typeof item.text === "string" && item.text.trim() !== "") {
+    state.texts.push(item.text);
+  }
+};
+
+const applyCodexUsage = (state: CodexState, usage: Record<string, unknown>): void => {
+  if (typeof usage.input_tokens === "number" && Number.isFinite(usage.input_tokens)) {
+    state.inputTokens += usage.input_tokens;
+  }
+  if (typeof usage.cached_input_tokens === "number" && Number.isFinite(usage.cached_input_tokens)) {
+    state.cachedInputTokens += usage.cached_input_tokens;
+  }
+  if (typeof usage.output_tokens === "number" && Number.isFinite(usage.output_tokens)) {
+    state.outputTokens += usage.output_tokens;
+  }
+};
+
+const extractCodexError = (event: Record<string, unknown>): string => {
+  if (typeof event.message === "string" && event.message.trim() !== "") return event.message;
+  if (isRecord(event.error) && typeof event.error.message === "string" && event.error.message.trim() !== "") {
+    return event.error.message;
+  }
+  return "codex exec failed";
+};
+
+const applyCodexEvent = (state: CodexState, event: Record<string, unknown>): void => {
+  if (event.type === "thread.started" && typeof event.thread_id === "string" && event.thread_id !== "") {
+    state.sessionId = event.thread_id;
+  } else if (event.type === "item.completed" && isRecord(event.item)) {
+    applyCodexItem(state, event.item);
+  } else if (event.type === "turn.completed" && isRecord(event.usage)) {
+    applyCodexUsage(state, event.usage);
+  } else if (event.type === "error" || event.type === "turn.failed") {
+    state.isError = true;
+    state.errorDetail = extractCodexError(event);
+  }
+};
+
+export function parseCodexJson(ndjson: string): ParsedTurn {
+  const state: CodexState = {
+    sessionId: null,
+    skills: new Set<string>(),
+    texts: [],
+    inputTokens: 0,
+    cachedInputTokens: 0,
+    outputTokens: 0,
+    isError: false,
+    errorDetail: null,
+  };
+
+  for (const rawLine of ndjson.split("\n")) {
+    const event = parseJsonRecord(rawLine);
+    if (event !== null) applyCodexEvent(state, event);
+  }
+
+  return {
+    sessionId: state.sessionId,
+    skills: [...state.skills],
+    assistantText: state.texts.join("\n"),
+    costUsd: 0,
+    inputTokens: state.inputTokens,
+    cachedInputTokens: state.cachedInputTokens,
+    outputTokens: state.outputTokens,
     isError: state.isError,
     errorDetail: state.errorDetail,
   };
@@ -455,18 +555,43 @@ const formatMustNotCell = (hits: SceneSummary["mustNotHits"]): string => {
   return `${hits.length}（${detail}）`;
 };
 
+const formatFooterMeta = (input: {
+  readonly agent?: AgentKind;
+  readonly model: string;
+  readonly totalCostUsd: number;
+  readonly totalInputTokens?: number;
+  readonly totalCachedInputTokens?: number;
+  readonly totalOutputTokens?: number;
+}): string => {
+  const parts: string[] = [];
+  if (input.agent !== undefined) parts.push(`エージェント: ${input.agent}`);
+  parts.push(`モデル: ${input.model}`);
+  const inputTokens = input.totalInputTokens ?? 0;
+  if (inputTokens > 0) {
+    parts.push(`入力トークン: ${inputTokens}（うちキャッシュ: ${input.totalCachedInputTokens ?? 0}） / 出力トークン: ${input.totalOutputTokens ?? 0}`);
+    if (input.totalCostUsd > 0) parts.push(`推定費用（API 換算）: $${input.totalCostUsd.toFixed(4)}`);
+  } else {
+    parts.push(`推定費用（API 換算）: $${input.totalCostUsd.toFixed(4)}`);
+  }
+  return parts.join(" / ");
+};
+
 export function formatSingleReport(input: {
   readonly summaries: readonly SceneSummary[];
+  readonly agent?: AgentKind;
   readonly model: string;
   readonly runs: number;
   readonly totalCostUsd: number;
+  readonly totalInputTokens?: number;
+  readonly totalCachedInputTokens?: number;
+  readonly totalOutputTokens?: number;
 }): string {
   const header = "| 場面 | 操作 | 返事 | must_not |\n| --- | --- | --- | --- |";
   const rows = input.summaries.map(
     (s) => `| ${s.sceneId} | ${ratioCell(s.opPassed, s.opTotal)} | ${ratioCell(s.replyPassed, s.replyTotal)} | ${formatMustNotCell(s.mustNotHits)} |`,
   );
   const totalTrials = input.summaries.length * input.runs;
-  const footer = `試行: ${input.summaries.length} 場面 × ${input.runs} 回（計 ${totalTrials} 回） / モデル: ${input.model} / 推定費用（API 換算）: $${input.totalCostUsd.toFixed(4)}`;
+  const footer = `試行: ${input.summaries.length} 場面 × ${input.runs} 回（計 ${totalTrials} 回） / ${formatFooterMeta(input)}`;
   return `${header}\n${rows.join("\n")}\n\n${footer}`;
 }
 
@@ -476,7 +601,11 @@ export function formatCompareReport(input: {
   readonly mapping: BlindMapping;
   readonly mappingPath: string;
   readonly verdictsPath: string;
+  readonly agent?: AgentKind;
   readonly totalCostUsd: number;
+  readonly totalInputTokens?: number;
+  readonly totalCachedInputTokens?: number;
+  readonly totalOutputTokens?: number;
 }): string {
   const onArm: NeutralArm = input.mapping.arms["arm-a"] === "skill-on" ? "arm-a" : "arm-b";
   const offArm: NeutralArm = onArm === "arm-a" ? "arm-b" : "arm-a";
@@ -494,6 +623,14 @@ export function formatCompareReport(input: {
     `盲検対応表（判定前に封印）: ${input.mappingPath}`,
     `判定結果（中立ラベル）: ${input.verdictsPath}`,
   ].join("\n");
-  const footer = `試行: 2 条件 × ${input.onSummaries.length} 場面 × ${input.mapping.runs} 回（計 ${totalTrials} 回） / モデル: ${input.mapping.model} / 推定費用（API 換算）: $${input.totalCostUsd.toFixed(4)}`;
+  const footerMeta = formatFooterMeta({
+    agent: input.agent,
+    model: input.mapping.model,
+    totalCostUsd: input.totalCostUsd,
+    totalInputTokens: input.totalInputTokens,
+    totalCachedInputTokens: input.totalCachedInputTokens,
+    totalOutputTokens: input.totalOutputTokens,
+  });
+  const footer = `試行: 2 条件 × ${input.onSummaries.length} 場面 × ${input.mapping.runs} 回（計 ${totalTrials} 回） / ${footerMeta}`;
   return `${meta}\n\n${header}\n${rows.join("\n")}\n\n${footer}`;
 }

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
@@ -8,7 +8,8 @@ import { Console, Effect, Layer } from "effect";
 import { Command } from "effect/cli";
 import { createSkillEvalCommand } from "../bench/skillEval.ts";
 import type { BlindMapping, TrialTrace, WrapperCall } from "../bench/skillEvalCore.ts";
-import { seedMinimalSession, writeWrapperShim } from "../bench/skillEvalHarness.ts";
+import { prepareTrialWorkspace, seedMinimalSession, writeWrapperShim, type TrialRequest } from "../bench/skillEvalHarness.ts";
+import { SCENES } from "../bench/skillEvalScenes.ts";
 
 const cliEntry = join(import.meta.dirname, "../src/cli.ts");
 
@@ -169,6 +170,107 @@ describe("createSkillEvalCommand --compare (IT)", () => {
         expect(report).toContain("skill-off (arm-a)");
         expect(report).toContain("| 開始 |");
         expect(report).toContain("頼まれていない --no-audio を付けた");
+      }),
+    ),
+  );
+
+  it.effect("links .agents/skills to .claude/skills and supports --agent codex and --judge codex", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* tempDir;
+        const siblingScene = SCENES.find((s) => s.siblingSkill);
+        expect(siblingScene).toBeDefined();
+
+        const ws = prepareTrialWorkspace(
+          join(root, "trial"),
+          {
+            scene: siblingScene!,
+            condition: "skill-on",
+            armLabel: "skill-on",
+            runIndex: 0,
+            agent: "codex",
+            serverPool: { prepareForScene: () => Effect.succeed(null) },
+          },
+          null,
+        );
+        const liveLink = join(ws.workDir, ".agents/skills/live-mindmap");
+        const verifyLink = join(ws.workDir, ".agents/skills/verify-live-mindmap");
+        expect(lstatSync(liveLink).isSymbolicLink()).toBe(true);
+        expect(readlinkSync(liveLink)).toBe("../../.claude/skills/live-mindmap");
+        expect(existsSync(join(liveLink, "SKILL.md"))).toBe(true);
+        expect(lstatSync(verifyLink).isSymbolicLink()).toBe(true);
+        expect(readlinkSync(verifyLink)).toBe("../../.claude/skills/verify-live-mindmap");
+        expect(existsSync(join(verifyLink, "SKILL.md"))).toBe(true);
+        expect(existsSync(ws.codexHome)).toBe(true);
+
+        const seenReqs: TrialRequest[] = [];
+        const judgeCalls: string[] = [];
+        const stdout: string[] = [];
+
+        const command = createSkillEvalCommand({
+          runTrial: (req) => {
+            seenReqs.push(req);
+            return Effect.succeed<TrialTrace>({
+              sceneId: req.scene.id,
+              arm: req.armLabel,
+              runIndex: req.runIndex,
+              totalCostUsd: 0,
+              totalInputTokens: 1500,
+              totalCachedInputTokens: 900,
+              totalOutputTokens: 200,
+              turns: [
+                {
+                  turnIndex: 0,
+                  parsed: {
+                    sessionId: "thread-1",
+                    skills: ["live-mindmap"],
+                    assistantText: "録音中でモデルは Claude です。",
+                    costUsd: 0,
+                    inputTokens: 1500,
+                    cachedInputTokens: 900,
+                    outputTokens: 200,
+                    isError: false,
+                    errorDetail: null,
+                  },
+                  calls: [{ turn: 0, argv: ["start"], exitCode: 0, routed: "forward" }],
+                },
+              ],
+            });
+          },
+          judges: {
+            claude: () => {
+              judgeCalls.push("claude");
+              return Effect.succeed("[true]");
+            },
+            codex: () => {
+              judgeCalls.push("codex");
+              return Effect.succeed("[true]");
+            },
+          },
+        });
+
+        const consoleLayer = Layer.succeed(Console.Console, {
+          ...console,
+          log: (...args: unknown[]) => {
+            stdout.push(args.map(String).join(" "));
+          },
+          error: () => undefined,
+        });
+
+        const run = Command.runWith(command, { version: "0.1.0" });
+        yield* run(["--agent", "codex", "--judge", "codex", "--scene", "開始", "--runs", "1"]).pipe(
+          Effect.provide(Layer.mergeAll(NodeServices.layer, consoleLayer)),
+        );
+
+        expect(seenReqs).toHaveLength(1);
+        expect(seenReqs[0]?.agent).toBe("codex");
+        expect(seenReqs[0]?.model).toBeUndefined();
+        expect(judgeCalls).toEqual(["codex"]);
+
+        const report = stdout.join("\n");
+        expect(report).toContain("エージェント: codex");
+        expect(report).toContain("入力トークン: 1500（うちキャッシュ: 900） / 出力トークン: 200");
+        expect(report).not.toContain("$0.0000");
       }),
     ),
   );

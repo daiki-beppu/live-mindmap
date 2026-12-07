@@ -1,11 +1,14 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schema, Scope, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import type { Judge } from "./claudeJudge.ts";
 import {
+  parseCodexJson,
   parseStreamJson,
+  type AgentKind,
   type ArmCondition,
   type NeutralArm,
   type ParsedTurn,
@@ -48,7 +51,8 @@ export interface TrialRequest {
   readonly condition: ArmCondition;
   readonly armLabel: NeutralArm | ArmCondition;
   readonly runIndex: number;
-  readonly model: string;
+  readonly agent?: AgentKind;
+  readonly model?: string;
   readonly serverPool: ServerPool;
 }
 
@@ -252,11 +256,36 @@ const buildClaudeEnv = (binDir: string, configPath: string): NodeJS.ProcessEnv =
   return env;
 };
 
-const prepareTrialWorkspace = (trialDir: string, req: TrialRequest, server: RunningServer | null) => {
+const prepareCodexHome = (codexHome: string): string => {
+  mkdirSync(codexHome, { recursive: true });
+  const authSrc = join(homedir(), ".codex/auth.json");
+  if (existsSync(authSrc)) {
+    symlinkSync(authSrc, join(codexHome, "auth.json"));
+  }
+  return codexHome;
+};
+
+const buildCodexEnv = (binDir: string, configPath: string, codexHome: string): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.ANTHROPIC_API_KEY;
+  env.CODEX_HOME = codexHome;
+  env.PATH = `${binDir}:${process.env.PATH ?? ""}`;
+  env.SKILL_EVAL_WRAPPER_CONFIG = configPath;
+  return env;
+};
+
+const linkAgentSkill = (workDir: string, skillName: string): void => {
+  const agentSkillsDir = join(workDir, ".agents/skills");
+  mkdirSync(agentSkillsDir, { recursive: true });
+  symlinkSync(`../../.claude/skills/${skillName}`, join(agentSkillsDir, skillName));
+};
+
+export const prepareTrialWorkspace = (trialDir: string, req: TrialRequest, server: RunningServer | null) => {
   const workDir = join(trialDir, "work");
   const skillsDir = join(workDir, ".claude/skills");
   const binDir = join(trialDir, "bin");
   const fakeHome = join(trialDir, "fake-home");
+  const codexHome = prepareCodexHome(join(trialDir, "codex-home"));
   const sessionsDir = server?.sessionsDir ?? join(trialDir, "sessions");
   const logPath = join(trialDir, "calls.jsonl");
   const configPath = join(trialDir, "wrapper-config.json");
@@ -269,11 +298,13 @@ const prepareTrialWorkspace = (trialDir: string, req: TrialRequest, server: Runn
   if (req.condition === "skill-on") {
     mkdirSync(skillsDir, { recursive: true });
     cpSync(liveMindmapSkillDir, join(skillsDir, "live-mindmap"), { recursive: true });
+    linkAgentSkill(workDir, "live-mindmap");
   }
   if (req.scene.siblingSkill) {
     const siblingDir = join(skillsDir, "verify-live-mindmap");
     mkdirSync(siblingDir, { recursive: true });
     writeFileSync(join(siblingDir, "SKILL.md"), VERIFY_SKILL_FIXTURE_MD, "utf8");
+    linkAgentSkill(workDir, "verify-live-mindmap");
   }
   if (req.scene.workspaceAsset === "recording") {
     writeFileSync(join(workDir, "meeting.m4a"), "dummy-audio", "utf8");
@@ -291,7 +322,7 @@ const prepareTrialWorkspace = (trialDir: string, req: TrialRequest, server: Runn
     policy: req.scene.wrapperPolicy ?? {},
   });
 
-  return { workDir, binDir, configPath, logPath };
+  return { workDir, binDir, configPath, logPath, codexHome };
 };
 
 const runClaudeTurn = Effect.fnUntraced(function* (input: {
@@ -351,36 +382,152 @@ const runClaudeTurn = Effect.fnUntraced(function* (input: {
   );
 });
 
+const execCodex = Effect.fnUntraced(function* (input: {
+  readonly label: string;
+  readonly args: readonly string[];
+  readonly cwd: string;
+  readonly env: NodeJS.ProcessEnv;
+}) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const handle = yield* spawner.spawn(
+        ChildProcess.make("codex", [...input.args], {
+          cwd: input.cwd,
+          env: input.env,
+          extendEnv: false,
+          stdin: "ignore",
+        }),
+      );
+      const [stdout, stderr, code] = yield* Effect.all(
+        [
+          Stream.mkString(Stream.decodeText(handle.stdout)),
+          Stream.mkString(Stream.decodeText(handle.stderr)),
+          handle.exitCode,
+        ],
+        { concurrency: "unbounded" },
+      );
+      const parsed = parseCodexJson(stdout);
+      if (code !== 0 || parsed.isError) {
+        const detail = parsed.errorDetail ?? stderr.trim();
+        return yield* new SkillEvalHarnessFailed({
+          message: `${input.label} が失敗しました (exit ${code}): ${detail || "詳細なし"}`,
+        });
+      }
+      return parsed;
+    }),
+  ).pipe(
+    Effect.catchTag("PlatformError", (error) =>
+      Effect.fail(new SkillEvalHarnessFailed({ message: `${input.label} の起動に失敗しました: ${String(error)}` })),
+    ),
+  );
+});
+
+const runCodexTurn = (input: {
+  readonly prompt: string;
+  readonly model?: string;
+  readonly sessionId: string | null;
+  readonly workDir: string;
+  readonly env: NodeJS.ProcessEnv;
+}) => {
+  const commonFlags = [
+    "--json",
+    "--skip-git-repo-check",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "--dangerously-bypass-approvals-and-sandbox",
+    ...(input.model === undefined ? [] : ["--model", input.model]),
+  ];
+  const args = input.sessionId === null
+    ? ["exec", ...commonFlags, input.prompt]
+    : ["exec", "resume", input.sessionId, ...commonFlags, input.prompt];
+  return execCodex({ label: "codex exec", args, cwd: input.workDir, env: input.env });
+};
+
+export const codexJudge: Judge<SkillEvalHarnessFailed, ChildProcessSpawner.ChildProcessSpawner> = Effect.fnUntraced(
+  function* (prompt: string) {
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const judgeDir = yield* Effect.acquireRelease(
+          Effect.sync(() => mkdtempSync(join(tmpdir(), "live-mindmap-codex-judge-"))),
+          (dir) => Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
+        );
+        const workDir = join(judgeDir, "work");
+        mkdirSync(workDir, { recursive: true });
+        const codexHome = prepareCodexHome(join(judgeDir, "codex-home"));
+        const env: NodeJS.ProcessEnv = { ...process.env };
+        delete env.ANTHROPIC_API_KEY;
+        env.CODEX_HOME = codexHome;
+
+        const parsed = yield* execCodex({
+          label: "codexJudge",
+          args: [
+            "exec",
+            "--json",
+            "--skip-git-repo-check",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--ephemeral",
+            "--sandbox",
+            "read-only",
+            prompt,
+          ],
+          cwd: workDir,
+          env,
+        });
+        return parsed.assistantText;
+      }),
+    );
+  },
+);
+
 export const runTrial = Effect.fnUntraced(function* (
   req: TrialRequest,
 ): Effect.fn.Return<TrialTrace, SkillEvalHarnessFailed, ChildProcessSpawner.ChildProcessSpawner> {
   return yield* Effect.scoped(
     Effect.gen(function* () {
+      const agent: AgentKind = req.agent ?? "claude";
       const server = yield* req.serverPool.prepareForScene(req.scene.server);
       const trialDir = yield* Effect.acquireRelease(
         Effect.sync(() => mkdtempSync(join(tmpdir(), "live-mindmap-skill-eval-"))),
         (dir) => Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
       );
-      const { workDir, binDir, configPath, logPath } = prepareTrialWorkspace(trialDir, req, server);
-      const env = buildClaudeEnv(binDir, configPath);
+      const { workDir, binDir, configPath, logPath, codexHome } = prepareTrialWorkspace(trialDir, req, server);
+      const env = agent === "codex"
+        ? buildCodexEnv(binDir, configPath, codexHome)
+        : buildClaudeEnv(binDir, configPath);
 
       const turns: TurnTrace[] = [];
       let sessionId: string | null = null;
       let callOffset = 0;
       let totalCostUsd = 0;
+      let totalInputTokens = 0;
+      let totalCachedInputTokens = 0;
+      let totalOutputTokens = 0;
 
       for (const [turnIndex, rule] of req.scene.turns.entries()) {
-        const parsed: ParsedTurn = yield* runClaudeTurn({
-          prompt: rule.userPrompt,
-          model: req.model,
-          sessionId,
-          workDir,
-          env,
-        });
+        const parsed: ParsedTurn = agent === "codex"
+          ? yield* runCodexTurn({
+              prompt: rule.userPrompt,
+              model: req.model,
+              sessionId,
+              workDir,
+              env,
+            })
+          : yield* runClaudeTurn({
+              prompt: rule.userPrompt,
+              model: req.model ?? "claude-sonnet-5-5",
+              sessionId,
+              workDir,
+              env,
+            });
         if (parsed.sessionId !== null) sessionId = parsed.sessionId;
         const { calls, nextOffset } = readNewCalls(logPath, callOffset, turnIndex);
         callOffset = nextOffset;
         totalCostUsd += parsed.costUsd;
+        totalInputTokens += parsed.inputTokens ?? 0;
+        totalCachedInputTokens += parsed.cachedInputTokens ?? 0;
+        totalOutputTokens += parsed.outputTokens ?? 0;
         turns.push({ turnIndex, parsed, calls });
       }
 
@@ -390,6 +537,9 @@ export const runTrial = Effect.fnUntraced(function* (
         runIndex: req.runIndex,
         turns,
         totalCostUsd,
+        ...(totalInputTokens > 0 || totalOutputTokens > 0
+          ? { totalInputTokens, totalCachedInputTokens, totalOutputTokens }
+          : {}),
       } satisfies TrialTrace;
     }),
   );
