@@ -5,7 +5,7 @@ import { Clock, ConfigProvider, Context, Effect, FileSystem, Layer, Result, Sche
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { applyOps, DiffUpdater, emptyMap, makeSession, type DiffInput, type LogEvent } from "../src/core/index.ts";
-import { buildPrompt, DIFF_SYSTEM } from "../src/claudePrompt.ts";
+import { buildPrompt, STATELESS_DIFF_SYSTEM } from "../src/claudePrompt.ts";
 import { prepareUpdaterLayer } from "../src/diffUpdater.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
 import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
@@ -15,7 +15,7 @@ import { collectLog } from "./fixtures/sessionLayers.ts";
 const input: DiffInput = { map: emptyMap("定例"), recent: [], fresh: [{ id: "r1", track: "相手", start: 0, end: 1, text: "面接官は3人です。求人票を直します！" }] };
 const probe = classification([{ 種類: "なし" }]);
 const addOp = (fields: { ref: string; parent: string; kind: string; text: string; evidence: string[]; assignee?: string | null; due?: string | null }) => ({
-  op: "add", assignee: null, assigneeSpeaker: null, criteria: null, due: null, digression: null, ...fields,
+  op: "add", assignee: null, assigneeSpeaker: null, due: null, digression: null, ...fields,
 });
 const diffResponse = (ops: readonly object[]) => ({ ops, names: null });
 const open = Effect.fnUntraced(function* (extraBody: Record<string, unknown>) {
@@ -59,6 +59,7 @@ describe("ChatGPT の差分更新と通常失敗後の状態", () => {
       if (call === 1) return response(completedSse(probe));
       const body = Schema.decodeUnknownSync(Schema.Struct({ text: Schema.Struct({ format: Schema.Struct({ schema: Schema.Unknown }) }) }))(jsonRequestBody(request));
       assertStrictJsonSchema(body.text.format.schema);
+      expect(JSON.stringify(body.text.format.schema)).toContain('"criteria"');
       return response(completedSse({ ops: ops.map((op) => ({ text: null, planStatus: null, assignee: null, assigneeSpeaker: null, digression: null, ...op })), names: null }));
     });
     yield* provide(Effect.gen(function* () {
@@ -145,7 +146,8 @@ describe("ChatGPT Responses（C03）", () => {
       expect(request.headers.authorization).toBe("Bearer synthetic-access");
       const sentSchema = (body.text as { format: { schema: Record<string, unknown> } }).format.schema;
       assertStrictJsonSchema(sentSchema);
-      expect(body).toMatchObject({ model: CHATGPT_MODEL.model, store: false, stream: true, instructions: DIFF_SYSTEM,
+      expect(JSON.stringify(sentSchema)).not.toContain('"criteria"');
+      expect(body).toMatchObject({ model: CHATGPT_MODEL.model, store: false, stream: true, instructions: STATELESS_DIFF_SYSTEM,
         text: { format: { type: "json_schema", strict: true } } });
       expect(body.input).toEqual([{ role: "user", content: buildPrompt(input) }]);
       for (const key of ["tools", "previous_response_id", "temperature", "max_tokens", "max_output_tokens", "messages"]) expect(Object.hasOwn(body, key)).toBe(false);
@@ -200,7 +202,7 @@ describe("ChatGPT Responses（C03）", () => {
       expect(http.requests).toHaveLength(2);
       const body = jsonRequestBody(http.requests[1]!);
       expect(body).toMatchObject({ model: CHATGPT_MODEL.model, store: false, stream: true, text: { format: { type: "json_schema", strict: true } } });
-      expect(body.instructions).not.toBe(DIFF_SYSTEM);
+      expect(body.instructions).not.toBe(STATELESS_DIFF_SYSTEM);
       expect(JSON.stringify(body.input)).toContain("Notion");
       expect(JSON.stringify(body.input)).toContain("Figma");
       expect(JSON.stringify((body.text as { format: { schema: unknown } }).format.schema)).toContain("readings");

@@ -1,6 +1,6 @@
-import { buildPrompt, DIFF_SYSTEM } from "./claudePrompt.ts";
+import { buildPrompt, STATELESS_DIFF_SYSTEM } from "./claudePrompt.ts";
 import { type DiffInput } from "./core/index.ts";
-import { decodeHttpDiffOutput, HTTP_DIFF_OUTPUT_SCHEMA } from "./httpDiffOutput.ts";
+import { httpDiffFormat } from "./httpDiffOutput.ts";
 import { Effect, Predicate, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { DiffUpdatePaused } from "./core/index.ts";
@@ -148,8 +148,11 @@ export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<Execut
     Effect.flatMap((text) => Schema.decodeEffect(Schema.fromJsonString(KatakanaOutput), { onExcessProperty: "error" })(text)),
     Effect.map(toAnswers),
   ));
-  const update = (input: DiffInput) => refuse(exchange(DIFF_SYSTEM, buildPrompt(input), HTTP_DIFF_OUTPUT_SCHEMA).pipe(
-    Effect.flatMap(decodeHttpDiffOutput),
-  ));
+  const update = (input: DiffInput) => {
+    const format = httpDiffFormat(input.criteria);
+    return refuse(exchange(STATELESS_DIFF_SYSTEM, buildPrompt(input), format.schema).pipe(
+      Effect.flatMap(format.decode),
+    ));
+  };
   return { classify, katakana, update };
 }, Effect.mapError((error) => Schema.is(ChatgptUnavailable)(error) ? error : chatgptRefusal("ChatGPT の資格情報を読み込めません")));
