@@ -111,6 +111,7 @@ import { StartupChecks } from "./startupChecks.ts";
 import { exitCodeTeardown, reportEntryFailure } from "./entryFailure.ts";
 import { StartupDepsMissing } from "./startupDepsMissing.ts";
 import { planServerStop, readServerPid, removeServerPid, ServerProcess } from "./serverProcess.ts";
+import { formatSkillInstall, formatSkillUninstall, installSkill, SkillLinkError, uninstallSkill } from "./skillLinks.ts";
 
 const VERSION = "0.1.0";
 
@@ -138,6 +139,7 @@ const CliFailure = Schema.Union([
   CommandFailed,
   UpdaterUnavailable,
   ChatgptUnavailable,
+  SkillLinkError,
 ]);
 type CliFailure = typeof CliFailure.Type;
 
@@ -166,6 +168,7 @@ const failureLine = (failure: CliFailure): string => {
     case "CommandFailed":
     case "UpdaterUnavailable":
     case "ChatgptUnavailable":
+    case "SkillLinkError":
       return failure.message;
   }
 };
@@ -1089,6 +1092,34 @@ const serverCommand = Command.make("server").pipe(
   Command.withSubcommands([serverStop]),
 );
 
+const skillCommand = Command.make("skill").pipe(
+  Command.withDescription("エージェント向け skill と live-mindmap コマンドのリンクを管理する。サーバーは要らない"),
+  Command.withSubcommands([
+    Command.make(
+      "install",
+      {},
+      Effect.fn("skill install")(function* () {
+        yield* write(formatSkillInstall(yield* installSkill()));
+      }),
+    ).pipe(
+      Command.withDescription(
+        "~/.agents/skills/live-mindmap・~/.claude/skills/live-mindmap と ~/.local/bin/live-mindmap に symlink を作る（既存の symlink は置き換える。symlink 以外があれば何も変えずに終了コード 1）。サーバーは要らない",
+      ),
+    ),
+    Command.make(
+      "uninstall",
+      {},
+      Effect.fn("skill uninstall")(function* () {
+        yield* write(formatSkillUninstall(yield* uninstallSkill()));
+      }),
+    ).pipe(
+      Command.withDescription(
+        "~/.agents/skills/live-mindmap・~/.claude/skills/live-mindmap の symlink だけを外す（~/.local/bin/live-mindmap は残す。symlink 以外があれば何も変えずに終了コード 1）。サーバーは要らない",
+      ),
+    ),
+  ]),
+);
+
 const login = Command.make("login").pipe(Command.withSubcommands([
   Command.make("chatgpt", {}, () => loginChatgpt).pipe(Command.withDescription("システムブラウザで ChatGPT にサインインする")),
 ]));
@@ -1351,10 +1382,11 @@ const publish = Command.make(
 
 const root = Command.make("live-mindmap").pipe(
   Command.withDescription(
-    "会議の文字起こし・ライブのセッションから、議論のマインドマップを組み立てる（ADR 0003）。"
+    "エージェント向け skill の導入: live-mindmap skill install\n"
+      + "  会議の文字起こし・ライブのセッションから、議論のマインドマップを組み立てる（ADR 0003）。"
       + "exit code 3 = 開始に要るものが未導入。exit code 4 = 発言の文字・録音を含む公開で、利用者の確認（--confirmed）が無い",
   ),
-  Command.withSubcommands([login, logout, vocab, play, apps, start, recorded, stop, status, share, resume, exportCommand, restore, review, publish, evaluate, models, checkCommand, installCommand, updateCommand, serverCommand]),
+  Command.withSubcommands([login, logout, vocab, play, apps, start, recorded, stop, status, share, resume, exportCommand, restore, review, publish, evaluate, models, checkCommand, installCommand, updateCommand, serverCommand, skillCommand]),
 );
 
 export const runCli = Command.runWith(root, { version: VERSION });
