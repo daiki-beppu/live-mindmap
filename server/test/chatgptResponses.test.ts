@@ -158,6 +158,37 @@ describe("ChatGPT Responses（C03）", () => {
     }), files, http);
   }));
 
+  it.effect("extraBody の安全な設定を Responses 要求へ渡し、text.format は strict json_schema のまま保つ", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe : diffResponse([]))));
+    yield* provide(Effect.gen(function* () {
+      const updater = yield* open({
+        reasoning: { effort: "medium" },
+        text: { verbosity: "low", format: { type: "text" } },
+        temperature: 0.7,
+        max_tokens: 100,
+        max_output_tokens: 100,
+        messages: [{ role: "user", content: "ignored" }],
+      });
+      yield* updater.update(input);
+      expect(http.requests).toHaveLength(2);
+      for (const request of http.requests) {
+        const body = jsonRequestBody(request);
+        expect(body).toMatchObject({
+          model: CHATGPT_MODEL.model,
+          store: false,
+          stream: true,
+          reasoning: { effort: "medium" },
+          text: { verbosity: "low", format: { type: "json_schema", name: "diff", strict: true } },
+        });
+        assertStrictJsonSchema((body.text as { format: { schema: Record<string, unknown> } }).format.schema);
+        for (const key of ["tools", "previous_response_id", "temperature", "max_tokens", "max_output_tokens", "messages"]) {
+          expect(Object.hasOwn(body, key)).toBe(false);
+        }
+      }
+    }), files, http);
+  }));
+
   it.effect("katakana は語を 1 回の要求にまとめ、読みの instructions・schema で送り、語ごとのカタカナを返す。差分更新の要求とは別の instructions と schema", () => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
     const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe

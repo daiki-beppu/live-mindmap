@@ -16,13 +16,25 @@ const Event = Schema.Struct({ type: Schema.String, delta: Schema.optionalKey(Sch
 const UsageLimit = Schema.Struct({ error: Schema.Struct({ code: Schema.Literal("subscription_sharing_usage_limit_exceeded") }) });
 const ErrorBody = Schema.Struct({ error: Schema.Struct({ message: Schema.NonEmptyString }) });
 
+const FORBIDDEN_EXTRA_BODY_KEYS = new Set([
+  "tools",
+  "previous_response_id",
+  "temperature",
+  "max_tokens",
+  "max_output_tokens",
+  "messages",
+]);
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  Predicate.isObject(value) && !Array.isArray(value);
+
 const mapSchemaRecord = (value: unknown): Record<string, unknown> | undefined =>
-  Predicate.isObject(value) && !Array.isArray(value)
+  isPlainRecord(value)
     ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toStrictJsonSchema(v)]))
     : undefined;
 
 const toStrictJsonSchema = (node: unknown): unknown => {
-  if (!Predicate.isObject(node) || Array.isArray(node)) return node;
+  if (!isPlainRecord(node)) return node;
   const record: Record<string, unknown> = { ...node };
   const properties = mapSchemaRecord(record.properties);
   if (properties !== undefined) record.properties = properties;
@@ -68,6 +80,31 @@ const readSse = Effect.fnUntraced(function* (stream: Stream.Stream<Uint8Array, i
   return text;
 });
 
+const responsesRequestBody = (
+  model: Extract<ExecutableModel, { route: "chatgpt" }>,
+  instructions: string,
+  prompt: string,
+  jsonSchema: object,
+) => {
+  const extra = model.extraBody;
+  const safeExtra = extra === undefined
+    ? {}
+    : Object.fromEntries(Object.entries(extra).filter(([key]) => !FORBIDDEN_EXTRA_BODY_KEYS.has(key)));
+  const extraText = isPlainRecord(extra?.text) ? extra.text : undefined;
+  return {
+    ...safeExtra,
+    model: model.model,
+    instructions,
+    input: [{ role: "user", content: prompt }],
+    store: false,
+    stream: true,
+    text: {
+      ...extraText,
+      format: { type: "json_schema", name: "diff", strict: true, schema: toStrictJsonSchema(jsonSchema) },
+    },
+  };
+};
+
 export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<ExecutableModel, { route: "chatgpt" }>) {
   const path = yield* authPath;
   const endpoints = yield* ChatgptEndpoints;
@@ -77,10 +114,8 @@ export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<Execut
     const token = yield* accessToken(path).pipe(Effect.provideContext(services), Effect.provideService(ChatgptEndpoints, endpoints));
     const response = yield* HttpClientRequest.post(endpoints.responses).pipe(
       HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
-      HttpClientRequest.bodyJson({ model: model.model, instructions,
-        input: [{ role: "user", content: prompt }], store: false, stream: true,
-        text: { format: { type: "json_schema", name: "diff", strict: true, schema: toStrictJsonSchema(jsonSchema) } },
-      }), Effect.flatMap(client.execute),
+      HttpClientRequest.bodyJson(responsesRequestBody(model, instructions, prompt, jsonSchema)),
+      Effect.flatMap(client.execute),
     );
     if (response.status === 400) {
       const parsed = yield* response.text.pipe(
