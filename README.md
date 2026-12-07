@@ -45,7 +45,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 - **Build from a recording** (`cli recorded`). Turn a recorded meeting into a session, or save corrected, speaker-labelled remarks without a model using `--no-map` and build the map later with `cli play`.
 - **Replay** (`cli play`, `cli restore`). Replay transcripts or past sessions, or restore the map from its log.
 - **Choose the model.** Use Claude (your Anthropic API key), a ChatGPT subscription, Antigravity (`agy` CLI), or Apple Intelligence in local mode; judges (Jev or Clef) route updates by complexity.
-- **Use through an AI agent** (`.agents/skills/live-mindmap/`). A skill guides your agent on when to proceed with live-mindmap CLI commands and when to stop and ask.
+- **Use through an AI agent** (`.agents/skills/live-mindmap/`, `cli skill install` / `cli skill uninstall`). Link the skill and `live-mindmap` command without a server, or remove only the skill links; the skill guides your agent on when to proceed and when to stop and ask.
 - **Evaluate** (`cli eval` and bench tools). Measure map shape, recognition accuracy and latency, score proposers, assignees and inferred speaker names, and compare AEC3 settings on recorded audio. See [評価](README.ja.md#できること).
 
 ## Getting started
@@ -63,6 +63,7 @@ export ANTHROPIC_API_KEY=sk-ant-...
 git clone https://github.com/daiki-beppu/live-mindmap
 cd live-mindmap
 pnpm bootstrap      # once: installs packages, builds the WebRTC audio-processing library, fetches Swift packages, enables the pre-push hook
+pnpm cli skill install  # once (no server needed): links the agent skill and ~/.local/bin/live-mindmap so you can run live-mindmap from any directory
 pnpm dev            # builds the helper, starts the server and the view
 ```
 

@@ -64,7 +64,7 @@ const emptyExport = { root: { id: "root", kind: "会議", text: "定例", eviden
 const KEYWORDS_RULE = "keywords は 1 件以上の配列で書く（要素は文字列か、文字列の配列）";
 
 describe("CLI の入口の出力", () => {
-  it.live.each(["play", "apps", "start", "stop", "status", "resume", "export", "restore", "review", "eval", "install", "check"])(
+  it.live.each(["play", "apps", "start", "stop", "status", "resume", "export", "restore", "review", "eval", "install", "check", "skill"])(
     "%s --help は処理本体を実行せず成功する",
     (command) => Effect.gen(function* () {
       const sessionsDir = yield* temporaryDirectory;
@@ -79,6 +79,15 @@ describe("CLI の入口の出力", () => {
       }
     }).pipe(Effect.scoped),
   );
+
+  it.live("root --help は冒頭で live-mindmap skill install を案内する", () => Effect.gen(function* () {
+    const sessionsDir = yield* temporaryDirectory;
+    const result = yield* runEntry(["--help"], sessionsDir);
+
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain("live-mindmap skill install");
+  }).pipe(Effect.scoped));
 
   it.live("start --help は --no-screen とその説明（共有画面を AI に渡さない（取り込まない））を表示する", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
