@@ -247,14 +247,17 @@ function talkStatusLines(prev: MeetingMap, cur: MeetingMap): string[] {
   return lines;
 }
 
+function renderDropped(previousResponse?: PreviousResponse): string[] {
+  const dropped = previousResponse?.dropped ?? [];
+  return dropped.length
+    ? ["### 前回の応答で捨てた操作", ...dropped.map((d) => `- ${JSON.stringify(d.op)}（理由: ${d.reason}）`)]
+    : [];
+}
+
 function renderChanges(prev: MeetingMap, cur: MeetingMap, previousResponse?: PreviousResponse): string {
   const refIds = new Map(Object.entries(previousResponse?.refs ?? {}).map(([ref, id]) => [id, ref]));
   const lines = [...removedLines(prev, cur), ...nodeChangeLines(prev, cur, refIds), ...talkStatusLines(prev, cur)];
-  const dropped = previousResponse?.dropped ?? [];
-  return [
-    lines.length ? lines.join("\n") : "（変更なし）",
-    ...(dropped.length ? ["### 前回の応答で捨てた操作", ...dropped.map((d) => `- ${JSON.stringify(d.op)}（理由: ${d.reason}）`)] : []),
-  ].join("\n");
+  return lines.length ? lines.join("\n") : "（変更なし）";
 }
 
 function childTopics(map: MeetingMap, id: string): string[] {
@@ -340,7 +343,8 @@ export function buildPrompt({ map, recent, fresh, previousResponse, speakerNames
     ] : []),
     ...(previous
       ? [`## 前回からのマップの変更（ルートの ID: ${ROOT_ID}）`, renderChanges(previous, map, previousResponse)]
-      : [`## 現在のマップ（ルートの ID: ${ROOT_ID}）`, renderOutline(map)]), "",
+      : [`## 現在のマップ（ルートの ID: ${ROOT_ID}）`, renderOutline(map)]),
+    ...renderDropped(previousResponse), "",
     "## 直前の発言（処理済み・文脈用）", recent.length ? recent.map((r) => remarkLine(r, { name: nameOfSpeaker(r, speakerNames) })).join("\n") : "（なし）", "",
     "## 新しい発言", fresh.map((r) => remarkLine(r, { name: nameOfSpeaker(r, speakerNames) })).join("\n"),
   ].join("\n");
