@@ -238,14 +238,51 @@ describe("ChatGPT Responses（C03）", () => {
   it.effect.each([
     { condition: "未定義の操作", payload: diffResponse([{ op: "unknown" }]) },
     { condition: "必須属性の欠落", payload: diffResponse([{ op: "add", ref: "t1", parent: "root", kind: "議題", text: "採用", evidence: ["r1"] }]) },
-  ])("completed でも $condition は拒否する", ({ payload }) => Effect.gen(function* () {
+  ])("completed でも $condition は ChatgptOutputInvalid で拒否し login chatgpt を案内しない", ({ payload }) => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
     const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe : payload)));
     yield* provide(Effect.gen(function* () {
       const updater = yield* open({});
-      expect(Result.isFailure(yield* Effect.result(updater.update(input)))).toBe(true);
+      const error = yield* Effect.flip(updater.update(input));
+      expect(error._tag).toBe("ChatgptOutputInvalid");
+      expect(error.message).not.toContain("login chatgpt");
       expect(http.requests).toHaveLength(2);
     }), files, http);
+  }));
+
+  it.effect("response.completed の usage を uncached input と cacheRead に分けて DiffUsage として返す", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const http = fakeChatgptHttp((_request, call) => response(call === 1
+      ? completedSse(probe)
+      : sseEvent({ type: "response.output_text.delta", delta: JSON.stringify(diffResponse([])) })
+        + sseEvent({
+          type: "response.completed",
+          response: {
+            id: "synthetic-response",
+            status: "completed",
+            model: "gpt-test-2026",
+            usage: { input_tokens: 1000, output_tokens: 120, input_tokens_details: { cached_tokens: 400 } },
+          },
+        })));
+    yield* provide(Effect.gen(function* () {
+      const updater = yield* open({});
+      const result = yield* updater.update(input);
+      expect(result.usage).toEqual({
+        input: 600,
+        cacheWrite: 0,
+        cacheRead: 400,
+        output: 120,
+        model: "gpt-test-2026",
+      });
+    }), files, http);
+  }));
+
+  it.effect("probe の応答がスキーマに合わないときは login chatgpt を案内しない", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const http = fakeChatgptHttp(() => response(completedSse({ unexpected: true })));
+    const error = yield* provide(Effect.flip(open({})), files, http);
+    expect(error.message).toContain("スキーマ");
+    expect(error.message).not.toContain("login chatgpt");
   }));
 
   it.effect("probe と判断軸なしの更新要求の双方が strict JSON Schema を送り、応答を受け取れる", () => Effect.gen(function* () {
