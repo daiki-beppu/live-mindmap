@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readSources, reportViolations, type SourceFile } from "./sourceFiles.ts";
 
@@ -119,9 +119,37 @@ export const checkSuppressionComments = (files: ReadonlyArray<SourceFile>): Viol
     }),
   );
 
+const workspaceLockDoc = (lockfile: string): string => {
+  const docs = lockfile.split(/^---\r?\n/m).filter((doc) => doc.length > 0);
+  return docs.at(-1) ?? "";
+};
+
+export const checkInstalledLockfile = (input: {
+  rootLock: string;
+  installedLock: string | null;
+}): Violation[] => {
+  if (input.installedLock === null) {
+    return [{
+      path: "node_modules/.pnpm/lock.yaml",
+      message: "node_modules/.pnpm/lock.yaml is missing; run pnpm install --frozen-lockfile (or bash scripts/setup-deps.sh)",
+    }];
+  }
+  if (workspaceLockDoc(input.rootLock) !== workspaceLockDoc(input.installedLock)) {
+    return [{
+      path: "node_modules/.pnpm/lock.yaml",
+      message: "node_modules/.pnpm/lock.yaml does not match pnpm-lock.yaml; run pnpm install --frozen-lockfile (or bash scripts/setup-deps.sh)",
+    }];
+  }
+  return [];
+};
+
 if (import.meta.main) {
   const root = join(import.meta.dirname, "../..");
   const read = (rel: string) => readFileSync(join(root, rel), "utf8");
+  const readOptional = (rel: string): string | null => {
+    const full = join(root, rel);
+    return existsSync(full) ? readFileSync(full, "utf8") : null;
+  };
   const isTest = (f: SourceFile) => /\.test\.tsx?$/.test(f.path);
   const webSrc = readSources(root, "web/src", [".ts", ".tsx"]).filter((f) => !isTest(f));
   const allCode = [
@@ -132,6 +160,10 @@ if (import.meta.main) {
   ];
 
   reportViolations([
+    ...checkInstalledLockfile({
+      rootLock: read("pnpm-lock.yaml"),
+      installedLock: readOptional("node_modules/.pnpm/lock.yaml"),
+    }),
     ...checkPackagePins({
       rootPkg: read("package.json"),
       fallowRc: read(".fallowrc.json"),
