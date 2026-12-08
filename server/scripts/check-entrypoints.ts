@@ -17,6 +17,7 @@ const BENCH_TEARDOWNS = {
   "bench/speakerAccuracy.ts": "exitNaturally",
   "bench/timelineReplay.ts": "exitNaturally",
   "bench/peopleAccuracy.ts": "exitNaturally",
+  "bench/chatgptAblation.ts": "exitNaturally",
 } as const satisfies Record<string, "exitNaturally" | "exitNaturallyForManagedDeps">;
 const BENCH_SCRIPTS = Object.keys(BENCH_TEARDOWNS);
 const RUN_MAIN_ALLOWED = ["src/server.ts", "src/cli.ts", ...BENCH_SCRIPTS];
