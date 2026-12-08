@@ -21,6 +21,7 @@ import { AgentSdk, layerClaude } from "../src/claude.ts";
 import { Helpers, HelperLaunchFailure, type HelperLaunchOptions, type HelperExitInfo } from "../src/helpers.ts";
 import { reportFailure, runCli } from "../src/cli.ts";
 import { WS_CLOSE_TIMEOUT_MS } from "../src/httpServing.ts";
+import { requestWithHost, upgradeWithHost } from "./fixtures/hostRequest.ts";
 import type { ServerLayers } from "../src/server.ts";
 import { ReviewBuild } from "../src/review.ts";
 import { forbiddenManagedDeps } from "./fixtures/forbiddenManagedDeps.ts";
@@ -555,6 +556,34 @@ describe("HTTP と /ws upgradeの共通Origin制限（要件2・13・24）", () 
         expect(yield* rejectedUpgrade(r.server.port, "/ws", origin)).toEqual({ status: 403, frames: [] });
       }));
   }
+  describe("Host ヘッダーの制限（DNS リバインディング）", () => {
+    const foreignHosts = ["evil.example:4319", "evil.example", "localhost.evil.example:4319", "127.0.0.1.evil.example", "evil@localhost:4319", "localhost:4319/x", "[::1"];
+    for (const host of foreignHosts) {
+      it.live(`Host ${host} は Origin が無くても GET の API・POST・/ws の upgrade が 403`, () =>
+        Effect.gen(function* () {
+          const r = yield* resourceWithFakeHelpers([{}]);
+          for (const path of ["/share/status", "/session/status", "/apps", "/check"]) {
+            const response = yield* requestWithHost(r.server.port, path, host);
+            expect([path, response.status]).toEqual([path, 403]);
+            expect(JSON.parse(response.body)).toEqual({ error: "許可されていない Host です" });
+          }
+          expect((yield* requestWithHost(r.server.port, "/session/start", host, { method: "POST" })).status).toBe(403);
+          expect(r.calls).toEqual([]);
+          if (!host.includes("/") && !host.includes("@") && host !== "[::1") expect(yield* upgradeWithHost(r.server.port, "/ws", host)).toBe(403);
+        }));
+    }
+    it.live("ローカルの Host（ポートを問わない・大文字小文字を問わない）と CLI の要求は従来どおり通る", () =>
+      Effect.gen(function* () {
+        const r = yield* resourceWithFakeHelpers([{}]);
+        const port = r.server.port;
+        for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, "localhost:5173", "LOCALHOST", "127.0.0.1"]) {
+          expect([host, (yield* requestWithHost(port, "/session/status", host)).status]).toEqual([host, 200]);
+          expect([host, (yield* requestWithHost(port, "/apps", host)).status]).toEqual([host, 200]);
+        }
+        expect((yield* Effect.tryPromise(() => r.request("GET", "/session/status", undefined, undefined))).status).toBe(200);
+        expect(yield* upgradeWithHost(port, "/ws", `localhost:${port}`)).toBe(101);
+      }));
+  });
   it.live("ライブ配信は/wsだけで、/ へのupgradeは404で接続されない（#1471）", () =>
     Effect.gen(function* () {
       const r = yield* resourceWithFakeHelpers([{}]);
