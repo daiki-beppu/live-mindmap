@@ -59,12 +59,11 @@ public actor WebSocketServer {
         let parameters = NWParameters.tcp
         let webSocket = NWProtocolWebSocket.Options()
         let token = token
-        let writeStderr = writeStderr
         // ブラウザの WebSocket には同一オリジンの制限が無いので、他のサイトのページからも 127.0.0.1 へつながる。
         // ハンドシェイクで、Origin の無いことと乱数トークンを確かめ、外れた接続は登録する前に断る
         webSocket.setClientRequestHandler(queue) { subprotocols, additionalHeaders in
+            // 断るたびに診断を出すと、他のサイトのページが標準エラーを増やせるので、何も出さない
             guard WebSocketServer.acceptsHandshake(subprotocols: subprotocols, headers: additionalHeaders, token: token) else {
-                writeStderr("WebSocket: Origin が付いているか、トークンが合わない接続を断った")
                 return NWProtocolWebSocket.Response(status: .reject, subprotocol: nil)
             }
             return NWProtocolWebSocket.Response(status: .accept, subprotocol: token)
