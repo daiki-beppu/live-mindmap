@@ -7,6 +7,7 @@
 ## Checks
 - Local macOS pre-PR: `pnpm typecheck`, `pnpm test`, `pnpm test:it`.
 - Linux / cloud: `bash scripts/setup-deps.sh`, `pnpm typecheck:linux`, `pnpm test:linux`, `pnpm test:it:linux` (skip helper/heavy IT/e2e; leave to CI).
+- After creating or pushing to a PR, run `pnpm ci:wait` (pass PR number if needed) and confirm `check` passes before reporting done.
 - Merge locally with `gh pr merge --squash --auto`; in cloud leave merge to a human.
 
 ## README & Privacy

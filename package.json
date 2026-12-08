@@ -6,6 +6,7 @@
   "packageManager": "pnpm@12.11.2",
   "scripts": {
     "bootstrap": "bash scripts/bootstrap.sh",
+    "ci:wait": "node server/scripts/wait-pr-ci.ts",
     "fallow": "sh -c 'case \" $* \" in *\" --fail-on-issues \"*) exec fallow \"$@\" ;; *) exec fallow --fail-on-issues \"$@\" ;; esac' fallow",
     "cli": "cd server && node src/cli.ts",
     "dev": "pnpm -r --parallel run dev",
