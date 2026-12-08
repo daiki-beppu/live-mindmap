@@ -1,32 +1,32 @@
-import { Popover } from "@foldkit/ui";
 import { Option, Schema, Struct } from "effect";
-import { Update } from "foldkit";
-import type { Html, HtmlBuilder } from "foldkit/html";
-import { modifyFields } from "foldkit/struct";
+import { UiStruct, type View } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { displayBubbles } from "../../captions.ts";
-import { initKeyList, keyListFolds, keyListView } from "../keys/keyList.ts";
+import { keyListView } from "../keys/keyList.ts";
 import type { KeyId } from "../keys/table.ts";
 import * as LiveFeed from "../liveFeed/main.ts";
 import type { Message as LiveFeedMessage } from "../liveFeed/message.ts";
 import * as MapSurface from "../mapSurface/main.ts";
 import type { Message as MapSurfaceMessage } from "../mapSurface/message.ts";
 import { plainKey, surfaceFolds, type KeyHandler } from "../mapSurface/parentFolds.ts";
-import { startingSurface, WIDE, type Flags } from "../startFlags.ts";
+import { Flags, startingSurface, WIDE } from "../startFlags.ts";
 import * as SessionLayout from "../sessionLayout/main.ts";
 import * as SidePanel from "../sidePanel/main.ts";
+import { appHead, combine, runUpdate, type UpdateReturn } from "../update.ts";
 import { RequestSelfPause } from "./command.ts";
 import { Message } from "./message.ts";
+import { subscriptions } from "./subscription.ts";
 
 const Session = Schema.Struct({
   mapSurface: MapSurface.Stored,
   sessionLayout: SessionLayout.Model.mapFields(Struct.omit(["captions"])),
-  keyList: Popover.Model,
+  keyListOpen: Schema.Boolean,
 });
 
 export const Model = Schema.Struct({ feed: LiveFeed.Model, isMac: Schema.Boolean, startsNarrow: Schema.Boolean, session: Schema.Option(Session) });
 export type Model = typeof Model.Type;
 type SessionModel = typeof Session.Type;
-type Return = Update.Return<Model, Message>;
+type Return = UpdateReturn<Model, Message>;
 const sameOption = (a: Option.Option<string>, b: Option.Option<string>): boolean => (Option.isNone(a) ? Option.isNone(b) : Option.isSome(b) && a.value === b.value);
 
 export const init = (isMac: boolean, { startsNarrow }: Flags = WIDE): Model => ({ feed: LiveFeed.init(), isMac, startsNarrow, session: Option.none() });
@@ -41,33 +41,31 @@ const stripLayout = (layout: SessionLayout.Model): SessionModel["sessionLayout"]
 
 const { foldSessionLayout, foldViewingMode, foldIntake, foldScreenNotice, foldTapNotice, foldDiscussionNotice, foldSelfPause, foldDiffUpdate, foldSessionMode } = SessionLayout.sessionLayoutFolds<Model, Message>({
   read: (model) => Option.map(model.session, (s) => layoutOf(model.feed, s)),
-  write: (model, layout) => modifyFields(model, { session: Option.map((s: SessionModel) => ({ ...s, sessionLayout: stripLayout(layout) })) }),
+  write: (model, layout) => UiStruct.evolve(model, { session: Option.map((s: SessionModel) => ({ ...s, sessionLayout: stripLayout(layout) })) }),
   toParentMessage: (message) => Message.GotSessionLayoutMessage({ message }),
 });
 
 const { foldMapSurface, foldSnapshot, withViewingNotice, foldEscapeKey, foldKeyListToggled, keyHandlers: surfaceKeyHandlers } = surfaceFolds<Model, Message>({
   read: (model) => Option.flatMap(model.session, (s) => surfaceOf(model.feed, s)),
-  write: (model, surface) => modifyFields(model, { session: Option.map((s: SessionModel) => ({ ...s, mapSurface: MapSurface.toStored(surface) })) }),
+  write: (model, surface) => UiStruct.evolve(model, { session: Option.map((s: SessionModel) => ({ ...s, mapSurface: MapSurface.toStored(surface) })) }),
   toParentMessage: (message) => Message.GotMapSurfaceMessage({ message }),
   onViewingMode: foldViewingMode,
 });
 
-const { foldKeyList, foldKeyListOpen, foldKeyListClose } = keyListFolds<Model, Message>({
-  read: (model) => Option.map(model.session, (s) => s.keyList),
-  write: (model, keyList) => modifyFields(model, { session: Option.map((s: SessionModel) => ({ ...s, keyList })) }),
-  toParentMessage: (message) => Message.GotKeyListMessage({ message }),
+const setKeyListOpen = (open: boolean) => (model: Model): Return => ({
+  model: UiStruct.evolve(model, { session: Option.map((s: SessionModel) => ({ ...s, keyListOpen: open })) }),
 });
 
 const received = (model: Model, feed: LiveFeed.Model): Return => {
   const before = model.feed;
-  const withFeed = modifyFields(model, { feed: () => feed });
+  const withFeed = UiStruct.evolve(model, { feed });
   if (Option.isNone(withFeed.session)) {
     if (Option.isNone(feed.snapshot)) return { model: withFeed };
     const surface = startingSurface(MapSurface.init(feed.snapshot.value, "live", model.isMac), { startsNarrow: model.startsNarrow });
     const layout = { ...SessionLayout.init(), captionsHidden: model.startsNarrow };
-    const session: SessionModel = { mapSurface: MapSurface.toStored(surface), sessionLayout: stripLayout(layout), keyList: initKeyList() };
-    const created = modifyFields(withFeed, { session: () => Option.some(session) });
-    return Update.combine(created, [
+    const session: SessionModel = { mapSurface: MapSurface.toStored(surface), sessionLayout: stripLayout(layout), keyListOpen: false };
+    const created = UiStruct.evolve(withFeed, { session: Option.some(session) });
+    return combine(created, [
       (m: Model) => foldIntake(m, feed.intake),
       (m: Model) => foldScreenNotice(m, feed.screenNotice),
       (m: Model) => foldTapNotice(m, feed.tapNotice),
@@ -88,52 +86,61 @@ const received = (model: Model, feed: LiveFeed.Model): Return => {
   const reflected = Option.isSome(before.snapshot) && Option.isSome(feed.snapshot) && before.snapshot.value !== feed.snapshot.value
     ? foldSnapshot(model, feed.snapshot.value)
     : { model };
-  return Update.combine(model, [
-    () => ({ ...reflected, model: modifyFields(reflected.model, { feed: () => feed }) }),
+  return combine(model, [
+    () => ({ ...reflected, model: UiStruct.evolve(reflected.model, { feed }) }),
     ...steps,
   ]);
 };
 
 const inert: KeyHandler<Model, Message> = (model) => ({ model });
-const keyListOpen = (model: Model) => Option.exists(model.session, (s) => s.keyList.isOpen);
-const toggledCaptions = (model: Model): Model => modifyFields(model, { session: Option.map((s: SessionModel) => ({ ...s, sessionLayout: { ...s.sessionLayout, captionsHidden: !s.sessionLayout.captionsHidden } })) });
+const keyListOpen = (model: Model) => Option.exists(model.session, (s) => s.keyListOpen);
+const toggledCaptions = (model: Model): Model => UiStruct.evolve(model, { session: Option.map((s: SessionModel) => ({ ...s, sessionLayout: { ...s.sessionLayout, captionsHidden: !s.sessionLayout.captionsHidden } })) });
 
 const KEY_HANDLERS: Record<KeyId, KeyHandler<Model, Message>> = {
   ...surfaceKeyHandlers,
-  Escape: (model, modifiers) => (keyListOpen(model) ? Update.combine(model, [foldKeyListClose, foldKeyListToggled]) : foldEscapeKey(model, modifiers)),
+  Escape: (model, modifiers) => (keyListOpen(model) ? combine(model, [setKeyListOpen(false), foldKeyListToggled]) : foldEscapeKey(model, modifiers)),
   C: plainKey((model) => ({ model: toggledCaptions(model) })),
-  "?": plainKey((model) => Update.combine(model, [keyListOpen(model) ? foldKeyListClose : foldKeyListOpen, foldKeyListToggled])),
+  "?": plainKey((model) => combine(model, [setKeyListOpen(!keyListOpen(model)), foldKeyListToggled])),
   Space: inert, K: inert, J: inert, L: inert, ",": inert, ".": inert, "<": inert, ">": inert, Home: inert, End: inert,
-  M: plainKey((model) => ({ model, commands: [RequestSelfPause({ paused: !Option.exists(model.session, (s) => s.sessionLayout.selfPaused !== false) })] })),
+  M: plainKey((model) => ({ model, commands: [RequestSelfPause.make({ paused: !Option.exists(model.session, (s) => s.sessionLayout.selfPaused !== false) })] })),
 };
 
 const updateOwn = (model: Model, message: Message): Return =>
-  Message.match<Return>(message, {
+  Message.match(message, {
     GotLiveFeedMessage: ({ message: feedMessage }) => received(model, LiveFeed.update(model.feed, feedMessage as LiveFeedMessage).model),
     GotMapSurfaceMessage: ({ message: m }) => foldMapSurface(model, m),
     GotSessionLayoutMessage: ({ message: m }) => foldSessionLayout(model, m),
-    GotKeyListMessage: ({ message: m }) => foldKeyList(model, m),
+    ClosedKeyList: () => setKeyListOpen(false)(model),
     CompletedRequestSelfPause: () => ({ model }),
     PressedKey: ({ key, metaKey, ctrlKey, altKey }) => (Option.isNone(model.session) ? { model } : KEY_HANDLERS[key](model, { metaKey, ctrlKey, altKey })),
   });
 
 export const update = (model: Model, message: Message): Return => withViewingNotice(model, updateOwn(model, message));
 
-export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
+export const view = (h: Html.H<Message>, model: Model): View.Content<Message, Html.Host> =>
   Option.match(model.session, {
-    onNone: () => h.p([h.Class("waiting")], ["サーバーを待っています"]),
+    onNone: () => h.p.class("waiting").children("サーバーを待っています"),
     onSome: (session) => {
       const surface = Option.getOrThrow(surfaceOf(model.feed, session));
-      return h.submodel({
-        slotId: "session-layout",
-        view: SessionLayout.submodelView,
-        model: layoutOf(model.feed, session),
-        viewInputs: {
-          map: (notice) => h.submodel({ slotId: "map-surface", view: MapSurface.view, model: surface, viewInputs: { notice: () => notice }, toParentMessage: (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message }) }),
-          keyList: () => keyListView(h, session.keyList, "live", (message) => Message.GotKeyListMessage({ message })),
-          side: () => h.submodel({ slotId: "side-panel", view: SidePanel.view, model: surface, toParentMessage: (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message }) }),
-        },
-        toParentMessage: (message) => Message.GotSessionLayoutMessage({ message }),
-      });
+      const toMapSurface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+      const slots = {
+        map: (notice: View.Input<Message>) => MapSurface.view(h, surface, { notice: () => notice }, toMapSurface),
+        keyList: () => keyListView(h, session.keyListOpen, "live", () => Message.ClosedKeyList()),
+        side: () => SidePanel.view(h, surface, toMapSurface),
+      };
+      return SessionLayout.view(h, layoutOf(model.feed, session), slots, (message) => Message.GotSessionLayoutMessage({ message }));
     },
   });
+
+export const Component = Html.component({
+  name: "Meeting",
+  props: Schema.Struct({ isMac: Schema.Boolean, startFlags: Schema.optional(Flags), initial: Schema.optional(Model) }),
+  model: Model,
+  message: Message,
+}).make({
+  init: ($) => $.props.initial ?? init($.props.isMac, $.props.startFlags ?? WIDE),
+  update: runUpdate(update),
+  subscriptions: ({ model }) => subscriptions(model),
+  head: appHead,
+  view,
+});

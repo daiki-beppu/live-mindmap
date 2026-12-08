@@ -1,10 +1,10 @@
 import { Schema } from "effect";
-import { defineMessageUnion } from "foldkit/message";
+import { UiSchema } from "effect/ui";
 import { Snapshot } from "../../../../server/src/core/index.ts";
 
 const ViewKey = Schema.Literals(["=", "-", "0", "F", "Z", "Shift+ArrowLeft", "Shift+ArrowRight", "Shift+ArrowUp", "Shift+ArrowDown"]);
 
-export const Message = defineMessageUnion({
+export const Message = UiSchema.TaggedEnum({
   MeasuredMapSurface: { width: Schema.Finite, height: Schema.Finite, cssNodeHeights: Schema.Record(Schema.String, Schema.Finite) },
   PressedMapSurface: { clientX: Schema.Finite, clientY: Schema.Finite, button: Schema.Finite, ctrlKey: Schema.Boolean, insideNoPan: Schema.Boolean },
   PressedNodeButton: { nodeId: Schema.String, clientX: Schema.Finite, clientY: Schema.Finite },
@@ -46,7 +46,7 @@ export const Message = defineMessageUnion({
 });
 export type Message = typeof Message.Type;
 
-export const OutMessage = defineMessageUnion({
+export const OutMessage = UiSchema.TaggedEnum({
   SelectedNode: { nodeId: Schema.String },
 });
 export type OutMessage = typeof OutMessage.Type;

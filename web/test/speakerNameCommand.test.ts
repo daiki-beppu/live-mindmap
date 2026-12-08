@@ -4,7 +4,7 @@ import { runCollectingLogs } from "./debugLogs.ts";
 import { RequestSpeakerName } from "../src/app/sessionLayout/command.ts";
 import { Message } from "../src/app/sessionLayout/message.ts";
 
-const run = (label: string, name: string) => Effect.runPromise((RequestSpeakerName({ label, name }) as unknown as { effect: Effect.Effect<unknown> }).effect);
+const run = (label: string, name: string) => Effect.runPromise((RequestSpeakerName.make({ label, name }) as unknown as { effect: Effect.Effect<unknown> }).effect);
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -33,7 +33,7 @@ describe("RequestSpeakerName の実行", () => {
   for (const status of [409, 500]) {
     it(`status ${status} の応答は失敗として Debug ログに残し、完了の Message を返す`, async () => {
       vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status })));
-      const { result, logs } = await runCollectingLogs((RequestSpeakerName({ label: "相手 B", name: "田中" }) as unknown as { effect: Effect.Effect<unknown> }).effect);
+      const { result, logs } = await runCollectingLogs((RequestSpeakerName.make({ label: "相手 B", name: "田中" }) as unknown as { effect: Effect.Effect<unknown> }).effect);
       expect(result).toEqual(Message.CompletedRequestSpeakerName());
       expect(logs).toContainEqual({ level: "Debug", message: "話者の名前を server に送れない" });
     });
@@ -41,7 +41,7 @@ describe("RequestSpeakerName の実行", () => {
 
   it("2xx の応答では失敗のログを出さない", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
-    const { logs } = await runCollectingLogs((RequestSpeakerName({ label: "相手 B", name: "田中" }) as unknown as { effect: Effect.Effect<unknown> }).effect);
+    const { logs } = await runCollectingLogs((RequestSpeakerName.make({ label: "相手 B", name: "田中" }) as unknown as { effect: Effect.Effect<unknown> }).effect);
     expect(logs).not.toContainEqual(expect.objectContaining({ message: "話者の名前を server に送れない" }));
   });
 });

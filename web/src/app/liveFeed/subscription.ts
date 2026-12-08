@@ -1,5 +1,5 @@
 import { Clock, Effect, Option, Predicate, Queue, Result, Schema, SchemaIssue, Stream } from "effect";
-import { Subscription } from "foldkit";
+import { Subscription } from "effect/ui";
 import type { ServerRoutes } from "../../../../server/src/serverProtocol.ts";
 import { nextCaptionDeadline } from "../../captions.ts";
 import type { Model } from "./main.ts";
@@ -77,13 +77,10 @@ export const captionDeadlineStream = (deadline: number | null): Stream.Stream<Me
         }),
       );
 
-export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
-  liveFeed: Subscription.persistentEntry(liveFeedStream),
-  captionDeadline: entry(
-    { deadline: Schema.NullOr(Schema.Finite) },
-    {
-      modelToDependencies: (model) => ({ deadline: nextCaptionDeadline(model.captions) ?? null }),
-      dependenciesToStream: ({ deadline }) => captionDeadlineStream(deadline),
-    },
-  ),
-}));
+export const subscriptions = <Msg>(model: Model, toMsg: (message: Message) => Msg) => {
+  const deadline = nextCaptionDeadline(model.captions) ?? null;
+  return [
+    Subscription.make("liveFeed", liveFeedStream.pipe(Stream.map(toMsg))),
+    deadline !== null && Subscription.make("captionDeadline", deadline, (d) => captionDeadlineStream(d).pipe(Stream.map(toMsg))),
+  ];
+};

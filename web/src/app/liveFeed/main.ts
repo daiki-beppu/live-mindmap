@@ -1,9 +1,9 @@
 import { Option, Schema } from "effect";
-import type { Update } from "foldkit";
-import { modifyFields } from "foldkit/struct";
+import { UiStruct } from "effect/ui";
 import { DiffUpdateState, SelfPaused, SessionIntakeStatus, Snapshot } from "../../../../server/src/core/index.ts";
 import { CaptionState } from "../../captions.ts";
 import { applyCaptionDeadline, applyClose, applyFrame, applyOpen, createFeedState, type FeedState } from "../../liveFeed.ts";
+import type { UpdateReturn } from "../update.ts";
 import { Message } from "./message.ts";
 
 export const Model = Schema.Struct({
@@ -48,28 +48,28 @@ const toFeed = (model: Model): FeedState => ({
 
 export const init = (): Model => toModel(createFeedState());
 
-type Return = Update.Return<Model, Message>;
+type Return = UpdateReturn<Model, Message>;
 
 const apply = (model: Model, step: (feed: FeedState) => FeedState): Return => {
   const next = toModel(step(toFeed(model)));
   return {
-    model: modifyFields(model, {
-      snapshot: () => next.snapshot,
-      captions: () => next.captions,
-      intake: () => next.intake,
-      screenNotice: () => next.screenNotice,
-      tapNotice: () => next.tapNotice,
-      discussionNotice: () => next.discussionNotice,
-      diffUpdate: () => next.diffUpdate,
-      local: () => next.local,
-      selfPaused: () => next.selfPaused,
-      speakerNames: () => next.speakerNames,
+    model: UiStruct.evolve(model, {
+      snapshot: next.snapshot,
+      captions: next.captions,
+      intake: next.intake,
+      screenNotice: next.screenNotice,
+      tapNotice: next.tapNotice,
+      discussionNotice: next.discussionNotice,
+      diffUpdate: next.diffUpdate,
+      local: next.local,
+      selfPaused: next.selfPaused,
+      speakerNames: next.speakerNames,
     }),
   };
 };
 
 export const update = (model: Model, message: Message): Return =>
-  Message.match<Return>(message, {
+  Message.match(message, {
     ConnectedLiveFeed: () => apply(model, applyOpen),
     ReceivedLiveFrame: ({ frame, receivedAt }) => apply(model, (feed) => applyFrame(feed, frame, receivedAt)),
     ReachedCaptionDeadline: ({ at }) => apply(model, (feed) => applyCaptionDeadline(feed, at)),

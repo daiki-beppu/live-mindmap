@@ -16,15 +16,18 @@ const selected = (): Model => run([snapshotMessage(FIRST), measured, surfaceMess
 
 afterEach(() => vi.unstubAllGlobals());
 
+const keysSubOf = (model: Model) =>
+  subscriptions(model).find((s): s is Exclude<typeof s, false> => s !== false && s.name === "keys");
+
 const pressEachOn = (model: Model, inits: readonly KeyInit[]) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const doc = fakeDocument();
       vi.stubGlobal("document", doc);
       const collected: MeetingMessage[] = [];
-      const dependencies = subscriptions.keys.modelToDependencies(model);
-      const stream = subscriptions.keys.dependenciesToStream(dependencies, () => dependencies);
-      const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m as MeetingMessage))));
+      const sub = keysSubOf(model);
+      const stream: Stream.Stream<MeetingMessage> = sub ? (sub.stream as Stream.Stream<MeetingMessage>) : Stream.empty;
+      const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m))));
       yield* settleKeyEvents;
       const perEvent: MeetingMessage[][] = [];
       for (const init of inits) {
@@ -35,7 +38,7 @@ const pressEachOn = (model: Model, inits: readonly KeyInit[]) =>
       }
       yield* Fiber.interrupt(fiber);
       return { perEvent, listenersAfter: doc.listenerCount("keydown") };
-    }),
+    }) as Effect.Effect<{ perEvent: MeetingMessage[][]; listenersAfter: number }>,
   );
 
 describe("会議中の Subscription の keys", () => {
@@ -68,16 +71,15 @@ describe("会議中の Subscription の keys", () => {
   });
 
   it("依存は選択の有無で変わる: ノードを選んだ時だけ、ノード本体のボタンの中の Enter が届く", async () => {
-    expect(subscriptions.keys.modelToDependencies(selected())).not.toEqual(subscriptions.keys.modelToDependencies(shown()));
+    expect(keysSubOf(selected())?.key).not.toEqual(keysSubOf(shown())?.key);
     const inCircle: KeyInit[] = [{ key: "Enter", target: element("button", ["map-node__button"]) }];
     expect((await pressEachOn(shown(), inCircle)).perEvent).toEqual([[]]);
     expect((await pressEachOn(selected(), inCircle)).perEvent).toEqual([[pressed("Enter")]]);
   });
 
-  it("セッションの有無が変わったときだけ張り直す（選択の有無だけの変化では張り直さない）", () => {
-    const { keepAliveEquivalence } = subscriptions.keys;
-    expect(keepAliveEquivalence?.({ hasSession: true, hasSelection: false }, { hasSession: true, hasSelection: true })).toBe(true);
-    expect(keepAliveEquivalence?.({ hasSession: false, hasSelection: false }, { hasSession: true, hasSelection: false })).toBe(false);
+  it("セッションの有無で keys Subscription が開閉する", () => {
+    expect(keysSubOf(init(false))).toBeUndefined();
+    expect(keysSubOf(shown())).toBeDefined();
   });
 
   it("走り終えると、document の keydown の listener が残らない", async () => {

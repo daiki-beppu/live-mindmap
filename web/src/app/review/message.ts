@@ -1,6 +1,5 @@
-import { Menu, Popover, Slider, Tooltip } from "@foldkit/ui";
 import { Schema } from "effect";
-import { defineMessageUnion } from "foldkit/message";
+import { UiSchema } from "effect/ui";
 import { pressedKeyFields } from "../keys/message.ts";
 import { Message as MapSurfaceMessage } from "../mapSurface/message.ts";
 import { Message as SessionLayoutMessage } from "../sessionLayout/message.ts";
@@ -8,7 +7,7 @@ import { Message as SessionLayoutMessage } from "../sessionLayout/message.ts";
 export const TooltipKey = Schema.Literals(["prev", "toggle", "next", "mute", "captions", "rate", "side"]);
 export type TooltipKey = typeof TooltipKey.Type;
 
-export const Message = defineMessageUnion({
+export const Message = UiSchema.TaggedEnum({
   ClickedPrev: {},
   ClickedNext: {},
   ClickedToggle: {},
@@ -22,11 +21,12 @@ export const Message = defineMessageUnion({
   CompletedWriteAudioSettings: {},
   GotMapSurfaceMessage: { message: MapSurfaceMessage },
   GotSessionLayoutMessage: { message: SessionLayoutMessage },
-  GotSeekSliderMessage: { message: Slider.Message },
-  GotVolumeSliderMessage: { message: Slider.Message },
-  GotRateMenuMessage: { message: Menu.Message },
-  GotTooltipMessage: { tooltipId: TooltipKey, message: Tooltip.Message },
-  GotKeyListMessage: { message: Popover.Message },
+  ChangedSeekValue: { value: Schema.Finite },
+  ChangedVolumeValue: { value: Schema.Finite },
+  SetRateMenuOpen: { open: Schema.Boolean },
+  SelectedRate: { rate: Schema.Finite },
+  SetTooltipOpen: { tooltipId: TooltipKey, open: Schema.Boolean },
+  ClosedKeyList: {},
   PressedKey: pressedKeyFields,
   ClickedMute: {},
   ToggledCaptions: { isOpen: Schema.Boolean },

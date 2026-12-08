@@ -1,6 +1,6 @@
 import { Option } from "effect";
-import type { Update } from "foldkit";
-import { given, message, model as inspectModel, story } from "foldkit/story";
+import type { UpdateReturn } from "../src/app/update.ts";
+import { given, message, model as inspectModel, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import { Message as SurfaceMessage } from "../src/app/mapSurface/message.ts";
 import * as Review from "../src/app/review/main.ts";
@@ -20,7 +20,7 @@ const OVERVIEW = "全体を見ています・F で変わったところへ・Esc
 const DIFF = "変わったところを見ています・Esc で戻る・? でキー一覧";
 
 const observeViewing = <Model, Message>(config: {
-  update: (model: Model, message: Message) => Update.Return<Model, Message>;
+  update: (model: Model, message: Message) => UpdateReturn<Model, Message>;
   initial: Model;
   key: (key: KeyId) => Message;
   surfaceMessage: (message: SurfaceMessage) => Message;
@@ -45,7 +45,7 @@ const observeViewing = <Model, Message>(config: {
 
 const modifiers = { metaKey: false, ctrlKey: false, altKey: false };
 
-const observe = <Model, Message>(update: (model: Model, message: Message) => Update.Return<Model, Message>, model: Model, changed: Message, unchanged: Message) => ({
+const observe = <Model, Message>(update: (model: Model, message: Message) => { readonly model: Model; readonly commands?: ReadonlyArray<{ readonly name: string }> }, model: Model, changed: Message, unchanged: Message) => ({
   changed: () => (update(model, changed).commands ?? []).filter((c) => c.name === "RestartBlink"),
   unchanged: () => (update(model, unchanged).commands ?? []).filter((c) => c.name === "RestartBlink"),
 });

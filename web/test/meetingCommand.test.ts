@@ -4,7 +4,7 @@ import { runCollectingLogs } from "./debugLogs.ts";
 import { RequestSelfPause } from "../src/app/meeting/command.ts";
 import { Message } from "../src/app/meeting/message.ts";
 
-const run = (paused: boolean) => Effect.runPromise((RequestSelfPause({ paused }) as unknown as { effect: Effect.Effect<unknown> }).effect);
+const run = (paused: boolean) => Effect.runPromise((RequestSelfPause.make({ paused }) as unknown as { effect: Effect.Effect<unknown> }).effect);
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -33,7 +33,7 @@ describe("RequestSelfPause の実行", () => {
   for (const status of [409, 500]) {
     it(`status ${status} の応答は失敗として Debug ログに残し、完了の Message を返す`, async () => {
       vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status })));
-      const { result, logs } = await runCollectingLogs((RequestSelfPause({ paused: false }) as unknown as { effect: Effect.Effect<unknown> }).effect);
+      const { result, logs } = await runCollectingLogs((RequestSelfPause.make({ paused: false }) as unknown as { effect: Effect.Effect<unknown> }).effect);
       expect(result).toEqual(Message.CompletedRequestSelfPause());
       expect(logs).toContainEqual({ level: "Debug", message: "自分の一時停止を server に送れない" });
     });
@@ -41,7 +41,7 @@ describe("RequestSelfPause の実行", () => {
 
   it("2xx の応答では失敗のログを出さない", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
-    const { logs } = await runCollectingLogs((RequestSelfPause({ paused: false }) as unknown as { effect: Effect.Effect<unknown> }).effect);
+    const { logs } = await runCollectingLogs((RequestSelfPause.make({ paused: false }) as unknown as { effect: Effect.Effect<unknown> }).effect);
     expect(logs).not.toContainEqual(expect.objectContaining({ message: "自分の一時停止を server に送れない" }));
   });
 });

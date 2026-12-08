@@ -19,8 +19,8 @@ const declarationsFor = (css: string, matches: (selector: string) => boolean): s
     .join(" ");
 
 describe("素の CSS に残す Tooltip・Menu の状態の規則", () => {
-  it("矢印キーなどで選んでいる項目（data-active）の強調が素の CSS にある: :hover・:focus-visible と同じ色 #4b5563（token でも可）", () => {
-    const body = declarationsFor(allCss(), (s) => s.includes(".review-rate__item") && s.includes("[data-active]"));
+  it("矢印キーなどで選んでいる項目（data-highlighted）の強調が素の CSS にある: :hover・:focus-visible と同じ色 #4b5563（token でも可）", () => {
+    const body = declarationsFor(allCss(), (s) => s.includes(".review-rate__item") && s.includes("[data-highlighted]"));
     expect(body).toMatch(/background(-color)?\s*:\s*(#4b5563|var\(--color-gray-600\))/i);
   });
 });

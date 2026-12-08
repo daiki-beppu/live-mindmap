@@ -1,20 +1,32 @@
-import { HashMap, Option } from "effect";
-import type { HtmlBuilder } from "foldkit/html";
-import { attr, click, expect as expectScene, find, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "foldkit/scene";
+import { HashMap, Option, Schema } from "effect";
+import { Html } from "effect/ui/html";
+import { attr, click, expect as expectScene, find, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import { reviewSnapshot, type ChangeEntry, type Remark, type Snapshot, type SnapshotNode } from "../../server/src/core/index.ts";
 import { supplementLog } from "../../server/test/fixtures/supplement.ts";
-import { init, update, view as mapView } from "../src/app/mapSurface/main.ts";
+import { init, Model, update, view as mapView } from "../src/app/mapSurface/main.ts";
 import { Message } from "../src/app/mapSurface/message.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { view as sideView } from "../src/app/sidePanel/main.ts";
 import { INITIAL_VIEWING, type ViewingState } from "../src/viewing.ts";
 import { foldingActions } from "./foldingActions.ts";
+import { styleOf, type VNode } from "./sceneTree.ts";
 
 type MapSurfaceModel = ReturnType<typeof init>;
-type VNode = Parameters<typeof textContent>[0];
 
-const app = { update, view: (model: MapSurfaceModel, h: HtmlBuilder<Message>) => h.div([], [mapView(model, { notice: () => null }, h), sideView(model, h)]) };
+const app = Html.component({
+  name: "MapAndSide",
+  props: Schema.Struct({ initial: Model }),
+  model: Model,
+  message: Message,
+}).make({
+  init: ($) => $.props.initial,
+  update: ($, message) => {
+    const result = update($.model, message);
+    return result.commands && result.commands.length > 0 ? $.set(result.model).run(...result.commands) : $.set(result.model);
+  },
+  view: (h, model) => h.div.children(mapView(h, model, { notice: () => null }, (m) => m), sideView(h, model, (m) => m)),
+});
 
 const node = (id: string, parent: string | null, kind: Exclude<SnapshotNode["kind"], "補足">, extra: Partial<Exclude<SnapshotNode, { kind: "補足" }>> = {}): Exclude<SnapshotNode, { kind: "補足" }> => ({ id, parent, kind, text: id, evidence: [], ...extra });
 const REMARKS: Remark[] = [
@@ -59,9 +71,9 @@ const CHANGE_BUTTON = selector("button.changes__button");
 const textOf = (vnode: VNode, css: string): string[] => findAll(css)(vnode).map(textContent);
 const evidenceOf = (html: VNode): VNode => Option.getOrThrow(find("section.evidence")(html));
 const sideOf = (html: VNode): VNode => Option.getOrThrow(find(".side")(html));
-const elements = (vnode: VNode): VNode[] => (vnode.children ?? []).filter((c): c is VNode => typeof c !== "string" && c.sel !== undefined);
+const elements = (vnode: VNode): VNode[] => vnode.children.filter((c): c is VNode => c._tag === "Element");
 const classOf = (vnode: VNode): string => Option.getOrElse(attr(vnode, "class"), () => "");
-const named = (vnode: VNode): string => `${vnode.sel}.${classOf(vnode).split(/\s+/).filter(Boolean).join(".")}`;
+const named = (vnode: VNode): string => `${vnode.tag}.${classOf(vnode).split(/\s+/).filter(Boolean).join(".")}`;
 const EMPTY_NOT_SELECTED = "ノードを選ぶと、根拠の発言が出ます";
 const EMPTY_NOT_ON_MAP = "選んだノードは今のマップにありません";
 const EMPTY_NO_REMARKS = "根拠の発言はありません";
@@ -134,7 +146,7 @@ describe("sidePanel の Scene: 根拠のパネル（選択と連動して今と�
           ["span.evidence__time", "span.evidence__track", "span.evidence__remark-text"],
         ]);
         expect(findAll("ul")(evidence)).toHaveLength(1);
-        expect(remarks.map((r) => r.key)).toEqual(["r1", "r2"]);
+        expect(remarks).toHaveLength(2);
       }),
     );
   });
@@ -292,7 +304,7 @@ describe("sidePanel の Scene: 変わったことの列（今の ChangeList と�
           Array(3).fill(["time.changes__time", "span.changes__type", "span.changes__kind", "span.changes__text"]),
         );
         expect(findAll("button.changes__button")(list).map((b) => attr(b, "type"))).toEqual(Array(3).fill(Option.some("button")));
-        expect(items.map((i) => i.key)).toEqual(["3-gone-追加", "2-A1-決定済み化", "1-A-追加"]);
+        expect(items).toHaveLength(3);
       }),
     );
   });
@@ -540,15 +552,14 @@ describe("sidePanel の Scene: 右の列の出す・隠す（Disclosure の pane
       mounted,
       tap((s) => {
         const side = sideOf(s.html);
-        expect(side.sel).toBe("div");
+        expect(side.tag).toBe("div");
         expect(classOf(side).split(/\s+/).filter(Boolean)).toEqual(["side"]);
         expect(Option.isSome(attr(side, "id"))).toBe(true);
         expect(Option.isSome(attr(side, "data-open"))).toBe(true);
         expect(elements(side).map(named)).toEqual(["section.evidence", "section.todos", "aside.changes"]);
-        const data = side.data ?? {};
-        expect(data.style ?? {}).toEqual({});
-        expect(Object.keys(data.on ?? {})).toEqual([]);
-        const names = [...Object.keys(data.attrs ?? {}), ...Object.keys(data.props ?? {}), ...Object.keys(data.dataset ?? {})];
+        expect(styleOf(side)).toEqual({});
+        expect(Object.keys(side.handlers ?? {})).toEqual([]);
+        const names = [...Object.keys(side.attrs ?? {}), ...Object.keys(side.props ?? {})];
         expect(names.filter((n) => n.startsWith("data-enter") || n === "style")).toEqual([]);
       }),
     );

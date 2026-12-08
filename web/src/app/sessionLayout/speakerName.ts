@@ -1,10 +1,9 @@
-import { Input } from "@foldkit/ui";
 import { Option } from "effect";
-import type { Html, HtmlBuilder } from "foldkit/html";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+import { Input } from "effect/ui/kit";
 import type { DisplayBubble } from "../../captions.ts";
 import { Message } from "./message.ts";
-
-type H = HtmlBuilder<Message>;
 
 export const SPEAKER_NAME_COLORS = [
   "var(--color-gray-500)",
@@ -22,50 +21,44 @@ const cellClass = (bubble: DisplayBubble): string =>
   `captions__name ${bubble.nameState === "provisional" ? "captions__name--provisional" : ""}`;
 
 // 確定は form の submit にする（日本語入力の変換中の Enter で途中の文字を送らない）
-const nameInputView = (h: H, bubble: DisplayBubble, edit: NameEdit): Html =>
-  h.div(
-    [h.Class(`${cellClass(bubble)} captions__name--editing`), h.Style({ "--speaker-name-color": SPEAKER_NAME_COLORS[bubble.colorIndex] ?? SPEAKER_NAME_COLORS[0] })],
-    [
-      h.form(
-        [h.Class("captions__name-form"), h.OnSubmit(Message.SubmittedSpeakerName())],
-        [
-          Input.view(
-            {
-              id: NAME_INPUT_ID,
-              value: edit.draft,
-              onInput: (draft) => Message.ChangedSpeakerNameDraft({ draft }),
-              toView: (attributes) =>
-                h.input([
-                  ...attributes.input,
-                  h.Class("captions__name-input"),
-                  h.AriaLabel("話者の名前"),
-                  h.OnBlur(Message.CancelledSpeakerName()),
-                  h.OnKeyDownPreventDefault((key) => (key === "Escape" ? Option.some(Message.CancelledSpeakerName()) : Option.none())),
-                ]),
-            },
-            h,
-          ),
-        ],
-      ),
-    ],
-  );
+const nameInputView = <Msg>(h: Html.H<Msg>, bubble: DisplayBubble, edit: NameEdit, toMsg: (m: Message) => Msg): View.Content<Msg> =>
+  h.div
+    .class(`${cellClass(bubble)} captions__name--editing`)
+    .style({ "--speaker-name-color": SPEAKER_NAME_COLORS[bubble.colorIndex] ?? SPEAKER_NAME_COLORS[0] })
+    .children(
+      h.form
+        .class("captions__name-form")
+        .on("submit", toMsg(Message.SubmittedSpeakerName()), { preventDefault: true })
+        .children(
+          Input(h, {
+            props: { value: edit.draft },
+            onUpdate: ({ value }) => toMsg(Message.ChangedSpeakerNameDraft({ draft: value })),
+          })
+            .id(NAME_INPUT_ID)
+            .class("captions__name-input")
+            .attr("aria-label", "話者の名前")
+            .on("blur", toMsg(Message.CancelledSpeakerName()))
+            .on("keydown", ({ key }) => (key === "Escape" ? toMsg(Message.CancelledSpeakerName()) : undefined), { preventDefault: true }),
+        ),
+    );
 
-export const speakerNameCell = (h: H, bubble: DisplayBubble, nameEdit: Option.Option<NameEdit>): Html => {
-  const text = Option.match(bubble.name, { onNone: () => [], onSome: (name) => [name] });
+export const speakerNameCell = <Msg>(h: Html.H<Msg>, bubble: DisplayBubble, nameEdit: Option.Option<NameEdit>, toMsg: (m: Message) => Msg): View.Content<Msg> => {
+  const text = Option.match(bubble.name, { onNone: () => null, onSome: (name) => name });
   const editing = Option.filter(nameEdit, (edit) => edit.bubble.id === bubble.id);
-  if (Option.isSome(editing)) return nameInputView(h, bubble, editing.value);
+  if (Option.isSome(editing)) return nameInputView(h, bubble, editing.value, toMsg);
   return Option.match(bubble.label, {
-    onNone: () => h.div([h.Class(cellClass(bubble)), h.Style({ "--speaker-name-color": SPEAKER_NAME_COLORS[bubble.colorIndex] ?? SPEAKER_NAME_COLORS[0] })], text),
+    onNone: () =>
+      h.div
+        .class(cellClass(bubble))
+        .style({ "--speaker-name-color": SPEAKER_NAME_COLORS[bubble.colorIndex] ?? SPEAKER_NAME_COLORS[0] })
+        .children(text),
     onSome: (label) =>
-      h.button(
-        [
-          h.Type("button"),
-          h.Class(`${cellClass(bubble)} captions__name--editable`),
-          h.Style({ "--speaker-name-color": SPEAKER_NAME_COLORS[bubble.colorIndex] ?? SPEAKER_NAME_COLORS[0] }),
-          h.AriaLabel(`${label}に名前を付ける`),
-          h.OnClick(Message.PressedSpeakerName({ bubbleId: bubble.id, label })),
-        ],
-        text,
-      ),
+      h.button
+        .attr("type", "button")
+        .class(`${cellClass(bubble)} captions__name--editable`)
+        .style({ "--speaker-name-color": SPEAKER_NAME_COLORS[bubble.colorIndex] ?? SPEAKER_NAME_COLORS[0] })
+        .attr("aria-label", `${label}に名前を付ける`)
+        .on("click", toMsg(Message.PressedSpeakerName({ bubbleId: bubble.id, label })))
+        .children(text),
   });
 };

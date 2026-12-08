@@ -1,6 +1,6 @@
 import { INITIAL_VIEWING } from "../src/viewing.ts";
 import { HashMap, Option, Schema } from "effect";
-import { Command, given, message, model, story } from "foldkit/story";
+import { Command, given, message, model, story } from "./storyHelper.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Snapshot, type ChangeEntry, type SnapshotNode } from "../../server/src/core/index.ts";
 import { displayedPositions, init, Model, update } from "../src/app/mapSurface/main.ts";
@@ -70,7 +70,7 @@ const settle = (snapshot: Snapshot, mode: MapSurfaceModel["mode"] = "live", size
 type Msg = typeof Message.Type;
 const run = (start: MapSurfaceModel, ...messages: Array<Msg>): MapSurfaceModel => messages.reduce((m, next) => update(m, next).model, start);
 
-const wheel = (over: Partial<typeof Message.WheeledMapSurface.Type> = {}) =>
+const wheel = (over: Partial<typeof Message.cases.WheeledMapSurface.Type> = {}) =>
   Message.WheeledMapSurface({ deltaX: 0, deltaY: 0, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0, x: 300, y: 200, ...over });
 const scroll = wheel({ deltaX: 40, deltaY: 100 });
 const tick = (deltaMs: number) => Message.TickedAnimationFrame({ deltaMs });
@@ -281,7 +281,7 @@ describe("入力と前の見方から決まるカメラ", () => {
     const parent = { ...initial, session: Option.some({ ...session, mapSurface: surface }) };
     const result = Meeting.update(parent, MeetingMessage.PressedKey({ key, ...mods })).model;
     const next = Option.getOrThrow(result.session);
-    if (key === "?") expect(next.keyList.isOpen).toBe(true);
+    if (key === "?") expect(next.keyListOpen).toBe(true);
     else expect(next.sessionLayout.captionsHidden).toBe(!session.sessionLayout.captionsHidden);
     return { ...surface, ...next.mapSurface };
   };

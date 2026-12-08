@@ -1,12 +1,8 @@
-import { Option } from "effect";
-import { Runtime } from "foldkit";
-import { Flags, readFlags } from "../startFlags.ts";
+import { Effect, Layer, Option } from "effect";
+import { BrowserHost } from "effect/ui/html";
+import { readFlags } from "../startFlags.ts";
 import { makeContext } from "./context.ts";
-import { init, makeUpdate, makeView, Model } from "./main.ts";
-import { makeSubscriptions } from "./subscription.ts";
-
-const TITLE = "live-mindmap";
-const ROOT_ID = "root";
+import { makeComponent } from "./main.ts";
 
 export type ReviewInput = {
   container: HTMLElement;
@@ -17,18 +13,6 @@ export type ReviewInput = {
 
 export const runReview = ({ container, events, maybeAudioUrl, isMac }: ReviewInput): void => {
   const context = makeContext(events, { isMac, maybeAudioUrl });
-  const view = makeView(context);
-  Runtime.run(
-    Runtime.makeApplication({
-      Model,
-      Flags,
-      init: (startFlags) => ({ model: init(context, startFlags) }),
-      update: makeUpdate(context),
-      // Application は container の要素を view の根で置き換えるので、#root（styles.css が高さ 100% にする）を根として描く
-      view: (model, h) => ({ title: TITLE, body: h.div([h.Id(ROOT_ID)], [view(model, h)]) }),
-      subscriptions: makeSubscriptions(context),
-      container,
-    }),
-    { flags: readFlags },
-  );
+  const Component = makeComponent(context);
+  Effect.runFork(Layer.launch(BrowserHost.mount(Component, Effect.map(readFlags, (startFlags) => ({ startFlags })), container)));
 };

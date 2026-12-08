@@ -1,27 +1,45 @@
-import { Duration, Option } from "effect";
-import * as Animation from "@foldkit/ui/animation";
-import * as Toast from "@foldkit/ui/toast";
-import type { HtmlBuilder } from "foldkit/html";
-import { attr, blur, click, Command, expect as expectScene, find, findAll, given, keydown, Mount, scene, selector, submit, Subscription, tap, textContent, type as typeInto, type SceneSimulation } from "foldkit/scene";
+import { Duration, Option, Schema } from "effect";
+import { Html } from "effect/ui/html";
+import { attr, blur, click, Command, expect as expectScene, find, findAll, given, keydown, Mount, scene, selector, submit, Subscription, tap, textContent, type as typeInto, type SceneSimulation } from "./sceneHelper.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAPTION_BUBBLE_WIDTH, CAPTION_PALETTE_SIZE, type DisplayBubble } from "../src/captions.ts";
 import { RESUMED_NOTICE_MS } from "../src/intake.ts";
-import { init, update, view } from "../src/app/sessionLayout/main.ts";
+import { init, Model, update, view } from "../src/app/sessionLayout/main.ts";
 import { Message } from "../src/app/sessionLayout/message.ts";
-import { FocusSpeakerNameInput, RequestSpeakerName } from "../src/app/sessionLayout/command.ts";
+import { FocusSpeakerNameInput, RequestSpeakerName, WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import { SPEAKER_NAME_COLORS } from "../src/app/sessionLayout/speakerName.ts";
+import { elementsOf, styleOf, type VNode } from "./sceneTree.ts";
 
-type VNode = Parameters<typeof textContent>[0];
 type Sim = SceneSimulation<ReturnType<typeof init>, Message>;
 
-const slots = (h: HtmlBuilder<Message>, keyList: boolean = false) => ({
-  map: h.div([h.Class("map-surface")], []),
-  keyList: keyList ? h.div([h.Class("key-list__anchor")], []) : null,
-  side: h.div([h.Class("side")], [h.div([h.Class("evidence-panel")], [])]),
-});
-const app = { update, view: (model: ReturnType<typeof init>, h: HtmlBuilder<Message>) => view(model, h, slots(h)) };
-const appWithKeyList = { update, view: (model: ReturnType<typeof init>, h: HtmlBuilder<Message>) => view(model, h, slots(h, true)) };
+const makeApp = (keyList: boolean, withSide: boolean = true) =>
+  Html.component({
+    name: keyList ? "SessionLayoutWithKeyList" : withSide ? "SessionLayoutTest" : "SessionLayoutNoSide",
+    props: Schema.Struct({ initial: Model }),
+    model: Model,
+    message: Message,
+  }).make({
+    init: ($) => $.props.initial,
+    update: ($, message) => {
+      const result = update($.model, message);
+      return result.commands && result.commands.length > 0 ? $.set(result.model).run(...result.commands) : $.set(result.model);
+    },
+    view: (h, model) =>
+      view(
+        h,
+        model,
+        {
+          map: (notice) => h.div.class("map-surface").children(notice),
+          keyList: () => (keyList ? h.div.class("key-list__anchor") : null),
+          side: () => (withSide ? h.div.class("side").children(h.div.class("evidence-panel")) : null),
+        },
+        (m) => m,
+      ),
+  });
+const app = makeApp(false);
+const appWithKeyList = makeApp(true);
+const appNoSide = makeApp(false, false);
 
 const INTERRUPTED = "音声の取り込みが途切れました。再開しています";
 const STOPPED = "音声の取り込みが止まっています";
@@ -33,10 +51,10 @@ const SCREEN = "共有画面は使っていません（画面収録の許可が�
 const TAP = "相手の音声が届いていません（出力の機器を切り替えた後に起きることがあります。cli stop の後、cli start で始め直してください）";
 const PAUSED = { status: "paused", reason: "ChatGPT の利用上限" } as const;
 
-const elements = (vnode: VNode): VNode[] => (vnode.children ?? []).filter((c): c is VNode => typeof c !== "string" && c.sel !== undefined);
+const elements = (vnode: VNode): VNode[] => elementsOf(vnode);
 const classOf = (vnode: VNode): string => Option.getOrElse(attr(vnode, "class"), () => "");
 const hasClass = (vnode: VNode, name: string): boolean => classOf(vnode).split(" ").includes(name);
-const named = (vnode: VNode): string => `${vnode.sel}.${classOf(vnode).split(/\s+/).filter(Boolean).join(".")}`;
+const named = (vnode: VNode): string => `${vnode.tag}.${classOf(vnode).split(/\s+/).filter(Boolean).join(".")}`;
 const layoutOf = (html: VNode): VNode => Option.getOrThrow(find(".layout")(html));
 const mapOf = (html: VNode): VNode => Option.getOrThrow(find(".map")(html));
 const outline = (html: VNode): string[] => elements(layoutOf(html)).map(named);
@@ -54,34 +72,24 @@ const stableParts = (html: VNode) => ({
 
 const expectPlain = (vnode: VNode | undefined) => {
   expect(vnode).toBeDefined();
-  const data = vnode!.data ?? {};
-  expect(data.style ?? {}).toEqual({});
-  expect(Object.keys(data.on ?? {})).toEqual([]);
-  const names = [...Object.keys(data.attrs ?? {}), ...Object.keys(data.props ?? {}), ...Object.keys(data.dataset ?? {})];
+  expect(styleOf(vnode!)).toEqual({});
+  expect(Object.keys(vnode!.handlers ?? {})).toEqual([]);
+  const names = [...Object.keys(vnode!.attrs ?? {}), ...Object.keys(vnode!.props ?? {})];
   expect(names.filter((n) => n.startsWith("data-") || n === "style")).toEqual([]);
 };
 
-const settle = (simulation: Sim): Sim => {
-  const pending = simulation.commands.find((c) => c.name === "WaitForPaint" || c.name === "WaitForAnimationSettled");
-  if (pending === undefined) return simulation;
-  const generation = pending.args?.generation as number;
-  return settle(
-    pending.name === "WaitForPaint"
-      ? Command.resolve(Animation.WaitForPaint({ generation }), Animation.Message.CompletedWaitForPaint({ generation }))(simulation)
-      : Command.resolve(Animation.WaitForAnimationSettled({ id: pending.args?.id as string, generation }), Animation.Message.EndedAnimation({ generation }))(simulation),
-  );
-};
-const timers = (simulation: Sim) => simulation.commands.filter((c) => c.name === "WaitBeforeDismissal");
+const settle = (simulation: Sim): Sim => simulation;
+const timers = (simulation: Sim) => simulation.commands.filter((c) => c.name === "WaitIntakeNoticeDismissal");
 const expire = (simulation: Sim): Sim => {
-  const { entryId, version, duration } = timers(simulation)[0]!.args as { entryId: string; version: number; duration: Duration.Duration };
-  return Command.resolve(Toast.WaitBeforeDismissal({ entryId, version, duration }), Toast.Message.CompletedWaitBeforeDismissal({ entryId, version }))(simulation);
+  const { version } = timers(simulation)[0]!.args as { version: number; durationMs: number };
+  return Command.resolve(WaitIntakeNoticeDismissal, Message.DismissedIntakeNotice({ version }))(simulation);
 };
 
 const closeTimerQuietly = (simulation: Sim): Sim => {
-  const { entryId, version, duration } = timers(simulation)[0]!.args as { entryId: string; version: number; duration: Duration.Duration };
-  return Command.resolve(Toast.WaitBeforeDismissal({ entryId, version, duration }), Toast.Message.CompletedWaitBeforeDismissal({ entryId, version: version + 1000 }))(simulation);
+  const { version } = timers(simulation)[0]!.args as { version: number; durationMs: number };
+  return Command.resolve(WaitIntakeNoticeDismissal, Message.DismissedIntakeNotice({ version: version + 1000 }))(simulation);
 };
-const lateTimer = (n: number) => Subscription.emit(Message.GotIntakeToastMessage({ message: Toast.Message.CompletedWaitBeforeDismissal({ entryId: `${init().intakeToast.id}-entry-${n}`, version: 0 }) }));
+const lateTimer = (_n: number) => Subscription.emit(Message.DismissedIntakeNotice({ version: 0 }));
 
 const emit = (message: Message) => Subscription.emit(message);
 const intake = (status: "running" | "interrupted" | "stopped" | "none") => emit(Message.ReceivedIntakeStatus({ status }));
@@ -226,7 +234,7 @@ describe("sessionLayout の Scene: 字幕の吹き出し", () => {
       given(withBubbles(bubble("short", { text: "はい" }), bubble("long", { text: "これはとても長い文章です。".repeat(10) }))),
       settled,
       tap((s) => {
-        const style = Option.getOrThrow(find(".captions")(s.html)).data?.style ?? {};
+        const style = styleOf(Option.getOrThrow(find(".captions")(s.html)));
         expect(style["--caption-bubble-ratio"]).toBe(String(CAPTION_BUBBLE_WIDTH));
       }),
     );
@@ -244,8 +252,8 @@ describe("sessionLayout の Scene: 字幕の吹き出し", () => {
       tap((s) => {
         const [a, b] = findAll(".captions__bubble")(s.html);
         for (const node of [...rows(s.html), a!, b!, ...findAll(".captions__name")(s.html)]) expect(classOf(node)).not.toMatch(/\b(bg-|shadow|border|rounded|badge)/);
-        expect(a!.data?.style?.["--speaker-name-color"]).toBe("#2f6fb3");
-        expect(b!.data?.style?.["--speaker-name-color"]).toBe("#b3622f");
+        expect(styleOf(a!)["--speaker-name-color"]).toBe("#2f6fb3");
+        expect(styleOf(b!)["--speaker-name-color"]).toBe("#b3622f");
       }),
     );
   });
@@ -289,7 +297,7 @@ describe("sessionLayout の Scene: 字幕の吹き出し", () => {
         settled,
         tap((s) => {
           expect(classOf(pendingOf(s.html)[0]!)).not.toMatch(/\b(text-|bg-|shadow|border|rounded|badge)/);
-          expect(bubbleOf(s.html).data?.style?.["--speaker-name-color"]).toBe("#b3622f");
+          expect(styleOf(bubbleOf(s.html))["--speaker-name-color"]).toBe("#b3622f");
         }),
       );
     });
@@ -370,7 +378,7 @@ describe("sessionLayout の Scene: 取り込みの知らせ（今と同じ位置
       expectScene(selector(".intake-notice")).toHaveAttr("aria-live", "polite"),
       tap((s) => {
         const notice = directChild(s.html, "intake-notice")!;
-        expect(notice.sel).toBe("div");
+        expect(notice.tag).toBe("div");
         expect(timers(s)).toHaveLength(0);
       }),
     );
@@ -396,7 +404,7 @@ describe("sessionLayout の Scene: 取り込みの知らせ（今と同じ位置
       tap((s) => {
         const pending = timers(s);
         expect(pending).toHaveLength(1);
-        expect(Duration.toMillis(pending[0]!.args!.duration as Duration.Duration)).toBe(RESUMED_NOTICE_MS);
+        expect((pending[0]!.args as { durationMs: number }).durationMs).toBe(RESUMED_NOTICE_MS);
       }),
       expire,
       expectScene(selector(".intake-notice")).toBeAbsent(),
@@ -470,7 +478,7 @@ describe("sessionLayout の Scene: 共有画面の知らせ（今と同じ位置
       expectScene(selector(".intake-notice")).toBeAbsent(),
       tap((s) => {
         const notice = directChild(s.html, "screen-notice")!;
-        expect(notice.sel).toBe("div");
+        expect(notice.tag).toBe("div");
         expect(classOf(notice)).toBe("screen-notice");
         expect(timers(s)).toHaveLength(0);
       }),
@@ -521,7 +529,7 @@ describe("sessionLayout の Scene: 相手の音声が届いていない知らせ
       expectScene(selector(".intake-notice")).toBeAbsent(),
       tap((s) => {
         const notice = directChild(s.html, "tap-notice")!;
-        expect(notice.sel).toBe("div");
+        expect(notice.tag).toBe("div");
         expect(classOf(notice)).toBe("tap-notice");
         expect(timers(s)).toHaveLength(0);
       }),
@@ -664,7 +672,7 @@ describe("sessionLayout の Scene: Toast に載せない知らせ（差分更新
       emit(Message.ReceivedDiffUpdate({ state: Option.some(PAUSED) })),
       expectScene(selector(".diff-update-notice")).toHaveText("マップの更新が止まっています（ChatGPT の利用上限）"),
       expectScene(selector(".diff-update-notice")).toHaveAttr("role", "status"),
-      tap((s) => expect(directChild(s.html, "diff-update-notice")?.sel).toBe("div")),
+      tap((s) => expect(directChild(s.html, "diff-update-notice")?.tag).toBe("div")),
       emit(Message.ReceivedDiffUpdate({ state: Option.some({ status: "running" }) })),
       expectScene(selector(".diff-update-notice")).toBeAbsent(),
       emit(Message.ReceivedDiffUpdate({ state: Option.some(PAUSED) })),
@@ -681,7 +689,7 @@ describe("sessionLayout の Scene: Toast に載せない知らせ（差分更新
       emit(Message.ReceivedDiffUpdate({ state: Option.some({ status: "paused", reason: "Claude の利用上限" }) })),
       expectScene(selector(".diff-update-notice")).toHaveText("マップの更新が止まっています（Claude の利用上限）"),
       expectScene(selector(".diff-update-notice")).toHaveAttr("role", "status"),
-      tap((s) => expect(directChild(s.html, "diff-update-notice")?.sel).toBe("div")),
+      tap((s) => expect(directChild(s.html, "diff-update-notice")?.tag).toBe("div")),
       emit(Message.ReceivedDiffUpdate({ state: Option.some(PAUSED) })),
       expectScene(selector(".diff-update-notice")).toHaveText("マップの更新が止まっています（ChatGPT の利用上限）"),
       emit(Message.ReceivedDiffUpdate({ state: Option.some({ status: "running" }) })),
@@ -800,7 +808,7 @@ describe("sessionLayout の Scene: 並び順（今の SessionView の .layout �
 
   it("右の列の差し込み口が null（右の列を隠している）のときは、.side の包みを描かず、.layout の直下は .map だけ", () => {
     scene(
-      { update, view: (model: ReturnType<typeof init>, h: HtmlBuilder<Message>) => view(model, h, { map: h.div([h.Class("map-surface")], []), side: null }) },
+      appNoSide,
       given(init()),
       tap((s) => {
         expect(outline(s.html)).toEqual(["div.map"]);
@@ -1146,7 +1154,7 @@ describe("sessionLayout の Scene: 名前の欄の入力", () => {
       settled,
       tap((s) => {
         const cells = nameCells(s.html);
-        expect(cells.map((c) => c.sel?.split(/[.#]/)[0])).toEqual(["button", "div", "div", "div", "div"]);
+        expect(cells.map((c) => c.tag)).toEqual(["button", "div", "div", "div", "div"]);
       }),
     );
   });
@@ -1158,7 +1166,7 @@ describe("sessionLayout の Scene: 名前の欄の入力", () => {
       settled,
       tap((s) => {
         const mineName = nameCells(s.html)[1]!;
-        expect(Object.keys(mineName.data?.on ?? {})).toEqual([]);
+        expect(Object.keys(mineName.handlers ?? {})).toEqual([]);
         expect(findAll(".captions input")(s.html)).toHaveLength(0);
       }),
     );
@@ -1259,7 +1267,7 @@ describe("sessionLayout の Scene: 名前の欄の入力", () => {
       tap((s) => {
         const inputs = findAll(".captions__name input")(s.html);
         expect(inputs).toHaveLength(1);
-        expect(inputs[0]!.data?.props?.value).toBe("田");
+        expect(inputs[0]!.props?.value).toBe("田");
         expect(findAll(".captions__row")(s.html)).toHaveLength(2);
       }),
       submit(selector(".captions form")),

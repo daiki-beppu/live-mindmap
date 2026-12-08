@@ -1,11 +1,7 @@
 import { Option } from "effect";
-import * as Animation from "@foldkit/ui/animation";
-import * as Popover from "@foldkit/ui/popover";
-import * as Toast from "@foldkit/ui/toast";
-import { Duration } from "effect";
 import { expect } from "vitest";
-import { Command as StoryCommand, type StorySimulation } from "foldkit/story";
-import { Command, findAll, given, Mount, scene, Subscription, textContent, type SceneSimulation, type SceneStep } from "foldkit/scene";
+import { Command as StoryCommand, type StorySimulation } from "./storyHelper.ts";
+import { Command, findAll, given, Mount, scene, Subscription, textContent, type SceneSimulation, type SceneStep } from "./sceneHelper.ts";
 import type { Snapshot } from "../../server/src/core/index.ts";
 import type { LiveFrame } from "../src/app/liveFeed/message.ts";
 import { Message as LiveFeedMessage } from "../src/app/liveFeed/message.ts";
@@ -13,18 +9,17 @@ import { RestartBlink } from "../src/app/mapSurface/command.ts";
 import * as MapSurface from "../src/app/mapSurface/main.ts";
 import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
-import { FocusSpeakerNameInput, RequestSpeakerName } from "../src/app/sessionLayout/command.ts";
+import { FocusSpeakerNameInput, RequestSpeakerName, WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
 import { Message as SessionLayoutMessage } from "../src/app/sessionLayout/message.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import type { KeyId } from "../src/app/keys/table.ts";
 import { RequestSelfPause } from "../src/app/meeting/command.ts";
-import { init, update, view } from "../src/app/meeting/main.ts";
+import { Component, init, update } from "../src/app/meeting/main.ts";
 import { Message } from "../src/app/meeting/message.ts";
 import { spokenFrame } from "./fixtures/captions.ts";
-import { resolveNoticeMotion } from "./noticeMotion.ts";
 import { attrOf, elementsOf, one, styleOf, type VNode } from "./sceneTree.ts";
 
-export const app = { update, view };
+export const app = Component;
 export { init, update, Message };
 export type Model = ReturnType<typeof init>;
 export type MeetingMessage = typeof Message.Type;
@@ -101,7 +96,11 @@ export const frameRaw = (f: LiveFrame): Raw => raw(frame(f));
 export const snapshotFrameRaw = (snapshot: Snapshot): Raw => raw(snapshotFrame(snapshot));
 type MeetingStep = SceneStep<Model, MeetingMessage, undefined> | Raw;
 const expand = (step: MeetingStep): SceneStep<Model, MeetingMessage, undefined>[] =>
-  "_tag" in step && step._tag === "Raw" ? [quiet, (step as Raw).step] : "_tag" in step && step._tag === "SubscriptionMessageStep" ? [quiet, step as EmitStep, settle] : [step as SceneStep<Model, MeetingMessage, undefined>];
+  "_tag" in step && (step as { _tag: string })._tag === "Raw"
+    ? [quiet, (step as Raw).step]
+    : "_tag" in step && (step as { _tag: string })._tag === "SubscriptionMessageStep"
+      ? [quiet, step as unknown as EmitStep, settle]
+      : [step as SceneStep<Model, MeetingMessage, undefined>];
 
 export const meetingScene = (model: Model, ...steps: ReadonlyArray<MeetingStep>): void => scene(app, given(model), ...steps.flatMap(expand), settle, quiet);
 
@@ -148,10 +147,10 @@ export const shapeOf = (vnode: VNode | string): unknown =>
   typeof vnode === "string"
     ? vnode
     : {
-        sel: vnode.sel,
-        text: vnode.text,
-        data: { attrs: vnode.data?.attrs, props: vnode.data?.props, style: vnode.data?.style, class: vnode.data?.class },
-        children: (vnode.children ?? []).map((child) => shapeOf(child as VNode | string)),
+        tag: vnode.tag,
+        attrs: vnode.attrs,
+        props: vnode.props,
+        children: vnode.children.map((child) => (child._tag === "Text" ? child.text : shapeOf(child as VNode))),
       };
 
 export const matchesReference = (html: VNode, reference: MapSurface.Model) => {
@@ -170,52 +169,32 @@ export const matchesReference = (html: VNode, reference: MapSurface.Model) => {
 };
 const expectClose = (actual: number, expected: number) => expect(actual).toBeCloseTo(expected, 6);
 
-type Step = <M, Msg, Out>(simulation: SceneSimulation<M, Msg, Out>) => SceneSimulation<M, Msg, Out>;
-const mountStep = (name: string): Step | undefined =>
-  name === "ObserveMapSurface"
-    ? Mount.resolve(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ ...SIZE, cssNodeHeights: HEIGHTS }))
-    : name === "AnchorPopover"
-      ? Mount.resolve(Popover.AnchorPopover, Popover.Message.CompletedAnchorPopover())
-      : name === "SlideCaptions"
-        ? Mount.resolve(SlideCaptions, SessionLayoutMessage.CompletedSlideCaptions())
-        : undefined;
-const commandStep = (name: string, args: unknown): Step | undefined => {
+type Step = SceneStep<any, any, any>;
+const commandStep = (name: string): Step | undefined => {
   if (name === "RequestSelfPause") return Command.resolveAll([RequestSelfPause, Message.CompletedRequestSelfPause()]);
   if (name === "RequestSpeakerName") return Command.resolveAll([RequestSpeakerName, SessionLayoutMessage.CompletedRequestSpeakerName()]);
   if (name === "FocusSpeakerNameInput") return Command.resolveAll([FocusSpeakerNameInput, SessionLayoutMessage.CompletedFocusSpeakerNameInput()]);
   if (name === "RestartBlink") return Command.resolveAll([RestartBlink, MapSurfaceMessage.CompletedRestartBlink()]);
-  if (name === "FocusButton") return Command.resolveAll([Popover.FocusButton, Popover.Message.CompletedFocusButton()]);
-  if (name === "FocusPanel") return Command.resolveAll([Popover.FocusPanel, Popover.Message.CompletedFocusPanel()]);
-  if (name === "WaitForPaint") {
-    const { generation } = args as { generation: number };
-    return Command.resolveAll([Animation.WaitForPaint, Animation.Message.CompletedWaitForPaint({ generation })]);
-  }
-  if (name === "WaitForAnimationSettled") {
-    const { generation } = args as { generation: number };
-    return Command.resolveAll([Animation.WaitForAnimationSettled, Animation.Message.EndedAnimation({ generation })]);
-  }
   return undefined;
 };
 
-const endedSlides = <M, Msg, Out>(simulation: SceneSimulation<M, Msg, Out>): SceneSimulation<M, Msg, Out> => {
-  try {
-    return endedSlides(Mount.expectEnded(SlideCaptions)(simulation));
-  } catch {
-    return simulation;
-  }
-};
-
 export const settle = <M, Msg, Out>(simulation: SceneSimulation<M, Msg, Out>): SceneSimulation<M, Msg, Out> => {
-  for (const mount of simulation.mounts) {
-    const step = mountStep(mount.name);
-    if (step !== undefined) return settle(step(simulation));
+  let sim = simulation;
+  try {
+    sim = Mount.resolve(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ ...SIZE, cssNodeHeights: HEIGHTS }))(sim);
+  } catch {
+    // not mounted yet
   }
-  return settleCommands(endedSlides(simulation));
+  try {
+    sim = Mount.resolve(SlideCaptions, SessionLayoutMessage.CompletedSlideCaptions())(sim);
+  } catch {
+    // not mounted
+  }
+  return settleCommands(sim);
 };
 export const settleCommands = <M, Msg, Out>(simulation: SceneSimulation<M, Msg, Out>): SceneSimulation<M, Msg, Out> => {
-  if (simulation.mounts.some((mount) => mount.name === "SlideCaptions")) return settleCommands(Mount.resolve(SlideCaptions, SessionLayoutMessage.CompletedSlideCaptions())(simulation));
   for (const command of simulation.commands) {
-    const step = commandStep(command.name, command.args);
+    const step = commandStep(command.name);
     if (step !== undefined) return settleCommands(step(simulation));
   }
   return simulation;
@@ -226,21 +205,32 @@ export const selfPauseRequests = (simulation: { commands: ReadonlyArray<{ name: 
   simulation.commands.filter((c) => c.name === "RequestSelfPause").map((c) => (c.args as { paused: boolean }).paused);
 export const speakerNameRequests = (simulation: { commands: ReadonlyArray<{ name: string; args?: unknown }> }): Array<{ label: string; name: string }> =>
   simulation.commands.filter((c) => c.name === "RequestSpeakerName").map((c) => c.args as { label: string; name: string });
-export const timers = (simulation: { commands: ReadonlyArray<{ name: string; args?: unknown }> }) => simulation.commands.filter((c) => c.name === "WaitBeforeDismissal");
+export const timers = (simulation: { commands: ReadonlyArray<{ name: string; args?: unknown }> }) => simulation.commands.filter((c) => c.name === "WaitIntakeNoticeDismissal");
 export const expire = (simulation: Sim): Sim => {
-  const { entryId, version, duration } = timers(simulation)[0]!.args as { entryId: string; version: number; duration: Duration.Duration };
-  return Command.resolve(Toast.WaitBeforeDismissal({ entryId, version, duration }), Toast.Message.CompletedWaitBeforeDismissal({ entryId, version }))(simulation);
+  const { version } = timers(simulation)[0]!.args as { version: number };
+  return Command.resolve(WaitIntakeNoticeDismissal, SessionLayoutMessage.DismissedIntakeNotice({ version }))(simulation);
 };
 export const quiet = <M, Msg, Out>(simulation: SceneSimulation<M, Msg, Out>): SceneSimulation<M, Msg, Out> => {
-  const pending = timers(endedSlides(simulation))[0];
-  if (pending === undefined) return endedSlides(simulation);
-  const { entryId, version, duration } = pending.args as { entryId: string; version: number; duration: Duration.Duration };
-  return quiet(Command.resolve(Toast.WaitBeforeDismissal({ entryId, version, duration }), Toast.Message.CompletedWaitBeforeDismissal({ entryId, version: version + 1000 }))(endedSlides(simulation)));
+  let sim = simulation;
+  try {
+    sim = Mount.resolve(SlideCaptions, SessionLayoutMessage.CompletedSlideCaptions())(sim);
+  } catch {
+    // not mounted
+  }
+  const pending = timers(sim)[0];
+  if (pending === undefined) return sim;
+  const { version } = pending.args as { version: number };
+  return quiet(Command.resolve(WaitIntakeNoticeDismissal, SessionLayoutMessage.DismissedIntakeNotice({ version: version + 1000 }))(sim));
 };
 
-export const settleStory = <M, Msg>(simulation: StorySimulation<M, Msg>): StorySimulation<M, Msg> => {
-  const pending = simulation.commands.find((c) => c.name === "WaitForPaint" || c.name === "WaitForAnimationSettled" || c.name === "RestartBlink");
+export const settleStory = <M, Msg, Out = any>(
+  simulation: StorySimulation<M, Msg, Out>,
+  updateFn?: (model: M, message: Msg) => any,
+): StorySimulation<M, Msg, Out> => {
+  const pending = simulation.commands.find((c) => c.name === "RestartBlink");
   if (pending === undefined) return simulation;
-  if (pending.name === "RestartBlink") return settleStory(StoryCommand.resolve(RestartBlink, MapSurfaceMessage.CompletedRestartBlink())(simulation));
-  return settleStory(resolveNoticeMotion(simulation, pending));
+  return settleStory(
+    StoryCommand.resolve<M, Msg, Out>(RestartBlink, Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.CompletedRestartBlink() }) as Msg)(simulation, updateFn!),
+    updateFn,
+  );
 };

@@ -1,7 +1,7 @@
 import { Effect, Fiber, Stream } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as Menu from "@foldkit/ui/menu";
 import { ReleaseFocus, ReleaseFocusAfterMenuClose } from "../src/app/review/command.ts";
+import { init } from "../src/app/review/main.ts";
 import { Message } from "../src/app/review/message.ts";
 import { ObserveSeekPointer } from "../src/app/review/mount.ts";
 import { makeSubscriptions } from "../src/app/review/subscription.ts";
@@ -26,17 +26,17 @@ describe("ReleaseFocus（Command）: 今フォーカスのある要素から外�
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  const run = <A>(command: { effect: Effect.Effect<A, never, never> }) => Effect.runPromise(command.effect);
+  const run = (command: unknown) => Effect.runPromise((command as { effect: Effect.Effect<unknown> }).effect);
 
   it("フォーカスのある要素の blur() を呼び、CompletedReleaseFocus を返す", async () => {
     const element = active!;
-    expect(await run(ReleaseFocus())).toEqual(Message.CompletedReleaseFocus());
+    expect(await run(ReleaseFocus.make())).toEqual(Message.CompletedReleaseFocus());
     expect(element.blurCalls).toBe(1);
   });
 
   it("フォーカスのある要素が無くても（activeElement が null）、何もせず CompletedReleaseFocus を返す", async () => {
     active = null;
-    expect(await run(ReleaseFocus())).toEqual(Message.CompletedReleaseFocus());
+    expect(await run(ReleaseFocus.make())).toEqual(Message.CompletedReleaseFocus());
   });
 });
 
@@ -58,8 +58,8 @@ describe("ObserveSeekPointer（Mount）: ポインタの位置をシークバー
 
   const observe = async (root: FakeSeekRoot) => {
     const got: Array<{ _tag: string; fraction?: number }> = [];
-    const stream = (ObserveSeekPointer() as unknown as { f: (element: unknown, viewStateChanges: unknown) => Stream.Stream<{ _tag: string; fraction?: number }> }).f(root, Stream.empty);
-    const fiber = Effect.runFork(Stream.runForEach(stream, (message) => Effect.sync(() => { got.push(message); })));
+    const runMount = (ObserveSeekPointer() as unknown as { run: (node: unknown, args: unknown, changes: unknown, send: (m: { _tag: string; fraction?: number }) => Effect.Effect<void>) => Effect.Effect<void> }).run;
+    const fiber = Effect.runFork(runMount(root, {}, Stream.empty, (message) => Effect.sync(() => { got.push(message); })));
     await flush();
     return { got, close: () => Effect.runPromise(Fiber.interrupt(fiber)) };
   };
@@ -168,63 +168,41 @@ describe("ReleaseFocusAfterMenuClose（Command）: Menu が閉じるときの Fo
     await drain();
     await Promise.all(fibers.map((fiber) => Effect.runPromise(Fiber.await(fiber))));
   };
-  const focusButton = Menu.FocusButton({ id: "rate" }).effect;
+  const focusButton = Effect.sync(() => button.focus());
+  const effectOf = (cmd: unknown) => (cmd as { effect: Effect.Effect<unknown, never, never> }).effect;
 
   it("FocusButton と並べて走らせると、どちらを先に起こしても、最後はボタンにフォーカスが残らない", async () => {
-    await runBoth(focusButton, ReleaseFocusAfterMenuClose().effect);
+    await runBoth(focusButton, effectOf(ReleaseFocusAfterMenuClose.make()));
     expect(active).toBeNull();
-    await runBoth(ReleaseFocusAfterMenuClose().effect, focusButton);
+    await runBoth(effectOf(ReleaseFocusAfterMenuClose.make()), focusButton);
     expect(active).toBeNull();
   });
 
   it("即時に外す ReleaseFocus だと、あとから FocusButton がボタンにフォーカスを戻す（この Command が必要な理由）", async () => {
-    await runBoth(ReleaseFocus().effect, focusButton);
+    await runBoth(effectOf(ReleaseFocus.make()), focusButton);
     expect(active).toBe(button);
   });
 
   it("結果は CompletedReleaseFocusAfterMenuClose", async () => {
-    const fiber = Effect.runFork(ReleaseFocusAfterMenuClose().effect);
+    const fiber = Effect.runFork(effectOf(ReleaseFocusAfterMenuClose.make()));
     await drain();
     expect(await Effect.runPromise(Fiber.join(fiber))).toEqual(Message.CompletedReleaseFocusAfterMenuClose());
   });
 });
 
-describe("sliderRelease（Subscription）: 押している間の文書のイベントを Message にする", () => {
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-  let doc: EventTarget;
-  const added: string[] = [];
-  beforeEach(() => {
-    doc = new EventTarget();
-    const add = doc.addEventListener.bind(doc);
-    doc.addEventListener = (type: string, ...rest: [EventListenerOrEventListenerObject | null, (boolean | AddEventListenerOptions)?]) => {
-      added.push(type);
-      add(type, ...rest);
-    };
-    vi.stubGlobal("document", doc);
-  });
-  afterEach(() => vi.unstubAllGlobals());
+describe("sliderRelease（Subscription）: 押している間だけ pointerup / pointercancel を購読する", () => {
+  const subsOf = (isPressingSlider: boolean) =>
+    makeSubscriptions(audioContext)({ ...init(audioContext), isPressingSlider }).filter((s): s is Exclude<typeof s, false> => Boolean(s));
 
-  const listening = async (expected: number) => {
-    for (let i = 0; i < 200 && added.length < expected; i += 1) await flush();
-  };
-  const collect = async (isPressing: boolean, ...types: string[]) => {
-    const got: unknown[] = [];
-    added.length = 0;
-    const stream = makeSubscriptions(audioContext).sliderRelease.dependenciesToStream({ isPressing });
-    const fiber = Effect.runFork(Stream.runForEach(stream, (message) => Effect.sync(() => { got.push(message); })));
-    await listening(isPressing ? 2 : 0);
-    for (const type of types) doc.dispatchEvent(new Event(type));
-    await flush();
-    await Effect.runPromise(Fiber.interrupt(fiber));
-    return got;
-  };
-
-  it("pointerup は ReleasedSliderPointer、pointercancel は CancelledSliderPointer になる", async () => {
-    expect(await collect(true, "pointerup")).toEqual([Message.ReleasedSliderPointer()]);
-    expect(await collect(true, "pointercancel")).toEqual([Message.CancelledSliderPointer()]);
+  it("押している間は pointerup と pointercancel の Subscription が開く", () => {
+    const keys = subsOf(true).map((s) => s.key);
+    expect(keys.some((k) => k.includes("pointerup"))).toBe(true);
+    expect(keys.some((k) => k.includes("pointercancel"))).toBe(true);
   });
 
-  it("押していない間は、どちらも受けない", async () => {
-    expect(await collect(false, "pointerup", "pointercancel")).toEqual([]);
+  it("押していない間は、どちらも開かない", () => {
+    const keys = subsOf(false).map((s) => s.key);
+    expect(keys.some((k) => k.includes("pointerup"))).toBe(false);
+    expect(keys.some((k) => k.includes("pointercancel"))).toBe(false);
   });
 });

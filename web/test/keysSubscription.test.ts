@@ -315,7 +315,8 @@ describe("日本語入力がオンのとき: 半角に直して同じ表で照�
 });
 
 describe("見返しの Subscription の keys: 依存と、画面の決まり方", () => {
-  const subscriptions = (context: typeof plainContext) => makeSubscriptions(context);
+  const keysSubOf = (context: typeof plainContext, model: ReturnType<typeof init>) =>
+    makeSubscriptions(context)(model).find((s): s is Exclude<typeof s, false> => s !== false && s.name === "keys");
   afterEach(() => vi.unstubAllGlobals());
 
   const runKeys = (context: typeof plainContext, hasSelection: boolean, inits: readonly KeyInit[]) =>
@@ -324,7 +325,12 @@ describe("見返しの Subscription の keys: 依存と、画面の決まり方"
         const doc = fakeDocument();
         vi.stubGlobal("document", doc);
         const collected: Array<typeof Message.Type> = [];
-        const fiber = yield* Effect.forkChild(Stream.runForEach(subscriptions(context).keys.dependenciesToStream({ hasSelection }, () => ({ hasSelection })), (m) => Effect.sync(() => void collected.push(m))));
+        const base = init(context);
+        const model: ReturnType<typeof init> = hasSelection
+          ? { ...base, mapSurface: { ...base.mapSurface, viewing: { ...base.mapSurface.viewing, selection: Option.some({ id: "n1", byKey: false }) } } }
+          : base;
+        const sub = keysSubOf(context, model)!;
+        const fiber = yield* Effect.forkChild(Stream.runForEach(sub.stream as Stream.Stream<typeof Message.Type>, (m) => Effect.sync(() => void collected.push(m))));
         yield* settleKeyEvents;
         const perEvent: Array<Array<typeof Message.Type>> = [];
         for (const init of inits) {
@@ -335,21 +341,16 @@ describe("見返しの Subscription の keys: 依存と、画面の決まり方"
         }
         yield* Fiber.interrupt(fiber);
         return perEvent;
-      }),
+      }) as Effect.Effect<Array<Array<typeof Message.Type>>>,
     );
 
   it("依存は hasSelection だけ: 選んでいなければ false、ノードを選ぶと true", () => {
     const update = makeUpdate(plainContext);
     const start = update(init(plainContext), Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40, n3: 40 } }) })).model;
-    expect(subscriptions(plainContext).keys.modelToDependencies(start)).toEqual({ hasSelection: false });
+    expect(keysSubOf(plainContext, start)?.deps).toEqual([false]);
     const selected = update(start, Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.ClickedNodeButton({ nodeId: "n1", clientX: 0, clientY: 0 }) })).model;
     expect(Option.isSome(selected.mapSurface.viewing.selection)).toBe(true);
-    expect(subscriptions(plainContext).keys.modelToDependencies(selected)).toEqual({ hasSelection: true });
-  });
-
-  it("選択の有無だけが変わっても張り直さない（keepAliveEquivalence が等しいと判定する）", () => {
-    const { keepAliveEquivalence } = subscriptions(plainContext).keys;
-    expect(keepAliveEquivalence?.({ hasSelection: false }, { hasSelection: true })).toBe(true);
+    expect(keysSubOf(plainContext, selected)?.deps).toEqual([true]);
   });
 
   it("録音なしの見返しは M を受けず、録音つきの見返しは M を受ける（画面は Context の音声の有無で決まる）", async () => {

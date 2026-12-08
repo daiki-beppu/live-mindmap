@@ -15,21 +15,13 @@ const serverEffect = manifest(join(repoRoot, "server")).dependencies?.effect;
 
 const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 
-describe("web の Foldkit 依存（exact 固定）", () => {
-  it.each([
-    ["foldkit", "0.170.0"],
-    ["@foldkit/ui", "0.170.0"],
-    ["@foldkit/vite-plugin", "0.29.0"],
-    ["@foldkit/oxlint-plugin", "0.15.4"],
-  ])("%s を %s で入れる", (name, version) => {
-    expect(all[name]).toBe(version);
-    expect(all[name]).toMatch(EXACT_VERSION);
-  });
-
-  it("effect と @effect/platform-browser を server の effect と同じ版の exact で持つ", () => {
+describe("web の Effect UI 依存（exact 固定）", () => {
+  it("effect を server の effect と同じ版の exact で持ち、Foldkit 依存が無い", () => {
     expect(serverEffect).toMatch(EXACT_VERSION);
     expect(web.dependencies?.effect).toBe(serverEffect);
-    expect(web.dependencies?.["@effect/platform-browser"]).toBe(serverEffect);
+    for (const name of ["foldkit", "@foldkit/ui", "@foldkit/vite-plugin", "@foldkit/oxlint-plugin"]) {
+      expect(all[name], name).toBeUndefined();
+    }
   });
 });
 
@@ -39,14 +31,6 @@ describe("束ねる effect は 1 つ（lockfile）", () => {
   it("解決された effect の実体は server の effect の版だけ", () => {
     const entries = [...lock.matchAll(/^ {2}'?(effect@[^:'\s]+)'?:/gm)].map((m) => m[1]);
     expect(new Set(entries)).toEqual(new Set([`effect@${serverEffect}`]));
-  });
-
-  it("Foldkit 一式の peer の effect も server の effect の版に解決される", () => {
-    for (const name of ["foldkit", "@foldkit/ui", "@foldkit/vite-plugin"]) {
-      const resolved = [...lock.matchAll(new RegExp(`^ {2}'?${name}@[^:'\\s]+\\(.*:$`, "gm"))].map((m) => m[0]);
-      expect(resolved.length, name).toBeGreaterThan(0);
-      for (const entry of resolved) expect(entry, name).toContain(`effect@${serverEffect}`);
-    }
   });
 });
 
@@ -71,8 +55,8 @@ describe("React と React 用の依存は web に無い（Issue #829）", () => 
     const end = rest.findIndex((line) => /^ {2}\S/.test(line) || /^\S/.test(line));
     const block = end === -1 ? rest : rest.slice(0, end);
     const declared = block.map((line) => /^ {6}'?([^':]+)'?:$/.exec(line)?.[1]).filter((name): name is string => name !== undefined);
-    expect(declared).toContain("foldkit");
-    for (const name of REMOVED) expect(declared, name).not.toContain(name);
+    expect(declared).toContain("effect");
+    for (const name of [...REMOVED, "foldkit", "@foldkit/ui", "@foldkit/vite-plugin", "@foldkit/oxlint-plugin"]) expect(declared, name).not.toContain(name);
   });
 
   it("web/src と web/test に、.tsx のファイルも、React・@xyflow・@videojs/react・@tanstack の import も無い", () => {
@@ -88,7 +72,7 @@ describe("React と React 用の依存は web に無い（Issue #829）", () => 
     expect(importing).toEqual([]);
   });
 
-  it("入口は .tsx ではなく Foldkit だけで起動する web/src/main.ts で、index.html がそれを指す", () => {
+  it("入口は .tsx ではなく Effect UI だけで起動する web/src/main.ts で、index.html がそれを指す", () => {
     expect(existsSync(join(webRoot, "src", "main.tsx"))).toBe(false);
     expect(existsSync(join(webRoot, "src", "main.ts"))).toBe(true);
     const html = read(webRoot, "index.html");

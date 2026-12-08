@@ -1,16 +1,15 @@
 import { Option, Schema } from "effect";
-import { Disclosure } from "@foldkit/ui";
-import { Submodel, Update } from "foldkit";
-import type { Html, HtmlBuilder } from "foldkit/html";
-import { modifyFields } from "foldkit/struct";
+import { Mount, UiStruct, type View } from "effect/ui";
+import type { Html } from "effect/ui/html";
 import { DiffUpdateState, SelfPaused } from "../../../../server/src/core/index.ts";
 import { CAPTION_BUBBLE_WIDTH, Captions, DisplayBubble, NO_CAPTIONS } from "../../captions.ts";
 import { intakeNoticeText, RESUMED_NOTICE_MS } from "../../intake.ts";
-import { FocusSpeakerNameInput, RequestSpeakerName } from "./command.ts";
+import { foldChild, type UpdateReturn } from "../update.ts";
+import { FocusSpeakerNameInput, RequestSpeakerName, WaitIntakeNoticeDismissal } from "./command.ts";
 import { IntakeStatus, Message } from "./message.ts";
 import { CAPTION_ID_KEY, SlideCaptions } from "./mount.ts";
 import { NAME_INPUT_ID, SPEAKER_NAME_COLORS, speakerNameCell } from "./speakerName.ts";
-import { Notice, shownText, type NoticeModel } from "./toast.ts";
+import { initNotice, NoticeModel, shownText } from "./toast.ts";
 
 const NameEdit = Schema.Struct({ bubble: DisplayBubble, label: Schema.String, draft: Schema.String });
 type NameEdit = typeof NameEdit.Type;
@@ -19,11 +18,11 @@ export const Model = Schema.Struct({
   captions: Captions,
   captionsHidden: Schema.Boolean,
   intake: Schema.Option(IntakeStatus),
-  intakeToast: Notice.Model,
-  screenToast: Notice.Model,
-  tapToast: Notice.Model,
-  discussionToast: Notice.Model,
-  viewingToast: Notice.Model,
+  intakeToast: NoticeModel,
+  screenToast: NoticeModel,
+  tapToast: NoticeModel,
+  discussionToast: NoticeModel,
+  viewingToast: NoticeModel,
   diffUpdate: Schema.Option(DiffUpdateState),
   selfPaused: SelfPaused,
   local: Schema.Boolean,
@@ -35,122 +34,73 @@ export const init = (): Model => ({
   captions: NO_CAPTIONS,
   captionsHidden: false,
   intake: Option.none(),
-  intakeToast: Notice.init({ id: "intake-notice" }),
-  screenToast: Notice.init({ id: "screen-notice" }),
-  tapToast: Notice.init({ id: "tap-notice" }),
-  discussionToast: Notice.init({ id: "discussion-notice" }),
-  viewingToast: Notice.init({ id: "viewing-notice" }),
+  intakeToast: initNotice(),
+  screenToast: initNotice(),
+  tapToast: initNotice(),
+  discussionToast: initNotice(),
+  viewingToast: initNotice(),
   diffUpdate: Option.none(),
   selfPaused: false,
   local: false,
   nameEdit: Option.none(),
 });
 
-type Return = Update.Return<Model, Message>;
-type NoticeReturn = ReturnType<typeof Notice.dismissAll>;
-type NoticeAction = (toast: NoticeModel) => NoticeReturn;
+type Return = UpdateReturn<Model, Message>;
 
-const ignoreOutMessage = () => (model: Model) => ({ model });
-
-const foldIntakeToast = Update.foldChild({
-  update: (toast: NoticeModel, action: NoticeAction) => action(toast),
-  read: (model: Model) => Option.some(model.intakeToast),
-  write: (model, intakeToast) => modifyFields(model, { intakeToast: () => intakeToast }),
-  toParentMessage: (message) => Message.GotIntakeToastMessage({ message }),
-  foldOutMessage: ignoreOutMessage,
-});
-const foldScreenToast = Update.foldChild({
-  update: (toast: NoticeModel, action: NoticeAction) => action(toast),
-  read: (model: Model) => Option.some(model.screenToast),
-  write: (model, screenToast) => modifyFields(model, { screenToast: () => screenToast }),
-  toParentMessage: (message) => Message.GotScreenToastMessage({ message }),
-  foldOutMessage: ignoreOutMessage,
-});
-const foldTapToast = Update.foldChild({
-  update: (toast: NoticeModel, action: NoticeAction) => action(toast),
-  read: (model: Model) => Option.some(model.tapToast),
-  write: (model, tapToast) => modifyFields(model, { tapToast: () => tapToast }),
-  toParentMessage: (message) => Message.GotTapToastMessage({ message }),
-  foldOutMessage: ignoreOutMessage,
-});
-const foldDiscussionToast = Update.foldChild({
-  update: (toast: NoticeModel, action: NoticeAction) => action(toast),
-  read: (model: Model) => Option.some(model.discussionToast),
-  write: (model, discussionToast) => modifyFields(model, { discussionToast: () => discussionToast }),
-  toParentMessage: (message) => Message.GotDiscussionToastMessage({ message }),
-  foldOutMessage: ignoreOutMessage,
-});
-const foldViewingToast = Update.foldChild({
-  update: (toast: NoticeModel, action: NoticeAction) => action(toast),
-  read: (model: Model) => Option.some(model.viewingToast),
-  write: (model, viewingToast) => modifyFields(model, { viewingToast: () => viewingToast }),
-  toParentMessage: (message) => Message.GotViewingToastMessage({ message }),
-  foldOutMessage: ignoreOutMessage,
-});
-
-type ToastFold = Update.Fold<Model, Message, NoticeAction>;
-type ShowOptions = { readonly duration: number } | { readonly sticky: true };
-const hideAll: NoticeAction = (toast) => Notice.dismissAll(toast);
-const show = (text: string, options: ShowOptions): NoticeAction => (toast) => Notice.show(toast, { payload: { text }, ...options });
-
-const swapNotice =
-  (fold: ToastFold, text: string, options: ShowOptions): Update.Step<Model, Message> =>
-  Update.combine([fold(hideAll), fold(show(text, options))]);
-
-const noticeOf = (
-  model: Model,
-  fold: ToastFold,
-  shown: Option.Option<string>,
-  next: Option.Option<string>,
-  options: ShowOptions,
-): Return =>
+const setStickyNotice = (current: NoticeModel, next: Option.Option<string>): NoticeModel =>
   Option.match(next, {
-    onNone: () => fold(model, hideAll),
-    onSome: (text) => (Option.contains(shown, text) ? { model } : swapNotice(fold, text, options)(model)),
+    onNone: () => (Option.isNone(current.text) ? current : { text: Option.none(), version: current.version + 1 }),
+    onSome: (text) => (Option.contains(current.text, text) ? current : { text: Option.some(text), version: current.version + 1 }),
   });
 
 export const update = (model: Model, message: Message): Return =>
-  Message.match<Return>(message, {
-    ChangedCaptions: ({ captions }) => ({ model: modifyFields(model, { captions: () => captions }) }),
+  Message.match(message, {
+    ChangedCaptions: ({ captions }) => ({ model: UiStruct.evolve(model, { captions }) }),
     CompletedSlideCaptions: () => ({ model }),
-    ToggledCaptions: ({ isOpen }) => ({ model: modifyFields(model, { captionsHidden: () => !isOpen }) }),
-    ReceivedSelfPause: ({ selfPaused }) => ({ model: modifyFields(model, { selfPaused: () => selfPaused }) }),
-    ReceivedDiffUpdate: ({ state }) => ({ model: modifyFields(model, { diffUpdate: () => state }) }),
-    ReceivedSessionMode: ({ local }) => ({ model: modifyFields(model, { local: () => local }) }),
+    ToggledCaptions: ({ isOpen }) => ({ model: UiStruct.evolve(model, { captionsHidden: !isOpen }) }),
+    ReceivedSelfPause: ({ selfPaused }) => ({ model: UiStruct.evolve(model, { selfPaused }) }),
+    ReceivedDiffUpdate: ({ state }) => ({ model: UiStruct.evolve(model, { diffUpdate: state }) }),
+    ReceivedSessionMode: ({ local }) => ({ model: UiStruct.evolve(model, { local }) }),
     ReceivedIntakeStatus: ({ status }) => {
       if (Option.contains(model.intake, status)) return { model };
       const text = intakeNoticeText({ previous: Option.getOrNull(model.intake), current: status, msSinceChange: 0 });
-      const next = modifyFields(model, { intake: () => Option.some(status) });
-      return noticeOf(next, foldIntakeToast, Option.none(), Option.fromNullishOr(text), status === "running" ? { duration: RESUMED_NOTICE_MS } : { sticky: true });
+      const nextText = Option.fromNullishOr(text);
+      const version = model.intakeToast.version + 1;
+      const next = UiStruct.evolve(model, {
+        intake: Option.some(status),
+        intakeToast: { text: nextText, version },
+      });
+      if (Option.isSome(nextText) && status === "running") {
+        return { model: next, commands: [WaitIntakeNoticeDismissal.make({ version, durationMs: RESUMED_NOTICE_MS })] };
+      }
+      return { model: next };
     },
-    ReceivedScreenNotice: ({ text }) => noticeOf(model, foldScreenToast, shownText(model.screenToast), text, { sticky: true }),
-    ReceivedDiscussionNotice: ({ text }) => noticeOf(model, foldDiscussionToast, shownText(model.discussionToast), text, { sticky: true }),
-    ReceivedTapNotice: ({ text }) => noticeOf(model, foldTapToast, shownText(model.tapToast), text, { sticky: true }),
+    DismissedIntakeNotice: ({ version }) =>
+      model.intakeToast.version === version
+        ? { model: UiStruct.evolve(model, { intakeToast: { text: Option.none(), version } }) }
+        : { model },
+    ReceivedScreenNotice: ({ text }) => ({ model: UiStruct.evolve(model, { screenToast: setStickyNotice(model.screenToast, text) }) }),
+    ReceivedDiscussionNotice: ({ text }) => ({ model: UiStruct.evolve(model, { discussionToast: setStickyNotice(model.discussionToast, text) }) }),
+    ReceivedTapNotice: ({ text }) => ({ model: UiStruct.evolve(model, { tapToast: setStickyNotice(model.tapToast, text) }) }),
     PressedSpeakerName: ({ bubbleId, label }) => {
       const bubble = model.captions.bubbles.find((b) => b.id === bubbleId);
       return bubble === undefined
         ? { model }
-        : { model: modifyFields(model, { nameEdit: () => Option.some({ bubble, label, draft: "" }) }), commands: [FocusSpeakerNameInput({ id: NAME_INPUT_ID })] };
+        : { model: UiStruct.evolve(model, { nameEdit: Option.some({ bubble, label, draft: "" }) }), commands: [FocusSpeakerNameInput.make({ id: NAME_INPUT_ID })] };
     },
-    ChangedSpeakerNameDraft: ({ draft }) => ({ model: modifyFields(model, { nameEdit: Option.map((edit: NameEdit) => ({ ...edit, draft })) }) }),
+    ChangedSpeakerNameDraft: ({ draft }) => ({ model: UiStruct.evolve(model, { nameEdit: Option.map((edit: NameEdit) => ({ ...edit, draft })) }) }),
     SubmittedSpeakerName: () =>
       Option.match(model.nameEdit, {
         onNone: () => ({ model }),
         onSome: ({ label, draft }) => {
-          const closed = modifyFields(model, { nameEdit: () => Option.none() });
-          return draft.trim() === "" ? { model: closed } : { model: closed, commands: [RequestSpeakerName({ label, name: draft })] };
+          const closed = UiStruct.evolve(model, { nameEdit: Option.none() });
+          return draft.trim() === "" ? { model: closed } : { model: closed, commands: [RequestSpeakerName.make({ label, name: draft })] };
         },
       }),
-    CancelledSpeakerName: () => ({ model: modifyFields(model, { nameEdit: () => Option.none() }) }),
+    CancelledSpeakerName: () => ({ model: UiStruct.evolve(model, { nameEdit: Option.none() }) }),
     CompletedRequestSpeakerName: () => ({ model }),
     CompletedFocusSpeakerNameInput: () => ({ model }),
-    ChangedViewingMode: ({ mode }) =>
-      noticeOf(model, foldViewingToast, shownText(model.viewingToast), viewingText(mode), { sticky: true }),
-    GotIntakeToastMessage: ({ message }) => foldIntakeToast(model, (toast) => Notice.update(toast, message)),
-    GotScreenToastMessage: ({ message }) => foldScreenToast(model, (toast) => Notice.update(toast, message)),
-    GotDiscussionToastMessage: ({ message }) => foldDiscussionToast(model, (toast) => Notice.update(toast, message)),
-    GotTapToastMessage: ({ message }) => foldTapToast(model, (toast) => Notice.update(toast, message)),
-    GotViewingToastMessage: ({ message }) => foldViewingToast(model, (toast) => Notice.update(toast, message)),
+    ChangedViewingMode: ({ mode }) => ({ model: UiStruct.evolve(model, { viewingToast: setStickyNotice(model.viewingToast, viewingText(mode)) }) }),
   });
 
 export const receiveIntakeStatus = (model: Model, status: typeof IntakeStatus.Type): Return => update(model, Message.ReceivedIntakeStatus({ status }));
@@ -160,27 +110,23 @@ export const receiveTapNotice = (model: Model, text: Option.Option<string>): Ret
 export const receiveSelfPause = (model: Model, selfPaused: SelfPaused): Return => update(model, Message.ReceivedSelfPause({ selfPaused }));
 export const receiveDiffUpdate = (model: Model, state: Model["diffUpdate"]): Return => update(model, Message.ReceivedDiffUpdate({ state }));
 export const receiveSessionMode = (model: Model, local: boolean): Return => update(model, Message.ReceivedSessionMode({ local }));
-
 export const changeViewingMode = (model: Model, mode: "auto" | "manual" | "overview" | "diff"): Return => update(model, Message.ChangedViewingMode({ mode }));
 
 export const sessionLayoutFolds = <ParentModel, ParentMessage>(parent: {
   readonly read: (model: ParentModel) => Option.Option<Model>;
   readonly write: (model: ParentModel, layout: Model) => ParentModel;
   readonly toParentMessage: (message: Message) => ParentMessage;
-}) => {
-  const fold = { ...parent, foldOutMessage: () => (model: ParentModel) => ({ model }) };
-  return {
-    foldSessionLayout: Update.foldChild({ update, ...fold }),
-    foldViewingMode: Update.foldChild({ update: changeViewingMode, ...fold }),
-    foldIntake: Update.foldChild({ update: receiveIntakeStatus, ...fold }),
-    foldScreenNotice: Update.foldChild({ update: receiveScreenNotice, ...fold }),
-    foldDiscussionNotice: Update.foldChild({ update: receiveDiscussionNotice, ...fold }),
-    foldTapNotice: Update.foldChild({ update: receiveTapNotice, ...fold }),
-    foldSelfPause: Update.foldChild({ update: receiveSelfPause, ...fold }),
-    foldDiffUpdate: Update.foldChild({ update: receiveDiffUpdate, ...fold }),
-    foldSessionMode: Update.foldChild({ update: receiveSessionMode, ...fold }),
-  };
-};
+}) => ({
+  foldSessionLayout: foldChild({ update, ...parent }),
+  foldViewingMode: foldChild({ update: changeViewingMode, ...parent }),
+  foldIntake: foldChild({ update: receiveIntakeStatus, ...parent }),
+  foldScreenNotice: foldChild({ update: receiveScreenNotice, ...parent }),
+  foldDiscussionNotice: foldChild({ update: receiveDiscussionNotice, ...parent }),
+  foldTapNotice: foldChild({ update: receiveTapNotice, ...parent }),
+  foldSelfPause: foldChild({ update: receiveSelfPause, ...parent }),
+  foldDiffUpdate: foldChild({ update: receiveDiffUpdate, ...parent }),
+  foldSessionMode: foldChild({ update: receiveSessionMode, ...parent }),
+});
 
 const MANUAL_TEXT = "動かしています・議題が変わるか Esc で今の議題へ・? でキー一覧";
 const OVERVIEW_TEXT = "全体を見ています・F で変わったところへ・Esc で戻る・? でキー一覧";
@@ -188,35 +134,38 @@ const DIFF_TEXT = "変わったところを見ています・Esc で戻る・? �
 const viewingText = (mode: "auto" | "manual" | "overview" | "diff"): Option.Option<string> =>
   mode === "manual" ? Option.some(MANUAL_TEXT) : mode === "overview" ? Option.some(OVERVIEW_TEXT) : mode === "diff" ? Option.some(DIFF_TEXT) : Option.none();
 
-type H = HtmlBuilder<Message>;
-type Slots = { readonly map: Html; readonly keyList?: Html | null; readonly side: Html | null };
+export type Slots<Msg, R = never> = {
+  readonly map: (notice: View.Input<Msg>) => View.Input<Msg, R>;
+  readonly keyList?: () => View.Input<Msg, R>;
+  readonly side: () => View.Input<Msg, R>;
+};
 
-const noticeView = (h: H, className: string, toast: NoticeModel): Html | null =>
-  Option.match(shownText(toast), { onNone: () => null, onSome: (text) => h.div([h.Class(className), h.AriaLive("polite")], [text]) });
+const noticeView = <Msg>(h: Html.H<Msg>, className: string, toast: NoticeModel): View.Input<Msg> =>
+  Option.match(shownText(toast), { onNone: () => null, onSome: (text) => h.div.class(className).attr("aria-live", "polite").children(text) });
 
-const bubbleTextView = (h: H, bubble: DisplayBubble): ReadonlyArray<Html | string> => {
+const noticeViewP = <Msg>(h: Html.H<Msg>, toast: NoticeModel): View.Input<Msg> =>
+  Option.match(shownText(toast), { onNone: () => null, onSome: (text) => h.p.class("viewing-notice").children(text) });
+
+const bubbleTextView = <Msg>(h: Html.H<Msg>, bubble: DisplayBubble): View.Input<Msg> => {
   const settled = bubble.text.slice(0, bubble.settledLength);
   const pending = bubble.text.slice(bubble.settledLength);
   return pending === ""
     ? [settled]
-    : [settled, h.span([h.Class("captions__pending")], [pending, h.span([h.Class("captions__cursor")], [])])];
+    : [settled, h.span.class("captions__pending").children(pending, h.span.class("captions__cursor"))];
 };
 
-const bubbleRowView = (h: H, bubble: DisplayBubble, nameEdit: Model["nameEdit"]): Html =>
-  h.keyed("div")(
-    bubble.id,
-    [
-      h.Class(`captions__row ${bubble.side === "right" ? "captions__row--right" : ""}`),
-      h.DataAttribute(CAPTION_ID_KEY, bubble.id),
-    ],
-    [
-      speakerNameCell(h, bubble, nameEdit),
-      h.p(
-        [h.Class(`captions__bubble ${bubble.side === "right" ? "captions__bubble--right" : ""}`), h.Style({ "--speaker-name-color": SPEAKER_NAME_COLORS[bubble.colorIndex] ?? SPEAKER_NAME_COLORS[0] })],
-        bubbleTextView(h, bubble),
-      ),
-    ],
-  );
+const bubbleRowView = <Msg>(h: Html.H<Msg>, bubble: DisplayBubble, nameEdit: Model["nameEdit"], toMsg: (m: Message) => Msg): View.Content<Msg> =>
+  h.div
+    .key(bubble.id)
+    .class(`captions__row ${bubble.side === "right" ? "captions__row--right" : ""}`)
+    .attr(`data-${CAPTION_ID_KEY}`, bubble.id)
+    .children(
+      speakerNameCell(h, bubble, nameEdit, toMsg),
+      h.p
+        .class(`captions__bubble ${bubble.side === "right" ? "captions__bubble--right" : ""}`)
+        .style({ "--speaker-name-color": SPEAKER_NAME_COLORS[bubble.colorIndex] ?? SPEAKER_NAME_COLORS[0] })
+        .children(bubbleTextView(h, bubble)),
+    );
 
 function rowsWithEditedBubblePinnedFirst(model: Model): ReadonlyArray<DisplayBubble> {
   const { bubbles } = model.captions;
@@ -226,80 +175,63 @@ function rowsWithEditedBubblePinnedFirst(model: Model): ReadonlyArray<DisplayBub
   });
 }
 
-function captionsView(h: H, model: Model): Html | null {
+function captionsView<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Msg): View.Input<Msg> {
   const bubbles = rowsWithEditedBubblePinnedFirst(model);
-  if (bubbles.length === 0) return null;
-  return Disclosure.view(
-    {
-      id: "captions",
-      isOpen: !model.captionsHidden,
-      onToggle: (isOpen) => Message.ToggledCaptions({ isOpen }),
-      toView: ({ panel }) =>
-        model.captionsHidden
-          ? null
-          : h.div(
-              [
-                h.Class("captions"),
-                h.AriaLive("polite"),
-                h.Style({ "--caption-bubble-ratio": String(CAPTION_BUBBLE_WIDTH) }),
-                h.OnMount(SlideCaptions()),
-                ...panel,
-              ],
-              bubbles.map((bubble) => bubbleRowView(h, bubble, model.nameEdit)),
-            ),
-    },
-    h,
-  );
+  if (bubbles.length === 0 || model.captionsHidden) return null;
+  return h.div
+    .key("captions")
+    .id("captions-panel")
+    .class("captions")
+    .attr("data-open", "")
+    .attr("aria-live", "polite")
+    .style({ "--caption-bubble-ratio": String(CAPTION_BUBBLE_WIDTH) })
+    .onMount(Mount.map(SlideCaptions(), toMsg))
+    .children(bubbles.map((bubble) => bubbleRowView(h, bubble, model.nameEdit, toMsg)));
 }
 
-function localModeViews(h: H, model: Model): ReadonlyArray<Html> {
+function localModeViews<Msg>(h: Html.H<Msg>, model: Model): View.Input<Msg> {
   if (!model.local) return [];
   const status = Option.map(model.diffUpdate, (state) => state.status);
   const suffix = Option.match(status, {
     onNone: () => "",
     onSome: (s) => (s === "restarting" ? "・マップの更新を再開しています" : s === "stopped" ? "・マップの更新が止まっています" : ""),
   });
-  const data = Option.match(status, { onNone: () => [], onSome: (s) => [h.DataAttribute("status", s)] });
+  const dataStatus = Option.getOrUndefined(status);
   return [
-    h.div([h.Class("local-mode-line"), ...data, h.AriaHidden(true)], []),
-    h.div([h.Class("local-mode-notice"), ...data, h.Role("status")], [`ローカルモード・Apple Intelligence${suffix}`]),
+    h.div.class("local-mode-line").attr("data-status", dataStatus).attr("aria-hidden", "true"),
+    h.div.class("local-mode-notice").attr("data-status", dataStatus).attr("role", "status").children(`ローカルモード・Apple Intelligence${suffix}`),
   ];
 }
 
 const SELF_PAUSE_TEXT = { 手動: "自分を休止中（M で再開）", 自動: "自分を休止中（会議アプリがマイクを使っていない）" } as const;
-const selfPauseView = (h: H, model: Model): Html | null =>
-  model.selfPaused ? h.div([h.Class("self-pause-notice"), h.AriaLive("polite")], [SELF_PAUSE_TEXT[model.selfPaused]]) : null;
+const selfPauseView = <Msg>(h: Html.H<Msg>, model: Model): View.Input<Msg> =>
+  model.selfPaused ? h.div.class("self-pause-notice").attr("aria-live", "polite").children(SELF_PAUSE_TEXT[model.selfPaused]) : null;
 
-const diffUpdateView = (h: H, model: Model): Html | null =>
+const diffUpdateView = <Msg>(h: Html.H<Msg>, model: Model): View.Input<Msg> =>
   Option.match(model.diffUpdate, {
     onNone: () => null,
     onSome: (state) =>
       state.status === "paused"
-        ? h.div([h.Class("diff-update-notice"), h.Role("status")], [`マップの更新が止まっています（${state.reason}）`])
+        ? h.div.class("diff-update-notice").attr("role", "status").children(`マップの更新が止まっています（${state.reason}）`)
         : null,
   });
 
-export const view = (model: Model, h: H, slots: Slots): Html =>
-  h.div(
-    [h.Class(model.local ? "layout layout--local" : "layout")],
-    [
-      ...localModeViews(h, model),
-      h.div([h.Class("map")], [slots.map, noticeViewP(h, model.viewingToast), slots.keyList ?? null]),
-      captionsView(h, model),
+export const view = <Msg, R = never>(
+  h: Html.H<Msg>,
+  model: Model,
+  slots: Slots<Msg, R>,
+  toMsg: (message: Message) => Msg,
+): View.Content<Msg, R | Html.Host> =>
+  h.div
+    .class(model.local ? "layout layout--local" : "layout")
+    .children(
+      localModeViews(h, model),
+      h.div.key("map").class("map").children(slots.map(noticeView(h, "discussion-notice", model.discussionToast)), noticeViewP(h, model.viewingToast), slots.keyList?.() ?? null),
+      captionsView(h, model, toMsg),
       noticeView(h, "intake-notice", model.intakeToast),
       noticeView(h, "screen-notice", model.screenToast),
       noticeView(h, "tap-notice", model.tapToast),
       selfPauseView(h, model),
       diffUpdateView(h, model),
-      slots.side,
-    ],
-  );
-
-function noticeViewP(h: H, toast: NoticeModel): Html | null {
-  return Option.match(shownText(toast), { onNone: () => null, onSome: (text) => h.p([h.Class("viewing-notice")], [text]) });
-}
-
-type SlotViews = { readonly map: (notice: Html | null) => Html; readonly keyList: () => Html | null; readonly side: () => Html | null };
-export const submodelView = Submodel.defineView<Model, Message, SlotViews>((model, slots, h) =>
-  view(model, h, { map: slots.map(noticeView(h, "discussion-notice", model.discussionToast)), keyList: slots.keyList(), side: slots.side() }),
-);
+      slots.side(),
+    );

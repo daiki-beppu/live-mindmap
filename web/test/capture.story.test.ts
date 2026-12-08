@@ -1,8 +1,8 @@
-import { Option } from "effect";
-import { given, message, model, story } from "foldkit/story";
+import { Effect, Option } from "effect";
+import { Story } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../server/src/core/index.ts";
-import { init, update } from "../src/app/capture/main.ts";
+import { Component, init } from "../src/app/capture/main.ts";
 import { Message } from "../src/app/capture/message.ts";
 import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 
@@ -22,14 +22,12 @@ describe("撮影の Story: 表示面の実測", () => {
   });
 
   it("MeasuredMapSurface を流すと、画面の大きさと高さが表示面の欄に入り、Command は出ない", () => {
-    story(
-      update,
-      given(init(snapshot)),
-      message(Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, A: 64 } }) })),
-      model((m) => {
-        expect(Option.getOrNull(m.mapSurface.size)).toEqual({ width: 800, height: 600 });
-        expect(Option.isSome(m.mapSurface.size)).toBe(true);
-      }),
-    );
+    Effect.gen(function* () {
+      const s = yield* Story.make(Component, { snapshot });
+      s.send(Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, A: 64 } }) }))
+        .expectNone();
+      expect(Option.getOrNull(s.model.mapSurface.size)).toEqual({ width: 800, height: 600 });
+      expect(Option.isSome(s.model.mapSurface.size)).toBe(true);
+    }).pipe(Effect.scoped, Effect.runSync);
   });
 });

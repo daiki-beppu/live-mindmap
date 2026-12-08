@@ -1,5 +1,4 @@
-import * as Popover from "@foldkit/ui/popover";
-import { click, expect as expectScene, findAll, Mount, selector, submit, tap, type as typeInto } from "foldkit/scene";
+import { click, expect as expectScene, findAll, selector, submit, tap, type as typeInto } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import type { CaptionBubble, Snapshot } from "../../server/src/core/index.ts";
 import { keyListRows, type KeyId } from "../src/app/keys/table.ts";
@@ -867,7 +866,6 @@ describe("会議中の Scene: キー（会議中の行だけ。見返しのキ�
         expect(findAll(one(sim.html, ".layout"), ".side .key-list")).toHaveLength(0);
       }),
       press("?"),
-      Mount.expectEnded(Popover.AnchorPopover),
       expectScene(selector(".key-list")).toBeAbsent(),
     );
   });
@@ -882,7 +880,6 @@ describe("会議中の Scene: キー（会議中の行だけ。見返しのキ�
       settle,
       expectScene(selector(".key-list")).toExist(),
       press("Escape"),
-      Mount.expectEnded(Popover.AnchorPopover),
       expectScene(selector(".key-list")).toBeAbsent(),
       expectScene(selector(".viewing-notice")).toHaveText(MANUAL),
       press("Escape"),

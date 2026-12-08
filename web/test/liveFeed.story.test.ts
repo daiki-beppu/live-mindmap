@@ -1,5 +1,5 @@
 import { Option } from "effect";
-import { given, message, model, story } from "foldkit/story";
+import { given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../server/src/core/index.ts";
 import { CAPTION_LABEL_WAIT_MS } from "../src/captions.ts";
@@ -13,7 +13,7 @@ const TAP_NOTICE = "相手の音声が届いていません";
 const node = (id: string, parent: string | null) => ({ id, parent, kind: parent === null ? ("会議" as const) : ("議題" as const), text: id, evidence: parent ? ["r1"] : [] });
 const snapshot: Snapshot = { nodes: [node("root", null), node("A", "root")], round: 3, changes: [], remarks: [] };
 
-const received = (frame: typeof Message.ReceivedLiveFrame.Type["frame"], receivedAt = 0) => message(Message.ReceivedLiveFrame({ frame, receivedAt }));
+const received = (frame: typeof Message.cases.ReceivedLiveFrame.Type["frame"], receivedAt = 0) => message(Message.ReceivedLiveFrame({ frame, receivedAt }));
 const connected = () => message(Message.ConnectedLiveFeed());
 const disconnected = () => message(Message.DisconnectedLiveFeed());
 

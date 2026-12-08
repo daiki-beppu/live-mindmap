@@ -1,16 +1,17 @@
 import { Option } from "effect";
-import { Command, expect as expectScene, given, Mount, scene, selector, tap } from "foldkit/scene";
+import { Command, expect as expectScene, findAll, given, Mount, scene, selector, tap } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { PauseAudio } from "../src/app/review/command.ts";
 import { makeContext } from "../src/app/review/context.ts";
-import { init, type Model, makeUpdate, makeView, snapshotOf } from "../src/app/review/main.ts";
+import { init, type Model, makeComponent, snapshotOf } from "../src/app/review/main.ts";
 import { Message } from "../src/app/review/message.ts";
 import { ObserveAudio, ObserveSeekPointer } from "../src/app/review/mount.ts";
 import { foldView } from "../src/folding.ts";
-import { settle, TOOLTIPS_AUDIO, TOOLTIPS_PLAIN, tooltipMounts } from "./reviewHarness.ts";
+import { settle } from "./reviewHarness.ts";
+import { attrOf, type VNode } from "./sceneTree.ts";
 
 const remark = (id: string, end: number, text: string) => ({ at: "x", type: "remark", remark: { id, track: "相手", start: end - 5, end, text } });
 const add = (ref: string, parent: string, kind: string, text: string, evidence: string[]) => ({ op: "add", ref, parent, kind, text, evidence });
@@ -26,8 +27,8 @@ const events = [
 const URL = "blob:review-audio";
 const audioContext = makeContext(events, { maybeAudioUrl: Option.some(URL) });
 const plainContext = makeContext(events);
-const audioApp = { update: makeUpdate(audioContext), view: makeView(audioContext) };
-const plainApp = { update: makeUpdate(plainContext), view: makeView(plainContext) };
+const audioApp = makeComponent(audioContext);
+const plainApp = makeComponent(plainContext);
 const playingAt = (time: number): Model => {
   const start = init(audioContext);
   return { ...start, playback: { ...start.playback, time, playing: true } };
@@ -35,18 +36,15 @@ const playingAt = (time: number): Model => {
 const stoppedAt = (time: number): Model => ({ ...playingAt(time), playback: { ...playingAt(time).playback, playing: false } });
 const expectedIds = (time: number): string[] => foldView(snapshotOf(audioContext, stoppedAt(time)), undefined, null).nodes.map((n) => n.id);
 const measuredAll = (time: number) => Mount.resolve(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: Object.fromEntries(expectedIds(time).map((id) => [id, 40])) }));
-const renderedIds = (html: { children?: unknown }): string[] => {
-  type V = { data?: { attrs?: Record<string, unknown> }; children?: Array<V | string> };
-  const walk = (v: V): string[] => [...(typeof v.data?.attrs?.["data-node-id"] === "string" ? [v.data.attrs["data-node-id"] as string] : []), ...(v.children ?? []).flatMap((c) => (typeof c === "string" ? [] : walk(c)))];
-  return walk(html as V);
-};
+const renderedIds = (html: VNode): string[] =>
+  findAll(html, "[data-node-id]").map((v) => attrOf(v, "data-node-id")!);
 
 describe("見返しの Scene: 録音つきの <audio> と Mount", () => {
   it("録音つきは <audio> を 1 つ描き、src に録音の URL を持ち、ObserveAudio と ObserveMapSurface の Mount がある（操作の行の Mount も加わる）", () => {
     scene(
       audioApp,
       given(stoppedAt(10)),
-      Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveAudio, ObserveSeekPointer, ...tooltipMounts(TOOLTIPS_AUDIO)),
+      Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveAudio, ObserveSeekPointer),
       expectScene(selector("audio")).toHaveAttr("src", URL),
       measuredAll(10),
       Mount.resolve(ObserveAudio, Message.UpdatedAudioTime({ time: 10 })),
@@ -58,7 +56,7 @@ describe("見返しの Scene: 録音つきの <audio> と Mount", () => {
     scene(
       plainApp,
       given(init(plainContext)),
-      Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveSeekPointer, ...tooltipMounts(TOOLTIPS_PLAIN)),
+      Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveSeekPointer),
       expectScene(selector("audio")).toBeAbsent(),
       measuredAll(30),
       settle,

@@ -2,7 +2,7 @@
 
 ## Stack
 - `server`: Effect 4 (see `server/node_modules/effect/AGENTS.md`).
-- `web`: Foldkit + Effect 4 (`web/node_modules/foldkit/`) with plain BEM CSS in `web/src/styles.css` (no Tailwind, no CSS reset).
+- `web`: Effect UI + Effect 4 (`web/node_modules/effect/dist/ui/`) with plain BEM CSS in `web/src/styles.css` (no Tailwind, no CSS reset).
 
 ## Checks
 - Local macOS pre-PR: `pnpm typecheck`, `pnpm test`, `pnpm test:it`.

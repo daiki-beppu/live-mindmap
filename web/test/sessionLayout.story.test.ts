@@ -1,9 +1,8 @@
 import { Duration, Option, Schema } from "effect";
-import * as Animation from "@foldkit/ui/animation";
-import * as Toast from "@foldkit/ui/toast";
-import { Command, given, message, model, story, type StorySimulation } from "foldkit/story";
+import { Command, given, message, model, story, type StorySimulation } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import { RESUMED_NOTICE_MS } from "../src/intake.ts";
+import { WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
 import { init, Model, update } from "../src/app/sessionLayout/main.ts";
 import { Message } from "../src/app/sessionLayout/message.ts";
 
@@ -20,35 +19,29 @@ const DIFF = "変わったところを見ています・Esc で戻る・? でキ
 const SCREEN = "共有画面は使っていません（画面収録の許可がありません。システム設定で、起動したターミナルに許可を与え、ターミナルを開き直す）";
 const TAP = "相手の音声が届いていません（出力の機器を切り替えた後に起きることがあります。cli stop の後、cli start で始め直してください）";
 
-const shown = (toast: Toasts[keyof Toasts]): string[] => toast.entries.filter((e) => e.animation.isShowing).map((e) => e.payload.text);
-const count = (toast: Toasts[keyof Toasts]): number => toast.entries.length;
+const shown = (toast: Toasts[keyof Toasts]): string[] => Option.match(toast.text, { onNone: () => [], onSome: (t) => [t] });
+const count = (toast: Toasts[keyof Toasts]): number => (Option.isSome(toast.text) ? 1 : 0);
 
-const settle = (simulation: Simulation): Simulation => {
-  const pending = simulation.commands.find((c) => c.name === "WaitForPaint" || c.name === "WaitForAnimationSettled");
-  if (pending === undefined) return simulation;
-  const generation = pending.args?.generation as number;
-  return settle(
-    pending.name === "WaitForPaint"
-      ? Command.resolve(Animation.WaitForPaint({ generation }), Animation.Message.CompletedWaitForPaint({ generation }))(simulation)
-      : Command.resolve(Animation.WaitForAnimationSettled({ id: pending.args?.id as string, generation }), Animation.Message.EndedAnimation({ generation }))(simulation),
-  );
-};
+const settle = (simulation: Simulation): Simulation => simulation;
 
-const timers = (simulation: Simulation) => simulation.commands.filter((c) => c.name === "WaitBeforeDismissal");
-const expectTimers = (assert: (timers: ReadonlyArray<{ entryId: string; version: number; duration: Duration.Duration }>) => void) => (simulation: Simulation): Simulation => {
-  assert(timers(simulation).map((t) => t.args as { entryId: string; version: number; duration: Duration.Duration }));
+const timers = (simulation: Simulation) => simulation.commands.filter((c) => c.name === "WaitIntakeNoticeDismissal");
+const expectTimers = (assert: (timers: ReadonlyArray<{ version: number; duration: Duration.Duration }>) => void) => (simulation: Simulation): Simulation => {
+  assert(timers(simulation).map((t) => {
+    const args = t.args as { version: number; durationMs: number };
+    return { version: args.version, duration: Duration.millis(args.durationMs) };
+  }));
   return simulation;
 };
 const expire = (simulation: Simulation): Simulation => {
-  const { entryId, version, duration } = timers(simulation)[0]!.args as { entryId: string; version: number; duration: Duration.Duration };
-  return Command.resolve(Toast.WaitBeforeDismissal({ entryId, version, duration }), Toast.Message.CompletedWaitBeforeDismissal({ entryId, version }))(simulation);
+  const { version } = timers(simulation)[0]!.args as { version: number; durationMs: number };
+  return Command.resolve(WaitIntakeNoticeDismissal, Message.DismissedIntakeNotice({ version }))(simulation, update);
 };
 
 const closeTimerQuietly = (simulation: Simulation): Simulation => {
-  const { entryId, version, duration } = timers(simulation)[0]!.args as { entryId: string; version: number; duration: Duration.Duration };
-  return Command.resolve(Toast.WaitBeforeDismissal({ entryId, version, duration }), Toast.Message.CompletedWaitBeforeDismissal({ entryId, version: version + 1000 }))(simulation);
+  const { version } = timers(simulation)[0]!.args as { version: number; durationMs: number };
+  return Command.resolve(WaitIntakeNoticeDismissal, Message.DismissedIntakeNotice({ version: version + 1000 }))(simulation, update);
 };
-const lateTimer = (n: number) => message(Message.GotIntakeToastMessage({ message: Toast.Message.CompletedWaitBeforeDismissal({ entryId: `${init().intakeToast.id}-entry-${n}`, version: 0 }) }));
+const lateTimer = (_n: number) => message(Message.DismissedIntakeNotice({ version: 0 }));
 
 const intake = (status: "running" | "interrupted" | "stopped" | "none") => message(Message.ReceivedIntakeStatus({ status }));
 const screen = (text: string | null) => message(Message.ReceivedScreenNotice({ text: Option.fromNullishOr(text) }));
@@ -439,10 +432,9 @@ describe("sessionLayout の update: 見る状態の知らせ（Toast）", () => 
 });
 
 describe("sessionLayout の update: 知らせは種類ごとに別の Toast で、互いに影響しない", () => {
-  it("4 つの Toast は id が違い、スワイプでの消去は無効（maybeSwipeConfig が None）", () => {
+  it("4 つの知らせは独立した NoticeModel で、初期状態はすべて空", () => {
     const m = init();
-    expect(new Set([m.intakeToast.id, m.screenToast.id, m.tapToast.id, m.viewingToast.id]).size).toBe(4);
-    for (const toast of [m.intakeToast, m.screenToast, m.tapToast, m.viewingToast]) expect(Option.isNone(toast.maybeSwipeConfig)).toBe(true);
+    for (const toast of [m.intakeToast, m.screenToast, m.tapToast, m.viewingToast]) expect(Option.isNone(toast.text)).toBe(true);
   });
 
   it("3 種類を同時に出せる。1 つを消しても、残りは出たまま", () => {

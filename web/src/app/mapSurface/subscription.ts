@@ -1,31 +1,40 @@
-import { Effect, Option, Schema, Stream } from "effect";
-import { Dom, Subscription } from "foldkit";
+import { Effect, Option, Queue, Stream } from "effect";
+import { Subscription } from "effect/ui";
+import { HtmlSubscription } from "effect/ui/html";
 import type { Model } from "./main.ts";
 import { Message } from "./message.ts";
 
 export const idleElapsedStream = ({ isWaiting, afterMs }: { isWaiting: boolean; afterMs: number }): Stream.Stream<Message> =>
   Stream.when(Stream.fromEffect(Effect.sleep(afterMs).pipe(Effect.as(Message.ElapsedIdleTime()))), Effect.sync(() => isWaiting));
 
-export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
-  animationFrame: Subscription.animationFrameEntry<Model, Message>({
-    isActive: (model) => Option.isSome(model.motion),
-    toMessage: (deltaMs) => Message.TickedAnimationFrame({ deltaMs }),
-  }),
-  pointer: entry(
-    { isPressing: Schema.Boolean },
-    {
-      modelToDependencies: (model) => ({ isPressing: Option.isSome(model.pointer) }),
-      dependenciesToStream: ({ isPressing }) =>
-        Stream.when(
-          Stream.merge(
-            Stream.merge(
-              Dom.streamFromEvent({ target: document, type: "pointermove", mapEvent: (event) => Message.MovedPointer({ clientX: event.clientX, clientY: event.clientY, buttons: event.buttons }) }),
-              Dom.streamFromEvent({ target: document, type: "pointerup", mapEvent: () => Message.ReleasedPointer() }),
-            ),
-            Dom.streamFromEvent({ target: document, type: "pointercancel", mapEvent: () => Message.CanceledPointer() }),
-          ),
-          Effect.sync(() => isPressing),
-        ),
-    },
-  ),
-}));
+export const pointerStream = (): Stream.Stream<Message> =>
+  Stream.callback<Message>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const onMove = (event: PointerEvent) => Queue.offerUnsafe(queue, Message.MovedPointer({ clientX: event.clientX, clientY: event.clientY, buttons: event.buttons }));
+        const onUp = () => Queue.offerUnsafe(queue, Message.ReleasedPointer());
+        const onCancel = () => Queue.offerUnsafe(queue, Message.CanceledPointer());
+        document.addEventListener("pointermove", onMove);
+        document.addEventListener("pointerup", onUp);
+        document.addEventListener("pointercancel", onCancel);
+        return () => {
+          document.removeEventListener("pointermove", onMove);
+          document.removeEventListener("pointerup", onUp);
+          document.removeEventListener("pointercancel", onCancel);
+        };
+      }),
+      (release) => Effect.sync(release),
+    ).pipe(Effect.andThen(Effect.never)),
+  );
+
+export const subscriptions = <Msg>(
+  model: Option.Option<Model>,
+  toMsg: (message: Message) => Msg,
+) => {
+  const isAnimating = Option.exists(model, (m) => Option.isSome(m.motion));
+  const isPressing = Option.exists(model, (m) => Option.isSome(m.pointer));
+  return [
+    isAnimating && HtmlSubscription.onAnimationFrame((deltaMs) => toMsg(Message.TickedAnimationFrame({ deltaMs }))),
+    isPressing && Subscription.make("mapSurfacePointer", pointerStream().pipe(Stream.map(toMsg))),
+  ];
+};

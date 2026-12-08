@@ -1,5 +1,5 @@
 import { Option } from "effect";
-import { Command, given, message, model, story } from "foldkit/story";
+import { Command, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import { PauseAudio, PlayAudio, SeekAudio, WriteAudioSettings } from "../src/app/review/command.ts";
 import { makeContext } from "../src/app/review/context.ts";
@@ -68,14 +68,14 @@ describe("再生", () => {
     const result = audioUpdate(stateAt(audioContext, 10, false), Message.ClickedToggle());
     expect(result.model.playback.playing).toBe(true);
     expect(result.model.playback.time).toBe(10);
-    expect(summary(result.commands)).toEqual([SETTINGS, { name: "PlayAudio", args: undefined }]);
+    expect(summary(result.commands)).toEqual([SETTINGS, { name: "PlayAudio", args: {} }]);
   });
 
   it("会議の終わり（30）から再生すると、0 へ戻して設定を書き、鳴らす（この順）", () => {
     const result = audioUpdate(stateAt(audioContext, 30, false), Message.ClickedToggle());
     expect(result.model.playback.playing).toBe(true);
     expect(result.model.playback.time).toBe(0);
-    expect(summary(result.commands)).toEqual([{ name: "SeekAudio", args: { time: 0 } }, SETTINGS, { name: "PlayAudio", args: undefined }]);
+    expect(summary(result.commands)).toEqual([{ name: "SeekAudio", args: { time: 0 } }, SETTINGS, { name: "PlayAudio", args: {} }]);
   });
 
   it("続いた Model の上で、再生 → 結果の Message を解く、と進んでも再生中のまま", () => {
@@ -112,7 +112,7 @@ describe("一時停止", () => {
   it("再生中に切り替えると止まり、PauseAudio が出る。時刻は変わらない", () => {
     const result = audioUpdate(stateAt(audioContext, 10, true), Message.ClickedToggle());
     expect(result.model.playback).toMatchObject({ time: 10, playing: false });
-    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: undefined }]);
+    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: {} }]);
   });
 
   it("再生 → 一時停止と続けて進める", () => {
@@ -175,13 +175,13 @@ describe("終わり", () => {
   it("録音が会議より長いとき、会議の長さを超えた時刻の通知では、30 で止めて PauseAudio を出す", () => {
     const result = audioUpdate(stateAt(audioContext, 20, true), Message.UpdatedAudioTime({ time: 35 }));
     expect(result.model.playback).toMatchObject({ time: 30, playing: false });
-    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: undefined }]);
+    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: {} }]);
   });
 
   it("ちょうど会議の長さ（30）の通知も止める", () => {
     const result = audioUpdate(stateAt(audioContext, 20, true), Message.UpdatedAudioTime({ time: 30 }));
     expect(result.model.playback).toMatchObject({ time: 30, playing: false });
-    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: undefined }]);
+    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: {} }]);
   });
 
   it("終わりで止まったあと、もう一度再生すると 0 から鳴る", () => {

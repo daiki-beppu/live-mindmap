@@ -1,5 +1,5 @@
 import { HashMap, Option, Schema } from "effect";
-import { expectNoOutMessage, expectOutMessage, given, message, model, story } from "foldkit/story";
+import { expectNoOutMessage, expectOutMessage, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import type { Snapshot, SnapshotNode } from "../../server/src/core/index.ts";
 import { displayedPositions, init, Model, update } from "../src/app/mapSurface/main.ts";

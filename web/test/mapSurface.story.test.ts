@@ -1,6 +1,6 @@
 import { INITIAL_VIEWING } from "../src/viewing.ts";
 import { HashMap, Option, Schema } from "effect";
-import { expectNoOutMessage, expectOutMessage, given, message, model, story } from "foldkit/story";
+import { expectNoOutMessage, expectOutMessage, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import type { Snapshot, SnapshotNode } from "../../server/src/core/index.ts";
 import { displayedPositions, init, Model, update } from "../src/app/mapSurface/main.ts";
@@ -145,9 +145,9 @@ const expectPan = (m: MapSurfaceModel, x: number, y: number) => {
   expect(m.camera.viewport.zoom).toBe(1);
 };
 
-const wheel = (over: Partial<typeof Message.WheeledMapSurface.Type> = {}) =>
+const wheel = (over: Partial<typeof Message.cases.WheeledMapSurface.Type> = {}) =>
   Message.WheeledMapSurface({ deltaX: 0, deltaY: 0, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0, x: 0, y: 0, ...over });
-const pressPane = (over: Partial<typeof Message.PressedMapSurface.Type> = {}) => Message.PressedMapSurface({ clientX: 100, clientY: 100, button: 0, ctrlKey: false, insideNoPan: false, ...over });
+const pressPane = (over: Partial<typeof Message.cases.PressedMapSurface.Type> = {}) => Message.PressedMapSurface({ clientX: 100, clientY: 100, button: 0, ctrlKey: false, insideNoPan: false, ...over });
 const movePointer = (clientX: number, clientY: number, buttons = 1) => Message.MovedPointer({ clientX, clientY, buttons });
 const release = () => Message.ReleasedPointer();
 
@@ -766,7 +766,7 @@ const expectViewport = (actual: { x: number; y: number; zoom: number }, expected
   expect(actual.y).toBeCloseTo(expected.y, 6);
   expect(actual.zoom).toBeCloseTo(expected.zoom, 6);
 };
-const clickWith = (over: Partial<typeof Message.ClickedMapSurfaceWithModifier.Type> = {}) =>
+const clickWith = (over: Partial<typeof Message.cases.ClickedMapSurfaceWithModifier.Type> = {}) =>
   Message.ClickedMapSurfaceWithModifier({ ...POINT, ctrlKey: false, metaKey: false, altKey: false, ...over });
 
 describe("mapSurface の update: Ctrl＋ホイール（ピンチ）でズーム（live）", () => {
@@ -899,7 +899,7 @@ describe("mapSurface の update: 画面の大きさが変わっても、人が�
   const LARGE = { width: 4000, height: 3000 };
   const measuredAt = (size: { width: number; height: number }): MapSurfaceModel => update(initial("live"), Message.MeasuredMapSurface({ ...size, cssNodeHeights: { root: 40, A: 64, P: 88 } })).model;
   const resizeTo = (m: MapSurfaceModel, size: { width: number; height: number }): MapSurfaceModel => update(m, Message.MeasuredMapSurface({ ...size, cssNodeHeights: {} })).model;
-  const clickTimes = (m: MapSurfaceModel, n: number, over: Partial<typeof Message.ClickedMapSurfaceWithModifier.Type>): MapSurfaceModel =>
+  const clickTimes = (m: MapSurfaceModel, n: number, over: Partial<typeof Message.cases.ClickedMapSurfaceWithModifier.Type>): MapSurfaceModel =>
     Array.from({ length: n }).reduce<MapSurfaceModel>((acc) => update(acc, clickWith(over)).model, m);
 
   it("拡大した後に画面を大きくしても、viewport は変わらず、倍率は 2 のまま", () => {

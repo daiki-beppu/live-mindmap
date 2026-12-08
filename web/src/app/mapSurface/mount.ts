@@ -1,5 +1,5 @@
-import { Effect, Option, Queue, Stream } from "effect";
-import { Dom, Mount } from "foldkit";
+import { Effect, Queue, Stream } from "effect";
+import { Mount } from "effect/ui";
 import { MAP_NODE_BUTTON_CLASS } from "../../enterFold.ts";
 import { Message } from "./message.ts";
 
@@ -8,14 +8,15 @@ const NO_PAN_SELECTOR = ".nopan";
 const NODE_BUTTON_SELECTOR = `.${MAP_NODE_BUTTON_CLASS}`;
 
 type Emitted =
-  | typeof Message.MeasuredMapSurface.Type
-  | typeof Message.PressedMapSurface.Type
-  | typeof Message.PressedNodeButton.Type
-  | typeof Message.ClickedNodeButton.Type
-  | typeof Message.ClickedNodeButtonWithoutPointer.Type
-  | typeof Message.ClickedMapSurfaceWithModifier.Type
-  | typeof Message.StartedMapSurfaceGesture.Type
-  | typeof Message.ChangedMapSurfaceGesture.Type;
+  | typeof Message.cases.MeasuredMapSurface.Type
+  | typeof Message.cases.PressedMapSurface.Type
+  | typeof Message.cases.PressedNodeButton.Type
+  | typeof Message.cases.ClickedNodeButton.Type
+  | typeof Message.cases.ClickedNodeButtonWithoutPointer.Type
+  | typeof Message.cases.WheeledMapSurface.Type
+  | typeof Message.cases.ClickedMapSurfaceWithModifier.Type
+  | typeof Message.cases.StartedMapSurfaceGesture.Type
+  | typeof Message.cases.ChangedMapSurfaceGesture.Type;
 
 // Safari の gesture のイベント（TS のイベント表に無い）。scale は始まりからの累積の倍率
 type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
@@ -26,33 +27,7 @@ const nodeButtonOf = (target: EventTarget | null): { button: HTMLElement; nodeId
   return button !== null && nodeId !== undefined ? { button, nodeId } : null;
 };
 
-export const ObserveMapSurface = Mount.defineStream("ObserveMapSurface", {
-  messages: [Message.MeasuredMapSurface, Message.PressedMapSurface, Message.PressedNodeButton, Message.ClickedNodeButton, Message.ClickedNodeButtonWithoutPointer, Message.WheeledMapSurface, Message.ClickedMapSurfaceWithModifier, Message.StartedMapSurfaceGesture, Message.ChangedMapSurfaceGesture],
-  execute: ({ element }) =>
-    Stream.merge(
-      Dom.streamFromEventFilterMapPreventDefault({
-        target: element,
-        type: "wheel",
-        filterMapEvent: (event) => {
-          const origin = (element as HTMLElement).getBoundingClientRect();
-          return Option.some(
-            Message.WheeledMapSurface({
-              x: event.clientX - origin.left,
-              y: event.clientY - origin.top,
-              deltaX: event.deltaX,
-              deltaY: event.deltaY,
-              deltaMode: event.deltaMode,
-              shiftKey: event.shiftKey,
-              ctrlKey: event.ctrlKey,
-              metaKey: event.metaKey,
-              timeStamp: event.timeStamp,
-            }),
-          );
-        },
-      }),
-      observeSurface(element as HTMLElement),
-    ),
-});
+export const ObserveMapSurface = Mount.makeStream("ObserveMapSurface", {}, (element: HTMLElement) => observeSurface(element));
 
 const cssHeightOf = (node: HTMLElement): number => Number.parseFloat(getComputedStyle(node).height);
 
@@ -117,6 +92,24 @@ const observeSurface = (surface: HTMLElement): Stream.Stream<Emitted> =>
           const origin = surface.getBoundingClientRect();
           Queue.offerUnsafe(queue, Message.ClickedMapSurfaceWithModifier({ x: event.clientX - origin.left, y: event.clientY - origin.top, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey }));
         };
+        const onWheel = (event: WheelEvent) => {
+          event.preventDefault();
+          const origin = surface.getBoundingClientRect();
+          Queue.offerUnsafe(
+            queue,
+            Message.WheeledMapSurface({
+              x: event.clientX - origin.left,
+              y: event.clientY - origin.top,
+              deltaX: event.deltaX,
+              deltaY: event.deltaY,
+              deltaMode: event.deltaMode,
+              shiftKey: event.shiftKey,
+              ctrlKey: event.ctrlKey,
+              metaKey: event.metaKey,
+              timeStamp: event.timeStamp,
+            }),
+          );
+        };
         const onGestureStart = (event: Event) => {
           event.preventDefault();
           Queue.offerUnsafe(queue, Message.StartedMapSurfaceGesture());
@@ -127,12 +120,14 @@ const observeSurface = (surface: HTMLElement): Stream.Stream<Emitted> =>
           const origin = surface.getBoundingClientRect();
           Queue.offerUnsafe(queue, Message.ChangedMapSurfaceGesture({ cumulativeScale: scale, x: clientX - origin.left, y: clientY - origin.top }));
         };
+        surface.addEventListener("wheel", onWheel, { passive: false });
         surface.addEventListener("pointerdown", onPointerDown);
         surface.addEventListener("click", onClick);
         surface.addEventListener("click", onClickCapture, { capture: true });
         surface.addEventListener("gesturestart", onGestureStart);
         surface.addEventListener("gesturechange", onGestureChange);
         return () => {
+          surface.removeEventListener("wheel", onWheel);
           surface.removeEventListener("pointerdown", onPointerDown);
           surface.removeEventListener("click", onClick);
           surface.removeEventListener("click", onClickCapture, { capture: true });

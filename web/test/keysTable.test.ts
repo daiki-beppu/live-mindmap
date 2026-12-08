@@ -136,7 +136,7 @@ describe("キーの表: 一覧の 1 行が受けるバインディング", () =>
     expect(keysOf("reviewAudio")).toContain("M");
   });
 
-  it("1 つの画面の中で、同じキーのバインディングは重ならない（foldkit は重複を作成時に例外にする）", () => {
+  it("1 つの画面の中で、同じキーのバインディングは重ならない", () => {
     for (const screen of SCREENS) {
       const keys = bindingsOf(screen).map((b) => b.keys.toLowerCase());
       expect(new Set(keys).size, screen).toBe(keys.length);

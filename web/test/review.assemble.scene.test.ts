@@ -1,4 +1,4 @@
-import { click, expect as expectScene, findAll, given, scene, selector, Subscription, tap, textContent } from "foldkit/scene";
+import { click, expect as expectScene, findAll, given, scene, selector, Subscription, tap, textContent } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import { Effect } from "effect";
 import { mapOnlyReviewEvents } from "../../server/src/core/index.ts";
@@ -8,7 +8,7 @@ import { Message } from "../src/app/review/message.ts";
 
 import { captionBubblesAt } from "../src/reviewTimeline.ts";
 import { init, snapshotOf } from "../src/app/review/main.ts";
-import { appOf, audioApp, audioContext, hasClass, plainApp, plainContext, settle, stateAt, tagOf, type Sim } from "./reviewHarness.ts";
+import { appOf, audioApp, audioContext, hasClass, plainApp, plainContext, plainUpdate, settle, stateAt, tagOf, type Sim } from "./reviewHarness.ts";
 import { attrOf, elementsOf, one, type VNode } from "./sceneTree.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
@@ -38,7 +38,7 @@ describe("見返しの Scene: 画面の並び", () => {
       settle,
       tap((sim) => {
         const review = one(sim.html, ".review");
-        const parts = elementsOf(review).map((v) => (hasClass(v, "review__session") ? "session" : hasClass(v, "review-controls") ? "controls" : v.sel?.startsWith("audio") ? "audio" : "other"));
+        const parts = elementsOf(review).map((v) => (hasClass(v, "review__session") ? "session" : hasClass(v, "review-controls") ? "controls" : tagOf(v) === "audio" ? "audio" : "other"));
         expect(parts).toEqual(context === audioContext ? ["session", "controls", "audio"] : ["session", "controls"]);
         expect(classesOf(one(sim.html, ".review__session")).map((c) => c.split(/\s+/).filter(Boolean)[0])).toEqual(["layout"]);
       }),
@@ -353,7 +353,7 @@ describe("見返しの Scene: 見る状態の知らせ", () => {
     scene(
       plainApp,
       given(
-        plainApp.update(stateAt(plainContext, 105), Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: {} }) })).model,
+        plainUpdate(stateAt(plainContext, 105), Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: {} }) })).model,
       ),
       settle,
       expectScene(selector(".viewing-notice")).toBeAbsent(),
@@ -374,7 +374,7 @@ describe("見返しの Scene: 見る状態の知らせ", () => {
     scene(
       plainApp,
       given(
-        plainApp.update(stateAt(plainContext, 105), Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: {} }) })).model,
+        plainUpdate(stateAt(plainContext, 105), Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: {} }) })).model,
       ),
       settle,
       press("F"),

@@ -5,6 +5,7 @@ import { makeContext } from "../src/app/review/context.ts";
 import { init, makeUpdate, type Model } from "../src/app/review/main.ts";
 import { Message } from "../src/app/review/message.ts";
 import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { idleElapsedStream } from "../src/app/mapSurface/subscription.ts";
 import { makeSubscriptions, REVIEW_IDLE_MS } from "../src/app/review/subscription.ts";
 
 const events = [
@@ -20,6 +21,8 @@ const wheel = (deltaY: number) => surface(MapSurfaceMessage.WheeledMapSurface({ 
 const measured = (m: Model): Model => update(m, surface(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, t1: 40 } }))).model;
 const idleMessage = () => Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.ElapsedIdleTime() });
 
+const idleSubOf = (m: Model) => subscriptions(m).find((s): s is Exclude<typeof s, false> => s !== false && s.name === "idle");
+
 describe("見返しの 10 秒のタイマー: 開く条件と計り直し", () => {
   it("待つ時間は 10,000ms（React 版の REVIEW_IDLE_MS と同じ）", () => {
     expect(REVIEW_IDLE_MS).toBe(10_000);
@@ -27,31 +30,31 @@ describe("見返しの 10 秒のタイマー: 開く条件と計り直し", () =
 
   it("止めている（manual）間だけ待つ。自動のとき・全体を見ているときは待たない", () => {
     const auto = measured(init(context));
-    expect(subscriptions.idle.modelToDependencies(auto).isWaiting).toBe(false);
+    expect(idleSubOf(auto)).toBeUndefined();
     const manual = update(auto, wheel(100)).model;
     expect(manual.mapSurface.camera.mode).toBe("manual");
-    expect(subscriptions.idle.modelToDependencies(manual).isWaiting).toBe(true);
+    expect(idleSubOf(manual)).toBeDefined();
     const overview = update(auto, surface(MapSurfaceMessage.PressedViewKey({ key: "F", metaKey: false, ctrlKey: false, altKey: false }))).model;
     expect(overview.mapSurface.camera.mode).toBe("overview");
-    expect(subscriptions.idle.modelToDependencies(overview).isWaiting).toBe(false);
+    expect(idleSubOf(overview)).toBeUndefined();
   });
 
   it("人が動かすたびに依存が変わり（計り直し）、E・選択では変わらない（計り直さない）", () => {
     const first = update(measured(init(context)), wheel(100)).model;
     const again = update(first, wheel(100)).model;
-    const depsOf = (m: Model) => subscriptions.idle.modelToDependencies(m);
-    expect(depsOf(again)).not.toEqual(depsOf(first));
+    const keyOf = (m: Model) => idleSubOf(m)?.key;
+    expect(keyOf(again)).not.toEqual(keyOf(first));
     const afterSide = update(again, surface(MapSurfaceMessage.PressedSideKey({ metaKey: false, ctrlKey: false, altKey: false }))).model;
-    expect(depsOf(afterSide)).toEqual(depsOf(again));
+    expect(keyOf(afterSide)).toEqual(keyOf(again));
     const afterSelect = update(again, surface(MapSurfaceMessage.ClickedNodeButton({ nodeId: "t1", clientX: 0, clientY: 0 }))).model;
-    expect(depsOf(afterSelect)).toEqual(depsOf(again));
+    expect(keyOf(afterSelect)).toEqual(keyOf(again));
   });
 });
 
 describe("見返しの 10 秒のタイマー: キーの一覧の開閉での計り直し", () => {
   const key = (id: "?" | "Escape" | "E" | "C", modifiers: { metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean } = {}) =>
     Message.PressedKey({ key: id, metaKey: false, ctrlKey: false, altKey: false, ...modifiers });
-  const depsOf = (m: Model) => subscriptions.idle.modelToDependencies(m);
+  const keyOf = (m: Model) => idleSubOf(m)?.key;
   const manual = (): Model => {
     const m = update(measured(init(context)), wheel(100)).model;
     expect(m.mapSurface.camera.mode).toBe("manual");
@@ -65,17 +68,17 @@ describe("見返しの 10 秒のタイマー: キーの一覧の開閉での計�
   it("? で開くと依存が変わり（待つ状態は保つ）、mode・viewport・選択は変わらない", () => {
     const before = manual();
     const after = update(before, key("?")).model;
-    expect(after.keyList.isOpen).toBe(true);
-    expect(depsOf(after)).not.toEqual(depsOf(before));
-    expect(depsOf(after).isWaiting).toBe(true);
+    expect(after.keyListOpen).toBe(true);
+    expect(keyOf(after)).not.toEqual(keyOf(before));
+    expect(idleSubOf(after)).toBeDefined();
     expectSameViewing(after, before);
   });
 
   it("? で閉じると依存が変わる", () => {
     const opened = update(manual(), key("?")).model;
     const closed = update(opened, key("?")).model;
-    expect(closed.keyList.isOpen).toBe(false);
-    expect(depsOf(closed)).not.toEqual(depsOf(opened));
+    expect(closed.keyListOpen).toBe(false);
+    expect(keyOf(closed)).not.toEqual(keyOf(opened));
     expectSameViewing(closed, opened);
   });
 
@@ -84,19 +87,19 @@ describe("見返しの 10 秒のタイマー: キーの一覧の開閉での計�
     const opened = update(selected, key("?")).model;
     expect(Option.isSome(opened.mapSurface.viewing.selection)).toBe(true);
     const closed = update(opened, key("Escape")).model;
-    expect(closed.keyList.isOpen).toBe(false);
+    expect(closed.keyListOpen).toBe(false);
     expect(closed.mapSurface.viewing.selection).toEqual(opened.mapSurface.viewing.selection);
-    expect(depsOf(closed)).not.toEqual(depsOf(opened));
+    expect(keyOf(closed)).not.toEqual(keyOf(opened));
     expectSameViewing(closed, opened);
   });
 
   it("速さのメニューが開いているときの Escape はメニューを閉じるだけで、依存は変わらず、一覧は開いたまま", () => {
     const opened = update(manual(), key("?")).model;
-    const withMenu = { ...opened, rateMenu: { ...opened.rateMenu, isOpen: true } };
+    const withMenu = { ...opened, rateMenuOpen: true };
     const after = update(withMenu, key("Escape")).model;
-    expect(after.rateMenu.isOpen).toBe(false);
-    expect(after.keyList.isOpen).toBe(true);
-    expect(depsOf(after)).toEqual(depsOf(withMenu));
+    expect(after.rateMenuOpen).toBe(false);
+    expect(after.keyListOpen).toBe(true);
+    expect(keyOf(after)).toEqual(keyOf(withMenu));
   });
 
   it("修飾キー付きの ? では何も起きない。E・C では計り直さない", () => {
@@ -105,7 +108,7 @@ describe("見返しの 10 秒のタイマー: キーの一覧の開閉での計�
       const after = update(before, key("?", modifiers)).model;
       expect(after, JSON.stringify(modifiers)).toEqual(before);
     }
-    for (const id of ["E", "C"] as const) expect(depsOf(update(before, key(id)).model), id).toEqual(depsOf(before));
+    for (const id of ["E", "C"] as const) expect(keyOf(update(before, key(id)).model), id).toEqual(keyOf(before));
   });
 
   it("開閉から 10,000ms 経つと自動に戻る（開閉の前の待ちは無効になる）", async () => {
@@ -113,8 +116,8 @@ describe("見返しの 10 秒のタイマー: キーの一覧の開閉での計�
     const opened = update(before, key("?")).model;
     const afterIdle = update(opened, idleMessage()).model;
     expect(afterIdle.mapSurface.camera.mode).toBe("auto");
-    expect(depsOf(opened).isWaiting).toBe(true);
-    expect(depsOf(opened)).not.toEqual(depsOf(before));
+    expect(idleSubOf(opened)).toBeDefined();
+    expect(keyOf(opened)).not.toEqual(keyOf(before));
   });
 });
 
@@ -124,7 +127,8 @@ describe("見返しの 10 秒のタイマー: stream", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const collected: Array<typeof Message.Type> = [];
-        const fiber = yield* Effect.forkChild(Stream.runForEach(subscriptions.idle.dependenciesToStream(deps), (m) => Effect.sync(() => void collected.push(m))));
+        const stream = Stream.map(idleElapsedStream({ isWaiting: deps.isWaiting, afterMs: REVIEW_IDLE_MS }), (message) => Message.GotMapSurfaceMessage({ message }));
+        const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m))));
         yield* settle;
         yield* body(collected, fiber);
         yield* Fiber.interrupt(fiber);

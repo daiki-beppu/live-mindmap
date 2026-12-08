@@ -1,5 +1,5 @@
 import { Duration, Option, Schema } from "effect";
-import { Command, given, message, model, story } from "foldkit/story";
+import { Command, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import { RESUMED_NOTICE_MS } from "../src/intake.ts";
 import { KeyId } from "../src/app/keys/table.ts";
@@ -152,7 +152,7 @@ describe("会議中の update: キー（会議中の行だけ。見返しのキ�
       const before = Option.getOrThrow(current.session).mapSurface;
       current = update(current, keyMessage(key)).model;
       const session = Option.getOrThrow(current.session);
-      expect(session.keyList.isOpen, key).toBe(isOpen);
+      expect(session.keyListOpen, key).toBe(isOpen);
       expect(session.mapSurface, key).toEqual({ ...before, idleStamp: before.idleStamp + 1 });
     }
   });
@@ -254,14 +254,14 @@ describe("会議中の update: 反映で点滅の再生し直し（RestartBlink�
 describe("会議中の update: 取り込みの知らせの時間（RESUMED_NOTICE_MS）", () => {
   it("途切れ・止まったは時間では消えない。『再開しました』だけが RESUMED_NOTICE_MS の時間切れの Command を持つ", () => {
     const interrupted = run([snapshotMessage(FIRST), frameMessage({ type: "intake", status: "interrupted" })]);
-    expect(names(interrupted).filter((n) => n === "WaitBeforeDismissal")).toEqual([]);
+    expect(names(interrupted).filter((n) => n === "WaitIntakeNoticeDismissal")).toEqual([]);
     const stopped = run([frameMessage({ type: "intake", status: "stopped" })], run([snapshotMessage(FIRST)]).model);
-    expect(names(stopped).filter((n) => n === "WaitBeforeDismissal")).toEqual([]);
+    expect(names(stopped).filter((n) => n === "WaitIntakeNoticeDismissal")).toEqual([]);
     const settled = settleThrough(interrupted.model);
     const resumed = update(settled, frameMessage({ type: "intake", status: "running" }));
-    const timers = (resumed.commands ?? []).filter((c) => c.name === "WaitBeforeDismissal");
+    const timers = (resumed.commands ?? []).filter((c) => c.name === "WaitIntakeNoticeDismissal");
     expect(timers).toHaveLength(1);
-    expect(Duration.toMillis((timers[0] as unknown as { args: { duration: Duration.Duration } }).args.duration)).toBe(RESUMED_NOTICE_MS);
+    expect((timers[0] as unknown as { args: { durationMs: number } }).args.durationMs).toBe(RESUMED_NOTICE_MS);
   });
 });
 

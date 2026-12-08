@@ -10,7 +10,6 @@ type PackageJson = {
 };
 
 const EXACT_SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-const FOLDKIT_EXACT = new Set(["foldkit", "@foldkit/ui", "@foldkit/vite-plugin", "@foldkit/oxlint-plugin"]);
 const BANNED_SUPPRESSION_REASON = /\b(?:false\s+positive|fix\s+later|todo)\b/i;
 
 const allDeps = (pkg: PackageJson): Array<[string, string]> => [
@@ -43,7 +42,7 @@ export const checkPackagePins = (files: {
   const violations: Violation[] = [
     ...checkExactPins("package.json", files.rootPkg, (n) => n === "fallow"),
     ...checkExactPins("server/package.json", files.serverPkg, (n) => n === "effect" || n.startsWith("@effect/")),
-    ...checkExactPins("web/package.json", files.webPkg, (n) => n === "effect" || n.startsWith("@effect/") || FOLDKIT_EXACT.has(n)),
+    ...checkExactPins("web/package.json", files.webPkg, (n) => n === "effect" || n.startsWith("@effect/")),
   ];
 
   const serverEffect = (JSON.parse(files.serverPkg) as PackageJson).dependencies?.effect;
@@ -74,20 +73,6 @@ export const checkTsconfigOutdatedApi = (configs: ReadonlyArray<SourceFile>): Vi
       ? []
       : [{ path, message: 'tsconfig.json must keep @effect/language-service "outdatedApi": "error"' }],
   );
-
-export const checkWebViteConfig = (path: string, content: string): Violation[] => {
-  const violations: Violation[] = [];
-  if (!/@foldkit\/vite-plugin/.test(content) || !/\bfoldkit\s*\(/.test(content)) {
-    violations.push({ path, message: "web/vite.config.ts must enable @foldkit/vite-plugin foldkit()" });
-  }
-  if (/freezeModel\s*:\s*false/.test(content)) {
-    violations.push({ path, line: lineOf(content, "freezeModel"), message: "Do not disable freezeModel in @foldkit/vite-plugin" });
-  }
-  if (/\bretry\s*:\s*[1-9]\d*/.test(content)) {
-    violations.push({ path, line: lineOf(content, "retry"), message: "Vitest retry must remain 0" });
-  }
-  return violations;
-};
 
 export const checkNoVitestRetry = (path: string, content: string): Violation[] =>
   /\bretry\s*:\s*[1-9]\d*/.test(content)
@@ -174,7 +159,7 @@ if (import.meta.main) {
       { path: "server/tsconfig.json", content: read("server/tsconfig.json") },
       { path: "web/tsconfig.json", content: read("web/tsconfig.json") },
     ]),
-    ...checkWebViteConfig("web/vite.config.ts", read("web/vite.config.ts")),
+    ...checkNoVitestRetry("web/vite.config.ts", read("web/vite.config.ts")),
     ...checkNoVitestRetry("server/vitest.config.ts", read("server/vitest.config.ts")),
     ...checkWebNoSchemaDeclare(webSrc),
     ...checkSuppressionComments(allCode),

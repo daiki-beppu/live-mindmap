@@ -258,7 +258,7 @@ describe("見返し（Foldkit 版）の寸法", () => {
       expect(await styleOf(page, ".review-seek__thumb", ["opacity", "width", "height", "border-radius", "background-color", "box-shadow"])).toEqual({ opacity: "0", width: "12px", height: "12px", "border-radius": "50%", "background-color": "rgb(249, 250, 251)", "box-shadow": "none" });
       expect(await styleOf(page, ".review-volume__slider", ["opacity", "width", "overflow"])).toEqual({ opacity: "0", width: "0px", overflow: "hidden" });
       expect(await styleOf(page, ".review-controls", ["background-color", "color", "box-shadow"])).toEqual({ "background-color": "rgb(55, 65, 81)", color: "rgb(249, 250, 251)", "box-shadow": "none" });
-      expect((await styleOf(page, ".review-tip", ["display"])).display).toBe("none");
+      expect(await page.locator(".review-tip").count()).toBe(0);
       expect(await styleOf(page, ".review-bar__button", ["width", "height", "border-radius"])).toEqual({ width: "32px", height: "32px", "border-radius": "6px" });
     }),
     TIMEOUT,
@@ -276,7 +276,7 @@ describe("見返し（Foldkit 版）の寸法", () => {
       const box = await rectOf(page, ".review-rate__backdrop");
       near(box.width, PAGE_VIEWPORT.width, "backdrop の幅");
       near(box.height, PAGE_VIEWPORT.height, "backdrop の高さ");
-      expect(await styleOf(page, ".review-rate__menu", ["position", "background-color", "box-shadow", "min-width", "display"])).toEqual({ position: "absolute", "background-color": "rgb(55, 65, 81)", "box-shadow": "none", "min-width": "220px", display: "flex" });
+      expect(await styleOf(page, ".review-rate__menu", ["background-color", "box-shadow", "min-width", "display"])).toEqual({ "background-color": "rgb(55, 65, 81)", "box-shadow": "none", "min-width": "220px", display: "flex" });
     }),
     TIMEOUT,
   );
@@ -287,9 +287,9 @@ describe("見返し（Foldkit 版）の寸法", () => {
       const page = await open(context);
       await page.locator(".review-bar__button").nth(1).hover();
       await page.waitForFunction(() => [...document.querySelectorAll(".review-tip")].some((tip) => getComputedStyle(tip).display !== "none"), undefined, { timeout: 10_000 });
-      const tips = await page.locator(".review-tip").evaluateAll((all) => all.filter((tip) => getComputedStyle(tip).display !== "none").map((tip) => { const s = getComputedStyle(tip); return { background: s.backgroundColor, shadow: s.boxShadow, position: s.position, nowrap: s.whiteSpace }; }));
+      const tips = await page.locator(".review-tip").evaluateAll((all) => all.filter((tip) => getComputedStyle(tip).display !== "none").map((tip) => { const s = getComputedStyle(tip); return { background: s.backgroundColor, shadow: s.boxShadow, nowrap: s.whiteSpace }; }));
       expect(tips.length).toBeGreaterThan(0);
-      for (const tip of tips) expect(tip).toEqual({ background: "rgb(55, 65, 81)", shadow: "none", position: "absolute", nowrap: "nowrap" });
+      for (const tip of tips) expect(tip).toEqual({ background: "rgb(55, 65, 81)", shadow: "none", nowrap: "nowrap" });
       const { x, y } = await mapPoint(page, "corner");
       await page.mouse.move(x, y);
       await page.waitForFunction(() => [...document.querySelectorAll(".review-tip")].every((tip) => getComputedStyle(tip).display === "none"), undefined, { timeout: 10_000 });
@@ -383,7 +383,7 @@ describe("見返し（Foldkit 版）の速さのメニューとツールチッ�
         const page = await openReviewPage(context, pages.audioPath, { audio: true });
         await page.setViewportSize(viewport);
         await page.locator(".review-rate__button").first().click();
-        await page.waitForFunction(() => { const menu = document.querySelector(".review-rate__menu"); return menu !== null && getComputedStyle(menu).visibility === "visible"; }, undefined, { timeout: 10_000 });
+        await page.waitForFunction(() => { const menu = document.querySelector(".review-rate__menu"); return menu !== null && getComputedStyle(menu).visibility === "visible" && getComputedStyle(menu).pointerEvents !== "none"; }, undefined, { timeout: 10_000 });
         const menu = await rectOf(page, ".review-rate__menu");
         const button = await rectOf(page, ".review-rate__button");
         inside(menu, viewport, "メニュー");

@@ -1,7 +1,6 @@
 import { HashMap, Option, Schema, Struct } from "effect";
-import { Submodel, type Update } from "foldkit";
-import type { Html, HtmlBuilder } from "foldkit/html";
-import { modifyFields } from "foldkit/struct";
+import { Mount, UiStruct, type View } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { personLine, supportsCriteria, TalkStatus, Snapshot, SnapshotNode, type SpeakerNames } from "../../../../server/src/core/index.ts";
 import { Camera, initialCamera, stepCamera, cameraFocus, changedFocus, CLICK_ZOOM_FACTOR, edgeDots, pinchZoomFactor, scrollAlongAxis, scrollAxis, scrollPanDelta, zoomAtPoint, type CameraInput, type CameraSeen, type Viewport } from "../../camera.ts";
 import { FOLD_DOT_CLASSES, MAP_NODE_BUTTON_CLASS } from "../../enterFold.ts";
@@ -11,9 +10,11 @@ import { layout, NODE_WIDTH, type Position } from "../../layout.ts";
 import { interpolate, startPositions } from "../../motion.ts";
 import { relocations } from "../../relocation.ts";
 import { type ArrowDir, INITIAL_VIEWING, reduceViewing, relocateSelection, ViewingState, type ViewingEvent, type ViewKey, type VisibleTree } from "../../viewing.ts";
+import type { UpdateReturnWithOut } from "../update.ts";
 import { RestartBlink } from "./command.ts";
 import { Message, OutMessage } from "./message.ts";
 import { ObserveMapSurface } from "./mount.ts";
+import { subscriptions } from "./subscription.ts";
 
 const FoldingContext = Schema.Struct({
   currentTopic: Schema.Option(Schema.String),
@@ -180,8 +181,8 @@ const followTarget = (before: Model, after: Model, previous: Seen, surface: Surf
   if (samePositions(previous.targets, target)) return after;
   const shown = HashMap.size(before.cssNodeHeights) === 0 ? {} : previous.positions;
   const start = startPositions(surface.shown, shown, target);
-  return modifyFields(after, {
-    motion: () => (samePositions(start, target) ? Option.none() : Option.some({ start: HashMap.fromIterable(Object.entries(start)), elapsedMs: 0 })),
+  return UiStruct.evolve(after, {
+    motion: samePositions(start, target) ? Option.none() : Option.some({ start: HashMap.fromIterable(Object.entries(start)), elapsedMs: 0 }),
   });
 };
 
@@ -203,7 +204,7 @@ export const fitsAllOf = (model: Model): Option.Option<boolean> => {
 };
 
 const updateCamera = (model: Model, input: CameraInput, previous: Seen, seen: Seen): Model =>
-  modifyFields(model, { camera: () => stepCamera(model.camera, input, previous, seen) });
+  UiStruct.evolve(model, { camera: stepCamera(model.camera, input, previous, seen) });
 
 const keepsIdleTimer = (event: ViewingEvent): boolean => event.type === "side" || event.type === "select" || event.type === "deselect";
 
@@ -211,7 +212,7 @@ type PreviousSurface = { model: Model; surface: Surface };
 
 const applyViewing = (model: Model, event: ViewingEvent, previous: PreviousSurface = { model, surface: surfaceOf(model) }, current: Surface = previous.surface): Model => {
   const { state, input, preserveIdleTimer } = reduceViewing(model.viewing, event, current.tree);
-  const reduced = modifyFields(model, { viewing: () => state, idleStamp: (stamp) => (preserveIdleTimer || keepsIdleTimer(event) || (event.type === "timeMoved" && model.camera.mode === "auto") ? stamp : stamp + 1) });
+  const reduced = UiStruct.evolve(model, { viewing: state, idleStamp: (stamp) => (preserveIdleTimer || keepsIdleTimer(event) || (event.type === "timeMoved" && model.camera.mode === "auto") ? stamp : stamp + 1) });
   if (model.mode === "still") return reduced;
   const surface = state.humanFolds === model.viewing.humanFolds && Option.getOrUndefined(state.selection)?.id === Option.getOrUndefined(model.viewing.selection)?.id
     ? { ...current, seen: { ...current.seen, selection: state.selection, sideHidden: state.sideHidden } }
@@ -242,7 +243,7 @@ function onlyDigressionChanged(before: Snapshot, after: Snapshot): boolean {
   });
 }
 
-type Return = Update.ReturnWithOutMessage<Model, Message, OutMessage>;
+type Return = UpdateReturnWithOut<Model, Message, OutMessage>;
 
 const CLICK_SLOP = 4;
 const awayFrom = (press: { x: number; y: number }, x: number, y: number): boolean => Math.hypot(x - press.x, y - press.y) > CLICK_SLOP;
@@ -253,7 +254,7 @@ const buttonsBit = (button: number): number => (button === 1 ? 4 : 1);
 const movedByUser = (model: Model, viewport: Viewport): Model => {
   if (model.mode === "still") return model;
   const seen = surfaceOf(model).seen;
-  return modifyFields(updateCamera(model, { type: "movedByUser", viewport }, seen, seen), { idleStamp: (stamp) => stamp + 1 });
+  return UiStruct.evolve(updateCamera(model, { type: "movedByUser", viewport }, seen, seen), { idleStamp: (stamp) => stamp + 1 });
 };
 
 const panBy = (model: Model, x: number, y: number): Model => movedByUser(model, { x: model.camera.viewport.x + x, y: model.camera.viewport.y + y, zoom: model.camera.viewport.zoom });
@@ -278,18 +279,18 @@ const clickedNode = (model: Model, nodeId: string): Return => {
 };
 
 const replaceSnapshot = (model: Model, snapshot: Snapshot): Model => {
-  const replaced = modifyFields(model, { snapshot: () => snapshot });
+  const replaced = UiStruct.evolve(model, { snapshot });
   const unchangedWhileHeld = sameNodes(model.snapshot.nodes, snapshot.nodes) && !sameFoldingContext(model.foldingContext, foldingContextOf(model.snapshot));
   if (model.mode === "live" && (changedOnlyCriteria(model.snapshot, snapshot) || unchangedWhileHeld)) return replaced;
   if (sameSnapshot(model.snapshot, snapshot)) return replaced;
   if (onlyDigressionChanged(model.snapshot, snapshot) && samePositions(surfaceOf(model).seen.targets, surfaceOf(replaced).seen.targets)) return replaced;
-  const refreshed = modifyFields(replaced, { foldingContext: () => foldingContextOf(snapshot) });
+  const refreshed = UiStruct.evolve(replaced, { foldingContext: foldingContextOf(snapshot) });
   const previous = { model, surface: surfaceOf(model) };
   const surface = surfaceOf(refreshed);
   const reflection = reflectionOf(previous, refreshed, surface);
   if (reflection !== null) return applyViewing(refreshed, reflection, previous, surface);
   const selectedSupplement = model.snapshot.nodes.some((node) => node.id === Option.getOrUndefined(model.viewing.selection)?.id && node.kind === "補足");
-  const reconciled = refreshed.mode === "still" || !selectedSupplement ? refreshed : modifyFields(refreshed, {
+  const reconciled = refreshed.mode === "still" || !selectedSupplement ? refreshed : UiStruct.evolve(refreshed, {
     viewing: (state) => relocateSelection(state, relocations({ tree: previous.surface.tree, snapshot: model.snapshot, selectedId: Option.getOrUndefined(state.selection)?.id ?? null }, { tree: surface.tree, snapshot })),
   });
   const current = surfaceOf(reconciled);
@@ -301,10 +302,10 @@ const replaceSnapshot = (model: Model, snapshot: Snapshot): Model => {
 };
 
 export const update = (model: Model, message: Message): Return =>
-  Message.match<Return>(message, {
+  Message.match(message, {
     MeasuredMapSurface: ({ width, height, cssNodeHeights }) => {
-      const measured = modifyFields(model, {
-        size: () => Option.some({ width, height }),
+      const measured = UiStruct.evolve(model, {
+        size: Option.some({ width, height }),
         cssNodeHeights: (current) => HashMap.setMany(current, Object.entries(cssNodeHeights)),
       });
       const heightsChanged = Object.entries(cssNodeHeights).some(([id, nodeHeight]) => Option.getOrUndefined(HashMap.get(model.cssNodeHeights, id)) !== nodeHeight);
@@ -321,7 +322,7 @@ export const update = (model: Model, message: Message): Return =>
       const next = replaceSnapshot(model, snapshot);
       const restarts = next.mode !== "still" && Option.isSome(next.size)
         && model.snapshot.round !== next.snapshot.round && (surfaceOf(next).view?.blink.size ?? 0) > 0;
-      return restarts ? { model: next, commands: [RestartBlink()] } : { model: next };
+      return restarts ? { model: next, commands: [RestartBlink.make()] } : { model: next };
     },
     MovedTime: () => pressed(model, { type: "timeMoved" }),
     PressedViewKey: ({ key, metaKey, ctrlKey, altKey }) => pressed(model, { type: "key", key, meta: metaKey, ctrl: ctrlKey, alt: altKey }),
@@ -331,9 +332,9 @@ export const update = (model: Model, message: Message): Return =>
     PressedSideKey: ({ metaKey, ctrlKey, altKey }) => pressed(model, { type: "side", meta: metaKey, ctrl: ctrlKey, alt: altKey }),
     ElapsedIdleTime: () => pressed(model, { type: "idle" }),
     CompletedRestartBlink: () => ({ model }),
-    ToggledKeyList: () => ({ model: modifyFields(model, { idleStamp: (stamp) => stamp + 1 }) }),
+    ToggledKeyList: () => ({ model: UiStruct.evolve(model, { idleStamp: (stamp) => stamp + 1 }) }),
     TickedAnimationFrame: ({ deltaMs }) => {
-      const ticked = modifyFields(model, {
+      const ticked = UiStruct.evolve(model, {
         motion: Option.flatMap(({ start, elapsedMs }) => (elapsedMs + deltaMs >= MOTION_DURATION_MS ? Option.none() : Option.some({ start, elapsedMs: elapsedMs + deltaMs }))),
       });
       return { model: updateCamera(ticked, { type: "frame" }, surfaceOf(model).seen, surfaceOf(ticked).seen) };
@@ -341,31 +342,31 @@ export const update = (model: Model, message: Message): Return =>
     PressedMapSurface: ({ clientX, clientY, button, ctrlKey, insideNoPan }) => ({
       model:
         model.mode !== "still" && !insideNoPan && startsPan(button, ctrlKey)
-          ? modifyFields(model, { pointer: () => Option.some({ _tag: "PanningPane" as const, x: clientX, y: clientY, button }) })
+          ? UiStruct.evolve(model, { pointer: Option.some({ _tag: "PanningPane" as const, x: clientX, y: clientY, button }) })
           : model,
     }),
     PressedNodeButton: ({ nodeId, clientX, clientY }) => ({
-      model: modifyFields(model, {
-        nodePress: () => Option.some({ nodeId, x: clientX, y: clientY, dragged: false }),
-        pointer: () => Option.some({ _tag: "HoldingNode" as const }),
+      model: UiStruct.evolve(model, {
+        nodePress: Option.some({ nodeId, x: clientX, y: clientY, dragged: false }),
+        pointer: Option.some({ _tag: "HoldingNode" as const }),
       }),
     }),
     MovedPointer: ({ clientX, clientY, buttons }) => {
       if (Option.isNone(model.pointer)) return { model };
       const pointer = model.pointer.value;
       const heldBit = pointer._tag === "PanningPane" ? buttonsBit(pointer.button) : 1;
-      if ((buttons & heldBit) === 0) return { model: modifyFields(model, { pointer: () => Option.none() }) };
+      if ((buttons & heldBit) === 0) return { model: UiStruct.evolve(model, { pointer: Option.none() }) };
       const panned =
         pointer._tag === "PanningPane"
-          ? modifyFields(panBy(model, clientX - pointer.x, clientY - pointer.y), { pointer: () => Option.some({ _tag: "PanningPane" as const, x: clientX, y: clientY, button: pointer.button }) })
+          ? UiStruct.evolve(panBy(model, clientX - pointer.x, clientY - pointer.y), { pointer: Option.some({ _tag: "PanningPane" as const, x: clientX, y: clientY, button: pointer.button }) })
           : model;
-      return { model: modifyFields(panned, { nodePress: Option.map((press) => (awayFrom(press, clientX, clientY) ? { ...press, dragged: true } : press)) }) };
+      return { model: UiStruct.evolve(panned, { nodePress: Option.map((press) => (awayFrom(press, clientX, clientY) ? { ...press, dragged: true } : press)) }) };
     },
-    ReleasedPointer: () => ({ model: modifyFields(model, { pointer: () => Option.none() }) }),
-    CanceledPointer: () => ({ model: modifyFields(model, { pointer: () => Option.none() }) }),
+    ReleasedPointer: () => ({ model: UiStruct.evolve(model, { pointer: Option.none() }) }),
+    CanceledPointer: () => ({ model: UiStruct.evolve(model, { pointer: Option.none() }) }),
     ClickedNodeButton: ({ nodeId, clientX, clientY }) => {
       const press = Option.filter(model.nodePress, (p) => p.nodeId === nodeId);
-      const consumed = Option.isNone(press) ? model : modifyFields(model, { nodePress: () => Option.none() });
+      const consumed = Option.isNone(press) ? model : UiStruct.evolve(model, { nodePress: Option.none() });
       const dragged = Option.isSome(press) && (press.value.dragged || awayFrom(press.value, clientX, clientY));
       return dragged ? { model: consumed } : clickedNode(consumed, nodeId);
     },
@@ -380,7 +381,7 @@ export const update = (model: Model, message: Message): Return =>
       if ((metaKey || ctrlKey) && shiftKey) {
         const lock = scrollAxis(Option.getOrNull(model.scrollAxisLock), timeStamp, { x: deltaX, y: deltaY });
         const moved = scrollAlongAxis(IDENTITY, lock.axis, { x: deltaX, y: deltaY });
-        return { model: modifyFields(panBy(model, moved.x, moved.y), { scrollAxisLock: () => Option.some(lock) }) };
+        return { model: UiStruct.evolve(panBy(model, moved.x, moved.y), { scrollAxisLock: Option.some(lock) }) };
       }
       if (ctrlKey) return { model: zoomBy(model, { x, y }, pinchZoomFactor({ deltaY, deltaMode, ctrlKey }, model.isMac)) };
       if (model.isMac && metaKey) return { model };
@@ -388,11 +389,11 @@ export const update = (model: Model, message: Message): Return =>
       return { model: panBy(model, moved.x, moved.y) };
     },
     ClickedMapSurfaceWithModifier: ({ x, y, altKey }) => ({ model: zoomBy(model, { x, y }, altKey ? 1 / CLICK_ZOOM_FACTOR : CLICK_ZOOM_FACTOR) }),
-    StartedMapSurfaceGesture: () => ({ model: modifyFields(model, { gestureScale: () => Option.none() }) }),
+    StartedMapSurfaceGesture: () => ({ model: UiStruct.evolve(model, { gestureScale: Option.none() }) }),
     ChangedMapSurfaceGesture: ({ cumulativeScale, x, y }) => {
       if (model.mode === "still") return { model };
       const factor = cumulativeScale / Option.getOrElse(model.gestureScale, () => 1);
-      return { model: modifyFields(zoomBy(model, { x, y }, factor), { gestureScale: () => Option.some(cumulativeScale) }) };
+      return { model: UiStruct.evolve(zoomBy(model, { x, y }, factor), { gestureScale: Option.some(cumulativeScale) }) };
     },
   });
 
@@ -407,51 +408,58 @@ const bezier = (source: Position, target: Position): string => {
 
 const classes = (...names: ReadonlyArray<string | false>): string => names.filter(Boolean).join(" ");
 
-type H = HtmlBuilder<Message>;
-
-function criteriaView(h: H, node: SnapshotNode, criteria: readonly string[]): Html | null {
+function criteriaView<Msg>(h: Html.H<Msg>, node: SnapshotNode, criteria: readonly string[]): View.Input<Msg> {
   if (!criteria.length || !supportsCriteria(node.kind)) return null;
-  return h.span([h.Class("map-node__criteria")], [
-    h.span([h.Class("map-node__criteria-reserve"), h.AriaHidden(true)], criteria.map((axis) => h.span([], [axis]))),
-    h.span([h.Class("map-node__criteria-value")], (node.criteria ?? []).map((axis) => h.span([], [axis]))),
-  ]);
+  return h.span.class("map-node__criteria").children(
+    h.span.class("map-node__criteria-reserve").attr("aria-hidden", "true").children(criteria.map((axis) => h.span(axis))),
+    h.span.class("map-node__criteria-value").children((node.criteria ?? []).map((axis) => h.span(axis))),
+  );
 }
 
-const digressionDescription = (h: H, node: SnapshotNode, openness: FoldView["openness"][string] | undefined) =>
+const digressionDescription = (node: SnapshotNode, openness: FoldView["openness"][string] | undefined): string | undefined =>
   node.kind === "議題" && node.digression === true
-    ? [h.AriaDescription(openness?.state === "bundle" ? "脱線した議題を含む" : "会議の目的に答えていない議題（脱線）")]
-    : [];
+    ? (openness?.state === "bundle" ? "脱線した議題を含む" : "会議の目的に答えていない議題（脱線）")
+    : undefined;
 
 const supplementClasses = (node: SnapshotNode): string => node.kind === "補足" ? classes("map-node--supplement", node.origin === "会議の外" && "map-node--external") : "";
 
-function nodeBody(h: H, node: SnapshotNode, view: FoldView | null, selected: boolean, speakerNames: SpeakerNames, criteria: readonly string[]): Html {
+function nodeBody<Msg>(h: Html.H<Msg>, node: SnapshotNode, view: FoldView | null, selected: boolean, speakerNames: SpeakerNames, criteria: readonly string[], toMsg: (m: Message) => Msg): View.Content<Msg> {
   const openness = view?.openness[node.id];
   const fold = openness?.state === "folded" || openness?.state === "bundle" ? openness : null;
   const mark = markOf(node);
   const person = personLine(node, speakerNames);
-  return h.div(
-    [
-      h.Class(
-        classes("map-node", supplementClasses(node), node.kind === "案" && node.planStatus === "却下" && "map-node--rejected", node.kind === "議題" && node.digression === true && "map-node--digression", fold !== null && "map-node--folded", selected && "map-node--selected", view?.blink.has(node.id) === true && "map-node--blink", "nopan"),
-      ),
-      h.Style({ "--kind-color": KIND_COLOR[node.kind] }),
-    ],
-    [
-      h.button(
-        [h.Type("button"), h.Class(MAP_NODE_BUTTON_CLASS), h.AriaPressed(String(selected)), ...digressionDescription(h, node, openness)],
-        [mark === null ? null : h.span([h.Class("map-node__mark")], [mark]), h.span([h.Class("map-node__text")], [node.text]), person === null ? null : h.span([h.Class("map-node__person")], [person]),
+  const description = digressionDescription(node, openness);
+  return h.div
+    .class(
+      classes("map-node", supplementClasses(node), node.kind === "案" && node.planStatus === "却下" && "map-node--rejected", node.kind === "議題" && node.digression === true && "map-node--digression", fold !== null && "map-node--folded", selected && "map-node--selected", view?.blink.has(node.id) === true && "map-node--blink", "nopan"),
+    )
+    .style({ "--kind-color": KIND_COLOR[node.kind] })
+    .children(
+      h.button
+        .attr("type", "button")
+        .class(MAP_NODE_BUTTON_CLASS)
+        .attr("aria-pressed", `${selected}`)
+        .attr("aria-description", description)
+        .children(
+          mark === null ? null : h.span.class("map-node__mark").children(mark),
+          h.span.class("map-node__text").children(node.text),
+          person === null ? null : h.span.class("map-node__person").children(person),
           criteriaView(h, node, criteria),
-          fold?.hint ? h.span([h.Class("map-node__hint")], [fold.hint]) : null],
-      ),
+          fold?.hint ? h.span.class("map-node__hint").children(fold.hint) : null,
+        ),
       fold === null
         ? null
-        : h.button([h.Type("button"), h.Class(`map-node__count ${FOLD_DOT_CLASSES[0]}`), h.AriaLabel("開く"), h.OnClick(Message.ClickedFoldDot({ nodeId: node.id }))], [String(fold.hidden)]),
-      openness?.state === "open" && openness.byHuman ? h.button([h.Type("button"), h.Class(FOLD_DOT_CLASSES[1]), h.AriaLabel("畳む"), h.OnClick(Message.ClickedFoldDot({ nodeId: node.id }))], []) : null,
-    ],
-  );
+        : h.button.attr("type", "button").class(`map-node__count ${FOLD_DOT_CLASSES[0]}`).attr("aria-label", "開く").on("click", toMsg(Message.ClickedFoldDot({ nodeId: node.id }))).children(String(fold.hidden)),
+      openness?.state === "open" && openness.byHuman ? h.button.attr("type", "button").class(FOLD_DOT_CLASSES[1]).attr("aria-label", "畳む").on("click", toMsg(Message.ClickedFoldDot({ nodeId: node.id }))) : null,
+    );
 }
 
-export const view = Submodel.defineView<Model, Message, { readonly notice: () => Html | null }>((model, slots, h): Html => {
+export function view<Msg>(
+  h: Html.H<Msg>,
+  model: Model,
+  slots: { readonly notice: () => View.Input<Msg> },
+  toMsg: (message: Message) => Msg,
+): View.Content<Msg> {
   const { view: view_, tree, shown, seen } = surfaceOf(model);
   const selectedId = view_ === null ? null : (Option.getOrUndefined(seen.selection)?.id ?? null);
   const positions = seen.positions;
@@ -463,18 +471,15 @@ export const view = Submodel.defineView<Model, Message, { readonly notice: () =>
     if (parent === undefined) return [];
     const source = { x: positions[parent.id]!.x + NODE_WIDTH + HANDLE_OUTSET, y: edgeAnchorY(model, parent.id, positions[parent.id]!.y) };
     const target = { x: positions[child.id]!.x - HANDLE_OUTSET, y: edgeAnchorY(model, child.id, positions[child.id]!.y) };
-    return [h.keyed("path")(`${parent.id}->${child.id}`, [h.D(bezier(source, target)), h.Stroke(KIND_COLOR[child.kind]), h.StrokeWidth("2"), h.Fill("none")])];
+    return [h.path.key(`${parent.id}->${child.id}`).attrs({ d: bezier(source, target), stroke: KIND_COLOR[child.kind], "stroke-width": "2", fill: "none" })];
   });
   const nodes = shown.map((node) =>
-    h.keyed("div")(
-      node.id,
-      [
-        h.Class("map-node-slot"),
-        h.DataAttribute("node-id", node.id),
-        h.Style({ transform: `translate(${positions[node.id]!.x}px, ${positions[node.id]!.y}px)`, width: `${NODE_WIDTH}px`, visibility: HashMap.has(model.cssNodeHeights, node.id) ? "visible" : "hidden" }),
-      ],
-      [nodeBody(h, node, view_, node.id === selectedId, model.speakerNames, model.snapshot.criteria ?? [])],
-    ),
+    h.div
+      .key(node.id)
+      .class("map-node-slot")
+      .attr("data-node-id", node.id)
+      .style({ transform: `translate(${positions[node.id]!.x}px, ${positions[node.id]!.y}px)`, width: `${NODE_WIDTH}px`, visibility: HashMap.has(model.cssNodeHeights, node.id) ? "visible" : "hidden" })
+      .children(nodeBody(h, node, view_, node.id === selectedId, model.speakerNames, model.snapshot.criteria ?? [], toMsg)),
   );
 
   const dots =
@@ -492,24 +497,49 @@ export const view = Submodel.defineView<Model, Message, { readonly notice: () =>
             ),
         });
   const edgeDotButtons = dots.map((dot) =>
-    h.keyed("button")(dot.id, [
-      h.Type("button"),
-      h.Class("edge-dot nopan nowheel"),
-      h.Style({ left: `${dot.x}px`, top: `${dot.y}px` }),
-      h.AriaLabel(`画面の外で変わったノードへ寄る（${dot.ids.length} 件）`),
-      h.OnClick(Message.ClickedEdgeDot({ nodeId: dot.id })),
-    ]),
+    h.button
+      .key(dot.id)
+      .attr("type", "button")
+      .class("edge-dot nopan nowheel")
+      .style({ left: `${dot.x}px`, top: `${dot.y}px` })
+      .attr("aria-label", `画面の外で変わったノードへ寄る（${dot.ids.length} 件）`)
+      .on("click", toMsg(Message.ClickedEdgeDot({ nodeId: dot.id }))),
   );
 
-  return h.div(
-    [h.Class("map-surface"), h.OnMount(ObserveMapSurface())],
-    [
-      h.div([h.Class("map-overlays")], [model.snapshot.criteria?.length ? h.div([h.Class("criteria-strip"), h.AriaLabel("判断軸（優先順）")], [
-        h.span([], ["判断軸（優先順）"]),
-        h.ol([], model.snapshot.criteria.map((axis) => h.li([], [axis]))),
-      ]) : null, slots.notice()]),
-      h.div([h.Class("map-viewport"), h.Style({ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})` })], [h.svg([h.Class("map-edges")], edges), h.div([h.Class("map-nodes")], nodes)]),
-      ...(edgeDotButtons.length === 0 ? [] : [h.div([h.Class("edge-dots")], edgeDotButtons)]),
-    ],
-  );
+  return h.div
+    .class("map-surface")
+    .onMount(Mount.map(ObserveMapSurface(), toMsg))
+    .children(
+      h.div.class("map-overlays").children(
+        model.snapshot.criteria?.length
+          ? h.div.class("criteria-strip").attr("aria-label", "判断軸（優先順）").children(
+              h.span("判断軸（優先順）"),
+              h.ol.children(model.snapshot.criteria.map((axis) => h.li(axis))),
+            )
+          : null,
+        slots.notice(),
+      ),
+      h.div
+        .class("map-viewport")
+        .style({ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})` })
+        .children(h.svg.class("map-edges").children(edges), h.div.class("map-nodes").children(nodes)),
+      edgeDotButtons.length === 0 ? null : h.div.class("edge-dots").children(edgeDotButtons),
+    );
+}
+
+export const Component = Html.component({
+  name: "MapSurface",
+  props: Schema.Struct({ initial: Model }),
+  model: Model,
+  message: Message,
+  events: OutMessage,
+}).make({
+  init: ($) => $.props.initial,
+  update: ($, message) => {
+    const result = update($.model, message);
+    const step = result.commands && result.commands.length > 0 ? $.set(result.model).run(...result.commands) : $.set(result.model);
+    return result.outMessage !== undefined ? step.emit(result.outMessage) : step;
+  },
+  subscriptions: ({ model }) => subscriptions(Option.some(model), (m) => m),
+  view: (h, model) => view(h, model, { notice: () => null }, (m) => m),
 });

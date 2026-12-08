@@ -1,49 +1,36 @@
 // Popover はパネルの位置を trigger の button から決めるので、「?」のボタンは出さず、マップの右上に大きさのない button を置く（見た目と tab の順は変えない）
-import { Popover } from "@foldkit/ui";
-import type { Option } from "effect";
-import { Update } from "foldkit";
-import type { Html, HtmlBuilder } from "foldkit/html";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+import { Popover } from "effect/ui/kit";
 import { keyListRows, type Screen } from "./table.ts";
 
 const KEY_LIST_ID = "key-list";
 
-export const initKeyList = (): Popover.Model => Popover.init({ id: KEY_LIST_ID, isModal: false, contentFocus: true });
-
-export const keyListFolds = <Model, Message>(parent: {
-  readonly read: (model: Model) => Option.Option<Popover.Model>;
-  readonly write: (model: Model, keyList: Popover.Model) => Model;
-  readonly toParentMessage: (message: Popover.Message) => Message;
-}) => {
-  const fold = { ...parent, foldOutMessage: () => (model: Model) => ({ model }) };
-  return {
-    foldKeyList: Update.foldChild({ update: Popover.update, ...fold }),
-    foldKeyListOpen: Update.foldChildStep({ update: Popover.open, ...fold }),
-    foldKeyListClose: Update.foldChildStep({ update: Popover.close, ...fold }),
-  };
-};
-
-export const keyListView = <Message>(h: HtmlBuilder<Message>, model: Popover.Model, screen: Screen, toParentMessage: (message: Popover.Message) => Message): Html =>
-  h.submodel({
-    slotId: KEY_LIST_ID,
-    model,
-    view: Popover.view,
-    viewInputs: {
-      anchor: { placement: "bottom-end", portal: false },
-      toView: ({ button, panel, isVisible }) =>
-        isVisible
-          ? h.div(
-              [h.Class("key-list__anchor")],
-              [
-                h.button([...button, h.Class("key-list__trigger"), h.Tabindex(-1), h.AriaHidden(true)]),
-                h.div(
-                  [...panel, h.Class("key-list")],
-                  keyListRows(screen).map((row) =>
-                    h.keyed("p")(row.keys, [h.Class("key-list__row")], [h.span([h.Class("key-list__keys")], [row.keys]), ` ${row.action}`]),
+export const keyListView = <Message>(
+  h: Html.H<Message>,
+  open: boolean,
+  screen: Screen,
+  onClose: () => Message,
+): View.Content<Message, Html.Host> =>
+  Popover(h, {
+    key: KEY_LIST_ID,
+    props: { open, modal: false, side: "bottom", align: "end", topLayer: false, initialFocus: false, finalFocus: false },
+    onEmit: (event) => (event._tag === "RequestedClose" ? onClose() : undefined),
+    view: (parts) =>
+      parts.mounted
+        ? h.div.class("key-list__anchor").children(
+            parts.trigger({ element: h.button.class("key-list__trigger").attr("tabindex", "-1").attr("aria-hidden", "true") }),
+            parts.positioner(
+              h.div.class("ui-positioner").children(
+                parts.popup(
+                  h.div.class("key-list").children(
+                    keyListRows(screen).map((row) =>
+                      h.p.key(row.keys).class("key-list__row").children(h.span.class("key-list__keys").children(row.keys), ` ${row.action}`),
+                    ),
                   ),
                 ),
-              ],
-            )
-          : h.empty,
-    },
-    toParentMessage,
+              ),
+            ),
+          )
+        : h.div.class("key-list__anchor"),
   });

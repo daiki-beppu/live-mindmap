@@ -66,8 +66,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 const observe = async (surface: FakeSurface) => {
   const got: Message[] = [];
-  const stream = ObserveMapSurface().f(surface as unknown as Element, Stream.empty);
-  const fiber = Effect.runFork(Stream.runForEach(stream, (m) => Effect.sync(() => { got.push(m); })));
+  const runMount = (ObserveMapSurface() as unknown as { run: (node: unknown, args: unknown, changes: unknown, send: (m: Message) => Effect.Effect<void>) => Effect.Effect<void> }).run;
+  const fiber = Effect.runFork(runMount(surface, {}, Stream.empty, (m) => Effect.sync(() => { got.push(m); })));
   const close = () => Effect.runPromise(Fiber.interrupt(fiber));
   try {
     await expect.poll(() => surface.listeners.some((l) => l.type === "click" && l.capture), {

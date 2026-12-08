@@ -132,6 +132,8 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 
 .screen-notice { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: min(720px, calc(100vw - 2 * 316px)); text-align: center; font-size: 13px; line-height: 1.5; color: var(--color-gray-500); pointer-events: none; z-index: 5; }
 
+.ui-positioner { border: 0; padding: 0; background: transparent; overflow: visible; }
+.review-tip-positioner { pointer-events: none; }
 .review-tip { z-index: 10; display: none; padding-inline: 8px; padding-block: 4px; border-radius: 4px; background-color: var(--color-gray-700); color: var(--color-gray-50); font-size: 13px; --tw-leading: 16px; line-height: 16px; white-space: nowrap; pointer-events: none; }
 .review-bar__button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0px; border: 0; border-radius: 6px; background-color: transparent; color: inherit; cursor: pointer; }
 .review-seek { position: relative; display: block; width: 100%; height: 16px; cursor: pointer; touch-action: none; }
@@ -140,14 +142,14 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .review-seek__chapter { position: absolute; top: 0px; height: 100%; background-color: var(--color-gray-500); pointer-events: none; }
 .review-seek__progress { height: 100%; background-color: var(--color-gray-50); pointer-events: none; }
 .review-seek__mark { position: absolute; top: calc(1 / 2 * 100%); width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; pointer-events: none; z-index: 1; }
-.review-seek__thumb { position: absolute; top: 2px; left: var(--media-slider-fill,0%); width: 12px; height: 12px; border-radius: 50%; background-color: var(--color-gray-50); opacity: 0%; }
+.review-seek__thumb { position: absolute; top: 2px; left: var(--slider-thumb-position, 0%); transform: translateX(-50%); width: 12px; height: 12px; border-radius: 50%; background-color: var(--color-gray-50); opacity: 0%; }
 .review-seek__preview { position: absolute; bottom: 100%; z-index: 10; display: none; flex-direction: column; align-items: center; padding-inline: 8px; padding-block: 4px; border-radius: 4px; background-color: var(--color-gray-700); color: var(--color-gray-50); font-size: 13px; --tw-leading: 16px; line-height: 16px; white-space: nowrap; pointer-events: none; transform: translateX(-50%); }
 .review-seek__preview-time { font-variant-numeric: tabular-nums; }
 .review-volume { display: flex; align-items: center; flex: none; }
 .review-volume__slider { position: relative; width: 0px; height: 32px; overflow: hidden; opacity: 0%; cursor: pointer; touch-action: none; transition: width 0.15s; }
 .review-volume__track { position: absolute; left: 0px; right: 0px; top: 14px; height: 4px; border-radius: 2px; background-color: var(--color-gray-500); pointer-events: none; }
-.review-volume__fill { height: 100%; width: var(--media-slider-fill,0%); border-radius: 2px; background-color: var(--color-gray-50); }
-.review-volume__thumb { position: absolute; top: 10px; left: var(--media-slider-fill,0%); width: 12px; height: 12px; border-radius: 50%; background-color: var(--color-gray-50); }
+.review-volume__fill { height: 100%; width: var(--slider-indicator-size, 0%); border-radius: 2px; background-color: var(--color-gray-50); }
+.review-volume__thumb { position: absolute; top: 10px; left: var(--slider-thumb-position, 0%); transform: translateX(-50%); width: 12px; height: 12px; border-radius: 50%; background-color: var(--color-gray-50); }
 .review-bar__anchor { display: inline-flex; }
 .review-rate__item { display: flex; align-items: center; gap: 8px; padding-inline: 8px; padding-block: 6px; border: 0; border-radius: 4px; background-color: transparent; color: inherit; font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
 .review-contents { display: contents; }
@@ -172,13 +174,13 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .key-list__anchor .key-list { right: auto; width: max-content; }
 
 .review-seek[data-pointing] .review-seek__track, .review-seek[data-dragging] .review-seek__track { top: 5px; height: 5px; }
-.review-seek[data-pointing] .review-seek__thumb, .review-seek[data-dragging] .review-seek__thumb, .review-seek__thumb:focus-visible { opacity: 1; }
-.review-seek__thumb:focus-visible { outline: 2px solid var(--color-yellow-400); }
+.review-seek[data-pointing] .review-seek__thumb, .review-seek[data-dragging] .review-seek__thumb, .review-seek__thumb:focus-visible, .review-seek__thumb:has(:focus-visible) { opacity: 1; }
+.review-seek__thumb:focus-visible, .review-seek__thumb:has(:focus-visible) { outline: 2px solid var(--color-yellow-400); }
 .review-seek[data-pointing] .review-seek__preview, .review-seek[data-dragging] .review-seek__preview { display: flex; }
 .review-bar__button svg { width: 18px; height: 18px; }
 
 .review-volume:hover .review-volume__slider, .review-volume:focus-within .review-volume__slider, .review-volume__slider[data-dragging] { width: 64px; margin: 0 4px; opacity: 1; }
-.review-volume__thumb:focus-visible { outline: 2px solid var(--color-yellow-400); }
+.review-volume__thumb:focus-visible, .review-volume__thumb:has(:focus-visible) { outline: 2px solid var(--color-yellow-400); }
 
 /* ツールチップ: panel は常に描き、Tooltip が data-open を付けている間だけ出す（:hover の規則は panel が body へ移るので効かない）。位置は Floating UI が inline の left/top で書くので、left・right・top・bottom は書かない（Issue #1226） */
 .review-tip[data-open] { display: block; }
@@ -187,7 +189,7 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 
 /* 速さのメニューの項目: 矢印キーなどで選んでいる項目は Menu が data-active だけを付けるので、:hover・:focus-visible の強調と同じ色にそろえる */
 .review-rate__item:hover, .review-rate__item:focus-visible { background: var(--color-gray-600); }
-.review-rate__item[data-active] { background: var(--color-gray-600); }
+.review-rate__item[data-highlighted] { background: var(--color-gray-600); }
 .review-rate__check svg { width: 16px; height: 16px; }
 
 .side__close { display: none; }

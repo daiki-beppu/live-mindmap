@@ -1,9 +1,9 @@
 import { getBezierPath, getViewportForBounds, Position } from "./fixtures/xyflowReference.ts";
 import { HashMap, Option } from "effect";
-import { attr, Command, expect as expectScene, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "foldkit/scene";
+import { attr, Command, expect as expectScene, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import { reviewSnapshot, type Op, type Snapshot, type SnapshotNode } from "../../server/src/core/index.ts";
-import { init, Model, update, view } from "../src/app/mapSurface/main.ts";
+import { Component as app, init, Model, update } from "../src/app/mapSurface/main.ts";
 import { Message } from "../src/app/mapSurface/message.ts";
 import { RestartBlink } from "../src/app/mapSurface/command.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
@@ -12,10 +12,9 @@ import { foldView } from "../src/folding.ts";
 import { KIND_COLOR } from "../src/kinds.ts";
 import { layout, NODE_WIDTH } from "../src/layout.ts";
 import { interpolate, startPositions } from "../src/motion.ts";
+import { attrOf, elementsOf, styleOf as parseStyle, type VNode } from "./sceneTree.ts";
 
 type MapSurfaceModel = typeof Model.Type;
-type VNode = Parameters<typeof textContent>[0];
-const app = { update, view: (model: Parameters<typeof view>[0], h: Parameters<typeof view>[2]) => view(model, { notice: () => null }, h) };
 
 const node = (id: string, parent: string | null, kind: Exclude<SnapshotNode["kind"], "補足">, text_: string, extra: Partial<Exclude<SnapshotNode, { kind: "補足" }>> = {}): Exclude<SnapshotNode, { kind: "補足" }> => ({
   id,
@@ -55,11 +54,11 @@ const edgePath = (positions: ReturnType<typeof layout>, heights: Record<string, 
     targetPosition: Position.Left,
   })[0];
 
-const descendants = (vnode: VNode): VNode[] => [vnode, ...(vnode.children ?? []).flatMap((c) => (typeof c === "string" ? [] : descendants(c)))];
-const styleOf = (vnode: VNode, name: string): string | undefined => (vnode.data?.style as Record<string, string> | undefined)?.[name];
+const descendants = (vnode: VNode): VNode[] => [vnode, ...elementsOf(vnode).flatMap(descendants)];
+const styleOf = (vnode: VNode, name: string): string | undefined => parseStyle(vnode)[name];
 
 const nodeTranslate = (html: VNode, id: string): number[] => {
-  const wrapper = descendants(html).find((v) => (v.data?.attrs as Record<string, unknown> | undefined)?.["data-node-id"] === id);
+  const wrapper = descendants(html).find((v) => attrOf(v, "data-node-id") === id);
   expect(wrapper, `node ${id}`).toBeDefined();
   return numbers(styleOf(wrapper!, "transform") ?? "");
 };
@@ -70,7 +69,7 @@ const viewportTransform = (html: VNode): number[] => {
 };
 const edges = (html: VNode) =>
   descendants(html)
-    .filter((v) => v.sel?.startsWith("path") === true)
+    .filter((v) => v.tag === "path")
     .map((v) => ({ d: Option.getOrElse(attr(v, "d"), () => ""), stroke: Option.getOrUndefined(attr(v, "stroke")), strokeWidth: Option.getOrUndefined(attr(v, "stroke-width")) }));
 
 const fitBounds = (rects: Array<{ x: number; y: number; width: number; height: number }>) => {
@@ -516,7 +515,7 @@ describe("mapSurface の Scene: ノードの DOM は MapNode.tsx と同じ形・
     const heights = { root: 40, A: 64, P: 88, D1: 52, D2: 52, D3: 52, D4: 52, T1: 52, T2: 52, T3: 52, K: 52 };
     const person = (id: string) => selector(`[data-node-id="${id}"] .map-node__person`);
     const order = (html: VNode, id: string): string[] => {
-      const wrapper = descendants(html).find((v) => (v.data?.attrs as Record<string, unknown> | undefined)?.["data-node-id"] === id)!;
+      const wrapper = descendants(html).find((v) => attrOf(v, "data-node-id") === id)!;
       return descendants(wrapper).flatMap((v) => (Option.getOrElse(attr(v, "class"), () => "").match(/map-node__(?:text|person)\b/g) ?? []));
     };
 
@@ -631,9 +630,9 @@ describe("mapSurface の Scene: パン（ビューポートの transform が、�
     const fit = fitOf(mode);
     return [fit.x + dx, fit.y + dy, fit.zoom];
   };
-  const wheel = (over: Partial<typeof Message.WheeledMapSurface.Type> = {}) =>
+  const wheel = (over: Partial<typeof Message.cases.WheeledMapSurface.Type> = {}) =>
     Message.WheeledMapSurface({ deltaX: 0, deltaY: 0, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0, x: 0, y: 0, ...over });
-  const press = (over: Partial<typeof Message.PressedMapSurface.Type> = {}) => Message.PressedMapSurface({ clientX: 100, clientY: 100, button: 0, ctrlKey: false, insideNoPan: false, ...over });
+  const press = (over: Partial<typeof Message.cases.PressedMapSurface.Type> = {}) => Message.PressedMapSurface({ clientX: 100, clientY: 100, button: 0, ctrlKey: false, insideNoPan: false, ...over });
   const moved = (clientX: number, clientY: number) => Message.MovedPointer({ clientX, clientY, buttons: 1 });
 
   it("全体を収める倍率は 1 でない（パンが倍率に左右されないことを、この倍率で見る）", () => {
@@ -720,9 +719,9 @@ describe("mapSurface の Scene: ズーム（ビューポートの transform が�
   const POINT = { x: 300, y: 200 };
   const transformOf = (v: { x: number; y: number; zoom: number }) => [v.x, v.y, v.zoom];
   const zoomedLive = (factor: number) => transformOf(zoomAtPoint(fitOf(0.5), POINT, factor));
-  const wheel = (over: Partial<typeof Message.WheeledMapSurface.Type> = {}) =>
+  const wheel = (over: Partial<typeof Message.cases.WheeledMapSurface.Type> = {}) =>
     Message.WheeledMapSurface({ deltaX: 0, deltaY: 0, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0, ...POINT, ...over });
-  const click = (over: Partial<typeof Message.ClickedMapSurfaceWithModifier.Type> = {}) =>
+  const click = (over: Partial<typeof Message.cases.ClickedMapSurfaceWithModifier.Type> = {}) =>
     Message.ClickedMapSurfaceWithModifier({ ...POINT, ctrlKey: false, metaKey: false, altKey: false, ...over });
 
   it("live: Ctrl＋ホイールで、ポインタの位置を中心に pinchZoomFactor の倍率だけ transform が変わる", () => {
