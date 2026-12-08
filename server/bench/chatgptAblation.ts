@@ -154,32 +154,34 @@ export function parsePlaySessionDir(stdout: string): string | undefined {
   return dirname(firstLine);
 }
 
+function readEscapedChar(text: string, index: number): string | undefined {
+  if (text[index] !== "\\") return undefined;
+  const next = text[index + 1];
+  return next === "|" || next === "\\" ? next : undefined;
+}
+
 function splitMarkdownRow(line: string): string[] | undefined {
   const trimmed = line.trim();
-  if (!trimmed.startsWith("|")) return undefined;
+  if (!trimmed.startsWith("|") || trimmed.length < 2) return undefined;
   const cells: string[] = [];
   let current = "";
   let closed = false;
   for (let i = 1; i < trimmed.length; i++) {
-    const ch = trimmed[i]!;
-    if (ch === "\\" && i + 1 < trimmed.length) {
-      const next = trimmed[i + 1]!;
-      if (next === "|" || next === "\\") {
-        current += next;
-        i++;
-        continue;
-      }
-    }
-    if (ch === "|") {
-      cells.push(current.trim());
-      current = "";
-      if (i === trimmed.length - 1) closed = true;
+    const escaped = readEscapedChar(trimmed, i);
+    if (escaped !== undefined) {
+      current += escaped;
+      i++;
       continue;
     }
-    current += ch;
+    if (trimmed[i] === "|") {
+      cells.push(current.trim());
+      current = "";
+      closed = i === trimmed.length - 1;
+      continue;
+    }
+    current += trimmed[i]!;
   }
-  if (!closed || cells.length === 0) return undefined;
-  return cells;
+  return closed && cells.length > 0 ? cells : undefined;
 }
 
 const isSeparatorRow = (cells: readonly string[]): boolean =>

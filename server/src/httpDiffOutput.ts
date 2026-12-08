@@ -22,9 +22,11 @@ const HttpOps = DiffOperations.fields.ops.schema.value.mapMembers(([add, update,
   ...rest,
 ] as const);
 
+const dropCriteria = <Fields extends { readonly criteria: unknown }>({ criteria: _criteria, ...fields }: Fields) => fields;
+
 const HttpPlainOps = HttpOps.mapMembers(([add, update, ...rest]) => [
-  add.mapFields(({ criteria: _criteria, ...fields }) => fields),
-  update.mapFields(({ criteria: _criteria, ...fields }) => fields),
+  add.mapFields(dropCriteria),
+  update.mapFields(dropCriteria),
   ...rest,
 ]);
 
