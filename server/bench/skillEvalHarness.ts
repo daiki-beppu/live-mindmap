@@ -325,74 +325,19 @@ export const prepareTrialWorkspace = (trialDir: string, req: TrialRequest, serve
   return { workDir, binDir, configPath, logPath, codexHome };
 };
 
-const runClaudeTurn = Effect.fnUntraced(function* (input: {
-  readonly prompt: string;
-  readonly model: string;
-  readonly sessionId: string | null;
-  readonly workDir: string;
-  readonly env: NodeJS.ProcessEnv;
-}) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const args = [
-    "-p",
-    "--model",
-    input.model,
-    "--setting-sources",
-    "project",
-    "--output-format",
-    "stream-json",
-    "--verbose",
-    "--allowedTools",
-    "Bash,Read,Skill",
-    ...(input.sessionId === null ? [] : ["--resume", input.sessionId]),
-    "--",
-    input.prompt,
-  ];
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const handle = yield* spawner.spawn(
-        ChildProcess.make("claude", args, {
-          cwd: input.workDir,
-          env: input.env,
-          extendEnv: false,
-          stdin: "ignore",
-        }),
-      );
-      const [stdout, stderr, code] = yield* Effect.all(
-        [
-          Stream.mkString(Stream.decodeText(handle.stdout)),
-          Stream.mkString(Stream.decodeText(handle.stderr)),
-          handle.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-      const parsed = parseStreamJson(stdout);
-      if (code !== 0 || parsed.isError) {
-        const detail = parsed.errorDetail ?? stderr.trim();
-        return yield* new SkillEvalHarnessFailed({
-          message: `claude -p が失敗しました (exit ${code}): ${detail || "詳細なし"}`,
-        });
-      }
-      return parsed;
-    }),
-  ).pipe(
-    Effect.catchTag("PlatformError", (error) =>
-      Effect.fail(new SkillEvalHarnessFailed({ message: `claude -p の起動に失敗しました: ${String(error)}` })),
-    ),
-  );
-});
-
-const execCodex = Effect.fnUntraced(function* (input: {
+const execAgentCli = Effect.fnUntraced(function* (input: {
+  readonly command: string;
   readonly label: string;
   readonly args: readonly string[];
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
+  readonly parse: (stdout: string) => ParsedTurn;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawner.spawn(
-        ChildProcess.make("codex", [...input.args], {
+        ChildProcess.make(input.command, [...input.args], {
           cwd: input.cwd,
           env: input.env,
           extendEnv: false,
@@ -407,7 +352,7 @@ const execCodex = Effect.fnUntraced(function* (input: {
         ],
         { concurrency: "unbounded" },
       );
-      const parsed = parseCodexJson(stdout);
+      const parsed = input.parse(stdout);
       if (code !== 0 || parsed.isError) {
         const detail = parsed.errorDetail ?? stderr.trim();
         return yield* new SkillEvalHarnessFailed({
@@ -422,6 +367,51 @@ const execCodex = Effect.fnUntraced(function* (input: {
     ),
   );
 });
+
+const runClaudeTurn = (input: {
+  readonly prompt: string;
+  readonly model: string;
+  readonly sessionId: string | null;
+  readonly workDir: string;
+  readonly env: NodeJS.ProcessEnv;
+}) =>
+  execAgentCli({
+    command: "claude",
+    label: "claude -p",
+    args: [
+      "-p",
+      "--model",
+      input.model,
+      "--setting-sources",
+      "project",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--allowedTools",
+      "Bash,Read,Skill",
+      ...(input.sessionId === null ? [] : ["--resume", input.sessionId]),
+      "--",
+      input.prompt,
+    ],
+    cwd: input.workDir,
+    env: input.env,
+    parse: parseStreamJson,
+  });
+
+const execCodex = (input: {
+  readonly label: string;
+  readonly args: readonly string[];
+  readonly cwd: string;
+  readonly env: NodeJS.ProcessEnv;
+}) =>
+  execAgentCli({
+    command: "codex",
+    label: input.label,
+    args: input.args,
+    cwd: input.cwd,
+    env: input.env,
+    parse: parseCodexJson,
+  });
 
 const runCodexTurn = (input: {
   readonly prompt: string;
