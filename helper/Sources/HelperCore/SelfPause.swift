@@ -86,7 +86,7 @@ public final class SelfPause: @unchecked Sendable {
         return number.boolValue
     }
 
-    private static func constantTimeEqual(_ lhs: String, _ rhs: String) -> Bool {
+    static func constantTimeEqual(_ lhs: String, _ rhs: String) -> Bool {
         let left = Array(lhs.utf8), right = Array(rhs.utf8)
         guard left.count == right.count else { return false }
         var difference: UInt8 = 0

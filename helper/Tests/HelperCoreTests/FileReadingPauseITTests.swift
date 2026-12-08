@@ -164,7 +164,7 @@ struct FileReadingPauseITTests {
 
         let server = WebSocketServer(port: 0)
         let port = try await server.start()
-        let socket = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let socket = helperSocketTask(port: port)
         socket.resume()
         for _ in 0..<100 where await server.clientCount != 1 { try await Task.sleep(for: .milliseconds(50)) }
         try #require(await server.clientCount == 1)

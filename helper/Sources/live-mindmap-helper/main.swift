@@ -60,6 +60,8 @@ private struct SystemClock: LiveClock {
 
 extension ScreenCapture: LiveScreenSource {}
 
+private let missingTokenMessage = "websocket: \(helperControlTokenEnvironmentKey) が無いので、どの接続も受け付けない"
+
 private func run(app bundleID: String, port: UInt16, closeDeadline: Duration, audioDir: String?, origin explicitOrigin: UInt64?, audioIndex: Int, noScreen: Bool, selfPauseCarryOver: SelfPauseCarryOver) async throws {
     let targets = try tapTargets(forApp: bundleID, in: try currentAudioProcesses())
     let outputRoute = try currentOutputRoute()
@@ -95,6 +97,7 @@ private func run(app bundleID: String, port: UInt16, closeDeadline: Duration, au
             }
         }
     )
+    if settings.controlToken?.isEmpty ?? true { printError(missingTokenMessage) }
     let session = LiveSession(devices: devices, settings: settings)
     let actualPort = try await session.start()
     printError("listening on ws://127.0.0.1:\(actualPort) (app: \(bundleID), \(targets.count) processes, output: \(outputRoute))")
@@ -124,7 +127,9 @@ private func transcribeFile(file: String, selfFile: String?, port: UInt16, close
     try await theirs.transcriber.prepare()
     let mine = selfURL.map { FileSessionSource(url: $0, transcriber: SpeechAnalyzerTranscriber(), from: selfFrom ?? 0) }
     try await mine?.transcriber.prepare()
-    let server = WebSocketServer(port: port, closeDeadline: closeDeadline)
+    let controlToken = ProcessInfo.processInfo.environment[helperControlTokenEnvironmentKey] ?? ""
+    if controlToken.isEmpty { printError(missingTokenMessage) }
+    let server = WebSocketServer(port: port, token: controlToken, closeDeadline: closeDeadline)
     let actualPort = try await server.start()
     printError("listening on ws://127.0.0.1:\(actualPort) (file: \(file), \(header.duration) s)")
     await broadcastFileHeader(header, on: server)
@@ -133,7 +138,6 @@ private func transcribeFile(file: String, selfFile: String?, port: UInt16, close
     }
 
     let gate = FileReadingGate()
-    let controlToken = ProcessInfo.processInfo.environment[helperControlTokenEnvironmentKey] ?? ""
     var readingPauseTask: Task<Void, Never>?
     if controlToken.isEmpty {
         printError("reading-pause: \(helperControlTokenEnvironmentKey) が無いので、読み取りの停止の指示を受け付けない")

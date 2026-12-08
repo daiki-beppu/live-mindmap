@@ -15,6 +15,7 @@ public enum WebSocketServerError: Error, CustomStringConvertible {
 
 public actor WebSocketServer {
     private let requestedPort: UInt16
+    private let token: String
     private var listener: NWListener?
     private var clients: [ObjectIdentifier: NWConnection] = [:]
     private enum Lifecycle {
@@ -37,14 +38,16 @@ public actor WebSocketServer {
     public nonisolated let messages: AsyncStream<String>
     private nonisolated let messageContinuation: AsyncStream<String>.Continuation
 
-    public init(port: UInt16, closeDeadline: Duration) {
-        self.init(port: port, closeDeadline: closeDeadline, writeStderr: { message in
+    /// `token` を Sec-WebSocket-Protocol に載せた接続だけを受け付ける。空なら、どの接続も受け付けない。
+    public init(port: UInt16, token: String, closeDeadline: Duration) {
+        self.init(port: port, token: token, closeDeadline: closeDeadline, writeStderr: { message in
             FileHandle.standardError.write(Data((message + "\n").utf8))
         })
     }
 
-    init(port: UInt16, closeDeadline: Duration, writeStderr: @escaping @Sendable (String) -> Void) {
+    init(port: UInt16, token: String, closeDeadline: Duration, writeStderr: @escaping @Sendable (String) -> Void) {
         requestedPort = port
+        self.token = token
         self.closeDeadline = closeDeadline
         self.writeStderr = writeStderr
         (messages, messageContinuation) = AsyncStream.makeStream(of: String.self)
@@ -54,7 +57,19 @@ public actor WebSocketServer {
 
     public func start() async throws -> UInt16 {
         let parameters = NWParameters.tcp
-        parameters.defaultProtocolStack.applicationProtocols.insert(NWProtocolWebSocket.Options(), at: 0)
+        let webSocket = NWProtocolWebSocket.Options()
+        let token = token
+        let writeStderr = writeStderr
+        // ブラウザの WebSocket には同一オリジンの制限が無いので、他のサイトのページからも 127.0.0.1 へつながる。
+        // ハンドシェイクで、Origin の無いことと乱数トークンを確かめ、外れた接続は登録する前に断る
+        webSocket.setClientRequestHandler(queue) { subprotocols, additionalHeaders in
+            guard WebSocketServer.acceptsHandshake(subprotocols: subprotocols, headers: additionalHeaders, token: token) else {
+                writeStderr("WebSocket: Origin が付いているか、トークンが合わない接続を断った")
+                return NWProtocolWebSocket.Response(status: .reject, subprotocol: nil)
+            }
+            return NWProtocolWebSocket.Response(status: .accept, subprotocol: token)
+        }
+        parameters.defaultProtocolStack.applicationProtocols.insert(webSocket, at: 0)
         guard let port = requestedPort == 0 ? NWEndpoint.Port.any : NWEndpoint.Port(rawValue: requestedPort) else {
             throw WebSocketServerError.invalidPort(requestedPort)
         }
@@ -87,6 +102,11 @@ public actor WebSocketServer {
             }
             listener.start(queue: queue)
         }
+    }
+
+    static func acceptsHandshake(subprotocols: [String], headers: [(name: String, value: String)], token: String) -> Bool {
+        guard !token.isEmpty, !headers.contains(where: { $0.name.caseInsensitiveCompare("Origin") == .orderedSame }) else { return false }
+        return subprotocols.contains { SelfPause.constantTimeEqual($0, token) }
     }
 
     public func send(_ event: HelperEvent) {

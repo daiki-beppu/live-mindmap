@@ -1,5 +1,6 @@
 import { INITIAL_SELF_PAUSE_STATE, SelfPauseSeq } from "../src/core/selfPause.ts";
 import { createServer, type Server } from "node:net";
+import type { IncomingMessage } from "node:http";
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { ChildProcessSpawner, type ChildProcess } from "effect/process";
@@ -163,7 +164,12 @@ const wsSpawner = (received: string[], envs: Array<Record<string, string | undef
         const port = Number(args[args.indexOf("--port") + 1]);
         yield* Effect.acquireRelease(
           Effect.sync(() => {
-            const wss = new WebSocketServer({ host: "127.0.0.1", port });
+            const token = plainEnv(command as ChildProcess.StandardCommand)?.[HELPER_CONTROL_TOKEN_ENV];
+            const wss = new WebSocketServer({
+              host: "127.0.0.1",
+              port,
+              verifyClient: ({ req }: { req: IncomingMessage }) => token !== undefined && req.headers["sec-websocket-protocol"] === token && req.headers.origin === undefined,
+            });
             wss.on("connection", (socket) => socket.on("message", (data) => received.push(String(data))));
             return wss;
           }),
