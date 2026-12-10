@@ -73,17 +73,19 @@ struct SlowReaderOutcome {
 
 /// 少しずつしか読まない WebSocket クライアント。URLSession は先回りして読み切るので、読み残しの不具合が見えない。
 /// 読むたびにスレッドを止めるので、協調スレッドを塞がないように専用のスレッドで動かす。
-/// `headers` はハンドシェイクに足す行。既定はサーバーと同じトークンを載せる。
+/// `headers` はハンドシェイクに足す行、`hello` は 101 の後に最初に送るテキスト。既定はサーバーと同じトークンを載せる。
 func runSlowReader(
     port: UInt16, answersClose: Bool = true, headers: [String] = ["Sec-WebSocket-Protocol: \(testSocketToken)"],
-    onText: @escaping @Sendable (String) -> Void = { _ in }
+    hello: String = testHelloMessage, onText: @escaping @Sendable (String) -> Void = { _ in }
 ) async -> SlowReaderOutcome {
     await withCheckedContinuation { continuation in
-        Thread.detachNewThread { continuation.resume(returning: readSlowly(port: port, answersClose: answersClose, headers: headers, onText: onText)) }
+        Thread.detachNewThread {
+            continuation.resume(returning: readSlowly(port: port, answersClose: answersClose, headers: headers, hello: hello, onText: onText))
+        }
     }
 }
 
-private func readSlowly(port: UInt16, answersClose: Bool, headers: [String], onText: @Sendable (String) -> Void) -> SlowReaderOutcome {
+private func readSlowly(port: UInt16, answersClose: Bool, headers: [String], hello: String, onText: @Sendable (String) -> Void) -> SlowReaderOutcome {
     var outcome = SlowReaderOutcome()
     let fd = socket(AF_INET, SOCK_STREAM, 0)
     guard fd >= 0 else {
@@ -133,6 +135,7 @@ private func readSlowly(port: UInt16, answersClose: Bool, headers: [String], onT
             buffer.removeFirst(headerEnd.upperBound)
             guard outcome.statusLine?.contains(" 101 ") == true else { return outcome }
             upgraded = true
+            _ = writeAll(fd, maskedTextFrame(hello))
         }
         while upgraded, let frame = takeServerFrame(from: &buffer) {
             switch frame.opcode {
@@ -177,6 +180,13 @@ private func takeServerFrame(from buffer: inout [UInt8]) -> (opcode: UInt8, payl
 private func stopAndCountClients(_ server: WebSocketServer) async -> Int {
     await server.stop()
     return await server.clientCount
+}
+
+private func maskedTextFrame(_ text: String) -> [UInt8] {
+    let mask: [UInt8] = [1, 2, 3, 4]
+    let body = Array(text.utf8).enumerated().map { $0.element ^ mask[$0.offset % 4] }
+    precondition(body.count < 126, "短いテキストだけを送る")
+    return [0x81, 0x80 | UInt8(body.count)] + mask + body
 }
 
 private func maskedCloseReply(echoing payload: [UInt8]) -> [UInt8] {
@@ -665,17 +675,26 @@ struct WebSocketServerITTests {
         #expect(try await receiveText(task) == resumed.jsonString())
     }
 
+    struct Intruder: Sendable, CustomTestStringConvertible {
+        let headers: [String]
+        let hello: String
+        var testDescription: String { "\(headers) / \(hello)" }
+    }
+
     @Test(
-        "Origin 付き・トークン無し・違うトークンの接続は登録せずに断り、保持中のイベントも以後のイベントも 1 件も届けない",
+        "Origin 付き・トークン無し・違うトークンの接続、hello のトークンが違う接続は登録せずに断り、保持中のイベントも以後のイベントも 1 件も届けない",
         arguments: [
-            ["Origin: https://attacker.example", "Sec-WebSocket-Protocol: \(testSocketToken)"],
-            ["Origin: null", "Sec-WebSocket-Protocol: \(testSocketToken)"],
-            [],
-            ["Sec-WebSocket-Protocol: wrong-token"],
-            ["Sec-WebSocket-Protocol: \(testSocketToken)x"],
+            Intruder(headers: ["Origin: https://attacker.example", "Sec-WebSocket-Protocol: \(testSocketToken)"], hello: testHelloMessage),
+            Intruder(headers: ["Origin: null", "Sec-WebSocket-Protocol: \(testSocketToken)"], hello: testHelloMessage),
+            Intruder(headers: [], hello: testHelloMessage),
+            Intruder(headers: ["Sec-WebSocket-Protocol: wrong-token"], hello: testHelloMessage),
+            Intruder(headers: ["Sec-WebSocket-Protocol: \(testSocketToken)x"], hello: testHelloMessage),
+            Intruder(headers: [], hello: #"{"type":"hello"}"#),
+            Intruder(headers: ["Sec-WebSocket-Protocol: \(testSocketToken)"], hello: #"{"type":"hello","token":"wrong-token"}"#),
+            Intruder(headers: ["Sec-WebSocket-Protocol: \(testSocketToken)"], hello: #"{"type":"self-pause","token":"test-control"}"#),
         ]
     )
-    func rejectsUnauthenticatedHandshake(_ headers: [String]) async throws {
+    func rejectsUnauthenticatedConnection(_ intruder: Intruder) async throws {
         let server = WebSocketServer(port: 0, writeStderr: { _ in })
         let port = try await server.start()
         defer { Task { await server.stop() } }
@@ -685,21 +704,42 @@ struct WebSocketServerITTests {
         await server.send(screen)
         await server.send(markerEvent())
 
-        let reader = Task { await runSlowReader(port: port, headers: headers) }
+        let reader = Task { await runSlowReader(port: port, headers: intruder.headers, hello: intruder.hello) }
         try await Task.sleep(for: .milliseconds(300))
         await server.send(markerEvent())
         let outcome = await reader.value
 
         #expect(outcome.texts.isEmpty)
-        #expect(outcome.statusLine?.contains(" 101 ") != true)
+        #expect(outcome.ending != .socketError(errno: EAGAIN))
         #expect(await server.clientCount == 0)
 
         let client = helperSocketTask(port: port)
-        client.resume()
         defer { client.cancel(with: .goingAway, reason: nil) }
         for event in [origin, screen, markerEvent(), markerEvent()] {
             #expect(try await receiveText(client) == event.jsonString())
         }
+    }
+
+    @Test("hello を送らない接続は、ハンドシェイクが通ってもイベントを 1 件も受け取らず、数に入らない")
+    func connectionWithoutHelloReceivesNothing() async throws {
+        let server = WebSocketServer(port: 0, writeStderr: { _ in })
+        let port = try await server.start()
+        defer { Task { await server.stop() } }
+        await server.send(.origin(hostTime: 42))
+
+        let silent = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!, protocols: [testSocketToken])
+        silent.resume()
+        defer { silent.cancel(with: .goingAway, reason: nil) }
+        try await Task.sleep(for: .milliseconds(300))
+        await server.send(markerEvent())
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(await server.clientCount == 0)
+        let received = Task { try await silent.receive() }
+        try await Task.sleep(for: .milliseconds(300))
+        received.cancel()
+        silent.cancel(with: .goingAway, reason: nil)
+        if case .success = await received.result { Issue.record("hello を送っていない接続にイベントが届いた") }
     }
 
     @Test("トークンが空のサーバーは、同じ空のトークンを載せた接続も断る")
@@ -709,7 +749,7 @@ struct WebSocketServerITTests {
         defer { Task { await server.stop() } }
         await server.send(.origin(hostTime: 42))
 
-        let outcome = await runSlowReader(port: port, headers: [])
+        let outcome = await runSlowReader(port: port, headers: [], hello: #"{"type":"hello","token":""}"#)
 
         #expect(outcome.texts.isEmpty)
         #expect(await server.clientCount == 0)

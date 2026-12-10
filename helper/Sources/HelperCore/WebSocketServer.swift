@@ -18,6 +18,8 @@ public actor WebSocketServer {
     private let token: String
     private var listener: NWListener?
     private var clients: [ObjectIdentifier: NWConnection] = [:]
+    /// ハンドシェイクを終え、最初のメッセージ（hello）をまだ確かめていない接続。イベントは送らない
+    private var pending: [ObjectIdentifier: NWConnection] = [:]
     private enum Lifecycle {
         case running
         case closing(deadline: Task<Void, Never>)
@@ -38,7 +40,8 @@ public actor WebSocketServer {
     public nonisolated let messages: AsyncStream<String>
     private nonisolated let messageContinuation: AsyncStream<String>.Continuation
 
-    /// `token` を Sec-WebSocket-Protocol に載せた接続だけを受け付ける。空なら、どの接続も受け付けない。
+    /// `token` を Sec-WebSocket-Protocol に載せ、最初のメッセージで `{"type":"hello","token":<token>}` を送った接続だけを登録する。
+    /// 空なら、どの接続も登録しない。
     public init(port: UInt16, token: String, closeDeadline: Duration) {
         self.init(port: port, token: token, closeDeadline: closeDeadline, writeStderr: { message in
             FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -60,7 +63,8 @@ public actor WebSocketServer {
         let webSocket = NWProtocolWebSocket.Options()
         let token = token
         // ブラウザの WebSocket には同一オリジンの制限が無いので、他のサイトのページからも 127.0.0.1 へつながる。
-        // ハンドシェイクで、Origin の無いことと乱数トークンを確かめ、外れた接続は登録する前に断る
+        // ハンドシェイクで、Origin の無いことと乱数トークンを確かめ、外れた接続を断る。
+        // 断った接続でも .ready になることがあるので、登録は hello を確かめてからにする（awaitHello）
         webSocket.setClientRequestHandler(queue) { subprotocols, additionalHeaders in
             // 断るたびに診断を出すと、他のサイトのページが標準エラーを増やせるので、何も出さない
             guard WebSocketServer.acceptsHandshake(subprotocols: subprotocols, headers: additionalHeaders, token: token) else {
@@ -170,6 +174,8 @@ public actor WebSocketServer {
         listener = nil
         initialEvents = nil
         resumeAll(&clientWaiters)
+        for connection in pending.values { connection.cancel() }
+        pending.removeAll()
         lifecycle = .closing(deadline: Task {
             do { try await Task.sleep(for: closeDeadline) } catch { return }
             giveUpClosing()
@@ -199,7 +205,7 @@ public actor WebSocketServer {
             guard let self else { return }
             switch state {
             case .ready:
-                Task { await self.register(connection) }
+                Task { await self.awaitHello(connection) }
             case .failed, .cancelled:
                 Task { await self.remove(id) }
             default:
@@ -207,6 +213,26 @@ public actor WebSocketServer {
             }
         }
         connection.start(queue: queue)
+    }
+
+    private func awaitHello(_ connection: NWConnection) {
+        guard isRunning else { return connection.cancel() }
+        let id = ObjectIdentifier(connection)
+        pending[id] = connection
+        let token = token
+        connection.receiveMessage { [weak self] data, context, _, error in
+            guard let self else { return }
+            let metadata = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
+            let authenticated = error == nil && metadata?.opcode == .text
+                && data.flatMap { SelfPause.authenticated(String(decoding: $0, as: UTF8.self), type: "hello", token: token) } != nil
+            Task { await self.finishHello(id, authenticated: authenticated) }
+        }
+    }
+
+    private func finishHello(_ id: ObjectIdentifier, authenticated: Bool) {
+        guard let connection = pending.removeValue(forKey: id) else { return }
+        guard authenticated else { return connection.cancel() }
+        register(connection)
     }
 
     private func register(_ connection: NWConnection) {
@@ -245,6 +271,7 @@ public actor WebSocketServer {
     }
 
     private func remove(_ id: ObjectIdentifier) {
+        pending.removeValue(forKey: id)?.cancel()
         clients.removeValue(forKey: id)?.cancel()
         finishClosingIfDrained()
     }

@@ -193,7 +193,7 @@ const wsSpawner = (received: string[], envs: Array<Record<string, string | undef
   );
 
 describe("HelperAttempt.send（自分の休止の指示。Issue #1069）", () => {
-  it.live("指示（self-pause と reading-pause）を、その起動回のトークンつきの JSON（self-pause は seq つき）にして helper の WebSocket へ、呼んだ順に送る（SCN-U3-P2）", () =>
+  it.live("つないだら最初に hello を、続けて指示（self-pause と reading-pause）を、その起動回のトークンつきの JSON（self-pause は seq つき）にして helper の WebSocket へ、呼んだ順に送る（SCN-U3-P2）", () =>
     Effect.gen(function* () {
       const received: string[] = [];
       const envs: Array<Record<string, string | undefined> | undefined> = [];
@@ -203,10 +203,11 @@ describe("HelperAttempt.send（自分の休止の指示。Issue #1069）", () =>
       yield* attempt.send({ type: "self-pause", paused: false, seq: SelfPauseSeq.make(2) });
       yield* attempt.send({ type: "reading-pause", paused: true });
       yield* attempt.send({ type: "reading-pause", paused: false });
-      for (let i = 0; i < 100 && received.length < 4; i++) yield* realDelay(20);
+      for (let i = 0; i < 100 && received.length < 5; i++) yield* realDelay(20);
       const token = envs[0]?.[HELPER_CONTROL_TOKEN_ENV];
       expect(token).toMatch(/^[0-9a-f]{64}$/);
       expect(received.map((text) => JSON.parse(text))).toEqual([
+        { type: "hello", token },
         { type: "self-pause", paused: true, seq: 1, token },
         { type: "self-pause", paused: false, seq: 2, token },
         { type: "reading-pause", paused: true, token },
