@@ -30,11 +30,12 @@ export const pointerStream = (): Stream.Stream<Message> =>
 export const subscriptions = <Msg>(
   model: Option.Option<Model>,
   toMsg: (message: Message) => Msg,
+  options: { includeAnimationFrame?: boolean } = {},
 ) => {
   const isAnimating = Option.exists(model, (m) => Option.isSome(m.motion));
   const isPressing = Option.exists(model, (m) => Option.isSome(m.pointer));
   return [
-    isAnimating && HtmlSubscription.onAnimationFrame((deltaMs) => toMsg(Message.TickedAnimationFrame({ deltaMs }))),
+    (options.includeAnimationFrame ?? true) && isAnimating && HtmlSubscription.onAnimationFrame((deltaMs) => toMsg(Message.TickedAnimationFrame({ deltaMs }))),
     isPressing && Subscription.make("mapSurfacePointer", pointerStream().pipe(Stream.map(toMsg))),
   ];
 };

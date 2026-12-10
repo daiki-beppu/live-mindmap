@@ -14,10 +14,9 @@ export const makeSubscriptions = (context: Context) => (model: Model) => {
   const isWaiting = model.mapSurface.camera.mode === "manual";
   const hasSelection = Option.isSome(model.mapSurface.viewing.selection);
   const surface = { ...model.mapSurface, mode: "review" as const, snapshot: snapshotAt(context.timeline, model.playback.time), speakerNames: context.timeline.speakerNames };
+  const usesFramePlayback = model.playback.playing && Option.isNone(context.maybeAudioUrl);
   return [
-    model.playback.playing &&
-      Option.isNone(context.maybeAudioUrl) &&
-      HtmlSubscription.onAnimationFrame((ms) => Message.TickedFrame({ ms })),
+    (usesFramePlayback || Option.isSome(surface.motion)) && HtmlSubscription.onAnimationFrame((ms) => Message.TickedFrame({ ms })),
     model.isPressingSlider && HtmlSubscription.onDocument("pointerup", () => Message.ReleasedSliderPointer()),
     model.isPressingSlider && HtmlSubscription.onDocument("pointercancel", () => Message.CancelledSliderPointer()),
     isWaiting &&
@@ -27,6 +26,6 @@ export const makeSubscriptions = (context: Context) => (model: Model) => {
     Subscription.make("keys", hasSelection, (selected) =>
       keyPressStream({ screen: reviewScreenOf(context), hasSelection: () => selected }).pipe(Stream.map((m) => Message.PressedKey(m))),
     ),
-    ...mapSurfaceSubscriptions(Option.some(surface), (message) => Message.GotMapSurfaceMessage({ message })),
+    ...mapSurfaceSubscriptions(Option.some(surface), (message) => Message.GotMapSurfaceMessage({ message }), { includeAnimationFrame: false }),
   ];
 };

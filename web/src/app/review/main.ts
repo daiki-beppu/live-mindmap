@@ -9,7 +9,7 @@ import { captionBubblesAt, snapshotAt, topicNameOf } from "../../reviewTimeline.
 import { keyListView } from "../keys/keyList.ts";
 import type { KeyId } from "../keys/table.ts";
 import * as MapSurface from "../mapSurface/main.ts";
-import type { Message as MapSurfaceMessage } from "../mapSurface/message.ts";
+import { Message as MapSurfaceMessage } from "../mapSurface/message.ts";
 import { plainKey, surfaceFolds, type KeyHandler } from "../mapSurface/parentFolds.ts";
 import { Flags, startingSurface, WIDE } from "../startFlags.ts";
 import * as SessionLayout from "../sessionLayout/main.ts";
@@ -161,7 +161,14 @@ export const makeUpdate = (context: Context) => {
       ClickedPrev: () => byHuman(moved(model, { type: "prev" })),
       ClickedNext: () => byHuman(moved(model, { type: "next" })),
       ClickedToggle: () => byHuman(toggled(model)),
-      TickedFrame: ({ ms }) => reduce(model, { type: "elapsed", seconds: ms / 1000 }),
+      TickedFrame: ({ ms }) =>
+        combine(model, [
+          (current) => foldMapSurface(current, MapSurfaceMessage.TickedAnimationFrame({ deltaMs: ms })),
+          (current) =>
+            current.playback.playing && Option.isNone(context.maybeAudioUrl)
+              ? reduce(current, { type: "elapsed", seconds: ms / 1000 })
+              : { model: current },
+        ]),
       UpdatedAudioTime: ({ time }) => heardTime(model, time),
       EndedAudio: () => reduce(model, { type: "ended" }),
       FailedPlayAudio: ({ isAborted }) => failedPlay(model, isAborted),

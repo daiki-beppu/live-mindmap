@@ -34,8 +34,11 @@ describe("見返しの表示面のポインタの Subscription", () => {
   const motionActive = (model: ReturnType<typeof stateAt>): boolean =>
     activeSubs(model).some((s) => s.name === "effect/ui/html/animationFrame");
 
+  const measuredAt = (time: number, playing = false) =>
+    plainUpdate(stateAt(plainContext, time, { playing }), surface(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40, n3: 40 } }))).model;
+
   it("補間している間（motion が Some）だけ、表示面の animationFrame の Subscription が開き、Tick 合計 500 の後に閉じる", () => {
-    const measured = plainUpdate(stateAt(plainContext, 100), surface(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40, n3: 40 } }))).model;
+    const measured = measuredAt(100);
     expect(motionActive(measured)).toBe(false);
     const moved = plainUpdate(measured, Message.ClickedNext()).model;
     expect(Option.isSome(moved.mapSurface.motion)).toBe(true);
@@ -44,5 +47,17 @@ describe("見返しの表示面のポインタの Subscription", () => {
     expect(motionActive(half)).toBe(true);
     const done = plainUpdate(half, surface(MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 250 }))).model;
     expect(motionActive(done)).toBe(false);
+  });
+
+  it("再生と補間が同時でも animationFrame の Subscription は 1 つだけで、TickedFrame が時刻と補間を進める", () => {
+    const measured = measuredAt(100, true);
+    const moved = plainUpdate(measured, Message.ClickedNext()).model;
+    expect(Option.isSome(moved.mapSurface.motion)).toBe(true);
+    const frameSubs = activeSubs(moved).filter((s) => s.name === "effect/ui/html/animationFrame");
+    expect(frameSubs).toHaveLength(1);
+
+    const ticked = plainUpdate(moved, Message.TickedFrame({ ms: 250 })).model;
+    expect(ticked.playback.time).toBeGreaterThan(moved.playback.time);
+    expect(Option.getOrThrow(ticked.mapSurface.motion).elapsedMs).toBe(250);
   });
 });
