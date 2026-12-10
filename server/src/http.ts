@@ -6,7 +6,7 @@ import { Sessions, type RecordedStart, type SessionStart } from "./sessions.ts";
 import { Viewers } from "./viewers.ts";
 import type { CloudflaredMissing } from "./tunnel.ts";
 import { ViewingShare, ShareOpenFailed, ShareRefusedLocalMode, ShareScopeEmpty } from "./viewingShare.ts";
-import { BASE_STATUS, FEED_PING_INTERVAL_MS, ForbiddenOrigin, UnsupportedRoute, failureMessage, feed, layerNodeServer, respondWith, type BaseFailure, type StatusTable } from "./httpServing.ts";
+import { BASE_STATUS, FEED_PING_INTERVAL_MS, ForbiddenHost, ForbiddenOrigin, LOCAL_HOSTNAMES, hostAllowed, UnsupportedRoute, failureMessage, feed, layerNodeServer, respondWith, type BaseFailure, type StatusTable } from "./httpServing.ts";
 import type { TransferredModel } from "./modelSelection.ts";
 import type { JudgeModel } from "./judgeSelection.ts";
 import { acceptPlan, needsTransferToken, type UpdatePlan } from "./updatePlan.ts";
@@ -72,16 +72,18 @@ const STATUS: StatusTable<HandledFailure> = {
 const respond = respondWith(STATUS, (failure) =>
   failure._tag === "StartupDepsMissing" ? { _tag: failure._tag, items: failure.items, error: failure.message } : { error: failure.message });
 
-const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
 function isLocalOrigin(origin: string): boolean {
   return URL.canParse(origin) && LOCAL_HOSTNAMES.has(new URL(origin).hostname);
 }
 
-// 127.0.0.1 で待ち受けても、ブラウザ上の任意の Web ページからは接続できてしまう。Origin がローカルのものだけ受理する。
+const isLocalHostname = (hostname: string): boolean => LOCAL_HOSTNAMES.has(hostname);
+
+// 127.0.0.1 で待ち受けても、ブラウザ上の任意の Web ページからは接続できてしまう。Origin と Host がローカルのものだけ受理する。
+// Host のポートは見ない（Vite の dev proxy は Host を localhost:<Vite のポート> のまま転送する）。
 const OriginRestriction = HttpRouter.middleware((httpEffect) =>
   Effect.gen(function* () {
-    const { origin } = (yield* HttpServerRequest.HttpServerRequest).headers;
+    const { origin, host } = (yield* HttpServerRequest.HttpServerRequest).headers;
+    if (!hostAllowed(host, isLocalHostname)) return yield* new ForbiddenHost();
     if (origin !== undefined && !isLocalOrigin(origin)) return yield* new ForbiddenOrigin();
     return yield* httpEffect;
   }), { global: true });
