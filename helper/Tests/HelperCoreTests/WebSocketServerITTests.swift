@@ -65,6 +65,7 @@ enum SlowReaderEnding: Equatable {
 }
 
 struct SlowReaderOutcome {
+    var statusLine: String?
     var texts: [String] = []
     var closeCode: UInt16?
     var ending = SlowReaderEnding.endOfStream
@@ -72,13 +73,19 @@ struct SlowReaderOutcome {
 
 /// 少しずつしか読まない WebSocket クライアント。URLSession は先回りして読み切るので、読み残しの不具合が見えない。
 /// 読むたびにスレッドを止めるので、協調スレッドを塞がないように専用のスレッドで動かす。
-func runSlowReader(port: UInt16, answersClose: Bool = true, onText: @escaping @Sendable (String) -> Void = { _ in }) async -> SlowReaderOutcome {
+/// `headers` はハンドシェイクに足す行、`hello` は 101 の後に最初に送るテキスト。既定はサーバーと同じトークンを載せる。
+func runSlowReader(
+    port: UInt16, answersClose: Bool = true, headers: [String] = ["Sec-WebSocket-Protocol: \(testSocketToken)"],
+    hello: String = testHelloMessage, onText: @escaping @Sendable (String) -> Void = { _ in }
+) async -> SlowReaderOutcome {
     await withCheckedContinuation { continuation in
-        Thread.detachNewThread { continuation.resume(returning: readSlowly(port: port, answersClose: answersClose, onText: onText)) }
+        Thread.detachNewThread {
+            continuation.resume(returning: readSlowly(port: port, answersClose: answersClose, headers: headers, hello: hello, onText: onText))
+        }
     }
 }
 
-private func readSlowly(port: UInt16, answersClose: Bool, onText: @Sendable (String) -> Void) -> SlowReaderOutcome {
+private func readSlowly(port: UInt16, answersClose: Bool, headers: [String], hello: String, onText: @Sendable (String) -> Void) -> SlowReaderOutcome {
     var outcome = SlowReaderOutcome()
     let fd = socket(AF_INET, SOCK_STREAM, 0)
     guard fd >= 0 else {
@@ -102,7 +109,7 @@ private func readSlowly(port: UInt16, answersClose: Bool, onText: @Sendable (Str
         outcome.ending = .socketError(errno: errno)
         return outcome
     }
-    let upgrade = "GET / HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    let upgrade = "GET / HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n" + headers.map { $0 + "\r\n" }.joined() + "\r\n"
     guard writeAll(fd, Array(upgrade.utf8)) else {
         outcome.ending = .socketError(errno: errno)
         return outcome
@@ -123,8 +130,12 @@ private func readSlowly(port: UInt16, answersClose: Bool, onText: @Sendable (Str
         }
         buffer.append(contentsOf: chunk[..<count])
         if !upgraded, let headerEnd = buffer.firstRange(of: Array("\r\n\r\n".utf8)) {
+            let head = String(decoding: buffer[..<headerEnd.lowerBound], as: UTF8.self)
+            outcome.statusLine = head.components(separatedBy: "\r\n").first
             buffer.removeFirst(headerEnd.upperBound)
+            guard outcome.statusLine?.contains(" 101 ") == true else { return outcome }
             upgraded = true
+            _ = writeAll(fd, maskedTextFrame(hello))
         }
         while upgraded, let frame = takeServerFrame(from: &buffer) {
             switch frame.opcode {
@@ -171,6 +182,13 @@ private func stopAndCountClients(_ server: WebSocketServer) async -> Int {
     return await server.clientCount
 }
 
+private func maskedTextFrame(_ text: String) -> [UInt8] {
+    let mask: [UInt8] = [1, 2, 3, 4]
+    let body = Array(text.utf8).enumerated().map { $0.element ^ mask[$0.offset % 4] }
+    precondition(body.count < 126, "短いテキストだけを送る")
+    return [0x81, 0x80 | UInt8(body.count)] + mask + body
+}
+
 private func maskedCloseReply(echoing payload: [UInt8]) -> [UInt8] {
     let mask: [UInt8] = [1, 2, 3, 4]
     let body = payload.prefix(2).enumerated().map { $0.element ^ mask[$0.offset] }
@@ -207,7 +225,7 @@ struct WebSocketServerITTests {
             await server.send(event)
             if index < buffered.count { await server.send(buffered[index]) }
         }
-        let first = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let first = helperSocketTask(port: port)
         first.resume()
         defer { first.cancel(with: .goingAway, reason: nil) }
         try await waitForClients(server, count: 1)
@@ -216,7 +234,7 @@ struct WebSocketServerITTests {
             #expect(try await receiveText(first) == event.jsonString())
         }
 
-        let second = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let second = helperSocketTask(port: port)
         second.resume()
         defer { second.cancel(with: .goingAway, reason: nil) }
         try await waitForClients(server, count: 2)
@@ -236,7 +254,7 @@ struct WebSocketServerITTests {
         let before = HelperEvent.speakerSettled(track: .相手, to: 1)
         await server.send(origin)
         await server.send(before)
-        let first = URLSession.shared.webSocketTask(with: url)
+        let first = helperSocketTask(url)
         first.resume()
         defer { first.cancel(with: .goingAway, reason: nil) }
         try await waitForClients(server, count: 1)
@@ -248,7 +266,7 @@ struct WebSocketServerITTests {
         let latest = HelperEvent.origin(hostTime: 43)
         await server.send(latest)
 
-        let second = URLSession.shared.webSocketTask(with: url)
+        let second = helperSocketTask(url)
         second.resume()
         defer { second.cancel(with: .goingAway, reason: nil) }
         try await waitForClients(server, count: 1)
@@ -263,7 +281,7 @@ struct WebSocketServerITTests {
         let server = WebSocketServer(port: 0, writeStderr: { diagnostics.write($0) })
         let port = try await server.start()
         defer { Task { await server.stop() } }
-        let client = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let client = helperSocketTask(port: port)
         defer { client.cancel(with: .goingAway, reason: nil) }
         if connected {
             client.resume()
@@ -292,7 +310,7 @@ struct WebSocketServerITTests {
         let emitter = ScreenEventEmitter(bundleID: "com.google.Chrome", writeStderr: { _ in })
         let relay = Task { await relayScreenEvents(emitter.events, to: server) }
         defer { emitter.close() }
-        let client = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let client = helperSocketTask(port: port)
         client.maximumMessageSize = 2 * 1024 * 1024
         client.resume()
         defer { client.cancel(with: .goingAway, reason: nil) }
@@ -316,7 +334,7 @@ struct WebSocketServerITTests {
     @Test("読むのが遅いクライアントにも、stop の前に送ったフレームがすべて届き、close コード 1000 で閉じてから、同時に呼んだ stop がどちらも戻る")
     func slowReaderReceivesEveryFrameBeforeStopReturns() async throws {
         let slowReaderCloseDeadline: Duration = .seconds(30)
-        let server = WebSocketServer(port: 0, closeDeadline: slowReaderCloseDeadline, writeStderr: { _ in })
+        let server = WebSocketServer(port: 0, token: testSocketToken, closeDeadline: slowReaderCloseDeadline, writeStderr: { _ in })
         let port = try await server.start()
         let emitter = ScreenEventEmitter(bundleID: "com.google.Chrome", writeStderr: { _ in })
         let relay = Task { await relayScreenEvents(emitter.events, to: server) }
@@ -341,7 +359,7 @@ struct WebSocketServerITTests {
     @Test("close に返事をしないクライアントがいても、stop は上限で諦めたことを診断へ書いて戻る")
     func stopGivesUpOnClientThatNeverAnswersClose() async throws {
         let diagnostics = SendDiagnostics()
-        let server = WebSocketServer(port: 0, closeDeadline: .milliseconds(200), writeStderr: { diagnostics.write($0) })
+        let server = WebSocketServer(port: 0, token: testSocketToken, closeDeadline: .milliseconds(200), writeStderr: { diagnostics.write($0) })
         let port = try await server.start()
         let reader = Task { await runSlowReader(port: port, answersClose: false) }
         try await waitForClients(server, count: 1)
@@ -362,7 +380,7 @@ struct WebSocketServerITTests {
         let relay = Task { await relayScreenEvents(emitter.events, to: server) }
         defer { emitter.close() }
         let url = URL(string: "ws://127.0.0.1:\(port)")!
-        let first = URLSession.shared.webSocketTask(with: url)
+        let first = helperSocketTask(url)
         first.resume()
         defer { first.cancel(with: .goingAway, reason: nil) }
         try await waitForClients(server, count: 1)
@@ -383,7 +401,7 @@ struct WebSocketServerITTests {
         #expect(try await receiveText(first) == HelperEvent.screen(start: 0, image: "gmail", lines: ["gmail OCR"], meetingTabTitle: "Gmail").jsonString())
         let latest = returnsToGmail ? HelperEvent.screen(start: 60, image: "gmail-return", lines: ["gmail-return OCR"], meetingTabTitle: "Gmail") : meet
         if returnsToGmail { #expect(try await receiveText(first) == latest.jsonString()) }
-        let late = URLSession.shared.webSocketTask(with: url)
+        let late = helperSocketTask(url)
         late.resume()
         defer { late.cancel(with: .goingAway, reason: nil) }
         #expect(try await receiveText(late) == latest.jsonString())
@@ -409,7 +427,7 @@ struct WebSocketServerITTests {
             await server.send(.screen(start: 0, image: "delayed", lines: ["delayed OCR"]))
         }
         await server.send(off)
-        let late = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let late = helperSocketTask(port: port)
         late.resume()
         defer { late.cancel(with: .goingAway, reason: nil) }
         #expect(try await receiveText(late) == origin.jsonString())
@@ -426,7 +444,7 @@ struct WebSocketServerITTests {
         let port = try await server.start()
         defer { Task { await server.stop() } }
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
         try await waitForClients(server, count: 1)
@@ -443,8 +461,8 @@ struct WebSocketServerITTests {
         defer { Task { await server.stop() } }
 
         let url = URL(string: "ws://127.0.0.1:\(port)")!
-        let first = URLSession.shared.webSocketTask(with: url)
-        let second = URLSession.shared.webSocketTask(with: url)
+        let first = helperSocketTask(url)
+        let second = helperSocketTask(url)
         first.resume()
         second.resume()
         defer {
@@ -465,7 +483,7 @@ struct WebSocketServerITTests {
         let port = try await server.start()
         defer { Task { await server.stop() } }
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
         try await waitForClients(server, count: 1)
@@ -493,7 +511,7 @@ struct WebSocketServerITTests {
         let port = try await server.start()
         defer { Task { await server.stop() } }
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         try await waitForClients(server, count: 1)
         task.cancel(with: .goingAway, reason: nil)
@@ -506,7 +524,7 @@ struct WebSocketServerITTests {
         let port = try await server.start()
         await server.stop()
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
         await #expect(throws: (any Error).self) { try await task.receive() }
@@ -522,7 +540,7 @@ struct WebSocketServerITTests {
         let event = HelperEvent.origin(hostTime: 9_007_199_254_740_993)
         await server.send(event)
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -535,7 +553,7 @@ struct WebSocketServerITTests {
         let port = try await server.start()
         defer { Task { await server.stop() } }
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
         try await waitForClients(server, count: 1)
@@ -558,7 +576,7 @@ struct WebSocketServerITTests {
         await server.send(older)
         await server.send(latest)
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -579,7 +597,7 @@ struct WebSocketServerITTests {
         let origin = HelperEvent.origin(hostTime: 7)
         await server.send(origin)
 
-        let first = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let first = helperSocketTask(port: port)
         first.resume()
         defer { first.cancel(with: .goingAway, reason: nil) }
         #expect(try await receiveText(first) == origin.jsonString())
@@ -589,7 +607,7 @@ struct WebSocketServerITTests {
         await server.send(screen)
         #expect(try await receiveText(first) == screen.jsonString())
 
-        let second = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let second = helperSocketTask(port: port)
         second.resume()
         defer { second.cancel(with: .goingAway, reason: nil) }
         #expect(try await receiveText(second) == origin.jsonString())
@@ -601,7 +619,7 @@ struct WebSocketServerITTests {
         let server = WebSocketServer(port: 0)
         let port = try await server.start()
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
         try await waitForClients(server, count: 1)
@@ -619,7 +637,7 @@ struct WebSocketServerITTests {
         let port = try await server.start()
         defer { Task { await server.stop() } }
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
         try await waitForClients(server, count: 1)
@@ -651,9 +669,89 @@ struct WebSocketServerITTests {
         await server.send(paused)
         await server.send(resumed)
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
         #expect(try await receiveText(task) == resumed.jsonString())
+    }
+
+    struct Intruder: Sendable, CustomTestStringConvertible {
+        let headers: [String]
+        let hello: String
+        var testDescription: String { "\(headers) / \(hello)" }
+    }
+
+    @Test(
+        "Origin 付き・トークン無し・違うトークンの接続、hello のトークンが違う接続は登録せずに断り、保持中のイベントも以後のイベントも 1 件も届けない",
+        arguments: [
+            Intruder(headers: ["Origin: https://attacker.example", "Sec-WebSocket-Protocol: \(testSocketToken)"], hello: testHelloMessage),
+            Intruder(headers: ["Origin: null", "Sec-WebSocket-Protocol: \(testSocketToken)"], hello: testHelloMessage),
+            Intruder(headers: [], hello: testHelloMessage),
+            Intruder(headers: ["Sec-WebSocket-Protocol: wrong-token"], hello: testHelloMessage),
+            Intruder(headers: ["Sec-WebSocket-Protocol: \(testSocketToken)x"], hello: testHelloMessage),
+            Intruder(headers: [], hello: #"{"type":"hello"}"#),
+            Intruder(headers: ["Sec-WebSocket-Protocol: \(testSocketToken)"], hello: #"{"type":"hello","token":"wrong-token"}"#),
+            Intruder(headers: ["Sec-WebSocket-Protocol: \(testSocketToken)"], hello: #"{"type":"self-pause","token":"test-control"}"#),
+        ]
+    )
+    func rejectsUnauthenticatedConnection(_ intruder: Intruder) async throws {
+        let server = WebSocketServer(port: 0, writeStderr: { _ in })
+        let port = try await server.start()
+        defer { Task { await server.stop() } }
+        let origin = HelperEvent.origin(hostTime: 42)
+        let screen = HelperEvent.screen(start: 2, image: "latest", lines: ["社外秘"])
+        await server.send(origin)
+        await server.send(screen)
+        await server.send(markerEvent())
+
+        let reader = Task { await runSlowReader(port: port, headers: intruder.headers, hello: intruder.hello) }
+        try await Task.sleep(for: .milliseconds(300))
+        await server.send(markerEvent())
+        let outcome = await reader.value
+
+        #expect(outcome.texts.isEmpty)
+        #expect(outcome.ending != .socketError(errno: EAGAIN))
+        #expect(await server.clientCount == 0)
+
+        let client = helperSocketTask(port: port)
+        defer { client.cancel(with: .goingAway, reason: nil) }
+        for event in [origin, screen, markerEvent(), markerEvent()] {
+            #expect(try await receiveText(client) == event.jsonString())
+        }
+    }
+
+    @Test("hello を送らない接続は、ハンドシェイクが通ってもイベントを 1 件も受け取らず、数に入らない")
+    func connectionWithoutHelloReceivesNothing() async throws {
+        let server = WebSocketServer(port: 0, writeStderr: { _ in })
+        let port = try await server.start()
+        defer { Task { await server.stop() } }
+        await server.send(.origin(hostTime: 42))
+
+        let silent = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!, protocols: [testSocketToken])
+        silent.resume()
+        defer { silent.cancel(with: .goingAway, reason: nil) }
+        try await Task.sleep(for: .milliseconds(300))
+        await server.send(markerEvent())
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(await server.clientCount == 0)
+        let received = Task { try await silent.receive() }
+        try await Task.sleep(for: .milliseconds(300))
+        received.cancel()
+        silent.cancel(with: .goingAway, reason: nil)
+        if case .success = await received.result { Issue.record("hello を送っていない接続にイベントが届いた") }
+    }
+
+    @Test("トークンが空のサーバーは、同じ空のトークンを載せた接続も断る")
+    func emptyTokenRejectsEveryHandshake() async throws {
+        let server = WebSocketServer(port: 0, token: "", closeDeadline: .seconds(3), writeStderr: { _ in })
+        let port = try await server.start()
+        defer { Task { await server.stop() } }
+        await server.send(.origin(hostTime: 42))
+
+        let outcome = await runSlowReader(port: port, headers: [], hello: #"{"type":"hello","token":""}"#)
+
+        #expect(outcome.texts.isEmpty)
+        #expect(await server.clientCount == 0)
     }
 }

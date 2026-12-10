@@ -71,7 +71,7 @@ public final class SelfPause: @unchecked Sendable {
         authenticated(message, type: type, token: token).flatMap { boolean($0["paused"]) }
     }
 
-    private static func authenticated(_ message: String, type: String, token: String) -> [String: Any]? {
+    static func authenticated(_ message: String, type: String, token: String) -> [String: Any]? {
         guard !token.isEmpty,
               let object = try? JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: Any],
               object["type"] as? String == type,
@@ -86,7 +86,7 @@ public final class SelfPause: @unchecked Sendable {
         return number.boolValue
     }
 
-    private static func constantTimeEqual(_ lhs: String, _ rhs: String) -> Bool {
+    static func constantTimeEqual(_ lhs: String, _ rhs: String) -> Bool {
         let left = Array(lhs.utf8), right = Array(rhs.utf8)
         guard left.count == right.count else { return false }
         var difference: UInt8 = 0
