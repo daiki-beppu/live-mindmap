@@ -156,7 +156,7 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .review-rate__check { display: inline-flex; width: 16px; height: 16px; }
 .review-rate { position: relative; flex: none; }
 .review-rate__menu { z-index: 10; display: flex; flex-direction: column; min-width: 220px; padding: 4px; border-radius: 6px; background-color: var(--color-gray-700); color: var(--color-gray-50); }
-.review-rate__backdrop { position: fixed; inset: 0px; z-index: 9; }
+.review-rate__backdrop { position: fixed; inset: 0px; z-index: 9; border: 0; padding: 0; background: transparent; overflow: visible; }
 .review-controls { flex: none; background-color: var(--color-gray-700); color: var(--color-gray-50); }
 .review-bar { display: flex; align-items: center; gap: 8px; padding-top: 4px; padding-inline: 12px; padding-bottom: 8px; font-size: 14px; }
 .review-bar__time { font-variant-numeric: tabular-nums; }

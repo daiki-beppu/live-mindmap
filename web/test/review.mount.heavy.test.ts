@@ -270,9 +270,10 @@ describe("見返し（Foldkit 版）の寸法", () => {
       const page = await open(context);
       await page.locator(".review-rate__button").first().click();
       await page.locator(".review-rate__menu").waitFor({ timeout: 10_000 });
-      const backdrop = await styleOf(page, ".review-rate__backdrop", ["position", "z-index"]);
+      const backdrop = await styleOf(page, ".review-rate__backdrop", ["position", "z-index", "background-color", "border-top-width", "padding", "overflow"]);
       expect(backdrop.position).toBe("fixed");
       expect(Number(backdrop["z-index"])).toBeGreaterThan(0);
+      expect(backdrop).toMatchObject({ "background-color": "rgba(0, 0, 0, 0)", "border-top-width": "0px", padding: "0px", overflow: "visible" });
       const box = await rectOf(page, ".review-rate__backdrop");
       near(box.width, PAGE_VIEWPORT.width, "backdrop の幅");
       near(box.height, PAGE_VIEWPORT.height, "backdrop の高さ");
