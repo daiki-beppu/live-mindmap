@@ -29,10 +29,10 @@ export const styleOf = (vnode: VNode): Record<string, string> => {
 };
 
 type SimpleSelector = {
-  readonly tag?: string;
-  readonly id?: string;
+  readonly tag: string | undefined;
+  readonly id: string | undefined;
   readonly classes: string[];
-  readonly attrs: Array<{ readonly name: string; readonly value?: string }>;
+  readonly attrs: Array<{ readonly name: string; readonly value: string | undefined }>;
 };
 
 const PART_RE = /#([a-zA-Z0-9_-]+)|\.([a-zA-Z0-9_-]+)|\[([a-zA-Z0-9_:-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/g;
@@ -44,7 +44,7 @@ const parseSimple = (raw: string): SimpleSelector => {
   const rest = tagMatch ? trimmed.slice(tagMatch[0].length) : trimmed;
   let id: string | undefined;
   const classes: string[] = [];
-  const attrs: Array<{ readonly name: string; readonly value?: string }> = [];
+  const attrs: Array<{ readonly name: string; readonly value: string | undefined }> = [];
   for (const m of rest.matchAll(PART_RE)) {
     if (m[1] !== undefined) id = m[1];
     else if (m[2] !== undefined) classes.push(m[2]);
@@ -59,7 +59,7 @@ const matchesClasses = (el: VNode, classes: ReadonlyArray<string>): boolean => {
   return classes.every((cls) => tokens.includes(cls));
 };
 
-const matchesAttrs = (el: VNode, attrs: ReadonlyArray<{ readonly name: string; readonly value?: string }>): boolean =>
+const matchesAttrs = (el: VNode, attrs: ReadonlyArray<{ readonly name: string; readonly value: string | undefined }>): boolean =>
   attrs.every((a) => Object.prototype.hasOwnProperty.call(el.attrs, a.name) && (a.value === undefined || el.attrs[a.name] === a.value));
 
 const matchesSimple = (el: VNode, sel: SimpleSelector): boolean =>

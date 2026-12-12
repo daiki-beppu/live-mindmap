@@ -178,7 +178,7 @@ type Ledger = {
 };
 type Replay = {
   readonly explainedTerms: ReflectionState["explainedTerms"];
-  readonly criteria?: readonly string[];
+  readonly criteria?: readonly string[] | undefined;
   readonly map: MeetingMap | undefined;
   readonly history: ReflectionState["history"];
   readonly queue: ScreenQueue.ScreenQueue;
@@ -525,7 +525,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
               Effect.flatMap(({ ops, usage, judge, processedRemarks, names, supplement }) => {
                 const count = processedRemarks ?? fresh.length;
                 return !Number.isInteger(count) || count <= 0 || count > fresh.length
-                  ? Effect.fail({ _tag: "InvalidProcessedRemarks", message: "反映数が入力の発言数に対して不正です", judge })
+                  ? Effect.fail({ _tag: "InvalidProcessedRemarks", message: "反映数が入力の発言数に対して不正です", ...(judge === undefined ? {} : { judge }) })
                   : Effect.succeed({ ok: true as const, ops, names, usage, judge, processedRemarks, supplement, count, call: call as CallTimes | undefined });
               }),
               Effect.catchCause((cause) => Effect.map(classifyUnlessInterrupt(cause), (failure) => ({ ...failure, call: call as CallTimes | undefined }))),

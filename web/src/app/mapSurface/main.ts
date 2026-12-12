@@ -119,15 +119,20 @@ const layoutHeightsOf = (model: Model): Record<string, number> =>
 
 const surfaceOf = (model: Model) => {
   const context = model.foldingContext;
+  const { currentTopic, now, ...base } = model.snapshot;
   const snapshot = {
-    ...model.snapshot,
-    currentTopic: Option.getOrUndefined(context.currentTopic),
-    now: Option.getOrUndefined(context.now),
-    nodes: model.snapshot.nodes.map((node) => ({
-      ...node,
-      touchedAt: Option.getOrUndefined(context.touchedAt[node.id] ?? Option.none()),
-      talkStatus: Option.getOrUndefined(context.talkStatus[node.id] ?? Option.none()),
-    })),
+    ...base,
+    ...(Option.isSome(context.currentTopic) ? { currentTopic: context.currentTopic.value } : {}),
+    ...(Option.isSome(context.now) ? { now: context.now.value } : {}),
+    nodes: base.nodes.map(({ touchedAt, talkStatus, ...node }) => {
+      const touched = context.touchedAt[node.id];
+      const status = context.talkStatus[node.id];
+      return {
+        ...node,
+        ...(touched && Option.isSome(touched) ? { touchedAt: touched.value } : {}),
+        ...(status && Option.isSome(status) ? { talkStatus: status.value } : {}),
+      };
+    }),
   };
   const view = model.mode === "still" ? null : foldView(snapshot, Option.getOrUndefined(model.viewing.humanFolds), Option.getOrUndefined(model.viewing.selection)?.id ?? null);
   const shown = view?.nodes ?? model.snapshot.nodes;
