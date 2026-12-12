@@ -651,6 +651,7 @@ describe("字幕と右の列のボタン", () => {
       settle,
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "true"),
       expectScene(labelSel("字幕")).toHaveAttr("aria-expanded", "true"),
+      expectScene(labelSel("字幕")).toHaveAttr("aria-controls", "captions-panel"),
       expectScene(labelSel("字幕")).toHaveId("captions-button"),
       expectScene(labelSel("字幕")).toHaveAttr("type", "button"),
     );
@@ -666,6 +667,7 @@ describe("字幕と右の列のボタン", () => {
       settle,
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "false"),
       expectScene(labelSel("字幕")).toHaveAttr("aria-expanded", "false"),
+      expectScene(labelSel("字幕")).not.toHaveAttr("aria-controls"),
       tap((sim) => expectVideoJsIcon(labelled(sim.html, "字幕"), "CaptionsOffIcon")),
       click(labelSel("字幕")),
       settle,
@@ -698,6 +700,7 @@ describe("字幕と右の列のボタン", () => {
       settle,
       expectScene(labelSel("右の列")).toHaveAttr("aria-pressed", "false"),
       expectScene(labelSel("右の列")).toHaveAttr("aria-expanded", "false"),
+      expectScene(labelSel("右の列")).not.toHaveAttr("aria-controls"),
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "true"),
       click(labelSel("右の列")),
       settle,

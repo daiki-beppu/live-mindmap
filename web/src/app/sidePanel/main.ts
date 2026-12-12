@@ -108,14 +108,16 @@ function changeList<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Ms
     );
 }
 
-export const view = <Msg>(h: Html.H<Msg>, model: Model, toMsg: (message: Message) => Msg): View.Input<Msg, Html.Host> =>
-  model.viewing.sideHidden && Option.isNone(model.viewing.selection)
-    ? null
-    : Collapsible(h, {
-        key: "side-panel",
-        props: { open: !model.viewing.sideHidden },
-        view: (parts) =>
-          parts.root(h.div.id("side-panel")
-            .class(["side", Option.isNone(model.viewing.selection) ? "" : "side--selected", model.viewing.sideHidden ? "side--hidden" : ""].filter(Boolean).join(" ")))
-            .children(evidencePanel(h, model, toMsg), todoList(h, model, toMsg), changeList(h, model, toMsg)),
-      });
+export const view = <Msg>(h: Html.H<Msg>, model: Model, toMsg: (message: Message) => Msg): View.Input<Msg, Html.Host> => {
+  const selected = Option.isSome(model.viewing.selection);
+  const children = () => [evidencePanel(h, model, toMsg), todoList(h, model, toMsg), changeList(h, model, toMsg)];
+  // 狭い会議画面では列を閉じても選択した根拠を下から出す。hidden を付けない。
+  if (model.viewing.sideHidden) {
+    return selected ? h.div.id("side-panel").class("side side--selected side--hidden").children(children()) : null;
+  }
+  return Collapsible(h, {
+    key: "side-panel",
+    props: { open: true },
+    view: (parts) => parts.panel(h.div.id("side-panel").class(selected ? "side side--selected" : "side"))!.children(children()),
+  });
+};

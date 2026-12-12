@@ -191,19 +191,21 @@ function rowsWithEditedBubblePinnedFirst(model: Model): ReadonlyArray<DisplayBub
   });
 }
 
+export const captionsVisible = (model: Model) => !model.captionsHidden && rowsWithEditedBubblePinnedFirst(model).length > 0;
+
 function captionsView<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Msg): View.Input<Msg, Html.Host> {
   const bubbles = rowsWithEditedBubblePinnedFirst(model);
-  if (bubbles.length === 0 || model.captionsHidden) return null;
+  if (!captionsVisible(model)) return null;
   return Collapsible(h, {
     key: "captions",
     props: { open: !model.captionsHidden },
-    view: (parts) => parts.root(
+    view: (parts) => parts.panel(
       h.div.id("captions-panel")
         .class("captions")
         .attr("aria-live", "polite")
         .style({ "--caption-bubble-ratio": String(CAPTION_BUBBLE_WIDTH) })
         .onMount(Mount.map(SlideCaptions(), toMsg)),
-    ).children(bubbles.map((bubble) => bubbleRowView(h, bubble, model.nameEdit, toMsg))),
+    )!.children(bubbles.map((bubble) => bubbleRowView(h, bubble, model.nameEdit, toMsg))),
   });
 }
 
