@@ -1,10 +1,8 @@
-import { Option, Stream } from "effect";
-import { Subscription } from "effect/ui";
-import { keyPressStream } from "../keys/subscription.ts";
+import { Option } from "effect";
+import { keySubscription } from "../keys/subscription.ts";
 import * as LiveFeed from "../liveFeed/subscription.ts";
 import { subscriptions as mapSurfaceSubscriptions } from "../mapSurface/subscription.ts";
 import type { Model } from "./main.ts";
-import { Message } from "./message.ts";
 
 export const subscriptions = (model: Model) => {
   const hasSession = Option.isSome(model.session);
@@ -13,12 +11,7 @@ export const subscriptions = (model: Model) => {
     Option.map(model.feed.snapshot, (snapshot) => ({ mode: "live" as const, snapshot, speakerNames: {}, ...s.mapSurface })),
   );
   return [
-    hasSession &&
-      Subscription.make(
-        "keys",
-        hasSelection,
-        (selected) => keyPressStream({ screen: "live", hasSelection: () => selected }).pipe(Stream.map((m) => Message.PressedKey(m))),
-      ),
+    hasSession && keySubscription("live", hasSelection),
     ...LiveFeed.subscriptions(model.feed, (message) => message),
     ...mapSurfaceSubscriptions(surfaceModel, (message) => message),
   ];

@@ -2,7 +2,7 @@ import { Option, Stream } from "effect";
 import { Subscription } from "effect/ui";
 import { HtmlSubscription } from "effect/ui/html";
 import { snapshotAt } from "../../reviewTimeline.ts";
-import { keyPressStream } from "../keys/subscription.ts";
+import { keySubscription } from "../keys/subscription.ts";
 import { subscriptions as mapSurfaceSubscriptions, idleElapsedStream } from "../mapSurface/subscription.ts";
 import { reviewScreenOf, type Context } from "./context.ts";
 import type { Model } from "./main.ts";
@@ -23,9 +23,7 @@ export const makeSubscriptions = (context: Context) => (model: Model) => {
       Subscription.make("idle", [isWaiting, model.mapSurface.idleStamp], () =>
         Stream.map(idleElapsedStream({ isWaiting: true, afterMs: REVIEW_IDLE_MS }), (message) => message),
       ),
-    Subscription.make("keys", hasSelection, (selected) =>
-      keyPressStream({ screen: reviewScreenOf(context), hasSelection: () => selected }).pipe(Stream.map((m) => Message.PressedKey(m))),
-    ),
+    keySubscription(reviewScreenOf(context), hasSelection),
     ...mapSurfaceSubscriptions(Option.some(surface), (message) => message, { includeAnimationFrame: false }),
   ];
 };
