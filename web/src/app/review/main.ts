@@ -1,3 +1,4 @@
+import { isMapSurfaceEvent } from "../mapSurface/message.ts";
 import { Option, Schema, Struct } from "effect";
 import { UiStruct, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -18,7 +19,7 @@ import { appHead, combine, runUpdate, type UpdateCommand, type UpdateReturn } fr
 import { PauseAudio, PlayAudio, ReleaseFocus, ReleaseFocusAfterMenuClose, REVIEW_AUDIO_ID, SeekAudio, WriteAudioSettings } from "./command.ts";
 import { reviewScreenOf, type Context } from "./context.ts";
 import { controlsView } from "./controls.ts";
-import { Message, TooltipKey, Controls, isControl, isMapSurfaceEvent } from "./message.ts";
+import { Message, TooltipKey, ReviewControls, isReviewControl } from "./message.ts";
 import { ObserveAudio } from "./mount.ts";
 import { makeSubscriptions } from "./subscription.ts";
 
@@ -157,8 +158,8 @@ export const makeUpdate = (context: Context) => {
     M: reviewKey("mute"),
   };
   const updateOwn = (model: Model, message: Message): Return => {
-    if (!isControl(message)) return isMapSurfaceEvent(message) ? foldMapSurface(model, message) : foldSessionLayout(model, message);
-    return Controls.match(message, {
+    if (!isReviewControl(message)) return isMapSurfaceEvent(message) ? foldMapSurface(model, message) : foldSessionLayout(model, message);
+    return ReviewControls.match(message, {
       ClickedPrev: () => byHuman(moved(model, { type: "prev" })),
       ClickedNext: () => byHuman(moved(model, { type: "next" })),
       ClickedToggle: () => byHuman(toggled(model)),

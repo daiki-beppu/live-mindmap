@@ -51,3 +51,5 @@ export const OutMessage = UiSchema.TaggedEnum({
   SelectedNode: { nodeId: Schema.String },
 });
 export type OutMessage = typeof OutMessage.Type;
+
+export const isMapSurfaceEvent = (event: { readonly _tag: string }): event is Message => Object.hasOwn(mapSurfaceEvents, event._tag);

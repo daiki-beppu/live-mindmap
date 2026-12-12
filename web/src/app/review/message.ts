@@ -1,4 +1,4 @@
-import { mapSurfaceEvents, type Message as MapSurfaceEvent } from "../mapSurface/message.ts";
+import { mapSurfaceEvents } from "../mapSurface/message.ts";
 import { sessionLayoutEvents } from "../sessionLayout/message.ts";
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
@@ -38,7 +38,7 @@ const controls = {
   CompletedReleaseFocusAfterMenuClose: {},
 } as const;
 
-export const Controls = UiSchema.TaggedEnum(controls);
+export const ReviewControls = UiSchema.TaggedEnum(controls);
 export const Message = UiSchema.TaggedEnum({
   ...mapSurfaceEvents,
   ...sessionLayoutEvents,
@@ -47,5 +47,6 @@ export const Message = UiSchema.TaggedEnum({
 export type Message = typeof Message.Type;
 
 // 同じ操作を複数の部品が使う場合、画面側の操作を優先する。
-export const isControl = (event: Message): event is typeof Controls.Type => Object.hasOwn(controls, event._tag);
-export const isMapSurfaceEvent = (event: Message): event is MapSurfaceEvent => Object.hasOwn(mapSurfaceEvents, event._tag);
+export function isReviewControl(event: Message): event is typeof ReviewControls.Type {
+  return Object.hasOwn(controls, event._tag);
+}
