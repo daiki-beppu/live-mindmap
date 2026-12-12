@@ -15,7 +15,7 @@ type History = {
 
 export type ReflectionState = {
   readonly explainedTerms: ReadonlyMap<string, string>;
-  readonly criteria?: readonly string[];
+  readonly criteria?: readonly string[] | undefined;
   readonly map: MeetingMap;
   readonly history: History;
   readonly ledger: {

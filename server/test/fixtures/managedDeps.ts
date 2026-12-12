@@ -68,7 +68,7 @@ fs.writeFileSync(path.join(control, 'browser-started'), 'started');
 });
 
 export const managedLayer = (root: string, npm?: { command: string; args: string[] }) =>
-  ManagedDeps.layer({ root, npm }).pipe(Layer.provide(NodeServices.layer));
+  ManagedDeps.layer(npm ? { root, npm } : { root }).pipe(Layer.provide(NodeServices.layer));
 
 export const install = Effect.fnUntraced(function* () {
   const deps = yield* ManagedDeps;
