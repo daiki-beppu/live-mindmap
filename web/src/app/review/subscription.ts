@@ -21,11 +21,11 @@ export const makeSubscriptions = (context: Context) => (model: Model) => {
     model.isPressingSlider && HtmlSubscription.onDocument("pointercancel", () => Message.CancelledSliderPointer()),
     isWaiting &&
       Subscription.make("idle", [isWaiting, model.mapSurface.idleStamp], () =>
-        Stream.map(idleElapsedStream({ isWaiting: true, afterMs: REVIEW_IDLE_MS }), (message) => Message.GotMapSurfaceMessage({ message })),
+        Stream.map(idleElapsedStream({ isWaiting: true, afterMs: REVIEW_IDLE_MS }), (message) => message),
       ),
     Subscription.make("keys", hasSelection, (selected) =>
       keyPressStream({ screen: reviewScreenOf(context), hasSelection: () => selected }).pipe(Stream.map((m) => Message.PressedKey(m))),
     ),
-    ...mapSurfaceSubscriptions(Option.some(surface), (message) => Message.GotMapSurfaceMessage({ message }), { includeAnimationFrame: false }),
+    ...mapSurfaceSubscriptions(Option.some(surface), (message) => message, { includeAnimationFrame: false }),
   ];
 };

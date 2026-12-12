@@ -10,7 +10,7 @@ import { audioContext, audioUpdate, commandNames, DURATION, plainContext, plainU
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
 type Mods = Partial<typeof NO_MODIFIERS>;
 const keyOf = (id: string, mods: Mods = {}) => Message.PressedKey({ key: id as never, ...NO_MODIFIERS, ...mods });
-const surface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+const surface = (message: MapSurfaceMessage) => message;
 const seekTo = (value: number) => Message.ChangedSeekValue({ value });
 const wheel = (deltaY: number) => surface(MapSurfaceMessage.WheeledMapSurface({ x: 0, y: 0, deltaX: 0, deltaY, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0 }));
 
