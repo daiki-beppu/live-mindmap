@@ -5,8 +5,8 @@ import { attr, click, expect as expectScene, find, findAll, given, Mount, scene,
 import { describe, expect, it } from "vitest";
 import { reviewSnapshot, type ChangeEntry, type Remark, type Snapshot, type SnapshotNode } from "../../server/src/core/index.ts";
 import { supplementLog } from "../../server/test/fixtures/supplement.ts";
-import { init, Model, update, view as mapView } from "../src/app/mapSurface/main.ts";
-import { Message } from "../src/app/mapSurface/message.ts";
+import { init, MapSurfaceModel as Model, update, view as mapView } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage as Message } from "../src/app/mapSurface/message.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { view as sideView } from "../src/app/sidePanel/main.ts";
 import { INITIAL_VIEWING, type ViewingState } from "../src/viewing.ts";

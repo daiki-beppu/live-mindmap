@@ -1,8 +1,9 @@
+import type { MeetingMessage } from "../src/app/meeting/message.ts";
 import { click, expect as expectScene, findAll, selector, submit, tap, type as typeInto } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import type { CaptionBubble, Snapshot } from "../../server/src/core/index.ts";
 import { keyListRows, type KeyId } from "../src/app/keys/table.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import {
   commandNames,
   connected,
@@ -50,7 +51,6 @@ import {
   THIRD_QUIET,
   timers,
   viewportOf,
-  type MeetingMessage,
   type Model,
   type Sim,
 } from "./meetingHarness.ts";

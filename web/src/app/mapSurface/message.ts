@@ -44,12 +44,12 @@ export const mapSurfaceEvents = {
   ReleasedPointer: {},
   CanceledPointer: {},
 } as const;
-export const Message = UiSchema.TaggedEnum(mapSurfaceEvents);
-export type Message = typeof Message.Type;
+export const MapSurfaceMessage = UiSchema.TaggedEnum(mapSurfaceEvents);
+export type MapSurfaceMessage = typeof MapSurfaceMessage.Type;
 
-export const OutMessage = UiSchema.TaggedEnum({
+export const MapSurfaceOutMessage = UiSchema.TaggedEnum({
   SelectedNode: { nodeId: Schema.String },
 });
-export type OutMessage = typeof OutMessage.Type;
+export type MapSurfaceOutMessage = typeof MapSurfaceOutMessage.Type;
 
-export const isMapSurfaceEvent = (event: { readonly _tag: string }): event is Message => Object.hasOwn(mapSurfaceEvents, event._tag);
+export const isMapSurfaceEvent = (event: { readonly _tag: string }): event is MapSurfaceMessage => Object.hasOwn(mapSurfaceEvents, event._tag);

@@ -1,16 +1,16 @@
 // 背景のタブでは rAF が止まるので timeupdate も聞く
 import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
-import { Message } from "./message.ts";
+import { ReviewMessage } from "./message.ts";
 
-type Observed = typeof Message.cases.UpdatedAudioTime.Type | typeof Message.cases.EndedAudio.Type;
+type Observed = typeof ReviewMessage.cases.UpdatedAudioTime.Type | typeof ReviewMessage.cases.EndedAudio.Type;
 
 export const ObserveAudio = Mount.makeStream("ObserveAudio", {}, (element: HTMLAudioElement) =>
   Stream.callback<Observed>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const audio = element;
-        const emitTime = () => Queue.offerUnsafe(queue, Message.UpdatedAudioTime({ time: audio.currentTime }));
+        const emitTime = () => Queue.offerUnsafe(queue, ReviewMessage.UpdatedAudioTime({ time: audio.currentTime }));
         let frame: number | undefined;
         const stopFrames = () => {
           if (frame !== undefined) cancelAnimationFrame(frame);
@@ -25,7 +25,7 @@ export const ObserveAudio = Mount.makeStream("ObserveAudio", {}, (element: HTMLA
         };
         const onEnded = () => {
           stopFrames();
-          Queue.offerUnsafe(queue, Message.EndedAudio());
+          Queue.offerUnsafe(queue, ReviewMessage.EndedAudio());
         };
         audio.addEventListener("timeupdate", emitTime);
         audio.addEventListener("play", startFrames);
@@ -52,15 +52,15 @@ const fractionAt = (element: HTMLElement, clientX: number): number => {
   return width > 0 ? Math.min(Math.max((clientX - left) / width, 0), 1) : 0;
 };
 
-type Pointed = typeof Message.cases.MovedSeekPointer.Type | typeof Message.cases.LeftSeekPointer.Type;
+type Pointed = typeof ReviewMessage.cases.MovedSeekPointer.Type | typeof ReviewMessage.cases.LeftSeekPointer.Type;
 
 export const ObserveSeekPointer = Mount.makeStream("ObserveSeekPointer", {}, (element: HTMLElement) =>
   Stream.callback<Pointed>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const seek = element;
-        const onMove = (event: PointerEvent) => Queue.offerUnsafe(queue, Message.MovedSeekPointer({ fraction: fractionAt(seek, event.clientX) }));
-        const onLeave = () => Queue.offerUnsafe(queue, Message.LeftSeekPointer());
+        const onMove = (event: PointerEvent) => Queue.offerUnsafe(queue, ReviewMessage.MovedSeekPointer({ fraction: fractionAt(seek, event.clientX) }));
+        const onLeave = () => Queue.offerUnsafe(queue, ReviewMessage.LeftSeekPointer());
         seek.addEventListener("pointermove", onMove);
         seek.addEventListener("pointerleave", onLeave);
         return () => {

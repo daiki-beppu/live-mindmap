@@ -1,12 +1,12 @@
-import { OutMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceOutMessage as OutMessage } from "../src/app/mapSurface/message.ts";
 import { expectOutMessage } from "./storyHelper.ts";
 import { surfaceStory } from "./surfaceStory.ts";
 import { HashMap, Option } from "effect";
 import { expectNoOutMessage, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import type { Snapshot, SnapshotNode } from "../../server/src/core/index.ts";
-import { init, Model } from "../src/app/mapSurface/main.ts";
-import { Message } from "../src/app/mapSurface/message.ts";
+import { init, MapSurfaceModel as Model } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage as Message } from "../src/app/mapSurface/message.ts";
 import { initialCamera, cameraFocus, focusViewport, nodeFocusViewport, nodeRect, shiftIntoView, type Rect, type Viewport } from "../src/camera.ts";
 import { foldView } from "../src/folding.ts";
 import { layout } from "../src/layout.ts";

@@ -1,8 +1,8 @@
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { makeSubscriptions } from "../src/app/review/subscription.ts";
-import { Message } from "../src/app/review/message.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { plainContext, plainUpdate, stateAt } from "./reviewHarness.ts";
 
 const subscriptions = makeSubscriptions(plainContext);

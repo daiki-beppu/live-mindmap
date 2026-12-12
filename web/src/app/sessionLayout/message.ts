@@ -25,5 +25,5 @@ export const sessionLayoutEvents = {
   ToggledCaptions: { isOpen: Schema.Boolean },
   DismissedIntakeNotice: { version: Schema.Finite },
 } as const;
-export const Message = UiSchema.TaggedEnum(sessionLayoutEvents);
-export type Message = typeof Message.Type;
+export const SessionLayoutMessage = UiSchema.TaggedEnum(sessionLayoutEvents);
+export type SessionLayoutMessage = typeof SessionLayoutMessage.Type;

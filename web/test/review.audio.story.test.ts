@@ -5,9 +5,9 @@ import { Command, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import { PauseAudio, PlayAudio, SeekAudio, WriteAudioSettings } from "../src/app/review/command.ts";
 import { makeContext } from "../src/app/review/context.ts";
-import { init, Model, makeUpdate } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
-import { Message as SurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { init, ReviewModel as Model, makeUpdate } from "../src/app/review/main.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
+import { MapSurfaceMessage as SurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { AUDIO_RATE, AUDIO_RATES, initialPlayback, PLAYBACK_RATE, PLAYBACK_RATES } from "../src/reviewPlayback.ts";
 
 const remark = (id: string, end: number, text: string) => ({ at: "x", type: "remark", remark: { id, track: "相手", start: end - 5, end, text } });
@@ -46,7 +46,7 @@ describe("反映をまたぐ録音の時刻移動", () => {
   it("音声の通知が最後の反映をまたいで終端へ届くと、点滅の再生し直しと停止を両方返す", () => {
     const result = audioUpdate(measuredAt(10, true), Message.UpdatedAudioTime({ time: 30 }));
     expect(result.model.playback).toMatchObject({ time: 30, playing: false });
-    expect(summary(result.commands).map((c) => c.name).sort()).toEqual(["PauseAudio", "RestartBlink"]);
+    expect(summary(result.commands).map((c) => c.name)).toEqual(["RestartBlink", "PauseAudio"]);
   });
 });
 

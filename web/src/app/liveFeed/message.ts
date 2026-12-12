@@ -11,5 +11,5 @@ export const liveFeedEvents = {
   ReachedCaptionDeadline: { at: Schema.Finite },
   DisconnectedLiveFeed: {},
 } as const;
-export const Message = UiSchema.TaggedEnum(liveFeedEvents);
-export type Message = typeof Message.Type;
+export const LiveFeedMessage = UiSchema.TaggedEnum(liveFeedEvents);
+export type LiveFeedMessage = typeof LiveFeedMessage.Type;

@@ -11,8 +11,8 @@ const receive = (...steps: Step[]) => {
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../server/src/core/index.ts";
 import { CAPTION_LABEL_WAIT_MS } from "../src/captions.ts";
-import { init, update, type Model } from "../src/app/liveFeed/main.ts";
-import { Message } from "../src/app/liveFeed/message.ts";
+import { init, update, type LiveFeedModel as Model } from "../src/app/liveFeed/main.ts";
+import { LiveFeedMessage as Message } from "../src/app/liveFeed/message.ts";
 import { spoken, spokenBubble, spokenFrame } from "./fixtures/captions.ts";
 
 const NOTICE = "共有画面は使っていません";

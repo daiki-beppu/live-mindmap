@@ -2,10 +2,10 @@
 // 出どころとライセンス（Apache-2.0）は icons.NOTICE.md にあり、見返しの HTML のライセンスの表示に残る。
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import type { Message } from "./message.ts";
+import type { ReviewMessage } from "./message.ts";
 
-type H = Html.H<Message>;
-type Node = View.Content<Message>;
+type H = Html.H<ReviewMessage>;
+type Node = View.Content<ReviewMessage>;
 
 const root = (h: H, fill: "currentColor" | "none", children: ReadonlyArray<Node>): Node =>
   h.svg.attrs({ xmlns: "http://www.w3.org/2000/svg", width: "18", height: "18", fill, "aria-hidden": "true", viewBox: "0 0 18 18" }).children(children);

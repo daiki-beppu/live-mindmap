@@ -1,9 +1,9 @@
 import { expect as expectScene, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import { keyListRows, type Screen } from "../src/app/keys/table.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
-import { Message } from "../src/app/review/message.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { audioApp, audioContext, audioUpdate, descendants, hasClass, plainApp, plainContext, plainUpdate, settle, stateAt } from "./reviewHarness.ts";
 import { attrOf, one, styleOf, type VNode } from "./sceneTree.ts";
 

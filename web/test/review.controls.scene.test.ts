@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { makeContext } from "../src/app/review/context.ts";
 import { RATE_MENU_ID, SEEK_SLIDER_ID, tooltipId, VOLUME_SLIDER_ID } from "../src/app/review/controls.ts";
 import { snapshotOf } from "../src/app/review/main.ts";
-import { Message, type TooltipKey } from "../src/app/review/message.ts";
+import { ReviewMessage as Message, type TooltipKey } from "../src/app/review/message.ts";
 import { ObserveAudio, ObserveSeekPointer } from "../src/app/review/mount.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";

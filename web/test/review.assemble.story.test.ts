@@ -1,11 +1,12 @@
+import { reviewLayout } from "../src/app/review/main.ts";
 import { Story } from "effect/ui/testing";
 import { makeComponent } from "../src/app/review/main.ts";
 import { Option } from "effect";
 import { given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
-import { init, type Model } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { init, type ReviewModel as Model } from "../src/app/review/main.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { audioContext, audioUpdate, commandNames, DURATION, plainContext, plainUpdate, restartedBlink, settleNotice, sideHiddenOf, stateAt } from "./reviewHarness.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
@@ -137,7 +138,7 @@ describe("字幕の出し入れ（C・字幕のボタン）は字幕だけを変
 describe("見る状態の知らせは、どの入口で mode が変わっても追従する", () => {
 
   const settle = settleNotice<Model, Message>;
-  const noticeOf = (m: Model): string | null => Option.getOrNull(m.sessionLayout.viewingNotice);
+  const noticeOf = (m: Model): string | null => Option.getOrNull(reviewLayout(plainContext, m).viewingNotice);
 
   it("手動の知らせを表示した後、時刻を動かすボタンで自動に戻り知らせが消える", () => {
     story(

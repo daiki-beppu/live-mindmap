@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../server/src/core/index.ts";
 import { Viewers } from "../../server/src/viewers.ts";
 import { init, update } from "../src/app/liveFeed/main.ts";
-import { LiveFrame, Message } from "../src/app/liveFeed/message.ts";
+import { LiveFrame, LiveFeedMessage as Message } from "../src/app/liveFeed/message.ts";
 
 const snapshot: Snapshot = {
   nodes: [

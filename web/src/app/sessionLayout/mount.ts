@@ -2,7 +2,7 @@
 import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 import { CAPTION_SLIDE_MS, slideDeltas } from "../../captions.ts";
-import { Message } from "./message.ts";
+import { SessionLayoutMessage } from "./message.ts";
 
 export const CAPTION_ID_KEY = "caption-id";
 const CAPTION_ID_ATTRIBUTE = `data-${CAPTION_ID_KEY}`;
@@ -41,11 +41,11 @@ const observeSlide = (container: HTMLElement): (() => void) => {
 };
 
 export const SlideCaptions = Mount.makeStream("SlideCaptions", {}, (element: HTMLElement) =>
-  Stream.callback<typeof Message.cases.CompletedSlideCaptions.Type>((queue) =>
+  Stream.callback<typeof SessionLayoutMessage.cases.CompletedSlideCaptions.Type>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const stop = observeSlide(element);
-        Queue.offerUnsafe(queue, Message.CompletedSlideCaptions());
+        Queue.offerUnsafe(queue, SessionLayoutMessage.CompletedSlideCaptions());
         return stop;
       }),
       (stop) => Effect.sync(stop),

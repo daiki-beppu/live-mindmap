@@ -1,13 +1,13 @@
 import { Option } from "effect";
 import { Command, expect as expectScene, findAll, given, Mount, scene, selector, tap } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { PauseAudio } from "../src/app/review/command.ts";
 import { makeContext } from "../src/app/review/context.ts";
-import { init, type Model, makeComponent, snapshotOf } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
+import { init, type ReviewModel as Model, makeComponent, snapshotOf } from "../src/app/review/main.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { ObserveAudio, ObserveSeekPointer } from "../src/app/review/mount.ts";
 import { foldView } from "../src/folding.ts";
 import { settle } from "./reviewHarness.ts";

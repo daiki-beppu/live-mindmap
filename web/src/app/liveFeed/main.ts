@@ -3,10 +3,9 @@ import { UiStruct } from "effect/ui";
 import { DiffUpdateState, SelfPaused, SessionIntakeStatus, Snapshot } from "../../../../server/src/core/index.ts";
 import { CaptionState } from "../../captions.ts";
 import { applyCaptionDeadline, applyClose, applyFrame, applyOpen, createFeedState, type FeedState } from "../../liveFeed.ts";
-import type { UpdateReturn } from "../update.ts";
-import { Message } from "./message.ts";
+import { LiveFeedMessage } from "./message.ts";
 
-export const Model = Schema.Struct({
+export const LiveFeedModel = Schema.Struct({
   snapshot: Schema.Option(Snapshot),
   captions: CaptionState,
   intake: SessionIntakeStatus,
@@ -18,9 +17,9 @@ export const Model = Schema.Struct({
   selfPaused: SelfPaused,
   speakerNames: Schema.Record(Schema.String, Schema.String),
 });
-export type Model = typeof Model.Type;
+export type LiveFeedModel = typeof LiveFeedModel.Type;
 
-const toModel = (feed: FeedState): Model => ({
+const toModel = (feed: FeedState): LiveFeedModel => ({
   snapshot: Option.fromNullishOr(feed.snapshot),
   captions: feed.captions,
   intake: feed.intake,
@@ -33,7 +32,7 @@ const toModel = (feed: FeedState): Model => ({
   speakerNames: feed.speakerNames,
 });
 
-const toFeed = (model: Model): FeedState => ({
+const toFeed = (model: LiveFeedModel): FeedState => ({
   snapshot: Option.getOrNull(model.snapshot),
   captions: model.captions,
   intake: model.intake,
@@ -46,11 +45,11 @@ const toFeed = (model: Model): FeedState => ({
   speakerNames: model.speakerNames,
 });
 
-export const init = (): Model => toModel(createFeedState());
+export const init = (): LiveFeedModel => toModel(createFeedState());
 
-type Return = UpdateReturn<Model, Message>;
+type Return = { readonly model: LiveFeedModel };
 
-const apply = (model: Model, step: (feed: FeedState) => FeedState): Return => {
+const apply = (model: LiveFeedModel, step: (feed: FeedState) => FeedState): Return => {
   const next = toModel(step(toFeed(model)));
   return {
     model: UiStruct.evolve(model, {
@@ -68,8 +67,8 @@ const apply = (model: Model, step: (feed: FeedState) => FeedState): Return => {
   };
 };
 
-export const update = (model: Model, message: Message): Return =>
-  Message.match(message, {
+export const update = (model: LiveFeedModel, message: LiveFeedMessage): Return =>
+  LiveFeedMessage.match(message, {
     ConnectedLiveFeed: () => apply(model, applyOpen),
     ReceivedLiveFrame: ({ frame, receivedAt }) => apply(model, (feed) => applyFrame(feed, frame, receivedAt)),
     ReachedCaptionDeadline: ({ at }) => apply(model, (feed) => applyCaptionDeadline(feed, at)),

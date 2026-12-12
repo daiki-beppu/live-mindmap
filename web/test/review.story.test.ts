@@ -7,12 +7,12 @@ import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../server/src/core/index.ts";
 import { makeContext } from "../src/app/review/context.ts";
 import { restartedBlink, settleNotice } from "./reviewHarness.ts";
-import { init, Model, makeUpdate, snapshotOf, surfaceOf } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { init, ReviewModel as Model, makeUpdate, snapshotOf, surfaceOf } from "../src/app/review/main.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { initialPlayback, PLAYBACK_RATES } from "../src/reviewPlayback.ts";
 import { snapshotAt, topicNameOf } from "../src/reviewTimeline.ts";
-import * as MapSurface from "../src/app/mapSurface/main.ts";
+import { MapSurfaceModel, displayedPositions as mapSurfaceDisplayedPositions, update as mapSurfaceUpdate } from "../src/app/mapSurface/main.ts";
 import { cameraFocus, fitViewport, screenPoint, USER_MAX_ZOOM } from "../src/camera.ts";
 import { NODE_WIDTH } from "../src/layout.ts";
 
@@ -268,8 +268,8 @@ describe("見返しの update: 表示面のカメラ", () => {
   });
 
   const expectedAfter = (before: Model, to: number) =>
-    MapSurface.update(
-      MapSurface.update({ mode: "review", snapshot: snapshotAt(context.timeline, before.playback.time), speakerNames: {}, ...before.mapSurface }, MapSurfaceMessage.ChangedSnapshot({ snapshot: snapshotAt(context.timeline, to) })).model,
+    mapSurfaceUpdate(
+      mapSurfaceUpdate({ mode: "review", snapshot: snapshotAt(context.timeline, before.playback.time), speakerNames: {}, ...before.mapSurface }, MapSurfaceMessage.ChangedSnapshot({ snapshot: snapshotAt(context.timeline, to) })).model,
       MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 500 }),
     ).model;
   const expectFollowed = (before: Model, after: Model, to: number) => {
@@ -324,7 +324,7 @@ describe("見返しの update: 開閉の後の最終配置とカメラ", () => {
     diff(["r2"], [add("t2", "root", "議題", "予算", ["r2"]), add("p1", "t2", "論点", "上限をどうするか", ["r2"])]),
   ]);
   const upd = makeUpdate(ctx);
-  const surfaceOf = (m: Model): MapSurface.Model => ({ mode: "review", snapshot: snapshotOf(ctx, m), speakerNames: {}, ...m.mapSurface });
+  const surfaceOf = (m: Model): MapSurfaceModel => ({ mode: "review", snapshot: snapshotOf(ctx, m), speakerNames: {}, ...m.mapSurface });
   const got = (message: MapSurfaceMessage) => message;
   const idOf = (text: string): string => snapshotAt(ctx.timeline, 30).nodes.find((n) => n.text === text)!.id;
   const T1 = idOf("採用");
@@ -341,7 +341,7 @@ describe("見返しの update: 開閉の後の最終配置とカメラ", () => {
   };
   const drawnAt = (m: Model, id: string) => {
     const surface = surfaceOf(m);
-    return screenPoint(surface.camera.viewport, MapSurface.displayedPositions(surface)[id]!);
+    return screenPoint(surface.camera.viewport, mapSurfaceDisplayedPositions(surface)[id]!);
   };
   const expectDrawnAt = (m: Model, id: string, point: { x: number; y: number }) => {
     const at = drawnAt(m, id);
@@ -349,10 +349,10 @@ describe("見返しの update: 開閉の後の最終配置とカメラ", () => {
     expect(at.y).toBeCloseTo(point.y, 6);
   };
   const expectChildStartsMotion = (m: Model, message: MapSurfaceMessage) => {
-    const child = MapSurface.update(surfaceOf(m), message).model;
+    const child = mapSurfaceUpdate(surfaceOf(m), message).model;
     expect(Option.isSome(child.motion)).toBe(true);
-    const target = MapSurface.displayedPositions({ ...child, motion: Option.none() });
-    const shown = MapSurface.displayedPositions(child);
+    const target = mapSurfaceDisplayedPositions({ ...child, motion: Option.none() });
+    const shown = mapSurfaceDisplayedPositions(child);
     expect(Object.keys(target).some((id) => Math.abs(target[id]!.x - shown[id]!.x) + Math.abs(target[id]!.y - shown[id]!.y) > 1e-3)).toBe(true);
   };
 
@@ -429,7 +429,7 @@ describe("見返しの update: 今の議題が無い自動のカメラ", () => {
     diff(["r1"], [add("x1", "root", "論点", "天気", ["r1"]), add("x2", "root", "論点", "移動", ["r1"])]),
   ]);
   const upd = makeUpdate(ctx);
-  const surfaceOf = (m: Model): MapSurface.Model => ({ mode: "review", snapshot: snapshotOf(ctx, m), speakerNames: {}, ...m.mapSurface });
+  const surfaceOf = (m: Model): MapSurfaceModel => ({ mode: "review", snapshot: snapshotOf(ctx, m), speakerNames: {}, ...m.mapSurface });
   const got = (message: MapSurfaceMessage) => message;
   const start = init(ctx);
   const ids = snapshotAt(ctx.timeline, start.playback.time).nodes.map((n) => n.id);
@@ -440,20 +440,20 @@ describe("見返しの update: 今の議題が無い自動のカメラ", () => {
     const message = got(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: heights(300) }));
     expect(cameraFocus(snapshotOf(ctx, first))).toBeNull();
     expect(first.mapSurface.camera.mode).toBe("auto");
-    const child = MapSurface.update(surfaceOf(first), message).model;
+    const child = mapSurfaceUpdate(surfaceOf(first), message).model;
     expect(Option.isSome(child.motion)).toBe(true);
     const during = upd(first, message).model;
     expect(Option.isSome(during.mapSurface.motion)).toBe(true);
     const next = upd(during, got(MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 500 }))).model;
     expect(Option.isNone(next.mapSurface.motion)).toBe(true);
     const surface = surfaceOf(next);
-    const positions = MapSurface.displayedPositions(surface);
+    const positions = mapSurfaceDisplayedPositions(surface);
     const rects = surface.snapshot.nodes.map((n) => ({ x: positions[n.id]!.x, y: positions[n.id]!.y, width: NODE_WIDTH, height: heights(300)[n.id]! }));
     const expected = fitViewport(rects, { width: 800, height: 600 }, 0.5, USER_MAX_ZOOM)!;
     expect(next.mapSurface.camera.viewport.x).toBeCloseTo(expected.x, 6);
     expect(next.mapSurface.camera.viewport.y).toBeCloseTo(expected.y, 6);
     expect(next.mapSurface.camera.viewport.zoom).toBeCloseTo(expected.zoom, 6);
-    const childFit = MapSurface.update({ ...surfaceOf(first) }, message).model.camera.viewport;
+    const childFit = mapSurfaceUpdate({ ...surfaceOf(first) }, message).model.camera.viewport;
     expect(Math.abs(childFit.x - expected.x) + Math.abs(childFit.y - expected.y) + Math.abs(childFit.zoom - expected.zoom)).toBeGreaterThan(1e-3);
   });
 });
@@ -464,8 +464,8 @@ describe("見返しの update: 反映をまたぐ移動の補間", () => {
     const m = at(time);
     return update(m, got(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, t1: 40, t2: 40, p1: 200 } }))).model;
   };
-  const displayed = (m: Model) => MapSurface.displayedPositions({ mode: "review", snapshot: snapshotOf(context, m), speakerNames: {}, ...m.mapSurface });
-  const finalPositions = (m: Model) => MapSurface.displayedPositions({ mode: "review", snapshot: snapshotOf(context, m), speakerNames: {}, ...m.mapSurface, motion: Option.none() });
+  const displayed = (m: Model) => mapSurfaceDisplayedPositions({ mode: "review", snapshot: snapshotOf(context, m), speakerNames: {}, ...m.mapSurface });
+  const finalPositions = (m: Model) => mapSurfaceDisplayedPositions({ mode: "review", snapshot: snapshotOf(context, m), speakerNames: {}, ...m.mapSurface, motion: Option.none() });
   const tick = (deltaMs: number) => got(MapSurfaceMessage.TickedAnimationFrame({ deltaMs }));
 
   it("ClickedNext で目標の位置が変わると motion が保存され、Tick 250 で途中、Tick 500 で最終位置に止まる", () => {
@@ -556,7 +556,7 @@ describe("見返しの update: 測る前の時刻移動", () => {
     diff(["r2"], [add("b", "root", "議題", "予算", ["r2"])]),
   ]);
   const update = makeUpdate(context);
-  const displayed = (m: Model) => Object.keys(MapSurface.displayedPositions(surfaceOf(context, m))).sort();
+  const displayed = (m: Model) => Object.keys(mapSurfaceDisplayedPositions(surfaceOf(context, m))).sort();
 
   it("同じ未測定の画面で前へ・次へと動かすと、既存の議題の開閉も移動先の表示に追従し、点滅は始め直さない", () => {
     const start = init(context);

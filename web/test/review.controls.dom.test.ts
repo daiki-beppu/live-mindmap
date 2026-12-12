@@ -2,7 +2,7 @@ import { Effect, Fiber, Stream } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReleaseFocus, ReleaseFocusAfterMenuClose } from "../src/app/review/command.ts";
 import { init } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { ObserveSeekPointer } from "../src/app/review/mount.ts";
 import { makeSubscriptions } from "../src/app/review/subscription.ts";
 import { audioContext } from "./reviewHarness.ts";

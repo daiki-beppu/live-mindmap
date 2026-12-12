@@ -1,22 +1,22 @@
 import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 import { MAP_NODE_BUTTON_CLASS } from "../../enterFold.ts";
-import { Message } from "./message.ts";
+import { MapSurfaceMessage } from "./message.ts";
 
 const NODE_SELECTOR = "[data-node-id]";
 const NO_PAN_SELECTOR = ".nopan";
 const NODE_BUTTON_SELECTOR = `.${MAP_NODE_BUTTON_CLASS}`;
 
 type Emitted =
-  | typeof Message.cases.MeasuredMapSurface.Type
-  | typeof Message.cases.PressedMapSurface.Type
-  | typeof Message.cases.PressedNodeButton.Type
-  | typeof Message.cases.ClickedNodeButton.Type
-  | typeof Message.cases.ClickedNodeButtonWithoutPointer.Type
-  | typeof Message.cases.WheeledMapSurface.Type
-  | typeof Message.cases.ClickedMapSurfaceWithModifier.Type
-  | typeof Message.cases.StartedMapSurfaceGesture.Type
-  | typeof Message.cases.ChangedMapSurfaceGesture.Type;
+  | typeof MapSurfaceMessage.cases.MeasuredMapSurface.Type
+  | typeof MapSurfaceMessage.cases.PressedMapSurface.Type
+  | typeof MapSurfaceMessage.cases.PressedNodeButton.Type
+  | typeof MapSurfaceMessage.cases.ClickedNodeButton.Type
+  | typeof MapSurfaceMessage.cases.ClickedNodeButtonWithoutPointer.Type
+  | typeof MapSurfaceMessage.cases.WheeledMapSurface.Type
+  | typeof MapSurfaceMessage.cases.ClickedMapSurfaceWithModifier.Type
+  | typeof MapSurfaceMessage.cases.StartedMapSurfaceGesture.Type
+  | typeof MapSurfaceMessage.cases.ChangedMapSurfaceGesture.Type;
 
 // Safari の gesture のイベント（TS のイベント表に無い）。scale は始まりからの累積の倍率
 type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
@@ -36,7 +36,7 @@ const observeSurface = (surface: HTMLElement): Stream.Stream<Emitted> =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const emit = (cssNodeHeights: Record<string, number>) => {
-          Queue.offerUnsafe(queue, Message.MeasuredMapSurface({ width: surface.offsetWidth, height: surface.offsetHeight, cssNodeHeights }));
+          Queue.offerUnsafe(queue, MapSurfaceMessage.MeasuredMapSurface({ width: surface.offsetWidth, height: surface.offsetHeight, cssNodeHeights }));
         };
         const sizeObserver = new ResizeObserver(() => emit({}));
         sizeObserver.observe(surface);
@@ -70,34 +70,34 @@ const observeSurface = (surface: HTMLElement): Stream.Stream<Emitted> =>
           const target = event.target instanceof Element ? event.target : null;
           Queue.offerUnsafe(
             queue,
-            Message.PressedMapSurface({ clientX: event.clientX, clientY: event.clientY, button: event.button, ctrlKey: event.ctrlKey, insideNoPan: target?.closest(NO_PAN_SELECTOR) != null }),
+            MapSurfaceMessage.PressedMapSurface({ clientX: event.clientX, clientY: event.clientY, button: event.button, ctrlKey: event.ctrlKey, insideNoPan: target?.closest(NO_PAN_SELECTOR) != null }),
           );
           const pressed = nodeButtonOf(event.target);
           if (pressed === null) return;
           // ポインタをボタンに固定する。固定しないと、ボタンの外で離したときに click がボタンへ届かず、押した記録が残る
           pressed.button.setPointerCapture(event.pointerId);
-          Queue.offerUnsafe(queue, Message.PressedNodeButton({ nodeId: pressed.nodeId, clientX: event.clientX, clientY: event.clientY }));
+          Queue.offerUnsafe(queue, MapSurfaceMessage.PressedNodeButton({ nodeId: pressed.nodeId, clientX: event.clientX, clientY: event.clientY }));
         };
         const onClick = (event: MouseEvent) => {
           const clicked = nodeButtonOf(event.target);
           if (clicked === null) return;
           Queue.offerUnsafe(
             queue,
-            event.detail === 0 ? Message.ClickedNodeButtonWithoutPointer({ nodeId: clicked.nodeId }) : Message.ClickedNodeButton({ nodeId: clicked.nodeId, clientX: event.clientX, clientY: event.clientY }),
+            event.detail === 0 ? MapSurfaceMessage.ClickedNodeButtonWithoutPointer({ nodeId: clicked.nodeId }) : MapSurfaceMessage.ClickedNodeButton({ nodeId: clicked.nodeId, clientX: event.clientX, clientY: event.clientY }),
           );
         };
         const onClickCapture = (event: MouseEvent) => {
           if (!event.metaKey && !event.ctrlKey) return;
           event.stopPropagation();
           const origin = surface.getBoundingClientRect();
-          Queue.offerUnsafe(queue, Message.ClickedMapSurfaceWithModifier({ x: event.clientX - origin.left, y: event.clientY - origin.top, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey }));
+          Queue.offerUnsafe(queue, MapSurfaceMessage.ClickedMapSurfaceWithModifier({ x: event.clientX - origin.left, y: event.clientY - origin.top, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey }));
         };
         const onWheel = (event: WheelEvent) => {
           event.preventDefault();
           const origin = surface.getBoundingClientRect();
           Queue.offerUnsafe(
             queue,
-            Message.WheeledMapSurface({
+            MapSurfaceMessage.WheeledMapSurface({
               x: event.clientX - origin.left,
               y: event.clientY - origin.top,
               deltaX: event.deltaX,
@@ -112,13 +112,13 @@ const observeSurface = (surface: HTMLElement): Stream.Stream<Emitted> =>
         };
         const onGestureStart = (event: Event) => {
           event.preventDefault();
-          Queue.offerUnsafe(queue, Message.StartedMapSurfaceGesture());
+          Queue.offerUnsafe(queue, MapSurfaceMessage.StartedMapSurfaceGesture());
         };
         const onGestureChange = (event: Event) => {
           event.preventDefault();
           const { scale, clientX, clientY } = event as GestureEvent;
           const origin = surface.getBoundingClientRect();
-          Queue.offerUnsafe(queue, Message.ChangedMapSurfaceGesture({ cumulativeScale: scale, x: clientX - origin.left, y: clientY - origin.top }));
+          Queue.offerUnsafe(queue, MapSurfaceMessage.ChangedMapSurfaceGesture({ cumulativeScale: scale, x: clientX - origin.left, y: clientY - origin.top }));
         };
         surface.addEventListener("wheel", onWheel, { passive: false });
         surface.addEventListener("pointerdown", onPointerDown);

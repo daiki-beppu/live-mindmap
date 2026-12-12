@@ -2,7 +2,7 @@ import { Effect, Fiber, Stream } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAP_NODE_BUTTON_CLASS } from "../src/enterFold.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
-import type { Message } from "../src/app/mapSurface/message.ts";
+import type { MapSurfaceMessage as Message } from "../src/app/mapSurface/message.ts";
 
 type Listener = { handler: (event: unknown) => void; capture: boolean };
 type ClickInit = { metaKey: boolean; ctrlKey: boolean; altKey: boolean; detail: number };

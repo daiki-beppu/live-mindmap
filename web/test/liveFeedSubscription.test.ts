@@ -2,7 +2,7 @@ import { Effect, Fiber, Logger, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../../server/src/core/index.ts";
-import { Message } from "../src/app/liveFeed/message.ts";
+import { LiveFeedMessage as Message } from "../src/app/liveFeed/message.ts";
 import { init, update } from "../src/app/liveFeed/main.ts";
 import { captionDeadlineStream, liveFeedStream, RECONNECT_MS } from "../src/app/liveFeed/subscription.ts";
 import { spokenBubble, spokenFrame } from "./fixtures/captions.ts";

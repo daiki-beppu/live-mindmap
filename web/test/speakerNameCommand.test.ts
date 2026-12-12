@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { runCollectingLogs } from "./debugLogs.ts";
 import { RequestSpeakerName } from "../src/app/sessionLayout/command.ts";
-import { Message } from "../src/app/sessionLayout/message.ts";
+import { SessionLayoutMessage as Message } from "../src/app/sessionLayout/message.ts";
 
 const request = (send: typeof ServerFetch.Service, label: string, name: string) =>
   RequestSpeakerName.make({ label, name }).effect.pipe(Effect.provideService(ServerFetch, send));

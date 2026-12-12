@@ -3,7 +3,7 @@ import { Story } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../server/src/core/index.ts";
 import { StillSurface, StillSurfaceEvents } from "../src/app/mapSurface/still.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 
 const snapshot: Snapshot = {
   nodes: [

@@ -2,9 +2,9 @@ import { Effect, Fiber, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import { makeContext } from "../src/app/review/context.ts";
-import { init, makeUpdate, type Model } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { init, makeUpdate, type ReviewModel as Model } from "../src/app/review/main.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { idleElapsedStream } from "../src/app/mapSurface/subscription.ts";
 import { makeSubscriptions, REVIEW_IDLE_MS } from "../src/app/review/subscription.ts";
 

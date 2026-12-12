@@ -7,7 +7,7 @@ import { CAPTURE_OVERFLOW_ATTRIBUTE, CAPTURE_READY_ATTRIBUTE } from "../../serve
 import type { Snapshot, SnapshotNode } from "../../server/src/core/index.ts";
 import { StillSurface, StillSurfaceEvents } from "../src/app/mapSurface/still.ts";
 import { Component } from "../src/app/capture/main.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { layout, NODE_WIDTH } from "../src/layout.ts";
 import { getViewportForBounds } from "./fixtures/xyflowReference.ts";

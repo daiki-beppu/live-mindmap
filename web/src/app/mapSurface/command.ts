@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { Command } from "effect/ui";
-import { Message } from "./message.ts";
+import { MapSurfaceMessage } from "./message.ts";
 
 const BLINK_SELECTOR = ".map-surface .map-node--blink";
 
@@ -12,6 +12,6 @@ export const RestartBlink = Command.make("RestartBlink", {}, () =>
     for (const element of elements) element.style.animation = "none";
     void document.body.offsetWidth;
     for (const element of elements) element.style.removeProperty("animation");
-    return Message.CompletedRestartBlink();
+    return MapSurfaceMessage.CompletedRestartBlink();
   }),
 );

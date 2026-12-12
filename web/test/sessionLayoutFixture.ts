@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Html } from "effect/ui/html";
-import { Model, update, view } from "../src/app/sessionLayout/main.ts";
-import { Message } from "../src/app/sessionLayout/message.ts";
+import { SessionLayoutModel as Model, update, view } from "../src/app/sessionLayout/main.ts";
+import { SessionLayoutMessage as Message } from "../src/app/sessionLayout/message.ts";
 
 export const makeApp = (keyList: boolean, withSide: boolean = true) =>
   Html.component({
