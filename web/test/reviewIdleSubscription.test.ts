@@ -16,10 +16,10 @@ const events = [
 const context = makeContext(events);
 const update = makeUpdate(context);
 const subscriptions = makeSubscriptions(context);
-const surface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+const surface = (message: MapSurfaceMessage) => message;
 const wheel = (deltaY: number) => surface(MapSurfaceMessage.WheeledMapSurface({ x: 0, y: 0, deltaX: 0, deltaY, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0 }));
 const measured = (m: Model): Model => update(m, surface(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, t1: 40 } }))).model;
-const idleMessage = () => Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.ElapsedIdleTime() });
+const idleMessage = () => MapSurfaceMessage.ElapsedIdleTime();
 
 const idleSubOf = (m: Model) => subscriptions(m).find((s): s is Exclude<typeof s, false> => s !== false && s.name === "idle");
 
@@ -127,7 +127,7 @@ describe("見返しの 10 秒のタイマー: stream", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const collected: Array<typeof Message.Type> = [];
-        const stream = Stream.map(idleElapsedStream({ isWaiting: deps.isWaiting, afterMs: REVIEW_IDLE_MS }), (message) => Message.GotMapSurfaceMessage({ message }));
+        const stream = Stream.map(idleElapsedStream({ isWaiting: deps.isWaiting, afterMs: REVIEW_IDLE_MS }), (message) => message);
         const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m))));
         yield* settle;
         yield* body(collected, fiber);

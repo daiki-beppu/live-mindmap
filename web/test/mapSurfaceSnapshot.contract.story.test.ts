@@ -80,9 +80,9 @@ describe.each([
       const update = Review.makeUpdate(plainContext);
       return observeViewing({
         update,
-        initial: update(stateAt(plainContext, 100), ReviewMessage.GotMapSurfaceMessage({ message: measuredMessage })).model,
+        initial: update(stateAt(plainContext, 100), measuredMessage).model,
         key: (key) => ReviewMessage.PressedKey({ key, ...modifiers }),
-        surfaceMessage: (message) => ReviewMessage.GotMapSurfaceMessage({ message }),
+        surfaceMessage: (message) => message,
         surfaceOf: (model) => model.mapSurface,
         toastOf: (model) => model.sessionLayout.viewingToast,
       });
@@ -90,7 +90,7 @@ describe.each([
     prepare: (measured: boolean) => {
       const update = Review.makeUpdate(plainContext);
       const shown = stateAt(plainContext, 10, { playing: true, rate: 1 });
-      const model = update(shown, ReviewMessage.GotMapSurfaceMessage({ message: measuredMessage })).model;
+      const model = update(shown, measuredMessage).model;
       const input = measured ? model : { ...model, mapSurface: { ...model.mapSurface, size: Option.none() } };
       return observe(update, input, ReviewMessage.ClickedNext(), ReviewMessage.TickedFrame({ ms: 1000 }));
     },

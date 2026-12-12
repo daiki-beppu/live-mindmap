@@ -62,7 +62,7 @@ describe("見返しの Scene: 時刻のマップが表示面に出る", () => {
       Mount.resolve(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40 } })),
       settle,
       expectScene(selector('[data-node-id="n2"] button.map-node__button')).toExist(),
-      Subscription.emit(ReviewMessage.GotMapSurfaceMessage({ message: MapSurfaceMessage.ClickedNodeButton({ nodeId: "n2", clientX: 0, clientY: 0 }) })),
+      Subscription.emit(MapSurfaceMessage.ClickedNodeButton({ nodeId: "n2", clientX: 0, clientY: 0 })),
       settle,
       expectScene(selector('[data-node-id="n2"] .map-node')).toHaveClass("map-node--selected"),
       expectScene(selector(".evidence__text")).toHaveText("月間稼働率による目標"),
@@ -125,10 +125,10 @@ describe("見返しの Scene: 時刻のマップが表示面に出る", () => {
     const after = layout(nodes, changed);
     expect(ids.some((id) => before[id]!.y !== after[id]!.y)).toBe(true);
     const measure = (m: Model, cssNodeHeights: Record<string, number>): Model =>
-      update(m, ReviewMessage.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights }) })).model;
+      update(m, MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights })).model;
     const remeasured = measure(measure(at(30), base), changed);
     expect(Option.isSome(remeasured.mapSurface.motion)).toBe(true);
-    const settledModel = update(remeasured, ReviewMessage.GotMapSurfaceMessage({ message: MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 500 }) })).model;
+    const settledModel = update(remeasured, MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 500 })).model;
     expect(Option.isNone(settledModel.mapSurface.motion)).toBe(true);
     scene(
       app,

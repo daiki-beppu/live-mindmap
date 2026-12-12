@@ -16,7 +16,7 @@ import { eventOfBinding, keydown, pressEach, type KeyInit } from "./keysHarness.
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
 type Mods = Partial<typeof NO_MODIFIERS>;
 const keyOf = (id: string, mods: Mods = {}) => Message.PressedKey({ key: id as never, ...NO_MODIFIERS, ...mods });
-const surface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+const surface = (message: MapSurfaceMessage) => message;
 const viewKey = (key: string, mods: Mods = {}) => surface(MapSurfaceMessage.PressedViewKey({ key: key as never, ...NO_MODIFIERS, ...mods }));
 const arrowKey = (dir: "left" | "right" | "up" | "down", mods: Mods = {}) => surface(MapSurfaceMessage.PressedArrowKey({ dir, ...NO_MODIFIERS, ...mods }));
 const enterKey = (mods: Mods = {}) => surface(MapSurfaceMessage.PressedEnterKey({ ...NO_MODIFIERS, ...mods }));

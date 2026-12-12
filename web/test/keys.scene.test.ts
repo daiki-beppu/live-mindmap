@@ -12,7 +12,7 @@ const pressQuestion = Subscription.emit(Message.PressedKey({ key: "?", ...NO_MOD
 
 const measuredModel = (context: typeof plainContext, _app: typeof plainApp) => {
   const update = context === audioContext ? audioUpdate : plainUpdate;
-  return update(stateAt(context, 100), Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40, n3: 40 } }) })).model;
+  return update(stateAt(context, 100), MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40, n3: 40 } })).model;
 };
 const wheel = (deltaY: number) =>
   MapSurfaceMessage.WheeledMapSurface({ x: 0, y: 0, deltaX: 0, deltaY, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0 });

@@ -1,3 +1,4 @@
+import { isMapSurfaceEvent } from "../mapSurface/message.ts";
 import { Option, Schema, Struct } from "effect";
 import { UiStruct, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -18,7 +19,7 @@ import { appHead, combine, runUpdate, type UpdateCommand, type UpdateReturn } fr
 import { PauseAudio, PlayAudio, ReleaseFocus, ReleaseFocusAfterMenuClose, REVIEW_AUDIO_ID, SeekAudio, WriteAudioSettings } from "./command.ts";
 import { reviewScreenOf, type Context } from "./context.ts";
 import { controlsView } from "./controls.ts";
-import { Message, TooltipKey } from "./message.ts";
+import { Message, TooltipKey, ReviewControls, isReviewControl } from "./message.ts";
 import { ObserveAudio } from "./mount.ts";
 import { makeSubscriptions } from "./subscription.ts";
 
@@ -76,12 +77,12 @@ export const makeUpdate = (context: Context) => {
       const { captions: _captions, captionsHidden: _captionsHidden, ...sessionLayout } = layout;
       return UiStruct.evolve(model, { sessionLayout });
     },
-    toParentMessage: (message) => Message.GotSessionLayoutMessage({ message }),
+    toParentMessage: (message) => message,
   });
   const { foldMapSurface, foldSnapshot, withViewingNotice, foldEscapeKey, foldKeyListToggled, foldSideOpen, keyHandlers: surfaceKeyHandlers } = surfaceFolds<Model, Message>({
     read: (model) => Option.some(surfaceOf(context, model)),
     write: (model, surface) => storeSurface(model, surface),
-    toParentMessage: (message) => Message.GotMapSurfaceMessage({ message }),
+    toParentMessage: (message) => message,
     onViewingMode: foldViewingMode,
   });
 
@@ -156,8 +157,9 @@ export const makeUpdate = (context: Context) => {
     End: reviewKey("end"),
     M: reviewKey("mute"),
   };
-  const updateOwn = (model: Model, message: Message): Return =>
-    Message.match(message, {
+  const updateOwn = (model: Model, message: Message): Return => {
+    if (!isReviewControl(message)) return isMapSurfaceEvent(message) ? foldMapSurface(model, message) : foldSessionLayout(model, message);
+    return ReviewControls.match(message, {
       ClickedPrev: () => byHuman(moved(model, { type: "prev" })),
       ClickedNext: () => byHuman(moved(model, { type: "next" })),
       ClickedToggle: () => byHuman(toggled(model)),
@@ -176,8 +178,6 @@ export const makeUpdate = (context: Context) => {
       CompletedPauseAudio: () => ({ model }),
       CompletedSeekAudio: () => ({ model }),
       CompletedWriteAudioSettings: () => ({ model }),
-      GotMapSurfaceMessage: ({ message }) => foldMapSurface(model, message),
-      GotSessionLayoutMessage: ({ message }) => foldSessionLayout(model, message),
       ChangedSeekValue: ({ value }) => byHuman(moved(model, { type: "seek", time: value })),
       ChangedVolumeValue: ({ value }) => changedSettings(model, { type: "setVolume", volume: value }),
       SetRateMenuOpen: ({ open }) => ({ model: UiStruct.evolve(model, { rateMenuOpen: open }) }),
@@ -203,11 +203,12 @@ export const makeUpdate = (context: Context) => {
       CompletedReleaseFocus: () => ({ model }),
       CompletedReleaseFocusAfterMenuClose: () => ({ model }),
     });
+  };
   return (model: Model, message: Message): Return => withViewingNotice(model, updateOwn(model, message));
 };
 
 export const makeView = (context: Context) => (h: Html.H<Message>, model: Model): View.Content<Message, Html.Host> => {
-  const toMapSurface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+  const toMapSurface = (message: MapSurfaceMessage) => message;
   const surface = surfaceOf(context, model);
   return h.div.class("review").children(
     h.div.class("review__session").children(
@@ -219,7 +220,7 @@ export const makeView = (context: Context) => (h: Html.H<Message>, model: Model)
           keyList: () => keyListView(h, model.keyListOpen, reviewScreenOf(context), () => Message.ClosedKeyList()),
           side: () => SidePanel.view(h, surface, toMapSurface),
         },
-        (message) => Message.GotSessionLayoutMessage({ message }),
+        (message) => message,
       ),
     ),
     controlsView(context, model, topicNameOf(snapshotOf(context, model)), h),

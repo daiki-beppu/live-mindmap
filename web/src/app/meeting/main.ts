@@ -1,3 +1,4 @@
+import { isMapSurfaceEvent } from "../mapSurface/message.ts";
 import { Option, Schema, Struct } from "effect";
 import { UiStruct, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -13,7 +14,7 @@ import * as SessionLayout from "../sessionLayout/main.ts";
 import * as SidePanel from "../sidePanel/main.ts";
 import { appHead, combine, runUpdate, type UpdateReturn } from "../update.ts";
 import { RequestSelfPause } from "./command.ts";
-import { Message, Controls, isControl, isMapSurfaceEvent, isSessionLayoutEvent } from "./message.ts";
+import { Message, Controls, isControl, isSessionLayoutEvent } from "./message.ts";
 import { subscriptions } from "./subscription.ts";
 
 const Session = Schema.Struct({

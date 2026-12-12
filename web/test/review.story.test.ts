@@ -141,11 +141,11 @@ describe("見返しの update: 反映の時刻への移動", () => {
 });
 
 describe("見返しの update: 表示面の実測", () => {
-  it("GotMapSurfaceMessage で、画面の大きさとノードの高さが入り、再生の状態は変わらない", () => {
+  it("MeasuredMapSurface で、画面の大きさとノードの高さが入り、再生の状態は変わらない", () => {
     story(
       update,
       given(at(10)),
-      message(Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, t1: 64 } }) })),
+      message(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, t1: 64 } })),
       model((m) => {
         expect(m.mapSurface.size).toEqual(Option.some({ width: 800, height: 600 }));
         expect(Object.fromEntries(HashMap.toEntries(m.mapSurface.cssNodeHeights))).toEqual({ root: 40, t1: 64 });
@@ -158,7 +158,7 @@ describe("見返しの update: 表示面の実測", () => {
     story(
       update,
       given(at(10)),
-      message(Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40 } }) })),
+      message(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40 } })),
       message(Message.ClickedNext()),
       restarted,
       model((m) => {
@@ -193,7 +193,7 @@ describe("見返しの update: 表示面の見る状態", () => {
     story(
       update,
       given(at(30)),
-      message(Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.ClickedNodeButton({ nodeId: "t2", clientX: 0, clientY: 0 }) })),
+      message(MapSurfaceMessage.ClickedNodeButton({ nodeId: "t2", clientX: 0, clientY: 0 })),
       model((m) => { expect(m.mapSurface.viewing).toEqual({ ...INITIAL_VIEWING, selection: Option.some({ id: "t2", byKey: false }) });
       expect(m.mapSurface.camera.mode).toBe("auto"); }),
       message(Message.ClickedPrev()),
@@ -207,7 +207,7 @@ describe("見返しの update: 表示面の見る状態", () => {
 });
 
 describe("見返しの update: 表示面のカメラ", () => {
-  const surface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+  const surface = (message: MapSurfaceMessage) => message;
   const measured = (m: Model): Model => update(m, surface(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, t1: 40, t2: 40, p1: 40 } }))).model;
   const scrolled = (m: Model): Model =>
     update(m, surface(MapSurfaceMessage.WheeledMapSurface({ x: 0, y: 0, deltaX: 40, deltaY: 100, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0 }))).model;
@@ -323,7 +323,7 @@ describe("見返しの update: 開閉の後の最終配置とカメラ", () => {
   ]);
   const upd = makeUpdate(ctx);
   const surfaceOf = (m: Model): MapSurface.Model => ({ mode: "review", snapshot: snapshotOf(ctx, m), speakerNames: {}, ...m.mapSurface });
-  const got = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+  const got = (message: MapSurfaceMessage) => message;
   const idOf = (text: string): string => snapshotAt(ctx.timeline, 30).nodes.find((n) => n.text === text)!.id;
   const T1 = idOf("採用");
   const HEIGHTS = { root: 40, [T1]: 40, [idOf("一つ目")]: 40, [idOf("二つ目")]: 200, [idOf("予算")]: 40, [idOf("上限をどうするか")]: 40 };
@@ -346,9 +346,8 @@ describe("見返しの update: 開閉の後の最終配置とカメラ", () => {
     expect(at.x).toBeCloseTo(point.x, 6);
     expect(at.y).toBeCloseTo(point.y, 6);
   };
-  const expectChildStartsMotion = (m: Model, message: Message) => {
-    if (message._tag !== "GotMapSurfaceMessage") throw new Error("GotMapSurfaceMessage を渡す");
-    const child = MapSurface.update(surfaceOf(m), message.message).model;
+  const expectChildStartsMotion = (m: Model, message: MapSurfaceMessage) => {
+    const child = MapSurface.update(surfaceOf(m), message).model;
     expect(Option.isSome(child.motion)).toBe(true);
     const target = MapSurface.displayedPositions({ ...child, motion: Option.none() });
     const shown = MapSurface.displayedPositions(child);
@@ -429,7 +428,7 @@ describe("見返しの update: 今の議題が無い自動のカメラ", () => {
   ]);
   const upd = makeUpdate(ctx);
   const surfaceOf = (m: Model): MapSurface.Model => ({ mode: "review", snapshot: snapshotOf(ctx, m), speakerNames: {}, ...m.mapSurface });
-  const got = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+  const got = (message: MapSurfaceMessage) => message;
   const start = init(ctx);
   const ids = snapshotAt(ctx.timeline, start.playback.time).nodes.map((n) => n.id);
 
@@ -439,7 +438,7 @@ describe("見返しの update: 今の議題が無い自動のカメラ", () => {
     const message = got(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: heights(300) }));
     expect(cameraFocus(snapshotOf(ctx, first))).toBeNull();
     expect(first.mapSurface.camera.mode).toBe("auto");
-    const child = MapSurface.update(surfaceOf(first), (message as { message: MapSurfaceMessage }).message).model;
+    const child = MapSurface.update(surfaceOf(first), message).model;
     expect(Option.isSome(child.motion)).toBe(true);
     const during = upd(first, message).model;
     expect(Option.isSome(during.mapSurface.motion)).toBe(true);
@@ -452,13 +451,13 @@ describe("見返しの update: 今の議題が無い自動のカメラ", () => {
     expect(next.mapSurface.camera.viewport.x).toBeCloseTo(expected.x, 6);
     expect(next.mapSurface.camera.viewport.y).toBeCloseTo(expected.y, 6);
     expect(next.mapSurface.camera.viewport.zoom).toBeCloseTo(expected.zoom, 6);
-    const childFit = MapSurface.update({ ...surfaceOf(first) }, (message as { message: MapSurfaceMessage }).message).model.camera.viewport;
+    const childFit = MapSurface.update({ ...surfaceOf(first) }, message).model.camera.viewport;
     expect(Math.abs(childFit.x - expected.x) + Math.abs(childFit.y - expected.y) + Math.abs(childFit.zoom - expected.zoom)).toBeGreaterThan(1e-3);
   });
 });
 
 describe("見返しの update: 反映をまたぐ移動の補間", () => {
-  const got = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+  const got = (message: MapSurfaceMessage) => message;
   const measuredAt = (time: number): Model => {
     const m = at(time);
     return update(m, got(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, t1: 40, t2: 40, p1: 200 } }))).model;
@@ -526,7 +525,7 @@ describe("見返しの update: 反映をまたぐ移動の補間", () => {
 });
 
 describe("見返しの update: 点滅のやり直し", () => {
-  const got = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+  const got = (message: MapSurfaceMessage) => message;
   const measuredAt = (time: number): Model =>
     update(at(time), got(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, t1: 40, t2: 40, p1: 40 } }))).model;
   const names = (result: ReturnType<typeof update>) => (result.commands ?? []).map((c) => c.name);

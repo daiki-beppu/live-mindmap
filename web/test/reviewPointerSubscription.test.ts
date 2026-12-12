@@ -6,7 +6,7 @@ import { Message } from "../src/app/review/message.ts";
 import { plainContext, plainUpdate, stateAt } from "./reviewHarness.ts";
 
 const subscriptions = makeSubscriptions(plainContext);
-const surface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+const surface = (message: MapSurfaceMessage) => message;
 
 const activeSubs = (model: ReturnType<typeof stateAt>) =>
   subscriptions(model).filter((s): s is Exclude<typeof s, false> => Boolean(s));
