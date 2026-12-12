@@ -1,17 +1,19 @@
-import { expect as expectScene, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "foldkit/scene";
+import { expect as expectScene, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import { keyListRows, type Screen } from "../src/app/keys/table.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
-import { Message } from "../src/app/review/message.ts";
-import { audioApp, audioContext, descendants, hasClass, plainApp, plainContext, settle, stateAt } from "./reviewHarness.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
+import { audioApp, audioContext, audioUpdate, descendants, hasClass, plainApp, plainContext, plainUpdate, settle, stateAt } from "./reviewHarness.ts";
 import { attrOf, one, styleOf, type VNode } from "./sceneTree.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
-const pressQuestion = Subscription.emit(Message.PressedKey({ key: "?", ...NO_MODIFIERS }));
+const pressQuestion = Subscription.emit("keys", Message.PressedKey({ key: "?", ...NO_MODIFIERS }));
 
-const measuredModel = (context: typeof plainContext, app: typeof plainApp) =>
-  app.update(stateAt(context, 100), Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40, n3: 40 } }) })).model;
+const measuredModel = (context: typeof plainContext, _app: typeof plainApp) => {
+  const update = context === audioContext ? audioUpdate : plainUpdate;
+  return update(stateAt(context, 100), MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40, n3: 40 } })).model;
+};
 const wheel = (deltaY: number) =>
   MapSurfaceMessage.WheeledMapSurface({ x: 0, y: 0, deltaX: 0, deltaY, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0 });
 
@@ -81,7 +83,7 @@ describe("キーの一覧の Scene: 開いたままマップを動かせる（�
     let before = "";
     scene(
       plainApp,
-      given(plainApp.update(measuredModel(plainContext, plainApp), Message.PressedKey({ key: "?", ...NO_MODIFIERS })).model),
+      given(plainUpdate(measuredModel(plainContext, plainApp), Message.PressedKey({ key: "?", ...NO_MODIFIERS })).model),
       tap((simulation) => {
         before = viewportTransform(simulation.html);
         expect(before).not.toBe("");
@@ -104,9 +106,8 @@ describe("キーの一覧の Scene: 開いたままマップを動かせる（�
       pressQuestion,
       tap((simulation) => {
         const panel = one(simulation.html, ".key-list");
-        expect(panel.data?.on?.blur).toBeUndefined();
-        expect(panel.data?.on?.focusout).toBeUndefined();
-        expect(attrOf(panel, "tabindex")).toBeUndefined();
+        expect(panel.handlers?.blur).toBeUndefined();
+        expect(panel.handlers?.focusout).toBeUndefined();
       }),
       settle,
     );
@@ -119,7 +120,7 @@ describe("キーの一覧の Scene: 開いたままマップを動かせる（�
       settle,
       pressQuestion,
       tap((simulation) => {
-        for (const vnode of [simulation.html, ...descendants(simulation.html)]) expect(attrOf(vnode, "inert"), vnode.sel).toBeUndefined();
+        for (const vnode of [simulation.html, ...descendants(simulation.html)]) expect(attrOf(vnode, "inert"), vnode.tag).toBeUndefined();
         expect(attrOf(one(simulation.html, ".review__session"), "aria-hidden")).toBeUndefined();
       }),
       settle,
@@ -135,7 +136,7 @@ describe("キーの一覧の Scene: 開いたままマップを動かせる（�
       pressQuestion,
       settle,
       tap((simulation) => void (before = viewportTransform(simulation.html))),
-      Subscription.emit(Message.PressedKey({ key: "=", ...NO_MODIFIERS })),
+      Subscription.emit("keys", Message.PressedKey({ key: "=", ...NO_MODIFIERS })),
       tap((simulation) => {
         expect(viewportTransform(simulation.html)).not.toBe(before);
         expect(keyListIn(simulation.html, ".map")).toHaveLength(1);

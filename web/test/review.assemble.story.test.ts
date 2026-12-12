@@ -1,30 +1,30 @@
-import { Slider } from "@foldkit/ui";
+import { reviewLayout } from "../src/app/review/main.ts";
+import { Story } from "effect/ui/testing";
+import { makeComponent } from "../src/app/review/main.ts";
 import { Option } from "effect";
-import { given, message, model, story } from "foldkit/story";
+import { given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
-import { init, type Model } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
-import { shownText } from "../src/app/sessionLayout/toast.ts";
-import { audioApp, audioContext, commandNames, DURATION, plainApp, plainContext, restartedBlink, settleNotice, sideHiddenOf, stateAt } from "./reviewHarness.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { init, type ReviewModel as Model } from "../src/app/review/main.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
+import { audioContext, audioUpdate, commandNames, DURATION, plainContext, plainUpdate, restartedBlink, settleNotice, sideHiddenOf, stateAt } from "./reviewHarness.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
 type Mods = Partial<typeof NO_MODIFIERS>;
 const keyOf = (id: string, mods: Mods = {}) => Message.PressedKey({ key: id as never, ...NO_MODIFIERS, ...mods });
-const surface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
-const seekTo = (direction: "Min" | "Max", value: number) => Message.GotSeekSliderMessage({ message: Slider.Message.PressedKeyboardNavigation({ direction, value }) });
+const surface = (message: MapSurfaceMessage) => message;
+const seekTo = (value: number) => Message.ChangedSeekValue({ value });
 const wheel = (deltaY: number) => surface(MapSurfaceMessage.WheeledMapSurface({ x: 0, y: 0, deltaX: 0, deltaY, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0 }));
 
 const MANUAL = "動かしています・議題が変わるか Esc で今の議題へ・? でキー一覧";
 
 type Context = typeof plainContext;
-type App = typeof plainApp;
-const appOf = (context: Context): App => (context === plainContext ? plainApp : audioApp);
+const updateOf = (context: Context) => (context === plainContext ? plainUpdate : audioUpdate);
 
 const measured = (context: Context, time: number, patch: Partial<Model["playback"]> = {}): Model =>
-  appOf(context).update(stateAt(context, time, patch), surface(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40, n3: 40 } }))).model;
+  updateOf(context)(stateAt(context, time, patch), surface(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40, n3: 40 } }))).model;
 const manualAt = (context: Context, time: number, patch: Partial<Model["playback"]> = {}): Model => {
-  const manual = appOf(context).update(measured(context, time, patch), keyOf("=")).model;
+  const manual = updateOf(context)(measured(context, time, patch), keyOf("=")).model;
   expect(manual.mapSurface.camera.mode).toBe("manual");
   return manual;
 };
@@ -33,12 +33,12 @@ describe.each([
   ["録音なし", plainContext],
   ["録音つき", audioContext],
 ] as const)("人が時刻を動かすすべての操作で、止めた見る状態は自動に戻る（%s）", (_name, context) => {
-  const { update } = appOf(context);
+  const update = updateOf(context);
   const operations: ReadonlyArray<readonly [string, Message]> = [
     ["▶（再生・止める）のボタン", Message.ClickedToggle()],
     ["反映の前のボタン", Message.ClickedPrev()],
     ["反映の後のボタン", Message.ClickedNext()],
-    ["シークバー", seekTo("Min", 150)],
+    ["シークバー", seekTo(0)],
     ["Space", keyOf("Space")],
     ["K", keyOf("K")],
     ["J", keyOf("J")],
@@ -65,7 +65,7 @@ describe.each([
     const overview = update(measured(context, 150), keyOf("F")).model;
     const diff = update(overview, keyOf("F")).model;
     expect(diff.mapSurface.camera.mode).toBe("diff");
-    for (const operation of [Message.ClickedPrev(), Message.ClickedNext(), keyOf("J"), keyOf(","), seekTo("Min", 150)]) {
+    for (const operation of [Message.ClickedPrev(), Message.ClickedNext(), keyOf("J"), keyOf(","), seekTo(0)]) {
       expect(update(diff, operation).model.mapSurface.camera.mode).toBe("auto");
     }
   });
@@ -83,7 +83,7 @@ describe.each([
 });
 
 describe("右の列の出し入れは、表示面の見る状態（viewing.sideHidden）が 1 か所で持つ", () => {
-  const { update } = plainApp;
+  const update = plainUpdate;
 
   it("E で隠し、もう一度の E で戻す", () => {
     const start = measured(plainContext, 100);
@@ -121,7 +121,7 @@ describe("右の列の出し入れは、表示面の見る状態（viewing.sideH
 });
 
 describe("字幕の出し入れ（C・字幕のボタン）は字幕だけを変え、カメラと 10 秒の計り直しは変えない", () => {
-  const { update } = plainApp;
+  const update = plainUpdate;
 
   it("C もボタンも captionsHidden だけを替え、表示面の状態は同じまま", () => {
     const start = measured(plainContext, 100);
@@ -136,14 +136,13 @@ describe("字幕の出し入れ（C・字幕のボタン）は字幕だけを変
 });
 
 describe("見る状態の知らせは、どの入口で mode が変わっても追従する", () => {
-  const { update } = plainApp;
 
   const settle = settleNotice<Model, Message>;
-  const noticeOf = (m: Model): string | null => Option.getOrNull(shownText(m.sessionLayout.viewingToast));
+  const noticeOf = (m: Model): string | null => Option.getOrNull(reviewLayout(plainContext, m).viewingNotice);
 
   it("手動の知らせを表示した後、時刻を動かすボタンで自動に戻り知らせが消える", () => {
     story(
-      update,
+      (initial) => Story.make(makeComponent(plainContext), { initial }),
       given(measured(plainContext, 150)),
       message(keyOf("=")),
       settle,
@@ -159,7 +158,7 @@ describe("見る状態の知らせは、どの入口で mode が変わっても�
 
   it("ホイールで動かすと出て、触らずに 10 秒たって自動に戻ると消える", () => {
     story(
-      update,
+      (initial) => Story.make(makeComponent(plainContext), { initial }),
       given(measured(plainContext, 150)),
       message(wheel(100)),
       settle,
@@ -178,12 +177,12 @@ describe("見る状態の知らせは、どの入口で mode が変わっても�
 
   it("シークバーで時刻を動かすと自動に戻り、表示していた知らせが消える", () => {
     story(
-      update,
+      (initial) => Story.make(makeComponent(plainContext), { initial }),
       given(measured(plainContext, 150)),
       message(keyOf("=")),
       settle,
       model((m) => expect(noticeOf(m)).toBe(MANUAL)),
-      message(seekTo("Max", 150)),
+      message(seekTo(DURATION)),
       restartedBlink,
       settle,
       model((m) => {
@@ -196,14 +195,14 @@ describe("見る状態の知らせは、どの入口で mode が変わっても�
   it("見返しでは取り込みの状態を受けない（取り込みの知らせの欄は空のまま）", () => {
     const m = init(plainContext);
     expect(Option.isNone(m.sessionLayout.intake)).toBe(true);
-    expect(m.sessionLayout.intakeToast.entries).toEqual([]);
-    expect(m.sessionLayout.screenToast.entries).toEqual([]);
-    expect(m.sessionLayout.tapToast.entries).toEqual([]);
+    expect(Option.isNone(m.sessionLayout.intakeNotice)).toBe(true);
+    expect(Option.isNone(m.sessionLayout.screenNotice)).toBe(true);
+    expect(Option.isNone(m.sessionLayout.tapNotice)).toBe(true);
   });
 });
 
 describe("選んだノードが消える時刻へ動かすと、見る状態に関わらず選択は移り先へ移る", () => {
-  const { update } = plainApp;
+  const update = plainUpdate;
   const selectChangeAtEnd = (): Model => {
     const start = measured(plainContext, DURATION);
     return update(start, surface(MapSurfaceMessage.ClickedChangeItem({ nodeId: "n3" }))).model;

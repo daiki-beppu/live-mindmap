@@ -1,13 +1,16 @@
-import { Duration, Option, Schema } from "effect";
-import { Command, given, message, model, story } from "foldkit/story";
+import type { MeetingMessage } from "../src/app/meeting/message.ts";
+import { meetingLayout } from "../src/app/meeting/main.ts";
+import { Story } from "effect/ui/testing";
+import { Component } from "../src/app/meeting/main.ts";
+import { Option, Schema } from "effect";
+import { Command, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import { RESUMED_NOTICE_MS } from "../src/intake.ts";
 import { KeyId } from "../src/app/keys/table.ts";
 import { RestartBlink } from "../src/app/mapSurface/command.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { spokenFrame } from "./fixtures/captions.ts";
-import { Model as MeetingModel } from "../src/app/meeting/main.ts";
-import { shownText } from "../src/app/sessionLayout/toast.ts";
+import { MeetingModel } from "../src/app/meeting/main.ts";
 import {
   connectedMessage,
   disconnectedMessage,
@@ -25,7 +28,6 @@ import {
   THIRD_QUIET,
   TAP,
   update,
-  type MeetingMessage,
   type Model,
 } from "./meetingHarness.ts";
 
@@ -36,11 +38,11 @@ const run = (messages: ReadonlyArray<MeetingMessage>, from: Model = init(false))
   messages.reduce<{ model: Model; commands?: ReadonlyArray<{ name: string }> }>((acc, next) => update(acc.model, next), { model: from });
 
 describe("会議中の update: 見る mode の知らせ", () => {
-  const noticeOf = (m: Model) => Option.getOrNull(shownText(Option.getOrThrow(m.session).sessionLayout.viewingToast));
+  const noticeOf = (m: Model) => Option.getOrNull(meetingLayout(m.feed, Option.getOrThrow(m.session)).viewingNotice);
 
   it("セッションのない画面に最初の frame が届くとセッションができ、見る mode の知らせは出ない", () => {
     story(
-      update,
+      (initial) => Story.make(Component, { initial, isMac: initial.isMac }),
       given(init(false)),
       model((m) => expect(Option.isNone(m.session)).toBe(true)),
       message(snapshotMessage(FIRST)),
@@ -54,7 +56,7 @@ describe("会議中の update: 見る mode の知らせ", () => {
 
   it("手動の知らせを表示した後、今の議題が変わる反映で自動に戻り知らせが消える", () => {
     story(
-      update,
+      (initial) => Story.make(Component, { initial, isMac: initial.isMac }),
       given(run([snapshotMessage(FIRST), measured]).model),
       message(keyMessage("=")),
       settleStory,
@@ -152,7 +154,7 @@ describe("会議中の update: キー（会議中の行だけ。見返しのキ�
       const before = Option.getOrThrow(current.session).mapSurface;
       current = update(current, keyMessage(key)).model;
       const session = Option.getOrThrow(current.session);
-      expect(session.keyList.isOpen, key).toBe(isOpen);
+      expect(session.keyListOpen, key).toBe(isOpen);
       expect(session.mapSurface, key).toEqual({ ...before, idleStamp: before.idleStamp + 1 });
     }
   });
@@ -236,7 +238,7 @@ describe("会議中の update: 反映で点滅の再生し直し（RestartBlink�
 
   it("同じ Model に続けて反映を流しても、反映ごとに RestartBlink を出し、解いた後の続きの反映も受ける（Command を解いて次へ進める）", () => {
     story(
-      update,
+      (initial) => Story.make(Component, { initial, isMac: initial.isMac }),
       given(init(false)),
       message(snapshotMessage(FIRST)),
       message(measured),
@@ -254,21 +256,21 @@ describe("会議中の update: 反映で点滅の再生し直し（RestartBlink�
 describe("会議中の update: 取り込みの知らせの時間（RESUMED_NOTICE_MS）", () => {
   it("途切れ・止まったは時間では消えない。『再開しました』だけが RESUMED_NOTICE_MS の時間切れの Command を持つ", () => {
     const interrupted = run([snapshotMessage(FIRST), frameMessage({ type: "intake", status: "interrupted" })]);
-    expect(names(interrupted).filter((n) => n === "WaitBeforeDismissal")).toEqual([]);
+    expect(names(interrupted).filter((n) => n === "WaitIntakeNoticeDismissal")).toEqual([]);
     const stopped = run([frameMessage({ type: "intake", status: "stopped" })], run([snapshotMessage(FIRST)]).model);
-    expect(names(stopped).filter((n) => n === "WaitBeforeDismissal")).toEqual([]);
+    expect(names(stopped).filter((n) => n === "WaitIntakeNoticeDismissal")).toEqual([]);
     const settled = settleThrough(interrupted.model);
     const resumed = update(settled, frameMessage({ type: "intake", status: "running" }));
-    const timers = (resumed.commands ?? []).filter((c) => c.name === "WaitBeforeDismissal");
+    const timers = (resumed.commands ?? []).filter((c) => c.name === "WaitIntakeNoticeDismissal");
     expect(timers).toHaveLength(1);
-    expect(Duration.toMillis((timers[0] as unknown as { args: { duration: Duration.Duration } }).args.duration)).toBe(RESUMED_NOTICE_MS);
+    expect((timers[0] as unknown as { args: { durationMs: number } }).args.durationMs).toBe(RESUMED_NOTICE_MS);
   });
 });
 
 const settleThrough = (from: Model): Model => {
   let out: Model = from;
   story(
-    update,
+    (initial) => Story.make(Component, { initial, isMac: initial.isMac }),
     given(from),
     settleStory,
     model((m) => {

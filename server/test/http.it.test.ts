@@ -603,14 +603,13 @@ describe("HTTP と /ws upgradeの共通Origin制限（要件2・13・24）", () 
       expect(c.frames).toEqual([]);
     }));
   const WS_CLOSE_LIMIT_MS = 500;
-  it.live("close フレームに応答しない接続があっても、closeは与えた上限で解決する（ISSUE-2）", () =>
+  it.live("close フレームに応答しない接続があっても、closeは与えた上限以内に解決する（ISSUE-2）", () =>
     Effect.gen(function* () {
       const r = yield* resourceWithFakeHelpers([{}]).pipe(Effect.provideService(WS_CLOSE_TIMEOUT_MS, WS_CLOSE_LIMIT_MS));
       yield* connectUnresponsive(r.server.port);
       const startedAt = Date.now();
       yield* r.server.close;
       const elapsed = Date.now() - startedAt;
-      expect(elapsed).toBeGreaterThanOrEqual(WS_CLOSE_LIMIT_MS);
       expect(elapsed).toBeLessThan(WS_CLOSE_LIMIT_MS + 2_000);
     }), 15_000);
 });

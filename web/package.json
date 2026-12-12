@@ -10,19 +10,13 @@
     "test:it": "vitest run --project it",
     "test:it:heavy": "vitest run --project heavy",
     "test:it:all": "vitest run --project it --project heavy",
-    "typecheck": "tsc --noEmit && effect-tsgo diagnostics --project tsconfig.json && oxlint --no-error-on-unmatched-pattern src/app && node ../server/scripts/check-test-layers.ts && node scripts/check-css.ts"
+    "typecheck": "tsc --noEmit && effect-tsgo diagnostics --project tsconfig.json && node ../server/scripts/check-test-layers.ts && node scripts/check-css.ts"
   },
   "dependencies": {
-    "@effect/platform-browser": "4.1.2",
-    "@foldkit/ui": "0.170.0",
-    "effect": "4.1.2",
-    "foldkit": "0.170.0"
+    "effect": "4.2.0"
   },
   "devDependencies": {
     "@effect/tsgo": "0.67.1",
-    "@foldkit/oxlint-plugin": "0.15.4",
-    "@foldkit/vite-plugin": "0.29.0",
-    "oxlint": "^1.91.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitest": "^5.1.0"

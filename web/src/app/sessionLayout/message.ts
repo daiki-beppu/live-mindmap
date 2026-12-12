@@ -1,12 +1,11 @@
 import { Schema } from "effect";
-import { defineMessageUnion } from "foldkit/message";
+import { UiSchema } from "effect/ui";
 import { Captions } from "../../captions.ts";
 import { DiffUpdateState, SelfPaused } from "../../../../server/src/core/index.ts";
-import { Notice } from "./toast.ts";
 
 export const IntakeStatus = Schema.Literals(["running", "interrupted", "stopped", "none"]);
 
-export const Message = defineMessageUnion({
+export const sessionLayoutEvents = {
   ChangedCaptions: { captions: Captions },
   CompletedSlideCaptions: {},
   ReceivedIntakeStatus: { status: IntakeStatus },
@@ -24,10 +23,7 @@ export const Message = defineMessageUnion({
   CompletedFocusSpeakerNameInput: {},
   ChangedViewingMode: { mode: Schema.Literals(["auto", "manual", "overview", "diff"]) },
   ToggledCaptions: { isOpen: Schema.Boolean },
-  GotIntakeToastMessage: { message: Notice.Message },
-  GotScreenToastMessage: { message: Notice.Message },
-  GotDiscussionToastMessage: { message: Notice.Message },
-  GotTapToastMessage: { message: Notice.Message },
-  GotViewingToastMessage: { message: Notice.Message },
-});
-export type Message = typeof Message.Type;
+  DismissedIntakeNotice: { version: Schema.Finite },
+} as const;
+export const SessionLayoutMessage = UiSchema.TaggedEnum(sessionLayoutEvents);
+export type SessionLayoutMessage = typeof SessionLayoutMessage.Type;

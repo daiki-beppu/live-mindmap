@@ -1,14 +1,13 @@
-import { Menu, Popover, Slider, Tooltip } from "@foldkit/ui";
+import { mapSurfaceEvents } from "../mapSurface/message.ts";
+import { sessionLayoutEvents } from "../sessionLayout/message.ts";
 import { Schema } from "effect";
-import { defineMessageUnion } from "foldkit/message";
+import { UiSchema } from "effect/ui";
 import { pressedKeyFields } from "../keys/message.ts";
-import { Message as MapSurfaceMessage } from "../mapSurface/message.ts";
-import { Message as SessionLayoutMessage } from "../sessionLayout/message.ts";
 
 export const TooltipKey = Schema.Literals(["prev", "toggle", "next", "mute", "captions", "rate", "side"]);
 export type TooltipKey = typeof TooltipKey.Type;
 
-export const Message = defineMessageUnion({
+const controls = {
   ClickedPrev: {},
   ClickedNext: {},
   ClickedToggle: {},
@@ -20,13 +19,14 @@ export const Message = defineMessageUnion({
   CompletedPauseAudio: {},
   CompletedSeekAudio: {},
   CompletedWriteAudioSettings: {},
-  GotMapSurfaceMessage: { message: MapSurfaceMessage },
-  GotSessionLayoutMessage: { message: SessionLayoutMessage },
-  GotSeekSliderMessage: { message: Slider.Message },
-  GotVolumeSliderMessage: { message: Slider.Message },
-  GotRateMenuMessage: { message: Menu.Message },
-  GotTooltipMessage: { tooltipId: TooltipKey, message: Tooltip.Message },
-  GotKeyListMessage: { message: Popover.Message },
+  ChangedSeekValue: { value: Schema.Finite },
+  ChangedVolumeValue: { value: Schema.Finite },
+  RequestedOpenRateMenu: {},
+  RequestedCloseRateMenu: {},
+  SelectedRate: { rate: Schema.Finite },
+  RequestedOpenTooltip: { tooltipId: TooltipKey },
+  RequestedCloseTooltip: { tooltipId: TooltipKey },
+  ClosedKeyList: {},
   PressedKey: pressedKeyFields,
   ClickedMute: {},
   ToggledCaptions: { isOpen: Schema.Boolean },
@@ -38,5 +38,17 @@ export const Message = defineMessageUnion({
   CancelledSliderPointer: {},
   CompletedReleaseFocus: {},
   CompletedReleaseFocusAfterMenuClose: {},
+} as const;
+
+export const ReviewControls = UiSchema.TaggedEnum(controls);
+export const ReviewMessage = UiSchema.TaggedEnum({
+  ...mapSurfaceEvents,
+  ...sessionLayoutEvents,
+  ...controls,
 });
-export type Message = typeof Message.Type;
+export type ReviewMessage = typeof ReviewMessage.Type;
+
+// 同じ操作を複数の部品が使う場合、画面側の操作を優先する。
+export function isReviewControl(event: ReviewMessage): event is typeof ReviewControls.Type {
+  return Object.hasOwn(controls, event._tag);
+}

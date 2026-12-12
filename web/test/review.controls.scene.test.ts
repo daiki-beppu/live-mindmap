@@ -1,11 +1,11 @@
-import * as Menu from "@foldkit/ui/menu";
-import * as Slider from "@foldkit/ui/slider";
-import { Duration } from "effect";
-import { all, blur, click, expect as expectScene, expectHandled, findAll, focus, given, hover, keydown, Mount, nth, pointerDown, scene, selector, Subscription, tap, textContent } from "foldkit/scene";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HtmlLocator } from "effect/ui/html/testing";
+import { Menu, Slider, Tooltip } from "effect/ui/kit";
+import { childEmit, click, expect as expectScene, findAll, given, Mount, pointerDown, scene, selector, interact, tap, textContent } from "./sceneHelper.ts";
+import { describe, expect, it } from "vitest";
 import { makeContext } from "../src/app/review/context.ts";
+import { RATE_MENU_ID, SEEK_SLIDER_ID, tooltipId, VOLUME_SLIDER_ID } from "../src/app/review/controls.ts";
 import { snapshotOf } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
+import { ReviewMessage as Message, type TooltipKey } from "../src/app/review/message.ts";
 import { ObserveAudio, ObserveSeekPointer } from "../src/app/review/mount.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
@@ -26,34 +26,33 @@ import {
   labelled,
   plainApp,
   plainContext,
+  plainUpdate,
   settle,
   sideHiddenOf,
   singleRateContext,
   stateAt,
   tagOf,
-  TOOLTIPS_AUDIO,
-  TOOLTIPS_PLAIN,
-  tooltipMounts,
   type Sim,
 } from "./reviewHarness.ts";
-import { attrOf, elementsOf, one, renderedIds, styleOf, type VNode } from "./sceneTree.ts";
+import { attrOf, elementsOf, one, styleOf, type VNode } from "./sceneTree.ts";
+
+const renderedIds = (html: VNode): string[] =>
+  findAll(html, "[data-node-id]").map((v) => attrOf(v, "data-node-id")!);
 
 const seekThumb = selector('[aria-label="時刻"]');
 const volumeThumb = selector('[aria-label="音量"]');
 const rateButton = selector('[aria-label="再生の速さ"]');
 const menu = selector('[role="menu"]');
-const menuItems = all.selector('[role="menuitem"]');
 const seekRoot = selector(".review-seek");
 const labelSel = (label: string) => selector(`[aria-label="${label}"]`);
 
-const stubDomForPointer = () => {
-  beforeEach(() => vi.stubGlobal("document", { createElement: () => ({ setAttribute: () => {}, appendChild: () => {} }) }));
-  afterEach(() => vi.unstubAllGlobals());
-};
-const stubElementForBlur = () => {
-  beforeEach(() => vi.stubGlobal("Element", class {}));
-  afterEach(() => vi.unstubAllGlobals());
-};
+const moveSeek = (value: number) => childEmit(Slider, SEEK_SLIDER_ID, { _tag: "Moved", value });
+const moveVolume = (value: number) => childEmit(Slider, VOLUME_SLIDER_ID, { _tag: "Moved", value });
+const openRateMenu = () => childEmit(Menu, RATE_MENU_ID, { _tag: "RequestedOpen" });
+const closeRateMenu = () => childEmit(Menu, RATE_MENU_ID, { _tag: "RequestedClose" });
+const pickRate = (rate: number) => childEmit(Menu, RATE_MENU_ID, { _tag: "Picked", value: String(rate) });
+const openTip = (key: TooltipKey) => childEmit(Tooltip, tooltipId(key), { _tag: "RequestedOpen" });
+const closeTip = (key: TooltipKey) => childEmit(Tooltip, tooltipId(key), { _tag: "RequestedClose" });
 
 const textOf = (vnode: VNode): string => textContent(vnode).replace(/\s+/g, " ").trim();
 const barText = (html: VNode, className: string): string => textOf(one(html, `.${className}`));
@@ -89,10 +88,8 @@ const docIndex = (html: VNode, css: string): number => {
 
 const DROPPED_ROOT_ATTRS = new Set(["xmlns", "width", "height", "aria-hidden", "class", "style"]);
 const normalizeNumber = (value: string): string => (/^-?\d*\.?\d+$/.test(value) ? String(Number(value)) : value);
-const attrsOfNode = (vnode: VNode): Record<string, string> => {
-  const data = (vnode.data ?? {}) as { attrs?: Record<string, unknown> };
-  return Object.fromEntries(Object.entries(data.attrs ?? {}).map(([k, v]) => [k, normalizeNumber(String(v))]));
-};
+const attrsOfNode = (vnode: VNode): Record<string, string> =>
+  Object.fromEntries(Object.entries(vnode.attrs).map(([k, v]) => [k, normalizeNumber(String(v))]));
 const canonical = (vnode: VNode, isRoot: boolean, keepRootSize: boolean): IconNode => ({
   tag: tagOf(vnode),
   attrs: Object.fromEntries(Object.entries(attrsOfNode(vnode)).filter(([k]) => keepRootSize || !(isRoot && DROPPED_ROOT_ATTRS.has(k)))),
@@ -110,21 +107,26 @@ const expectVideoJsIcon = (vnode: VNode, name: keyof typeof VIDEOJS_ICONS) => {
 };
 const iconOfButton = (html: VNode, label: string): VNode => iconIn(one(html, `[aria-label="${label}"]`));
 
-const TIPS: ReadonlyArray<readonly [label: string, text: string]> = [
-  ["反映 1 つ戻る", "反映 1 つ戻る（,）"],
-  ["再生", "再生（Space・K）"],
-  ["反映 1 つ進む", "反映 1 つ進む（.）"],
-  ["ミュート", "ミュート（M）"],
-  ["字幕", "字幕（C）"],
-  ["再生の速さ", "速さ（< >）"],
-  ["右の列", "右の列（E）"],
+const TIPS: ReadonlyArray<readonly [key: TooltipKey, label: string, text: string]> = [
+  ["prev", "反映 1 つ戻る", "反映 1 つ戻る（,）"],
+  ["toggle", "再生", "再生（Space・K）"],
+  ["next", "反映 1 つ進む", "反映 1 つ進む（.）"],
+  ["mute", "ミュート", "ミュート（M）"],
+  ["captions", "字幕", "字幕（C）"],
+  ["rate", "再生の速さ", "速さ（< >）"],
+  ["side", "右の列", "右の列（E）"],
 ];
 const tipPanelOf = (html: VNode, label: string): VNode => {
   const id = attrOf(one(html, `[aria-label="${label}"]`), "aria-describedby");
   expect(id, `${label} のボタンは吹き出しを aria-describedby で指す`).toBeDefined();
   return one(html, `[id="${id}"]`);
 };
-const isOpenTip = (html: VNode, label: string): boolean => attrOf(tipPanelOf(html, label), "data-open") !== undefined;
+const isOpenTip = (html: VNode, label: string): boolean => {
+  const id = attrOf(one(html, `[aria-label="${label}"]`), "aria-describedby");
+  if (id === undefined) return false;
+  const panels = findAll(html, `[id="${id}"]`);
+  return panels.length === 1 && attrOf(panels[0]!, "data-open") !== undefined;
+};
 
 describe("操作の行の並び・名前・class（styles.css が当たる形）", () => {
   it("録音つき: .review の中は セッションの領域 → 操作の行。操作の行の中は シークバー → 行（戻る・再生・進む・音量・時刻・議題・右のまとまり）", () => {
@@ -173,7 +175,7 @@ describe("操作の行の並び・名前・class（styles.css が当たる形）
     scene(
       appOf(singleRateContext),
       given(stateAt(singleRateContext, 100)),
-      Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveSeekPointer, ...tooltipMounts(TOOLTIPS_PLAIN - 1)),
+      Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveSeekPointer),
       settle,
       expectScene(rateButton).not.toExist(),
       expectScene(selector(".review-rate")).not.toExist(),
@@ -203,32 +205,30 @@ describe("操作の行の並び・名前・class（styles.css が当たる形）
   });
 
   it("起動時の Mount は 表示面・シークバーのポインタ・ボタンごとのツールチップ（録音つきはさらに <audio>）", () => {
-    scene(audioApp, given(stateAt(audioContext, 100)), Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveAudio, ObserveSeekPointer, ...tooltipMounts(TOOLTIPS_AUDIO)), settle);
-    scene(plainApp, given(stateAt(plainContext, 100)), Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveSeekPointer, ...tooltipMounts(TOOLTIPS_PLAIN)), settle);
+    scene(audioApp, given(stateAt(audioContext, 100)), Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveAudio, ObserveSeekPointer), settle);
+    scene(plainApp, given(stateAt(plainContext, 100)), Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveSeekPointer), settle);
   });
 });
 
-describe("シークバー: キーで時刻が動き、表示（時刻・議題・マップ）が追従する", () => {
-  stubDomForPointer();
+describe("シークバー: 時刻が動き、表示（時刻・議題・マップ）が追従する", () => {
   it("名前「時刻」のスライダーは、最小 0・最大は会議の長さ・値は今の時刻を持つ", () => {
     scene(
       plainApp,
       given(stateAt(plainContext, 100)),
       settle,
-      expectScene(seekThumb).toHaveAttr("role", "slider"),
-      expectScene(seekThumb).toHaveAttr("aria-valuemin", "0"),
-      expectScene(seekThumb).toHaveAttr("aria-valuemax", "200"),
+      expectScene(seekThumb).toHaveAttr("type", "range"),
+      expectScene(seekThumb).toHaveAttr("min", "0"),
+      expectScene(seekThumb).toHaveAttr("max", "200"),
       expectScene(seekThumb).toHaveAttr("aria-valuenow", "100"),
     );
   });
 
-  it("Home で 0、End で 200、矢印で動く。どのキーも処理済み（既定の動きを止める）で、時刻・議題・マップが追従する", () => {
+  it("0・途中・200 へ動かすと、時刻・議題・マップが追従する", () => {
     scene(
       plainApp,
       given(stateAt(plainContext, 100)),
       settle,
-      keydown(seekThumb, "Home"),
-      expectHandled(),
+      moveSeek(0),
       settle,
       expectScene(seekThumb).toHaveAttr("aria-valuenow", "0"),
       tap((sim) => {
@@ -236,57 +236,34 @@ describe("シークバー: キーで時刻が動き、表示（時刻・議題�
         expect(barText(sim.html, "review-bar__topic")).toBe(topicNameOf(snapshotOf(plainContext, stateAt(plainContext, 0))));
         expect(renderedIds(sim.html).sort()).toEqual(expectedIds(plainContext, 0).sort());
       }),
-      keydown(seekThumb, "ArrowRight"),
-      expectHandled(),
+      moveSeek(1),
       settle,
       tap((sim) => expect(numberAttr(sim.html, '[aria-label="時刻"]', "aria-valuenow")).toBeGreaterThan(0)),
-      keydown(seekThumb, "End"),
-      expectHandled(),
+      moveSeek(DURATION),
       settle,
       expectScene(seekThumb).toHaveAttr("aria-valuenow", "200"),
       tap((sim) => {
         expect(barText(sim.html, "review-bar__time")).toBe("0:03:20 / 0:03:20");
         expect(renderedIds(sim.html).sort()).toEqual(expectedIds(plainContext, DURATION).sort());
       }),
-      keydown(seekThumb, "ArrowLeft"),
-      expectHandled(),
+      moveSeek(199),
       settle,
       tap((sim) => expect(numberAttr(sim.html, '[aria-label="時刻"]', "aria-valuenow")).toBeLessThan(200)),
     );
   });
 
-  it("録音つきは、キーで動いた先を <audio> に書く Command（SeekAudio）が出る", () => {
+  it("録音つきは、動いた先を <audio> に書く Command（SeekAudio）が出る", () => {
     scene(
       audioApp,
       given(stateAt(audioContext, 100)),
       settle,
-      keydown(seekThumb, "Home"),
+      moveSeek(0),
       tap((sim: Sim) => {
         expect(commandNames(sim.commands)).toEqual(["SeekAudio"]);
         expect(argsOf(sim.commands, "SeekAudio")).toEqual([{ time: 0 }]);
       }),
       settle,
       expectScene(seekThumb).toHaveAttr("aria-valuenow", "0"),
-    );
-  });
-
-  it("つまみを押すと .review-seek に data-dragging が付き、引いた位置へ時刻が動き、離すと外れる（引くのは文書の pointermove なので Subscription から届く）", () => {
-    const drag = (message: Slider.Message) => Subscription.emit(Message.GotSeekSliderMessage({ message }));
-    scene(
-      plainApp,
-      given(stateAt(plainContext, 100)),
-      settle,
-      expectScene(seekRoot).not.toHaveAttr("data-dragging"),
-      pointerDown(seekThumb),
-      settle,
-      expectScene(seekRoot).toHaveAttr("data-dragging"),
-      drag(Slider.Message.MovedDragPointer({ value: 50 })),
-      settle,
-      expectScene(seekThumb).toHaveAttr("aria-valuenow", "50"),
-      tap((sim) => expect(barText(sim.html, "review-bar__time")).toBe("0:00:50 / 0:03:20")),
-      drag(Slider.Message.ReleasedDragPointer()),
-      expectScene(seekRoot).not.toHaveAttr("data-dragging"),
-      expectScene(seekThumb).toHaveAttr("aria-valuenow", "50"),
     );
   });
 });
@@ -318,10 +295,10 @@ describe("シークバーの track: 章・進み・決定と TODO の印", () =>
       plainApp,
       given(stateAt(plainContext, 150)),
       settle,
-      keydown(seekThumb, "Home"),
+      moveSeek(0),
       settle,
       tap((sim) => expect(chaptersOf(sim.html).map((c) => styleOf(progressOf(c))["width"])).toEqual(["0%", "0%"])),
-      keydown(seekThumb, "End"),
+      moveSeek(DURATION),
       settle,
       tap((sim) => expect(chaptersOf(sim.html).map((c) => styleOf(progressOf(c))["width"])).toEqual(["100%", "100%"])),
     );
@@ -403,7 +380,7 @@ describe("ポインタの位置の章名と時刻のプレビュー", () => {
   });
 
   it("ポインタがバーから離れると data-pointing が外れる（同じ画面の上で、乗せる → 離す）", () => {
-    const pointing = plainApp.update(stateAt(plainContext, 100), Message.MovedSeekPointer({ fraction: 0.25 })).model;
+    const pointing = plainUpdate(stateAt(plainContext, 100), Message.MovedSeekPointer({ fraction: 0.25 })).model;
     scene(
       plainApp,
       given(pointing),
@@ -432,18 +409,18 @@ describe("音量: 録音つきだけ。Slider とミュートのボタン", () =
       audioApp,
       given(stateAt(audioContext, 100)),
       settle,
-      expectScene(volumeThumb).toHaveAttr("role", "slider"),
-      expectScene(volumeThumb).toHaveAttr("aria-valuemin", "0"),
-      expectScene(volumeThumb).toHaveAttr("aria-valuemax", "1"),
+      expectScene(volumeThumb).toHaveAttr("type", "range"),
+      expectScene(volumeThumb).toHaveAttr("min", "0"),
+      expectScene(volumeThumb).toHaveAttr("max", "1"),
       expectScene(volumeThumb).toHaveAttr("aria-valuenow", "1"),
-      expectScene(selector(".review-volume__fill")).toHaveStyle("width", "100%"),
+      expectScene(selector(".review-volume__fill")).toHaveStyle("--slider-indicator-size", "100%"),
       expectScene(labelSel("ミュート")).toExist(),
       expectScene(labelSel("ミュートを戻す")).not.toExist(),
     );
   });
 
   it("音量が半分なら値 0.5・塗りは 50%", () => {
-    scene(audioApp, given(stateAt(audioContext, 100, { volume: 0.5 })), settle, expectScene(volumeThumb).toHaveAttr("aria-valuenow", "0.5"), expectScene(selector(".review-volume__fill")).toHaveStyle("width", "50%"));
+    scene(audioApp, given(stateAt(audioContext, 100, { volume: 0.5 })), settle, expectScene(volumeThumb).toHaveAttr("aria-valuenow", "0.5"), expectScene(selector(".review-volume__fill")).toHaveStyle("--slider-indicator-size", "50%"));
   });
 
   it("ミュート中は、値と塗りが 0 になり、ボタンの名前は「ミュートを戻す」", () => {
@@ -452,35 +429,34 @@ describe("音量: 録音つきだけ。Slider とミュートのボタン", () =
       given(stateAt(audioContext, 100, { muted: true, volume: 0.4 })),
       settle,
       expectScene(volumeThumb).toHaveAttr("aria-valuenow", "0"),
-      expectScene(selector(".review-volume__fill")).toHaveStyle("width", "0%"),
+      expectScene(selector(".review-volume__fill")).toHaveStyle("--slider-indicator-size", "0%"),
       expectScene(labelSel("ミュートを戻す")).toExist(),
       expectScene(labelSel("ミュート")).not.toExist(),
     );
   });
 
-  it("矢印で 0.05 刻みに下がり、<audio> に設定を書く Command が出る", () => {
+  it("0.05 刻みに下げると、<audio> に設定を書く Command が出る", () => {
     scene(
       audioApp,
       given(stateAt(audioContext, 100)),
       settle,
-      keydown(volumeThumb, "ArrowLeft"),
-      expectHandled(),
+      moveVolume(0.95),
       tap((sim: Sim) => {
         expect(commandNames(sim.commands)).toEqual(["WriteAudioSettings"]);
         expect(argsOf(sim.commands, "WriteAudioSettings")).toEqual([{ rate: 1, muted: false, volume: 0.95 }]);
       }),
       settle,
       expectScene(volumeThumb).toHaveAttr("aria-valuenow", "0.95"),
-      expectScene(selector(".review-volume__fill")).toHaveStyle("width", "95%"),
+      expectScene(selector(".review-volume__fill")).toHaveStyle("--slider-indicator-size", "95%"),
     );
   });
 
-  it("ミュート中に矢印で上げると、ミュートが外れる（ボタンの名前が戻る）", () => {
+  it("ミュート中に上げると、ミュートが外れる（ボタンの名前が戻る）", () => {
     scene(
       audioApp,
       given(stateAt(audioContext, 100, { muted: true, volume: 0.4 })),
       settle,
-      keydown(volumeThumb, "ArrowRight"),
+      moveVolume(0.05),
       settle,
       expectScene(volumeThumb).toHaveAttr("aria-valuenow", "0.05"),
       expectScene(labelSel("ミュート")).toExist(),
@@ -493,7 +469,7 @@ describe("音量: 録音つきだけ。Slider とミュートのボタン", () =
       audioApp,
       given(stateAt(audioContext, 100, { volume: 0.4 })),
       settle,
-      click(labelSel("ミュート")),
+      click(HtmlLocator.role("button", { name: "ミュート" })),
       tap((sim: Sim) => {
         expect(commandNames(sim.commands)).toEqual(["ReleaseFocus", "WriteAudioSettings"]);
         expect(argsOf(sim.commands, "WriteAudioSettings")).toEqual([{ rate: 1, muted: true, volume: 0.4 }]);
@@ -501,7 +477,7 @@ describe("音量: 録音つきだけ。Slider とミュートのボタン", () =
       settle,
       expectScene(labelSel("ミュートを戻す")).toExist(),
       expectScene(volumeThumb).toHaveAttr("aria-valuenow", "0"),
-      click(labelSel("ミュートを戻す")),
+      click(HtmlLocator.role("button", { name: "ミュートを戻す" })),
       settle,
       expectScene(labelSel("ミュート")).toExist(),
       expectScene(volumeThumb).toHaveAttr("aria-valuenow", "0.4"),
@@ -509,7 +485,7 @@ describe("音量: 録音つきだけ。Slider とミュートのボタン", () =
   });
 });
 
-describe("速さのメニュー（@foldkit/ui の Menu）", () => {
+describe("速さのメニュー（Effect UI の Menu）", () => {
   const items = (html: VNode) => findAll(html, '[role="menuitem"]');
 
   it("ボタンは名前「再生の速さ」・aria-haspopup=menu・閉じている間は aria-expanded=false で、今の速さを「N×」で出す。メニューはまだ無い", () => {
@@ -525,12 +501,12 @@ describe("速さのメニュー（@foldkit/ui の Menu）", () => {
     scene(audioApp, given(stateAt(audioContext, 100)), settle, expectScene(rateButton).toContainText("1×"));
   });
 
-  it("押すとメニューが開く（aria-expanded=true）。項目は速さの並びの分で、文言は rateItemLabel。今の速さの項目だけ印（チェック）が付く", () => {
+  it("開くとメニューが出る（aria-expanded=true）。項目は速さの並びの分で、文言は rateItemLabel。今の速さの項目だけ印（チェック）が付く", () => {
     scene(
       plainApp,
       given(stateAt(plainContext, 100)),
       settle,
-      click(rateButton),
+      openRateMenu(),
       settle,
       expectScene(menu).toExist(),
       expectScene(rateButton).toHaveAttr("aria-expanded", "true"),
@@ -549,7 +525,7 @@ describe("速さのメニュー（@foldkit/ui の Menu）", () => {
       audioApp,
       given(stateAt(audioContext, 100)),
       settle,
-      click(rateButton),
+      openRateMenu(),
       settle,
       tap((sim) => {
         const rows = items(sim.html);
@@ -560,17 +536,16 @@ describe("速さのメニュー（@foldkit/ui の Menu）", () => {
     );
   });
 
-  it("項目を選ぶと、メニューが閉じ、ボタンの速さが替わる。フォーカスを外す Command が出る（Menu 自身のフォーカス戻しも出る）", () => {
+  it("項目を選ぶと、メニューが閉じ、ボタンの速さが替わる。フォーカスを外す Command が出る", () => {
     scene(
       plainApp,
       given(stateAt(plainContext, 100)),
       settle,
-      click(rateButton),
+      openRateMenu(),
       settle,
-      click(nth(menuItems, 2)),
+      pickRate(60),
       tap((sim: Sim) => expect(commandNames(sim.commands)).toContain("ReleaseFocusAfterMenuClose")),
       settle,
-      Mount.expectEnded(Menu.AnchorMenu, Menu.PortalMenuBackdrop),
       expectScene(menu).not.toExist(),
       expectScene(rateButton).toHaveAttr("aria-expanded", "false"),
       expectScene(rateButton).toContainText("60×"),
@@ -582,234 +557,102 @@ describe("速さのメニュー（@foldkit/ui の Menu）", () => {
       audioApp,
       given(stateAt(audioContext, 100)),
       settle,
-      click(rateButton),
+      openRateMenu(),
       settle,
-      click(nth(menuItems, 3)),
+      pickRate(1.25),
       tap((sim: Sim) => expect(argsOf(sim.commands, "WriteAudioSettings")).toEqual([{ rate: 1.25, muted: false, volume: 1 }])),
       settle,
-      Mount.expectEnded(Menu.AnchorMenu, Menu.PortalMenuBackdrop),
       expectScene(rateButton).toContainText("1.25×"),
     );
   });
 
-  it("矢印キー: ボタンで ArrowDown を押すとメニューが開いて最初の項目が選ばれ、メニューの中で ArrowDown → Enter とすると次の項目を選べる", () => {
+  it("閉じる要求でメニューが閉じ、速さは替わらない。開く → 閉じる → 開く、を同じ画面の上で繰り返せる", () => {
     scene(
-      audioApp,
-      given(stateAt(audioContext, 100)),
+      plainApp,
+      given(stateAt(plainContext, 100)),
       settle,
-      keydown(rateButton, "ArrowDown"),
-      expectHandled(),
+      openRateMenu(),
       settle,
       expectScene(menu).toExist(),
-      tap((sim) => {
-        const rows = items(sim.html);
-        expect(attrOf(rows[0]!, "data-active")).toBeDefined();
-        expect(attrOf(rows[1]!, "data-active")).toBeUndefined();
-        expect(attrOf(one(sim.html, '[role="menu"]'), "aria-activedescendant")).toBe(attrOf(rows[0]!, "id"));
-      }),
-      keydown(menu, "ArrowDown"),
-      expectHandled(),
-      settle,
-      tap((sim) => {
-        const rows = items(sim.html);
-        expect(attrOf(rows[0]!, "data-active")).toBeUndefined();
-        expect(attrOf(rows[1]!, "data-active")).toBeDefined();
-        expect(attrOf(one(sim.html, '[role="menu"]'), "aria-activedescendant")).toBe(attrOf(rows[1]!, "id"));
-      }),
-      keydown(menu, "Enter"),
-      expectHandled(),
-      tap((sim: Sim) => {
-        const clicks = sim.commands.filter((c) => c.name === "ClickItem");
-        expect(clicks).toHaveLength(1);
-        expect((clicks[0]!.args as { index: number }).index).toBe(1);
-      }),
-      settle,
-      click(nth(menuItems, 1)),
-      settle,
-      Mount.expectEnded(Menu.AnchorMenu, Menu.PortalMenuBackdrop),
-      expectScene(rateButton).toContainText("0.75×"),
-    );
-  });
-
-  it("ArrowUp でボタンから開くと最後の項目が選ばれる", () => {
-    scene(
-      plainApp,
-      given(stateAt(plainContext, 100)),
-      settle,
-      keydown(rateButton, "ArrowUp"),
-      expectHandled(),
-      settle,
-      tap((sim) => {
-        const rows = items(sim.html);
-        expect(rows.map((row) => attrOf(row, "data-active") !== undefined)).toEqual([false, false, false, true]);
-      }),
-    );
-  });
-
-  it("外側のクリック（backdrop）でメニューが閉じる。速さは替わらない", () => {
-    scene(
-      plainApp,
-      given(stateAt(plainContext, 100)),
-      settle,
-      click(rateButton),
-      settle,
       expectScene(selector(".review-rate__backdrop")).toExist(),
-      click(selector(".review-rate__backdrop")),
+      closeRateMenu(),
       settle,
-      Mount.expectEnded(Menu.AnchorMenu, Menu.PortalMenuBackdrop),
       expectScene(menu).not.toExist(),
       expectScene(rateButton).toHaveAttr("aria-expanded", "false"),
       expectScene(rateButton).toContainText("30×"),
-    );
-  });
-
-  it("Esc でメニューが閉じる。速さは替わらない", () => {
-    scene(
-      plainApp,
-      given(stateAt(plainContext, 100)),
-      settle,
-      click(rateButton),
-      settle,
-      keydown(menu, "Escape"),
-      expectHandled(),
-      settle,
-      Mount.expectEnded(Menu.AnchorMenu, Menu.PortalMenuBackdrop),
-      expectScene(menu).not.toExist(),
-      expectScene(rateButton).toContainText("30×"),
-    );
-  });
-
-  it("ボタンをもう一度押しても閉じる（開く → 閉じる → 開く、を同じ画面の上で繰り返せる）", () => {
-    scene(
-      plainApp,
-      given(stateAt(plainContext, 100)),
-      settle,
-      click(rateButton),
-      settle,
-      expectScene(menu).toExist(),
-      click(rateButton),
-      settle,
-      Mount.expectEnded(Menu.AnchorMenu, Menu.PortalMenuBackdrop),
-      expectScene(menu).not.toExist(),
-      click(rateButton),
+      openRateMenu(),
       settle,
       expectScene(menu).toExist(),
     );
   });
 });
 
-describe("ボタンのツールチップ（@foldkit/ui の Tooltip）", () => {
-  stubElementForBlur();
-  it("ボタンごとに role=tooltip の吹き出しがあり、文言は今と同じ。ボタンは aria-describedby でそれを指し、吹き出しは今の CSS の .review-tip を使う", () => {
-    scene(
-      audioApp,
-      given(stateAt(audioContext, 100)),
-      settle,
-      tap((sim) => {
-        expect(findAll(sim.html, '[role="tooltip"]')).toHaveLength(TOOLTIPS_AUDIO);
-        for (const [label, text] of TIPS) {
+describe("ボタンのツールチップ（Effect UI の Tooltip）", () => {
+  for (const [key, label, text] of TIPS) {
+    it(`「${label}」のツールチップを開くと「${text}」が出て（role=tooltip・.review-tip・aria-describedby）、閉じると消える`, () => {
+      scene(
+        audioApp,
+        given(stateAt(audioContext, 100)),
+        settle,
+        tap((sim) => expect(isOpenTip(sim.html, label)).toBe(false)),
+        openTip(key),
+        settle,
+        tap((sim) => {
+          expect(isOpenTip(sim.html, label)).toBe(true);
           const panel = tipPanelOf(sim.html, label);
           expect(attrOf(panel, "role"), label).toBe("tooltip");
           expect(textOf(panel), label).toBe(text);
           expect(hasClass(panel, "review-tip"), label).toBe(true);
           expect(attrOf(panel, "aria-hidden"), `${label} の吹き出しは読み上げから隠さない`).toBeUndefined();
-        }
-      }),
-    );
-  });
+        }),
+        closeTip(key),
+        settle,
+        tap((sim) => expect(isOpenTip(sim.html, label)).toBe(false)),
+      );
+    });
+  }
 
   it("再生中の吹き出しは「止める（Space・K）」、ミュート中は「ミュートを戻す（M）」", () => {
     scene(
       audioApp,
       given(stateAt(audioContext, 100, { playing: true, muted: true })),
+      Mount.resolve(ObserveAudio, Message.UpdatedAudioTime({ time: 100 })),
       settle,
-      tap((sim) => {
-        expect(textOf(tipPanelOf(sim.html, "止める"))).toBe("止める（Space・K）");
-        expect(textOf(tipPanelOf(sim.html, "ミュートを戻す"))).toBe("ミュートを戻す（M）");
-      }),
-      Mount.expectEnded(SlideCaptions),
+      openTip("toggle"),
+      settle,
+      tap((sim) => expect(textOf(tipPanelOf(sim.html, "止める"))).toBe("止める（Space・K）")),
+      openTip("mute"),
+      settle,
+      tap((sim) => expect(textOf(tipPanelOf(sim.html, "ミュートを戻す"))).toBe("ミュートを戻す（M）")),
     );
   });
 
-  it("録音なしは、ミュートの吹き出しが無い", () => {
-    scene(plainApp, given(stateAt(plainContext, 100)), settle, tap((sim) => expect(findAll(sim.html, '[role="tooltip"]')).toHaveLength(TOOLTIPS_PLAIN)));
-  });
-
-  for (const [label, text] of TIPS) {
-    it(`「${label}」にフォーカスすると「${text}」が出て、フォーカスが外れると消える`, () => {
-      scene(
-        audioApp,
-        given(stateAt(audioContext, 100)),
-        settle,
-        tap((sim) => expect(isOpenTip(sim.html, label)).toBe(false)),
-        focus(labelSel(label)),
-        tap((sim) => expect(isOpenTip(sim.html, label)).toBe(true)),
-        settle,
-        blur(labelSel(label)),
-        tap((sim) => expect(isOpenTip(sim.html, label)).toBe(false)),
-        settle,
-      );
-    });
-
-    it(`「${label}」にポインタを乗せると、遅れずに「${text}」が出る`, () => {
-      scene(
-        audioApp,
-        given(stateAt(audioContext, 100)),
-        settle,
-        hover(labelSel(label)),
-        tap((sim: Sim) => {
-          const waits = argsOf(sim.commands, "WaitBeforeShowing") as Array<{ delay: Duration.Duration }>;
-          expect(waits).toHaveLength(1);
-          expect(Duration.toMillis(waits[0]!.delay), "今は乗せたらすぐ出る").toBe(0);
-          expect(isOpenTip(sim.html, label)).toBe(false);
-        }),
-        settle,
-        tap((sim) => {
-          expect(isOpenTip(sim.html, label)).toBe(true);
-          expect(textOf(tipPanelOf(sim.html, label))).toBe(text);
-        }),
-      );
-    });
-  }
-
-  it("フォーカスで出た吹き出しは、そのボタンで Esc を押すと閉じる（戻る・進むのボタン）", () => {
-    scene(
-      audioApp,
-      given(stateAt(audioContext, 100)),
-      settle,
-      focus(labelSel("反映 1 つ戻る")),
-      settle,
-      keydown(labelSel("反映 1 つ戻る"), "Escape"),
-      expectHandled(),
-      tap((sim) => expect(isOpenTip(sim.html, "反映 1 つ戻る")).toBe(false)),
-      settle,
-    );
-  });
-
-  it("吹き出しを出しても、速さのボタンの押す・矢印の動きは損なわれない（Tooltip の束と Menu の束が重なる）", () => {
+  it("速さのメニューが開いている間は、速さのツールチップは出ない", () => {
     scene(
       plainApp,
       given(stateAt(plainContext, 100)),
       settle,
-      focus(rateButton),
+      openTip("rate"),
       settle,
-      keydown(rateButton, "ArrowDown"),
-      expectHandled(),
+      tap((sim) => expect(isOpenTip(sim.html, "再生の速さ")).toBe(true)),
+      openRateMenu(),
       settle,
       expectScene(menu).toExist(),
       expectScene(rateButton).toHaveAttr("aria-expanded", "true"),
+      tap((sim) => expect(isOpenTip(sim.html, "再生の速さ")).toBe(false)),
     );
   });
 });
 
 describe("字幕と右の列のボタン", () => {
-  it("字幕: 名前「字幕」。aria-pressed と、字幕の Disclosure のボタンの属性（id=captions-button・aria-expanded）を持つ", () => {
+  it("字幕: 名前「字幕」。aria-pressed と、字幕の Collapsible のボタンの属性（id=captions-button・aria-expanded）を持つ", () => {
     scene(
       plainApp,
       given(stateAt(plainContext, 100)),
       settle,
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "true"),
       expectScene(labelSel("字幕")).toHaveAttr("aria-expanded", "true"),
+      expectScene(labelSel("字幕")).toHaveAttr("aria-controls", "captions-panel"),
       expectScene(labelSel("字幕")).toHaveId("captions-button"),
       expectScene(labelSel("字幕")).toHaveAttr("type", "button"),
     );
@@ -820,13 +663,14 @@ describe("字幕と右の列のボタン", () => {
       plainApp,
       given(stateAt(plainContext, 100)),
       settle,
-      click(labelSel("字幕")),
+      click(HtmlLocator.role("button", { name: "字幕" })),
       tap((sim: Sim) => expect(commandNames(sim.commands)).toEqual(["ReleaseFocus"])),
       settle,
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "false"),
       expectScene(labelSel("字幕")).toHaveAttr("aria-expanded", "false"),
+      expectScene(labelSel("字幕")).not.toHaveAttr("aria-controls"),
       tap((sim) => expectVideoJsIcon(labelled(sim.html, "字幕"), "CaptionsOffIcon")),
-      click(labelSel("字幕")),
+      click(HtmlLocator.role("button", { name: "字幕" })),
       settle,
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "true"),
       expectScene(labelSel("字幕")).toHaveAttr("aria-expanded", "true"),
@@ -834,7 +678,7 @@ describe("字幕と右の列のボタン", () => {
     );
   });
 
-  it("右の列: 名前「右の列」。押した状態と Disclosure の開閉・パネルの参照を持つ", () => {
+  it("右の列: 名前「右の列」。押した状態と Collapsible の開閉・パネルの参照を持つ", () => {
     scene(
       plainApp,
       given(stateAt(plainContext, 100)),
@@ -852,13 +696,14 @@ describe("字幕と右の列のボタン", () => {
       plainApp,
       given(stateAt(plainContext, 100)),
       settle,
-      click(labelSel("右の列")),
+      click(HtmlLocator.role("button", { name: "右の列" })),
       tap((sim: Sim) => expect(commandNames(sim.commands)).toEqual(["ReleaseFocus"])),
       settle,
       expectScene(labelSel("右の列")).toHaveAttr("aria-pressed", "false"),
       expectScene(labelSel("右の列")).toHaveAttr("aria-expanded", "false"),
+      expectScene(labelSel("右の列")).not.toHaveAttr("aria-controls"),
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "true"),
-      click(labelSel("右の列")),
+      click(HtmlLocator.role("button", { name: "右の列" })),
       settle,
       expectScene(labelSel("右の列")).toHaveAttr("aria-pressed", "true"),
       expectScene(labelSel("右の列")).toHaveAttr("aria-expanded", "true"),
@@ -893,13 +738,13 @@ describe("アイコン: インライン SVG。video.js のものを写し、描�
       given(stateAt(audioContext, 100)),
       settle,
       tap((sim) => expectVideoJsIcon(labelled(sim.html, "ミュート"), "VolumeHighIcon")),
-      keydown(volumeThumb, "Home"),
+      moveVolume(0),
       settle,
       tap((sim) => expectVideoJsIcon(labelled(sim.html, "ミュート"), "VolumeOffIcon")),
-      keydown(volumeThumb, "ArrowRight"),
+      moveVolume(0.05),
       settle,
       tap((sim) => expectVideoJsIcon(labelled(sim.html, "ミュート"), "VolumeLowIcon")),
-      keydown(volumeThumb, "End"),
+      moveVolume(1),
       settle,
       tap((sim) => expectVideoJsIcon(labelled(sim.html, "ミュート"), "VolumeHighIcon")),
     );
@@ -937,71 +782,45 @@ describe("アイコン: インライン SVG。video.js のものを写し、描�
   });
 });
 
-describe("Slider と今の CSS がぶつからない（Slider が付ける style をそのまま残す）", () => {
-  it("シークバーのつまみは、Slider の位置の指定（絶対配置・左は時刻の割合・translateX(-50%)・touch-action）のまま。余白の指定を足さない", () => {
+describe("Slider と今の CSS がぶつからない（Slider が付ける CSS 変数をそのまま残す）", () => {
+  it("シークバーのつまみ（.review-seek__thumb）は --slider-thumb-position を持ち、余白の指定を足さない", () => {
     scene(
       plainApp,
       given(stateAt(plainContext, 100)),
       settle,
-      expectScene(seekThumb).toHaveStyle("position", "absolute"),
-      expectScene(seekThumb).toHaveStyle("left", "50%"),
-      expectScene(seekThumb).toHaveStyle("transform", "translateX(-50%)"),
-      expectScene(seekThumb).toHaveStyle("touch-action", "none"),
+      expectScene(selector(".review-seek__thumb")).toHaveStyle("--slider-thumb-position", "50%"),
       tap((sim) => {
-        const style = styleOf(labelled(sim.html, "時刻"));
+        const style = styleOf(one(sim.html, ".review-seek__thumb"));
         expect(Object.keys(style).filter((k) => /margin/i.test(k))).toEqual([]);
-        expect(hasClass(labelled(sim.html, "時刻"), "review-seek__thumb")).toBe(true);
       }),
     );
   });
 
-  it("音量のつまみも同じ。塗り（.review-volume__fill）は Slider の塗りの束で、幅は音量の割合", () => {
+  it("音量のつまみも同じ。塗り（.review-volume__fill）は --slider-indicator-size に音量の割合を持つ", () => {
     scene(
       audioApp,
       given(stateAt(audioContext, 100, { volume: 0.25 })),
       settle,
-      expectScene(volumeThumb).toHaveStyle("position", "absolute"),
-      expectScene(volumeThumb).toHaveStyle("left", "25%"),
-      expectScene(volumeThumb).toHaveStyle("transform", "translateX(-50%)"),
-      expectScene(selector(".review-volume__fill")).toHaveStyle("width", "25%"),
-      expectScene(selector(".review-volume__fill")).toHaveStyle("position", "absolute"),
+      expectScene(selector(".review-volume__thumb")).toHaveStyle("--slider-thumb-position", "25%"),
+      expectScene(selector(".review-volume__fill")).toHaveStyle("--slider-indicator-size", "25%"),
       tap((sim) => {
-        expect(Object.keys(styleOf(labelled(sim.html, "音量"))).filter((k) => /margin/i.test(k))).toEqual([]);
-        expect(hasClass(labelled(sim.html, "音量"), "review-volume__thumb")).toBe(true);
+        expect(Object.keys(styleOf(one(sim.html, ".review-volume__thumb"))).filter((k) => /margin/i.test(k))).toEqual([]);
       }),
     );
   });
 
-  it("Slider の track の束（data-slider-track-id、inline の position:relative）は、今の CSS の絶対配置の .review-seek__track・.review-volume__track には付けない（崩れる）", () => {
+  it("見た目の track（.review-seek__track・.review-volume__track）は .review-slider-hit の中にあり、inline style を持たない", () => {
     scene(
       audioApp,
       given(stateAt(audioContext, 100)),
       settle,
       tap((sim) => {
-        const tracks = findAll(sim.html, "[data-slider-track-id]");
-        expect(tracks).toHaveLength(2);
-        for (const track of tracks) {
-          expect(styleOf(track)["position"]).toBe("relative");
-          expect(styleOf(track)["touch-action"]).toBe("none");
-          expect(hasClass(track, "review-seek__track")).toBe(false);
-          expect(hasClass(track, "review-volume__track")).toBe(false);
-        }
+        const hits = findAll(sim.html, ".review-slider-hit");
+        expect(hits).toHaveLength(2);
+        expect(findAll(hits[0]!, ".review-seek__track")).toHaveLength(1);
+        expect(findAll(hits[1]!, ".review-volume__track")).toHaveLength(1);
         expect(Object.keys(styleOf(one(sim.html, ".review-seek__track")))).toEqual([]);
         expect(Object.keys(styleOf(one(sim.html, ".review-volume__track")))).toEqual([]);
-      }),
-    );
-  });
-
-  it("Slider の track の束は、押せる範囲用の包み要素（.review-slider-hit）に付ける。見た目の track はその中にあり、Slider の束を持たない", () => {
-    scene(
-      audioApp,
-      given(stateAt(audioContext, 100)),
-      settle,
-      tap((sim) => {
-        const tracks = findAll(sim.html, "[data-slider-track-id]");
-        expect(tracks.map((t) => hasClass(t, "review-slider-hit"))).toEqual([true, true]);
-        expect(findAll(tracks[0]!, ".review-seek__track")).toHaveLength(1);
-        expect(findAll(tracks[1]!, ".review-volume__track")).toHaveLength(1);
       }),
     );
   });
@@ -1020,7 +839,6 @@ describe("Slider と今の CSS がぶつからない（Slider が付ける style
 });
 
 describe("押して離したらフォーカスを外す（Scene）", () => {
-  stubDomForPointer();
   it("シークバーを押して、文書で離す（Subscription）と ReleaseFocus が出る", () => {
     scene(
       plainApp,
@@ -1028,7 +846,7 @@ describe("押して離したらフォーカスを外す（Scene）", () => {
       settle,
       pointerDown(seekRoot),
       settle,
-      Subscription.emit(Message.ReleasedSliderPointer()),
+      interact((s) => s.fireDocument("pointerup")),
       tap((sim: Sim) => expect(commandNames(sim.commands)).toEqual(["ReleaseFocus"])),
       settle,
     );
@@ -1041,47 +859,23 @@ describe("押して離したらフォーカスを外す（Scene）", () => {
       settle,
       pointerDown(selector(".review-volume__slider")),
       settle,
-      Subscription.emit(Message.ReleasedSliderPointer()),
+      interact((s) => s.fireDocument("pointerup")),
       tap((sim: Sim) => expect(commandNames(sim.commands)).toEqual(["ReleaseFocus"])),
       settle,
     );
   });
 
-  it("シークバーを引いている途中で pointercancel になると、引くのをやめる。そのあとの pointermove は時刻を動かさず、SeekAudio も出ない", () => {
-    const drag = (message: Slider.Message) => Subscription.emit(Message.GotSeekSliderMessage({ message }));
+  it("シークバーを押した途中で pointercancel になると、そのあとの pointerup では ReleaseFocus を出さない", () => {
     scene(
       audioApp,
       given(stateAt(audioContext, 100)),
       settle,
-      pointerDown(seekThumb),
       pointerDown(seekRoot),
       settle,
-      expectScene(seekRoot).toHaveAttr("data-dragging"),
-      Subscription.emit(Message.CancelledSliderPointer()),
+      interact((s) => s.fireDocument("pointercancel")),
       settle,
-      expectScene(seekRoot).not.toHaveAttr("data-dragging"),
-      drag(Slider.Message.MovedDragPointer({ value: 50 })),
+      tap(({ steps }) => expect(() => steps.fireDocument("pointerup")).toThrow(/nothing listens/)),
       tap((sim: Sim) => expect(commandNames(sim.commands)).toEqual([])),
-      expectScene(seekThumb).toHaveAttr("aria-valuenow", "100"),
-      tap((sim) => expect(barText(sim.html, "review-bar__time")).toBe("0:01:40 / 0:03:20")),
-    );
-  });
-
-  it("音量を引いている途中で pointercancel になると、引くのをやめる。そのあとの pointermove は音量を動かさず、WriteAudioSettings も出ない", () => {
-    const drag = (message: Slider.Message) => Subscription.emit(Message.GotVolumeSliderMessage({ message }));
-    scene(
-      audioApp,
-      given(stateAt(audioContext, 100)),
-      settle,
-      pointerDown(volumeThumb),
-      pointerDown(selector(".review-volume__slider")),
-      settle,
-      Subscription.emit(Message.CancelledSliderPointer()),
-      settle,
-      drag(Slider.Message.MovedDragPointer({ value: 0.5 })),
-      tap((sim: Sim) => expect(commandNames(sim.commands)).toEqual([])),
-      expectScene(volumeThumb).toHaveAttr("aria-valuenow", "1"),
-      expectScene(selector(".review-volume__fill")).toHaveStyle("width", "100%"),
     );
   });
 });

@@ -1,16 +1,18 @@
+import { meetingLayout } from "../src/app/meeting/main.ts";
+import { reviewLayout } from "../src/app/review/main.ts";
+import { Story } from "effect/ui/testing";
 import { Option } from "effect";
-import type { Update } from "foldkit";
-import { given, message, model as inspectModel, story } from "foldkit/story";
+import type { Scenario } from "./storyHelper.ts";
+import { given, message, model as inspectModel, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
-import { Message as SurfaceMessage } from "../src/app/mapSurface/message.ts";
-import * as Review from "../src/app/review/main.ts";
-import { Message as ReviewMessage } from "../src/app/review/message.ts";
-import { init as initMeeting, update as updateMeeting } from "../src/app/meeting/main.ts";
-import { Message as MeetingMessage } from "../src/app/meeting/message.ts";
-import { Message as FeedMessage } from "../src/app/liveFeed/message.ts";
+import { MapSurfaceMessage as SurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { ReviewModel, makeComponent as reviewMakeComponent, makeUpdate as reviewMakeUpdate } from "../src/app/review/main.ts";
+import { ReviewMessage } from "../src/app/review/message.ts";
+import { Component, init as initMeeting, update as updateMeeting } from "../src/app/meeting/main.ts";
+import { MeetingMessage } from "../src/app/meeting/message.ts";
+import { LiveFeedMessage as FeedMessage } from "../src/app/liveFeed/message.ts";
 import type { KeyId } from "../src/app/keys/table.ts";
-import type { Stored } from "../src/app/mapSurface/main.ts";
-import { shownText, type NoticeModel } from "../src/app/sessionLayout/toast.ts";
+import type { MapSurfaceStored as Stored } from "../src/app/mapSurface/main.ts";
 import { snapshotAt } from "../src/reviewTimeline.ts";
 import { spokenFrame } from "./fixtures/captions.ts";
 import { plainContext, settleNotice, stateAt } from "./reviewHarness.ts";
@@ -20,16 +22,16 @@ const OVERVIEW = "全体を見ています・F で変わったところへ・Esc
 const DIFF = "変わったところを見ています・Esc で戻る・? でキー一覧";
 
 const observeViewing = <Model, Message>(config: {
-  update: (model: Model, message: Message) => Update.Return<Model, Message>;
+  start: Scenario<Model>;
   initial: Model;
   key: (key: KeyId) => Message;
   surfaceMessage: (message: SurfaceMessage) => Message;
   surfaceOf: (model: Model) => typeof Stored.Type;
-  toastOf: (model: Model) => NoticeModel;
+  noticeOf: (model: Model) => Option.Option<string>;
 }) => {
   let current = config.initial;
   const send = (input: Message) => story(
-    config.update,
+    config.start,
     given(current),
     message(input),
     settleNotice,
@@ -38,14 +40,14 @@ const observeViewing = <Model, Message>(config: {
   return {
     press: (key: KeyId) => send(config.key(key)),
     clickChange: (nodeId: string) => send(config.surfaceMessage(SurfaceMessage.ClickedChangeItem({ nodeId }))),
-    notice: () => Option.getOrNull(shownText(config.toastOf(current))),
+    notice: () => Option.getOrNull(config.noticeOf(current)),
     selection: () => Option.getOrUndefined(config.surfaceOf(current).viewing.selection)?.id,
   };
 };
 
 const modifiers = { metaKey: false, ctrlKey: false, altKey: false };
 
-const observe = <Model, Message>(update: (model: Model, message: Message) => Update.Return<Model, Message>, model: Model, changed: Message, unchanged: Message) => ({
+const observe = <Model, Message>(update: (model: Model, message: Message) => { readonly model: Model; readonly commands?: ReadonlyArray<{ readonly name: string }> }, model: Model, changed: Message, unchanged: Message) => ({
   changed: () => (update(model, changed).commands ?? []).filter((c) => c.name === "RestartBlink"),
   unchanged: () => (update(model, unchanged).commands ?? []).filter((c) => c.name === "RestartBlink"),
 });
@@ -56,20 +58,20 @@ describe.each([
   {
     screen: "会議の画面",
     prepareViewing: () => {
-      const shown = updateMeeting(initMeeting(false), MeetingMessage.GotLiveFeedMessage({ message: FeedMessage.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot: snapshotAt(plainContext.timeline, 100) }, receivedAt: 0 }) })).model;
-      return observeViewing({
-        update: updateMeeting,
-        initial: updateMeeting(shown, MeetingMessage.GotMapSurfaceMessage({ message: measuredMessage })).model,
+      const shown = updateMeeting(initMeeting(false), FeedMessage.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot: snapshotAt(plainContext.timeline, 100) }, receivedAt: 0 })).model;
+      return observeViewing<typeof shown, MeetingMessage>({
+        start: (initial) => Story.make(Component, { initial, isMac: initial.isMac }),
+        initial: updateMeeting(shown, measuredMessage).model,
         key: (key) => MeetingMessage.PressedKey({ key, ...modifiers }),
-        surfaceMessage: (message) => MeetingMessage.GotMapSurfaceMessage({ message }),
+        surfaceMessage: (message) => message,
         surfaceOf: (model) => Option.getOrThrow(model.session).mapSurface,
-        toastOf: (model) => Option.getOrThrow(model.session).sessionLayout.viewingToast,
+        noticeOf: (model) => meetingLayout(model.feed, Option.getOrThrow(model.session)).viewingNotice,
       });
     },
     prepare: (measured: boolean) => {
-      const frameMessage = (frame: Parameters<typeof FeedMessage.ReceivedLiveFrame>[0]["frame"]) => MeetingMessage.GotLiveFeedMessage({ message: FeedMessage.ReceivedLiveFrame({ frame, receivedAt: 0 }) });
+      const frameMessage = (frame: Parameters<typeof FeedMessage.ReceivedLiveFrame>[0]["frame"]) => FeedMessage.ReceivedLiveFrame({ frame, receivedAt: 0 });
       const shown = updateMeeting(initMeeting(false), frameMessage({ type: "snapshot", snapshot: snapshotAt(plainContext.timeline, 10) })).model;
-      const model = updateMeeting(shown, MeetingMessage.GotMapSurfaceMessage({ message: measuredMessage })).model;
+      const model = updateMeeting(shown, measuredMessage).model;
       const input = measured ? model : { ...model, session: Option.map(model.session, (session) => ({ ...session, mapSurface: { ...session.mapSurface, size: Option.none() } })) };
       return observe(updateMeeting, input, frameMessage({ type: "snapshot", snapshot: snapshotAt(plainContext.timeline, 100) }), frameMessage(spokenFrame("字幕です。", "相手")));
     },
@@ -77,20 +79,20 @@ describe.each([
   {
     screen: "見返し",
     prepareViewing: () => {
-      const update = Review.makeUpdate(plainContext);
-      return observeViewing({
-        update,
-        initial: update(stateAt(plainContext, 100), ReviewMessage.GotMapSurfaceMessage({ message: measuredMessage })).model,
+      const update = reviewMakeUpdate(plainContext);
+      return observeViewing<ReviewModel, ReviewMessage>({
+        start: (initial) => Story.make(reviewMakeComponent(plainContext), { initial }),
+        initial: update(stateAt(plainContext, 100), measuredMessage).model,
         key: (key) => ReviewMessage.PressedKey({ key, ...modifiers }),
-        surfaceMessage: (message) => ReviewMessage.GotMapSurfaceMessage({ message }),
+        surfaceMessage: (message) => message,
         surfaceOf: (model) => model.mapSurface,
-        toastOf: (model) => model.sessionLayout.viewingToast,
+        noticeOf: (model) => reviewLayout(plainContext, model).viewingNotice,
       });
     },
     prepare: (measured: boolean) => {
-      const update = Review.makeUpdate(plainContext);
+      const update = reviewMakeUpdate(plainContext);
       const shown = stateAt(plainContext, 10, { playing: true, rate: 1 });
-      const model = update(shown, ReviewMessage.GotMapSurfaceMessage({ message: measuredMessage })).model;
+      const model = update(shown, measuredMessage).model;
       const input = measured ? model : { ...model, mapSurface: { ...model.mapSurface, size: Option.none() } };
       return observe(update, input, ReviewMessage.ClickedNext(), ReviewMessage.TickedFrame({ ms: 1000 }));
     },

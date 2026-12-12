@@ -35,7 +35,7 @@ export type KeyId = typeof KeyId.Type;
 
 export type Screen = "live" | "review" | "reviewAudio";
 
-// keys は foldkit の書き方（"Shift+=" "Shift+Plus" "Space" など。+ のキーは Plus）。Shift は厳密に照合されるので、Shift が要る字（JIS の =・US の +・? < >）は Shift 付きの行を別に持つ
+// keys は "Shift+=" "Shift+Plus" "Space" のような書き方（+ のキーは Plus）。Shift は厳密に照合されるので、Shift が要る字（JIS の =・US の +・? < >）は Shift 付きの行を別に持つ
 export type Binding = { readonly keys: string; readonly key: KeyId };
 
 export type KeyRow = {

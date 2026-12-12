@@ -2,7 +2,7 @@ import { Effect, Fiber, Stream } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAP_NODE_BUTTON_CLASS } from "../src/enterFold.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
-import type { Message } from "../src/app/mapSurface/message.ts";
+import type { MapSurfaceMessage as Message } from "../src/app/mapSurface/message.ts";
 
 type Listener = { handler: (event: unknown) => void; capture: boolean };
 type ClickInit = { metaKey: boolean; ctrlKey: boolean; altKey: boolean; detail: number };
@@ -66,8 +66,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 const observe = async (surface: FakeSurface) => {
   const got: Message[] = [];
-  const stream = ObserveMapSurface().f(surface as unknown as Element, Stream.empty);
-  const fiber = Effect.runFork(Stream.runForEach(stream, (m) => Effect.sync(() => { got.push(m); })));
+  const runMount = (ObserveMapSurface() as unknown as { run: (node: unknown, args: unknown, changes: unknown, send: (m: Message) => Effect.Effect<void>) => Effect.Effect<void> }).run;
+  const fiber = Effect.runFork(runMount(surface, {}, Stream.empty, (m) => Effect.sync(() => { got.push(m); })));
   const close = () => Effect.runPromise(Fiber.interrupt(fiber));
   try {
     await expect.poll(() => surface.listeners.some((l) => l.type === "click" && l.capture), {

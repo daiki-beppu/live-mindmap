@@ -16,7 +16,7 @@ const TIMEOUT = 90_000;
 
 const WEB_DIST = join(import.meta.dirname, "../../web/dist");
 
-const BUNDLED_LICENSES = ["foldkit", "effect"].map((name) => ({
+const BUNDLED_LICENSES = ["effect"].map((name) => ({
   name,
   text: readFileSync(join(import.meta.dirname, "../../web/node_modules", name, "LICENSE"), "utf8").trim(),
 }));

@@ -13,7 +13,7 @@ const proxied = [
 
 describe("開発用サーバーの proxy", () => {
   it.each(proxied)("POST $path を、LIVE_MINDMAP_PORT の操作用ポートへ同じパス・同じ本文で渡す", async ({ path, body: sent }) => {
-    const received: { method?: string; url?: string; body: string }[] = [];
+    const received: { method: string | undefined; url: string | undefined; body: string }[] = [];
     const target = createHttpServer((request, response) => {
       let body = "";
       request.on("data", (chunk) => { body += String(chunk); });

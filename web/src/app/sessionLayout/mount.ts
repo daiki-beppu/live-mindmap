@@ -1,8 +1,8 @@
 // 位置は offsetTop（変形を含まない位置）で測る。getBoundingClientRect は動いている途中の見かけの位置を返し、次の動きの起点を誤って揺れが止まらなくなる。
-import { Effect } from "effect";
-import { Mount } from "foldkit";
+import { Effect, Queue, Stream } from "effect";
+import { Mount } from "effect/ui";
 import { CAPTION_SLIDE_MS, slideDeltas } from "../../captions.ts";
-import { Message } from "./message.ts";
+import { SessionLayoutMessage } from "./message.ts";
 
 export const CAPTION_ID_KEY = "caption-id";
 const CAPTION_ID_ATTRIBUTE = `data-${CAPTION_ID_KEY}`;
@@ -40,14 +40,15 @@ const observeSlide = (container: HTMLElement): (() => void) => {
   return () => observer.disconnect();
 };
 
-export const SlideCaptions = Mount.define("SlideCaptions", {
-  messages: [Message.CompletedSlideCaptions],
-  execute: ({ element }) =>
-    Effect.gen(function* () {
-      yield* Effect.acquireRelease(
-        Effect.sync(() => observeSlide(element as HTMLElement)),
-        (stop) => Effect.sync(stop),
-      );
-      return Message.CompletedSlideCaptions();
-    }),
-});
+export const SlideCaptions = Mount.makeStream("SlideCaptions", {}, (element: HTMLElement) =>
+  Stream.callback<typeof SessionLayoutMessage.cases.CompletedSlideCaptions.Type>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const stop = observeSlide(element);
+        Queue.offerUnsafe(queue, SessionLayoutMessage.CompletedSlideCaptions());
+        return stop;
+      }),
+      (stop) => Effect.sync(stop),
+    ).pipe(Effect.andThen(Effect.never)),
+  ),
+);

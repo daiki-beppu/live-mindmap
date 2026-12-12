@@ -163,6 +163,7 @@ export const fakeChatgptOAuth = Effect.fnUntraced(function* (options: OAuthOptio
     yield* Effect.promise(() => fetchOriginal(rewrite(url)));
     return ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(1), exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+      exitStatus: Effect.succeed({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(0) }),
       isRunning: Effect.succeed(false), kill: () => Effect.void, stdin: undefined as never,
       stdout: Stream.empty, stderr: Stream.empty, all: Stream.empty,
       getInputFd: () => undefined as never, getOutputFd: () => Stream.empty, unref: Effect.succeed(Effect.void),

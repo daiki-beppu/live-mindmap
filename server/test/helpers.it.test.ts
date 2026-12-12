@@ -35,6 +35,7 @@ const countingSpawner = (counter: { connections: number; spawned?: ChildProcess.
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(1),
           exitCode: Effect.never,
+          exitStatus: Effect.never,
           isRunning: Effect.succeed(true),
           kill: (options?: unknown) => Effect.sync(() => void counter.kills?.push(options)),
           stdin: undefined as never,
@@ -178,6 +179,7 @@ const wsSpawner = (received: string[], envs: Array<Record<string, string | undef
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(1),
           exitCode: Effect.never,
+          exitStatus: Effect.never,
           isRunning: Effect.succeed(true),
           kill: () => Effect.void,
           stdin: undefined as never,
