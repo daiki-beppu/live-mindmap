@@ -10,7 +10,6 @@ import { Message as MeetingMessage } from "../src/app/meeting/message.ts";
 import { Message as FeedMessage } from "../src/app/liveFeed/message.ts";
 import type { KeyId } from "../src/app/keys/table.ts";
 import type { Stored } from "../src/app/mapSurface/main.ts";
-import { shownText, type NoticeModel } from "../src/app/sessionLayout/toast.ts";
 import { snapshotAt } from "../src/reviewTimeline.ts";
 import { spokenFrame } from "./fixtures/captions.ts";
 import { plainContext, settleNotice, stateAt } from "./reviewHarness.ts";
@@ -25,7 +24,7 @@ const observeViewing = <Model, Message>(config: {
   key: (key: KeyId) => Message;
   surfaceMessage: (message: SurfaceMessage) => Message;
   surfaceOf: (model: Model) => typeof Stored.Type;
-  toastOf: (model: Model) => NoticeModel;
+  noticeOf: (model: Model) => Option.Option<string>;
 }) => {
   let current = config.initial;
   const send = (input: Message) => story(
@@ -38,7 +37,7 @@ const observeViewing = <Model, Message>(config: {
   return {
     press: (key: KeyId) => send(config.key(key)),
     clickChange: (nodeId: string) => send(config.surfaceMessage(SurfaceMessage.ClickedChangeItem({ nodeId }))),
-    notice: () => Option.getOrNull(shownText(config.toastOf(current))),
+    notice: () => Option.getOrNull(config.noticeOf(current)),
     selection: () => Option.getOrUndefined(config.surfaceOf(current).viewing.selection)?.id,
   };
 };
@@ -63,7 +62,7 @@ describe.each([
         key: (key) => MeetingMessage.PressedKey({ key, ...modifiers }),
         surfaceMessage: (message) => message,
         surfaceOf: (model) => Option.getOrThrow(model.session).mapSurface,
-        toastOf: (model) => Option.getOrThrow(model.session).sessionLayout.viewingToast,
+        noticeOf: (model) => Option.getOrThrow(model.session).sessionLayout.viewingNotice,
       });
     },
     prepare: (measured: boolean) => {
@@ -84,7 +83,7 @@ describe.each([
         key: (key) => ReviewMessage.PressedKey({ key, ...modifiers }),
         surfaceMessage: (message) => message,
         surfaceOf: (model) => model.mapSurface,
-        toastOf: (model) => model.sessionLayout.viewingToast,
+        noticeOf: (model) => model.sessionLayout.viewingNotice,
       });
     },
     prepare: (measured: boolean) => {
