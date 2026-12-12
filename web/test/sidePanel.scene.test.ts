@@ -545,7 +545,7 @@ describe("sidePanel の Scene: TODO の段（Issue #1287）", () => {
 });
 
 describe("sidePanel の Scene: 右の列の出す・隠す（Collapsible の panel）", () => {
-  it("出している間は .side の中に section.evidence → section.todos → aside.changes の順で並び、Collapsible の panel の id と data-open が付き、出入りの動き・インラインの style は付かない", () => {
+  it("出している間は .side の中に section.evidence → section.todos → aside.changes の順で並び、Collapsible の panel の id と data-open が付き、サイズは自動で出入りの動きは付かない", () => {
     scene(
       app,
       given(modelOf()),
@@ -557,10 +557,10 @@ describe("sidePanel の Scene: 右の列の出す・隠す（Collapsible の pan
         expect(Option.isSome(attr(side, "id"))).toBe(true);
         expect(Option.isSome(attr(side, "data-open"))).toBe(true);
         expect(elements(side).map(named)).toEqual(["section.evidence", "section.todos", "aside.changes"]);
-        expect(styleOf(side)).toEqual({});
+        expect(styleOf(side)).toEqual({ "--collapsible-panel-width": "auto", "--collapsible-panel-height": "auto", "animation-name": "none" });
         expect(Object.keys(side.handlers ?? {})).toEqual([]);
         const names = [...Object.keys(side.attrs ?? {}), ...Object.keys(side.props ?? {})];
-        expect(names.filter((n) => n.startsWith("data-enter") || n === "style")).toEqual([]);
+        expect(names.filter((n) => n.startsWith("data-enter") || n === "data-starting-style")).toEqual([]);
       }),
     );
   });

@@ -160,7 +160,9 @@ const volumeControl = (model: Model, h: H): View.Content<Message, Html.Host> => 
   );
 };
 
-const captionsButton = (model: Model, h: H): View.Content<Message, Html.Host> => {
+// 操作バーはパネルの外にあり、字幕が空でも次の発言を表示するかを選べる。
+// pressed は表示設定、expanded と controls は現在表示しているパネルに合わせる。
+const captionsButton = (model: Model, h: H, visible: boolean): View.Content<Message, Html.Host> => {
   const isOpen = !model.captionsHidden;
   return barButton(
     h,
@@ -171,7 +173,7 @@ const captionsButton = (model: Model, h: H): View.Content<Message, Html.Host> =>
     Message.ToggledCaptions({ isOpen: !isOpen }),
     isOpen ? CaptionsOnIcon(h) : CaptionsOffIcon(h),
     "字幕（C）",
-    { pressed: isOpen, id: "captions-button", expanded: isOpen },
+    { pressed: isOpen, id: "captions-button", expanded: visible, ...(visible ? { controls: "captions-panel" } : {}) },
   );
 };
 
@@ -186,7 +188,7 @@ const sideButton = (model: Model, h: H): View.Content<Message, Html.Host> => {
     Message.ToggledSide({ isOpen: !isOpen }),
     SideIcon(h, !isOpen),
     "右の列（E）",
-    { pressed: isOpen, id: "side-button", expanded: isOpen, controls: "side-panel" },
+    { pressed: isOpen, id: "side-button", expanded: isOpen, ...(isOpen ? { controls: "side-panel" } : {}) },
   );
 };
 
@@ -263,7 +265,7 @@ const rateControl = (context: Context, model: Model, h: H): View.Content<Message
   });
 };
 
-export const controlsView = (context: Context, model: Model, topicName: string, h: H): View.Content<Message, Html.Host> => {
+export const controlsView = (context: Context, model: Model, topicName: string, h: H, captionsVisible: boolean): View.Content<Message, Html.Host> => {
   const { time, playing } = model.playback;
   const duration = context.playback.duration;
   const rates = context.playback.rates;
@@ -278,7 +280,7 @@ export const controlsView = (context: Context, model: Model, topicName: string, 
       h.span.class("review-bar__time").children(formatHms(time), h.span.class("review-bar__duration").children(` / ${formatHms(duration)}`)),
       h.span.class("review-bar__topic").children(topicName),
       h.div.class("review-bar__end").children(
-        captionsButton(model, h),
+        captionsButton(model, h, captionsVisible),
         rates.length > 1 ? rateControl(context, model, h) : null,
         sideButton(model, h),
       ),

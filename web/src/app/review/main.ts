@@ -210,11 +210,12 @@ export const makeUpdate = (context: Context) => {
 export const makeView = (context: Context) => (h: Html.H<Message>, model: Model): View.Content<Message, Html.Host> => {
   const toMapSurface = (message: MapSurfaceMessage) => message;
   const surface = surfaceOf(context, model);
+  const layout = layoutOf(context, model);
   return h.div.class("review").children(
     h.div.class("review__session").children(
       SessionLayout.view(
         h,
-        layoutOf(context, model),
+        layout,
         {
           map: (notice) => MapSurface.view(h, surface, { notice: () => notice }, toMapSurface),
           keyList: () => keyListView(h, model.keyListOpen, reviewScreenOf(context), () => Message.ClosedKeyList()),
@@ -223,7 +224,7 @@ export const makeView = (context: Context) => (h: Html.H<Message>, model: Model)
         (message) => message,
       ),
     ),
-    controlsView(context, model, topicNameOf(snapshotOf(context, model)), h),
+    controlsView(context, model, topicNameOf(snapshotOf(context, model)), h, SessionLayout.captionsVisible(layout)),
     Option.match(context.maybeAudioUrl, {
       onNone: () => null,
       onSome: (url) => h.audio.id(REVIEW_AUDIO_ID).attrs({ src: url, preload: "auto" }).onMount(ObserveAudio()),
