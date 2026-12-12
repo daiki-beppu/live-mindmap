@@ -1,8 +1,9 @@
+import { Subscription } from "effect/ui";
 import { Effect, Queue, Stream } from "effect";
 import { enterFoldsSelection, type Focused } from "../../enterFold.ts";
 import { halfWidthKeyOf } from "../../imeKey.ts";
 import { reviewHotkeyYieldsToFocus } from "../../reviewKeys.ts";
-import { matchKey } from "./match.ts";
+import { shortcutsFor } from "./match.ts";
 import { Message } from "./message.ts";
 import { bindingsOf, type Binding, type KeyId, type Screen } from "./table.ts";
 
@@ -28,7 +29,9 @@ const yields = (binding: Binding, focused: Focused, hasSelection: boolean): bool
   binding.key === "Enter" ? !enterFoldsSelection(focused, hasSelection) : binding.key === "Space" && reviewHotkeyYieldsToFocus(focused);
 
 export const keyPressStream = ({ screen, hasSelection, target }: KeyPressConfig): Stream.Stream<Message> => {
-  const bindings = bindingsOf(screen);
+  // onDocument の KeyPayload には target と composedPath がないため、
+  // Enter・Space の委譲と IME を含む全キーを一つのリスナーで判定する。
+  const match = shortcutsFor(bindingsOf(screen));
   return Stream.callback<Message>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
@@ -36,21 +39,9 @@ export const keyPressStream = ({ screen, hasSelection, target }: KeyPressConfig)
         const onKeyDown = (raw: Event) => {
           const event = raw as KeyboardEvent;
           if (event.defaultPrevented || isFromEditable(event)) return;
-          let binding: Binding | undefined;
-          if (!event.isComposing) {
-            binding = matchKey(bindings, {
-              key: event.key,
-              code: event.code,
-              shiftKey: event.shiftKey,
-              ctrlKey: event.ctrlKey,
-              altKey: event.altKey,
-              metaKey: event.metaKey,
-            });
-          }
-          if (binding === undefined) {
-            const half = halfWidthKeyOf(event);
-            if (half !== null) binding = matchKey(bindings, half);
-          }
+          const direct = event.isComposing ? undefined : match(event, event.repeat);
+          const half = direct === undefined ? halfWidthKeyOf(event) : null;
+          const binding = half === null ? direct : match(half, event.repeat);
           if (binding === undefined || yields(binding, focusedOf(event), hasSelection())) return;
           event.preventDefault();
           Queue.offerUnsafe(queue, pressedKey(binding.key, event));
@@ -62,3 +53,6 @@ export const keyPressStream = ({ screen, hasSelection, target }: KeyPressConfig)
     ).pipe(Effect.andThen(Effect.never)),
   );
 };
+
+export const keySubscription = (screen: Screen, hasSelection: boolean) =>
+  Subscription.make("keys", hasSelection, (selected) => keyPressStream({ screen, hasSelection: () => selected }));

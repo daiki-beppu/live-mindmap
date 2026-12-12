@@ -1,29 +1,28 @@
-// 日本語入力の道が、Dom.streamFromKeyBindings と同じ規則で表を照合する純粋な関数（streamFromKeyBindings の照合は内部にあって外から使えない）。
+import { HtmlKeyboard } from "effect/ui/html";
 import type { HalfWidthKey } from "../../imeKey.ts";
 import type { Binding } from "./table.ts";
 
-const MODIFIERS = ["alt", "control", "meta", "shift"] as const;
-
-const normalizeKey = (key: string): string => {
-  if (key === " ") return key;
-  const lower = key.trim().toLowerCase();
+const normalize = (key: string): string => {
+  const lower = key.toLowerCase();
   return lower === "space" ? " " : lower === "plus" ? "+" : lower;
 };
 
-type Press = { key: string; alt: boolean; control: boolean; meta: boolean; shift: boolean };
-
-const pressOf = (keys: string): Press => {
-  const tokens = keys.split("+").map((token) => token.trim().toLowerCase());
-  const key = tokens[tokens.length - 1] ?? "";
-  const modifiers = tokens.slice(0, -1);
-  const has = (name: (typeof MODIFIERS)[number]) => modifiers.includes(name);
-  return { key: normalizeKey(key), alt: has("alt"), control: has("control"), meta: has("meta"), shift: has("shift") };
-};
-
-export function matchKey(bindings: readonly Binding[], input: HalfWidthKey): Binding | undefined {
-  const key = normalizeKey(input.key);
-  return bindings.find((binding) => {
-    const press = pressOf(binding.keys);
-    return press.key === key && press.alt === input.altKey && press.control === input.ctrlKey && press.meta === input.metaKey && press.shift === input.shiftKey;
+export const shortcutsFor = (bindings: readonly Binding[]) => {
+  const match = HtmlKeyboard.shortcuts(bindings.map((message) => {
+    const tokens = message.keys.toLowerCase().split("+");
+    const key = normalize(tokens.pop()!);
+    return {
+      key, message, repeat: true,
+      shift: tokens.includes("shift"),
+      ctrl: tokens.includes("control"),
+      alt: tokens.includes("alt"),
+      meta: tokens.includes("meta"),
+    };
+  }));
+  // IME の変換と編集可能な要素の判定は呼び出し元で済ませている。
+  return (input: HalfWidthKey, repeat: boolean) => match({
+    key: normalize(input.key), code: input.code, shift: input.shiftKey,
+    ctrl: input.ctrlKey, alt: input.altKey, meta: input.metaKey, repeat,
+    composing: false, editable: false, selectionStart: null, selectionEnd: null,
   });
-}
+};
