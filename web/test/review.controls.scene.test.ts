@@ -644,7 +644,7 @@ describe("ボタンのツールチップ（Effect UI の Tooltip）", () => {
 });
 
 describe("字幕と右の列のボタン", () => {
-  it("字幕: 名前「字幕」。aria-pressed と、字幕の Disclosure のボタンの属性（id=captions-button・aria-expanded）を持つ", () => {
+  it("字幕: 名前「字幕」。aria-pressed と、字幕の Collapsible のボタンの属性（id=captions-button・aria-expanded）を持つ", () => {
     scene(
       plainApp,
       given(stateAt(plainContext, 100)),
@@ -675,7 +675,7 @@ describe("字幕と右の列のボタン", () => {
     );
   });
 
-  it("右の列: 名前「右の列」。押した状態と Disclosure の開閉・パネルの参照を持つ", () => {
+  it("右の列: 名前「右の列」。押した状態と Collapsible の開閉・パネルの参照を持つ", () => {
     scene(
       plainApp,
       given(stateAt(plainContext, 100)),

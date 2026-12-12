@@ -1,5 +1,5 @@
 import { Option } from "effect";
-import { Command, Head, type Component } from "effect/ui";
+import { Command, Head, Component } from "effect/ui";
 
 export type UpdateCommand<Msg> = Command.Command<Msg | Component.Noop, never>;
 
@@ -36,7 +36,7 @@ export const foldChild = <ParentModel, ParentMsg, ChildModel, ChildInput, ChildM
   readonly foldOutMessage?: (out: ChildOut) => UpdateStep<ParentModel, ParentMsg>;
 }) => {
   const mapCommand = (cmd: UpdateCommand<ChildMsg>): UpdateCommand<ParentMsg> =>
-    Command.map(cmd, (value) => (typeof value === "object" && value !== null && "~effect/ui/Component/Noop" in value ? (value as Component.Noop) : config.toParentMessage(value as ChildMsg)));
+    Command.map(cmd, (value) => (Component.isNoop(value) ? value : config.toParentMessage(value)));
 
   return (model: ParentModel, input: ChildInput): UpdateReturn<ParentModel, ParentMsg> => {
     const child = config.read(model);

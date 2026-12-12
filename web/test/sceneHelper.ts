@@ -15,6 +15,7 @@ export type SceneSimulation<Model = any, Msg = any, _Out = any> = {
   readonly model: Model;
   readonly html: VNode;
   readonly commands: ReadonlyArray<{ readonly name: string; readonly args?: unknown }>;
+  readonly seenMounts: ReadonlySet<string>;
   readonly mounts: ReadonlyArray<{ readonly name: string; readonly args?: unknown }>;
   readonly _msg?: Msg;
 };
@@ -26,7 +27,8 @@ const snapshotOf = <Model, Msg, Out>(steps: HtmlScene.Steps<any>): SceneSimulati
   model: (steps as any).model as Model,
   html: steps.view as VNode,
   commands: steps.pending.map((p: any) => ({ name: p.command.name, args: p.command.args })),
-  mounts: [],
+  seenMounts: new Set(),
+  mounts: findAll(steps.view, "*").flatMap((node) => node.mount ? [node.mount] : []),
 });
 
 export const given = <Model>(initial: Model): Model => initial;
@@ -52,7 +54,11 @@ export function scene<Model = any, Msg = any, Out = any>(
   );
   const s = HtmlScene.start(wrapped, props);
   let sim = snapshotOf<Model, Msg, Out>(s);
-  for (const step of steps) sim = step(sim);
+  const seenMounts = new Set<string>();
+  for (const step of steps) {
+    for (const mount of sim.mounts) seenMounts.add(mount.name);
+    sim = step({ ...sim, seenMounts });
+  }
   vitestExpect(sim.commands.map((c) => c.name), "unresolved pending commands at end of scene").toEqual([]);
 }
 
@@ -219,14 +225,20 @@ export const Mount = {
       return snapshotOf(sim.steps);
     },
   expectExact:
-    <Model = any, Msg = any, Out = any>(...definitions: ReadonlyArray<UiMount.Definition.Any>): SceneStep<Model, Msg, Out> =>
+    <Model = any, Msg = any, Out = any>(...definitions: ReadonlyArray<() => UiMount.Any>): SceneStep<Model, Msg, Out> =>
     (sim) => {
-      for (const def of definitions) (sim.steps as any).expectMount((def as unknown as () => any)());
+      const expected = definitions.map((def) => def());
+      vitestExpect(sim.mounts.map((m) => m.name).sort()).toEqual(expected.map((m) => m.name).sort());
+      for (const mount of expected) sim.steps.expectMount(mount);
       return sim;
     },
   expectEnded:
-    <Model = any, Msg = any, Out = any>(_definition: UiMount.Definition.Any): SceneStep<Model, Msg, Out> =>
-    (sim) => sim,
+    <Model = any, Msg = any, Out = any>(definition: UiMount.Definition.Any): SceneStep<Model, Msg, Out> =>
+    (sim) => {
+      vitestExpect(sim.seenMounts).toContain(definition.name);
+      vitestExpect(sim.mounts.map((m) => m.name)).not.toContain(definition.name);
+      return sim;
+    },
 };
 
 export const Command = {

@@ -34,12 +34,12 @@ const expectTimers = (assert: (timers: ReadonlyArray<{ version: number; duration
 };
 const expire = (simulation: Simulation): Simulation => {
   const { version } = timers(simulation)[0]!.args as { version: number; durationMs: number };
-  return Command.resolve(WaitIntakeNoticeDismissal, Message.DismissedIntakeNotice({ version }))(simulation, update);
+  return Command.resolve(WaitIntakeNoticeDismissal, Message.DismissedIntakeNotice({ version }))(simulation);
 };
 
 const closeTimerQuietly = (simulation: Simulation): Simulation => {
   const { version } = timers(simulation)[0]!.args as { version: number; durationMs: number };
-  return Command.resolve(WaitIntakeNoticeDismissal, Message.DismissedIntakeNotice({ version: version + 1000 }))(simulation, update);
+  return Command.resolve(WaitIntakeNoticeDismissal, Message.DismissedIntakeNotice({ version: version + 1000 }))(simulation);
 };
 const lateTimer = (_n: number) => message(Message.DismissedIntakeNotice({ version: 0 }));
 
@@ -543,7 +543,7 @@ describe("sessionLayout の update: 字幕・Toast に載せない知らせ", ()
     );
   });
 
-  it("字幕の出す・隠すは Disclosure の onToggle が運ぶ新しい状態（isOpen）で決まる。隠す状態は captionsHidden の 1 か所だけ", () => {
+  it("字幕の出す・隠すは ToggledCaptions が運ぶ新しい状態（isOpen）で決まる。隠す状態は captionsHidden の 1 か所だけ", () => {
     story(
       update,
       given(init()),

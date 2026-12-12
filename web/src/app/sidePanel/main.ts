@@ -1,5 +1,6 @@
 import { Option } from "effect";
 import type { View } from "effect/ui";
+import { Collapsible } from "effect/ui/kit";
 import type { Html } from "effect/ui/html";
 import { formatClock } from "../../changes.ts";
 import { evidenceOf, type Evidence } from "../../evidence.ts";
@@ -107,11 +108,14 @@ function changeList<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Ms
     );
 }
 
-export const view = <Msg>(h: Html.H<Msg>, model: Model, toMsg: (message: Message) => Msg): View.Input<Msg> =>
+export const view = <Msg>(h: Html.H<Msg>, model: Model, toMsg: (message: Message) => Msg): View.Input<Msg, Html.Host> =>
   model.viewing.sideHidden && Option.isNone(model.viewing.selection)
     ? null
-    : h.div
-        .id("side-panel")
-        .class(["side", Option.isNone(model.viewing.selection) ? "" : "side--selected", model.viewing.sideHidden ? "side--hidden" : ""].filter(Boolean).join(" "))
-        .attr("data-open", model.viewing.sideHidden ? undefined : "")
-        .children(evidencePanel(h, model, toMsg), todoList(h, model, toMsg), changeList(h, model, toMsg));
+    : Collapsible(h, {
+        key: "side-panel",
+        props: { open: !model.viewing.sideHidden },
+        view: (parts) =>
+          parts.root(h.div.id("side-panel")
+            .class(["side", Option.isNone(model.viewing.selection) ? "" : "side--selected", model.viewing.sideHidden ? "side--hidden" : ""].filter(Boolean).join(" ")))
+            .children(evidencePanel(h, model, toMsg), todoList(h, model, toMsg), changeList(h, model, toMsg)),
+      });

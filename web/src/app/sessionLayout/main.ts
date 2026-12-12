@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
 import { Mount, UiStruct, type View } from "effect/ui";
+import { Collapsible, ToastProvider } from "effect/ui/kit";
 import type { Html } from "effect/ui/html";
 import { DiffUpdateState, SelfPaused } from "../../../../server/src/core/index.ts";
 import { CAPTION_BUBBLE_WIDTH, Captions, DisplayBubble, NO_CAPTIONS } from "../../captions.ts";
@@ -135,13 +136,28 @@ const viewingText = (mode: "auto" | "manual" | "overview" | "diff"): Option.Opti
   mode === "manual" ? Option.some(MANUAL_TEXT) : mode === "overview" ? Option.some(OVERVIEW_TEXT) : mode === "diff" ? Option.some(DIFF_TEXT) : Option.none();
 
 export type Slots<Msg, R = never> = {
-  readonly map: (notice: View.Input<Msg>) => View.Input<Msg, R>;
+  readonly map: (notice: View.Input<Msg, Html.Host>) => View.Input<Msg, R>;
   readonly keyList?: () => View.Input<Msg, R>;
   readonly side: () => View.Input<Msg, R>;
 };
 
-const noticeView = <Msg>(h: Html.H<Msg>, className: string, toast: NoticeModel): View.Input<Msg> =>
-  Option.match(shownText(toast), { onNone: () => null, onSome: (text) => h.div.class(className).attr("aria-live", "polite").children(text) });
+// 通知ごとに表示位置が違うので viewport を分ける。再開の期限はポインターやフォーカスで延長しない。
+const noticeLabels = {
+  "discussion-notice": "議論の状態",
+  "intake-notice": "音声の取り込み",
+  "screen-notice": "共有画面",
+  "tap-notice": "相手の音声",
+};
+
+const noticeView = <Msg>(h: Html.H<Msg>, className: keyof typeof noticeLabels, toast: NoticeModel): View.Input<Msg, Html.Host> =>
+  Option.match(shownText(toast), {
+    onNone: () => null,
+    onSome: (text) => ToastProvider(h, {
+      key: className,
+      props: { topLayer: false, timeout: 0 },
+      view: (parts) => parts.viewport(h.div.class(className).attr("aria-label", noticeLabels[className])).children(text),
+    }),
+  });
 
 const noticeViewP = <Msg>(h: Html.H<Msg>, toast: NoticeModel): View.Input<Msg> =>
   Option.match(shownText(toast), { onNone: () => null, onSome: (text) => h.p.class("viewing-notice").children(text) });
@@ -175,18 +191,20 @@ function rowsWithEditedBubblePinnedFirst(model: Model): ReadonlyArray<DisplayBub
   });
 }
 
-function captionsView<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Msg): View.Input<Msg> {
+function captionsView<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Msg): View.Input<Msg, Html.Host> {
   const bubbles = rowsWithEditedBubblePinnedFirst(model);
   if (bubbles.length === 0 || model.captionsHidden) return null;
-  return h.div
-    .key("captions")
-    .id("captions-panel")
-    .class("captions")
-    .attr("data-open", "")
-    .attr("aria-live", "polite")
-    .style({ "--caption-bubble-ratio": String(CAPTION_BUBBLE_WIDTH) })
-    .onMount(Mount.map(SlideCaptions(), toMsg))
-    .children(bubbles.map((bubble) => bubbleRowView(h, bubble, model.nameEdit, toMsg)));
+  return Collapsible(h, {
+    key: "captions",
+    props: { open: !model.captionsHidden },
+    view: (parts) => parts.root(
+      h.div.id("captions-panel")
+        .class("captions")
+        .attr("aria-live", "polite")
+        .style({ "--caption-bubble-ratio": String(CAPTION_BUBBLE_WIDTH) })
+        .onMount(Mount.map(SlideCaptions(), toMsg)),
+    ).children(bubbles.map((bubble) => bubbleRowView(h, bubble, model.nameEdit, toMsg))),
+  });
 }
 
 function localModeViews<Msg>(h: Html.H<Msg>, model: Model): View.Input<Msg> {

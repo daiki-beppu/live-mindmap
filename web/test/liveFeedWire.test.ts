@@ -34,7 +34,7 @@ const publishedData = (publish: (viewers: typeof Viewers.Service) => Effect.Effe
   }).pipe(Effect.provide(Viewers.layer), Effect.scoped));
 
 describe("/ws のスナップショットのフレーム", () => {
-  it("保持した堂々巡りの通知は接続時の送信とwebの検証を通り、FoldkitのModelに届く", async () => {
+  it("保持した堂々巡りの通知は接続時の送信とwebの検証を通り、Effect UIのModelに届く", async () => {
     const text = "「進め方」が 10 分決まっていません。何を重視して決めるかを先に確かめませんか";
     const data = await publishedData((viewers) => Effect.flatMap(viewers.forSession, (send) => send({ type: "discussion-notice", text })));
     const frame = Option.getOrThrow(decodeFrame(data));

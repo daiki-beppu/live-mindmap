@@ -182,12 +182,12 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .review-volume:hover .review-volume__slider, .review-volume:focus-within .review-volume__slider, .review-volume__slider[data-dragging] { width: 64px; margin: 0 4px; opacity: 1; }
 .review-volume__thumb:focus-visible, .review-volume__thumb:has(:focus-visible) { outline: 2px solid var(--color-yellow-400); }
 
-/* ツールチップ: panel は常に描き、Tooltip が data-open を付けている間だけ出す（:hover の規則は panel が body へ移るので効かない）。位置は Floating UI が inline の left/top で書くので、left・right・top・bottom は書かない（Issue #1226） */
+/* ツールチップ: 開いている間だけ panel を描画する。位置は Floating UI が inline の left/top で書くので、left・right・top・bottom は書かない（Issue #1226） */
 .review-tip[data-open] { display: block; }
 .review-bar__button:hover > .review-tip { display: block; }
 .review-bar__button.review-rate__button { width: auto; gap: 4px; padding: 0 8px; }
 
-/* 速さのメニューの項目: 矢印キーなどで選んでいる項目は Menu が data-active だけを付けるので、:hover・:focus-visible の強調と同じ色にそろえる */
+/* 速さのメニューの項目: 矢印キーなどで選んでいる項目は Menu が data-highlighted だけを付けるので、:hover・:focus-visible の強調と同じ色にそろえる */
 .review-rate__item:hover, .review-rate__item:focus-visible { background: var(--color-gray-600); }
 .review-rate__item[data-highlighted] { background: var(--color-gray-600); }
 .review-rate__check svg { width: 16px; height: 16px; }

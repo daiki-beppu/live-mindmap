@@ -109,6 +109,12 @@ describe("sessionLayout の Scene: 字幕", () => {
     scene(app, given(init()), expectScene(selector(".captions")).toBeAbsent());
   });
 
+  it("字幕の監視を開始していないときや監視中の終了判定、監視一覧からの漏れを検出する", () => {
+    expect(() => scene(app, given(init()), Mount.expectEnded(SlideCaptions))).toThrow(/SlideCaptions/);
+    expect(() => scene(app, given(withSpeaking), Mount.expectEnded(SlideCaptions))).toThrow(/SlideCaptions/);
+    expect(() => scene(app, given(withSpeaking), Mount.expectExact())).toThrow(/SlideCaptions/);
+  });
+
   it("話す文字が変わると、同じ部品の上で吹き出しの文が替わる。空に戻ると .captions ごと消える", () => {
     scene(
       app,
@@ -137,7 +143,7 @@ describe("sessionLayout の Scene: 字幕", () => {
     );
   });
 
-  it("Disclosure の panel として描く（id と、開いている間の data-open が付く）。出す側から隠す側へ、同じ画面の上で切り替わる", () => {
+  it("Collapsible の panel として描く（id と、開いている間の data-open が付く）。出す側から隠す側へ、同じ画面の上で切り替わる", () => {
     scene(
       app,
       given(withSpeaking),
@@ -376,6 +382,7 @@ describe("sessionLayout の Scene: 取り込みの知らせ（今と同じ位置
       settle,
       expectScene(selector(".intake-notice")).toHaveText(INTERRUPTED),
       expectScene(selector(".intake-notice")).toHaveAttr("aria-live", "polite"),
+      expectScene(selector(".intake-notice")).toHaveAttr("aria-label", "音声の取り込み"),
       tap((s) => {
         const notice = directChild(s.html, "intake-notice")!;
         expect(notice.tag).toBe("div");
@@ -828,7 +835,7 @@ describe("sessionLayout の Scene: 知らせが出る・消えるとき、マッ
     expect(stableParts(s.html)).toEqual(before);
   });
   const expectNoWrapper = tap<ReturnType<typeof init>, Message>((s) => {
-    expect(findAll('[role="region"]')(s.html)).toHaveLength(0);
+    expect(findAll('[role="region"]')(s.html)).toEqual(findAll(".intake-notice, .screen-notice, .tap-notice")(s.html));
     for (const child of elements(layoutOf(s.html))) {
       expect(["map", "captions", "side", "local-mode-line", "local-mode-notice", "intake-notice", "screen-notice", "tap-notice", "diff-update-notice", "self-pause-notice"].some((name) => hasClass(child, name))).toBe(true);
     }
@@ -1079,7 +1086,7 @@ describe("sessionLayout の Scene: 出入りの動き・スワイプ・ホバー
     );
   });
 
-  it("Toast の region / status の包み要素も、出入りの動きの属性（data-closed・data-enter・data-leave・data-transition・data-swipe）も、木のどこにも無い", () => {
+  it("取り込みと共有画面の通知自体が Toast の viewport になり、余分な包みや出入り・スワイプの属性は無い", () => {
     scene(
       app,
       given(withSpeaking),
@@ -1091,7 +1098,7 @@ describe("sessionLayout の Scene: 出入りの動き・スワイプ・ホバー
       viewing("overview"),
       settle,
       tap((s) => {
-        expect(findAll('[role="region"]')(s.html)).toHaveLength(0);
+        expect(findAll('[role="region"]')(s.html)).toEqual([directChild(s.html, "intake-notice"), directChild(s.html, "screen-notice")]);
         for (const name of ["data-closed", "data-enter", "data-leave", "data-transition", "data-swipe"]) expect(findAll(`[${name}]`)(s.html)).toHaveLength(0);
       }),
     );

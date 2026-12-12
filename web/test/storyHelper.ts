@@ -1,37 +1,36 @@
-import { Command as UiCommand } from "effect/ui";
+import { Schema } from "effect";
+import { Html } from "effect/ui/html";
+import { Story, type Steps } from "effect/ui/testing";
 import { expect } from "vitest";
-import type { UpdateCommand, UpdateReturnWithOut } from "../src/app/update.ts";
+import type { UpdateReturnWithOut } from "../src/app/update.ts";
 
-export type PendingCommand<Msg> = {
+export type PendingCommand = {
   readonly name: string;
   readonly args?: unknown;
-  readonly command: UpdateCommand<Msg>;
 };
 
 export type StorySimulation<Model, Msg, Out = never> = {
+  readonly steps: Story.Steps<any>;
+  readonly _msg?: Msg;
   readonly model: Model;
-  readonly commands: ReadonlyArray<PendingCommand<Msg>>;
+  readonly commands: ReadonlyArray<PendingCommand>;
   readonly outMessage: Out | undefined;
 };
 
 export type StoryStep<Model = any, _Msg = any, Out = any> = (
   sim: StorySimulation<Model, any, Out>,
-  update: UpdateFn<Model, any, Out>,
 ) => StorySimulation<Model, any, Out>;
 
 type UpdateFn<Model, Msg, Out = never> = (model: Model, message: Msg) => UpdateReturnWithOut<Model, Msg, Out>;
 
-type CommandTarget = UiCommand.Definition.Any | UiCommand.Command<any, any>;
+type CommandTarget = Steps.Target;
 
-const nameOf = (target: CommandTarget): string =>
-  UiCommand.isDefinition(target) ? UiCommand.nameOf(target) : (target as { readonly name: string }).name;
-
-const toPending = <Msg>(commands: ReadonlyArray<UpdateCommand<Msg>> | undefined): ReadonlyArray<PendingCommand<Msg>> =>
-  (commands ?? []).map((command) => ({
-    name: (command as unknown as { readonly name: string }).name,
-    args: (command as unknown as { readonly args?: unknown }).args,
-    command,
-  }));
+const snapshot = <Model, Msg, Out>(steps: Story.Steps<any>): StorySimulation<Model, Msg, Out> => ({
+  steps,
+  model: steps.model.model,
+  outMessage: steps.model.outMessage,
+  commands: steps.pending.map(({ command }) => ({ name: command.name, args: command.args })),
+});
 
 export const given = <Model>(initial: Model): Model => initial;
 
@@ -40,21 +39,31 @@ export function story<Model, Msg, Out = never>(
   initial: Model,
   ...steps: ReadonlyArray<StoryStep<NoInfer<Model>, any, any>>
 ): StorySimulation<Model, Msg, Out> {
-  let sim: StorySimulation<Model, any, Out> = { model: initial, commands: [], outMessage: undefined };
-  for (const step of steps) sim = step(sim, update);
-  expect(sim.commands.map((c) => c.name), "unresolved pending commands at end of story").toEqual([]);
+  // 子の update も Story で実行できるように、親への出力を直近の状態と一緒に保持する。
+  const component = Html.component({
+    name: "UpdateStory",
+    model: Schema.Any,
+    message: Schema.Any,
+  }).make({
+    init: () => ({ model: initial, outMessage: undefined }),
+    update: ($, msg) => {
+      const result = update($.model.model, msg);
+      return $.set({ model: result.model, outMessage: result.outMessage }).run(...(result.commands ?? []));
+    },
+    view: (h) => h.div,
+  });
+  const runner = Story.start(component, {});
+  let sim = snapshot<Model, Msg, Out>(runner);
+  for (const step of steps) sim = step(sim);
+  runner.expectNone();
   return sim;
 }
 
 export const message =
   <Model = any, Msg = any, Out = any>(msg: Msg): StoryStep<Model, Msg, Out> =>
-  (sim, update) => {
-    const result = update(sim.model, msg);
-    return {
-      model: result.model,
-      commands: [...sim.commands, ...toPending(result.commands)],
-      outMessage: result.outMessage,
-    };
+  (sim) => {
+    sim.steps.send(msg);
+    return snapshot(sim.steps);
   };
 
 export const model =
@@ -82,42 +91,27 @@ export const Command = {
   expectNone:
     <Model = any, Msg = any, Out = any>(): StoryStep<Model, Msg, Out> =>
     (sim) => {
-      expect(sim.commands.map((c) => c.name)).toEqual([]);
+      sim.steps.expectNone();
       return sim;
     },
   expectExact:
     <Model = any, Msg = any, Out = any>(...targets: ReadonlyArray<CommandTarget>): StoryStep<Model, Msg, Out> =>
     (sim) => {
-      expect(sim.commands.map((c) => c.name)).toEqual(targets.map(nameOf));
-      for (let i = 0; i < targets.length; i++) {
-        const target = targets[i]!;
-        if (!UiCommand.isDefinition(target)) {
-          expect(sim.commands[i]!.args).toEqual((target as unknown as { readonly args?: unknown }).args);
-        }
-      }
+      sim.steps.expectExact(...targets);
       return sim;
     },
   resolve:
-    <Model = any, Msg = any, Out = any>(target: CommandTarget, resultMessage: Msg): StoryStep<Model, Msg, Out> =>
-    (sim, update) => {
-      const targetName = nameOf(target);
-      const index = sim.commands.findIndex((c) => c.name === targetName);
-      if (index < 0) throw new Error(`Command.resolve: pending command "${targetName}" not found (pending: ${sim.commands.map((c) => c.name).join(", ")})`);
-      const remaining = [...sim.commands.slice(0, index), ...sim.commands.slice(index + 1)];
-      if (update === undefined) return { ...sim, commands: remaining };
-      const next = update(sim.model, resultMessage);
-      return {
-        model: next.model,
-        commands: [...remaining, ...toPending(next.commands)],
-        outMessage: next.outMessage,
-      };
+    <Model = any, Msg = any, Out = any>(target: CommandTarget, resultMessage: unknown): StoryStep<Model, Msg, Out> =>
+    (sim) => {
+      sim.steps.resolve(target, resultMessage);
+      return snapshot(sim.steps);
     },
   resolveAll:
     <Model = any, Msg = any, Out = any>(...pairs: ReadonlyArray<readonly [CommandTarget, any]>): StoryStep<Model, Msg, Out> =>
-    (sim, update) => {
+    (sim) => {
       let current = sim;
       for (const [target, resultMessage] of pairs) {
-        current = Command.resolve<Model, Msg, Out>(target, resultMessage)(current, update);
+        current = Command.resolve<Model, Msg, Out>(target, resultMessage)(current);
       }
       return current;
     },

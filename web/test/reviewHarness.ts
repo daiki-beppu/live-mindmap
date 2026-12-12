@@ -95,6 +95,6 @@ export const commandNames = (commands: ReadonlyArray<{ name: string }> | undefin
 export const ownCommandNames = (commands: ReadonlyArray<{ name: string }> | undefined): string[] => commandNames(commands);
 export const argsOf = (commands: ReadonlyArray<{ name: string; args?: unknown }> | undefined, name: string): unknown[] => (commands ?? []).filter((c) => c.name === name).map((c) => c.args);
 
-export const restartedBlink = StoryCommand.resolve(RestartBlink, Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.CompletedRestartBlink() }));
+export const restartedBlink = StoryCommand.resolve(RestartBlink, MapSurfaceMessage.CompletedRestartBlink());
 
 export const settleNotice = <Model, Message, Out = any>(simulation: StorySimulation<Model, Message, Out>): StorySimulation<Model, Message, Out> => simulation;

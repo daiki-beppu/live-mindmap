@@ -454,12 +454,12 @@ function nodeBody<Msg>(h: Html.H<Msg>, node: SnapshotNode, view: FoldView | null
     );
 }
 
-export function view<Msg>(
+export function view<Msg, R = never>(
   h: Html.H<Msg>,
   model: Model,
-  slots: { readonly notice: () => View.Input<Msg> },
+  slots: { readonly notice: () => View.Input<Msg, R> },
   toMsg: (message: Message) => Msg,
-): View.Content<Msg> {
+): View.Content<Msg, R> {
   const { view: view_, tree, shown, seen } = surfaceOf(model);
   const selectedId = view_ === null ? null : (Option.getOrUndefined(seen.selection)?.id ?? null);
   const positions = seen.positions;

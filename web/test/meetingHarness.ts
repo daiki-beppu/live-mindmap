@@ -225,12 +225,10 @@ export const quiet = <M, Msg, Out>(simulation: SceneSimulation<M, Msg, Out>): Sc
 
 export const settleStory = <M, Msg, Out = any>(
   simulation: StorySimulation<M, Msg, Out>,
-  updateFn?: (model: M, message: Msg) => any,
 ): StorySimulation<M, Msg, Out> => {
   const pending = simulation.commands.find((c) => c.name === "RestartBlink");
   if (pending === undefined) return simulation;
   return settleStory(
-    StoryCommand.resolve<M, Msg, Out>(RestartBlink, Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.CompletedRestartBlink() }) as Msg)(simulation, updateFn!),
-    updateFn,
+    StoryCommand.resolve<M, Msg, Out>(RestartBlink, MapSurfaceMessage.CompletedRestartBlink())(simulation),
   );
 };

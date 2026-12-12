@@ -48,9 +48,9 @@ const shownSeconds = async (page: Page): Promise<number> => {
 };
 const audioTime = (page: Page): Promise<number> => page.evaluate(() => (document.querySelector("audio") as HTMLAudioElement).currentTime);
 
-describe("見返し（Foldkit 版）の入口", () => {
+describe("見返し（Effect UI 版）の入口", () => {
   it(
-    "録音つき・録音なしのどちらも Foldkit の画面が出て、React の root も React Flow も無い。録音つきだけ <audio> が 1 つある",
+    "録音つき・録音なしのどちらも Effect UI の画面が出て、React の root も React Flow も無い。録音つきだけ <audio> が 1 つある",
     () => withContext(browser, { viewport: PAGE_VIEWPORT }, async (context) => {
       for (const [path, audio] of [[pages.audioPath, true], [pages.plainPath, false]] as const) {
         const page = await openReviewPage(context, path, { audio });
@@ -65,7 +65,7 @@ describe("見返し（Foldkit 版）の入口", () => {
   );
 });
 
-describe("見返し（Foldkit 版）の Mount", () => {
+describe("見返し（Effect UI 版）の Mount", () => {
   it(
     "同じ見返し画面のスライダーで往復すると、表示済みの案の関係づけも時刻に追従する",
     () => withContext(browser, { viewport: PAGE_VIEWPORT }, async (context) => {
@@ -113,7 +113,7 @@ describe("見返し（Foldkit 版）の Mount", () => {
   );
 });
 
-describe("見返し（Foldkit 版）の点滅の再始動", () => {
+describe("見返し（Effect UI 版）の点滅の再始動", () => {
   const BLINKING = ".map-node--blink";
   const blinkingIds = (page: Page): Promise<string[]> =>
     page.evaluate((selector) => [...document.querySelectorAll(selector)].map((el) => el.closest("[data-node-id]")!.getAttribute("data-node-id")!).sort(), BLINKING);
@@ -240,8 +240,34 @@ describe("見返し（Foldkit 版）の点滅の再始動", () => {
   );
 });
 
-describe("見返し（Foldkit 版）の寸法", () => {
+describe("見返し（Effect UI 版）の寸法", () => {
   const open = (context: BrowserContext) => openReviewPage(context, pages.audioPath, { audio: true });
+
+  it("音量を矢印で変更し、速さを矢印と Enter で決定、Esc で取り消せる", () =>
+    withContext(browser, { viewport: PAGE_VIEWPORT }, async (context) => {
+      const page = await open(context);
+      const volume = page.getByRole("slider", { name: "音量", exact: true });
+      await volume.focus();
+      await page.keyboard.press("ArrowLeft");
+      await expect.poll(() => volume.getAttribute("aria-valuenow")).toBe("0.95");
+      await page.keyboard.press("ArrowRight");
+      await expect.poll(() => volume.getAttribute("aria-valuenow")).toBe("1");
+      const button = page.locator(".review-rate__button");
+      const menu = page.locator(".review-rate__menu");
+      await button.click();
+      await menu.waitFor();
+      await page.keyboard.press("Home");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await menu.waitFor({ state: "detached" });
+      await expect.poll(() => button.textContent()).toContain("0.75");
+      await button.click();
+      await menu.waitFor();
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "detached" });
+      expect(await button.textContent()).toContain("0.75");
+    }), TIMEOUT);
 
   it(
     "レイアウト・操作の行の部品: 重ね方と寸法・色・影なし。つまみは Slider の translateX(-50%) と二重にずれない（margin-left 0）。吹き出しは閉じている間は出ない",
@@ -346,7 +372,7 @@ describe("見返し（Foldkit 版）の寸法", () => {
   );
 });
 
-describe("見返し（Foldkit 版）の速さのメニューとツールチップの位置", () => {
+describe("見返し（Effect UI 版）の速さのメニューとツールチップの位置", () => {
   type Box = Awaited<ReturnType<typeof rectOf>>;
   const inside = (box: Box, viewport: { width: number; height: number }, label: string) => {
     expect(box.left, `${label} の左端`).toBeGreaterThanOrEqual(0);
@@ -431,7 +457,7 @@ describe("見返し（Foldkit 版）の速さのメニューとツールチッ�
   }
 });
 
-describe("見返し（Foldkit 版）の開いたときの右の列と字幕", () => {
+describe("見返し（Effect UI 版）の開いたときの右の列と字幕", () => {
   const pressed = (page: Page, label: string) => page.locator(`button[aria-label="${label}"]`).first().getAttribute("aria-pressed");
   const shown = async (page: Page) => ({ side: await page.locator(".side").count(), captions: await page.locator(".captions").count(), sideButton: await pressed(page, "右の列"), captionsButton: await pressed(page, "字幕") });
   const HIDDEN = { side: 0, captions: 0, sideButton: "false", captionsButton: "false" };
@@ -492,7 +518,7 @@ describe("見返し（Foldkit 版）の開いたときの右の列と字幕", ()
 });
 
 
-describe("見返し（Foldkit 版）のスマホ表示", () => {
+describe("見返し（Effect UI 版）のスマホ表示", () => {
   it(
     "390×844 の字幕は左右の余白内に広がり、本文が横に並び、操作帯には重ならない",
     () => withContext(browser, { viewport: { width: 390, height: 844 } }, async (context) => {

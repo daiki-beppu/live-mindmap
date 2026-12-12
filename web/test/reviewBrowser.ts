@@ -75,13 +75,13 @@ const parseTransform = (transform: string | null, source: string): Viewport => {
   return { x: Number(match[1]), y: Number(match[2]), zoom: Number(match[3]) };
 };
 
-export const readFoldkitViewport = async (page: Page): Promise<Viewport> =>
+export const readMapViewport = async (page: Page): Promise<Viewport> =>
   parseTransform(await page.evaluate(() => (document.querySelector(".map-viewport") as HTMLElement | null)?.style.transform ?? null), ".map-viewport");
 
 const SETTLED_FRAMES = 3;
 const SETTLED_TIMEOUT_MS = 8_000;
 export async function settled(page: Page): Promise<void> {
-  await readFoldkitViewport(page);
+  await readMapViewport(page);
   const ok = await page.evaluate(
     ({ frames, timeoutMs }) =>
       new Promise<boolean>((resolve) => {

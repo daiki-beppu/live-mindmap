@@ -124,7 +124,7 @@ export const view = (h: Html.H<Message>, model: Model): View.Content<Message, Ht
       const surface = Option.getOrThrow(surfaceOf(model.feed, session));
       const toMapSurface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
       const slots = {
-        map: (notice: View.Input<Message>) => MapSurface.view(h, surface, { notice: () => notice }, toMapSurface),
+        map: (notice: View.Input<Message, Html.Host>) => MapSurface.view(h, surface, { notice: () => notice }, toMapSurface),
         keyList: () => keyListView(h, session.keyListOpen, "live", () => Message.ClosedKeyList()),
         side: () => SidePanel.view(h, surface, toMapSurface),
       };

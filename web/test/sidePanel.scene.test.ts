@@ -544,8 +544,8 @@ describe("sidePanel の Scene: TODO の段（Issue #1287）", () => {
   });
 });
 
-describe("sidePanel の Scene: 右の列の出す・隠す（Disclosure の panel）", () => {
-  it("出している間は .side の中に section.evidence → section.todos → aside.changes の順で並び、Disclosure の panel の id と data-open が付き、出入りの動き・インラインの style は付かない", () => {
+describe("sidePanel の Scene: 右の列の出す・隠す（Collapsible の panel）", () => {
+  it("出している間は .side の中に section.evidence → section.todos → aside.changes の順で並び、Collapsible の panel の id と data-open が付き、出入りの動き・インラインの style は付かない", () => {
     scene(
       app,
       given(modelOf()),
