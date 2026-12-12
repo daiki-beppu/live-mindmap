@@ -1,10 +1,16 @@
+import { Story } from "effect/ui/testing";
+import { makeApp } from "./sessionLayoutFixture.ts";
+
 import { Duration, Option, Schema } from "effect";
 import { Command, given, message, model, story, type StorySimulation } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import { RESUMED_NOTICE_MS } from "../src/intake.ts";
 import { WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
-import { init, Model, update } from "../src/app/sessionLayout/main.ts";
+import { init, Model } from "../src/app/sessionLayout/main.ts";
 import { Message } from "../src/app/sessionLayout/message.ts";
+
+const layout = makeApp(false);
+const layoutStory = (initial: Model) => Story.make(layout, { initial });
 
 type SessionModel = typeof Model.Type;
 type Notices = Pick<SessionModel, "intakeNotice" | "screenNotice" | "tapNotice" | "viewingNotice">;
@@ -51,7 +57,7 @@ const viewing = (mode: "auto" | "manual" | "overview" | "diff") => message(Messa
 describe("sessionLayout の update: 取り込みの知らせ", () => {
   it("接続直後の running では何も出ない。none も出ない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("running"),
       model((m) => expect(shown(m.intakeNotice)).toEqual([])),
@@ -63,7 +69,7 @@ describe("sessionLayout の update: 取り込みの知らせ", () => {
 
   it("interrupted で途切れの文が出る。時間では消えない（時間切れの Command が出ない）", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("interrupted"),
       settle,
@@ -74,7 +80,7 @@ describe("sessionLayout の update: 取り込みの知らせ", () => {
 
   it("stopped で止まっている文が出る。時間では消えない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("stopped"),
       settle,
@@ -85,7 +91,7 @@ describe("sessionLayout の update: 取り込みの知らせ", () => {
 
   it("interrupted → running で「再開しました」に替わり、消えるまでの時間は RESUMED_NOTICE_MS。時間切れで消える", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("interrupted"),
       settle,
@@ -105,7 +111,7 @@ describe("sessionLayout の update: 取り込みの知らせ", () => {
 
   it("stopped → running でも「再開しました」が RESUMED_NOTICE_MS で消える", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("stopped"),
       settle,
@@ -121,7 +127,7 @@ describe("sessionLayout の update: 取り込みの知らせ", () => {
 
   it("「再開しました」の間に interrupted を受けると途切れの文に替わり、前の時間切れが遅れて届いても消えない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("interrupted"),
       settle,
@@ -140,7 +146,7 @@ describe("sessionLayout の update: 取り込みの知らせ", () => {
 
   it("「再開しました」の間に stopped を受けると止まった文に替わり、前の時間切れが遅れて届いても消えない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("interrupted"),
       settle,
@@ -158,7 +164,7 @@ describe("sessionLayout の update: 取り込みの知らせ", () => {
 
   it("同じ状態をもう一度受けても、文は 1 つのまま変わらず、新しい Command も出ない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("interrupted"),
       settle,
@@ -174,7 +180,7 @@ describe("sessionLayout の update: 取り込みの知らせ", () => {
 
   it("running が続いても（変化なし）、再開しましたは出し直さない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("interrupted"),
       settle,
@@ -191,7 +197,7 @@ describe("sessionLayout の update: 取り込みの知らせ", () => {
 
   it("interrupted → none で知らせが消える。その後の running では「再開しました」を出さない（終わったセッションは再開ではない）", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("interrupted"),
       settle,
@@ -208,7 +214,7 @@ describe("sessionLayout の update: 取り込みの知らせ", () => {
 
   it("途切れ → 再開 → 時間切れ → 再び途切れ → 再開で、2 回目の「再開しました」も出て RESUMED_NOTICE_MS で消える", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("interrupted"),
       settle,
@@ -232,7 +238,7 @@ describe("sessionLayout の update: 取り込みの知らせ", () => {
 describe("sessionLayout の update: 共有画面の知らせ", () => {
   it("文を受けると出る。時間では消えない（サーバーが null の frame を送るまで残る）", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       screen(SCREEN),
       settle,
@@ -243,7 +249,7 @@ describe("sessionLayout の update: 共有画面の知らせ", () => {
 
   it("null（text なし）を受けると消える", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       screen(SCREEN),
       settle,
@@ -257,7 +263,7 @@ describe("sessionLayout の update: 共有画面の知らせ", () => {
 
   it("出ていないときの null は何もしない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       screen(null),
       model((m) => expect(count(m.screenNotice)).toBe(0)),
@@ -267,7 +273,7 @@ describe("sessionLayout の update: 共有画面の知らせ", () => {
 
   it("同じ文をもう一度受けても、出ている文は 1 つだけ", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       screen(SCREEN),
       settle,
@@ -283,7 +289,7 @@ describe("sessionLayout の update: 共有画面の知らせ", () => {
 
   it("別の文を受けると、古い文は消えて新しい文だけが出る", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       screen("共有画面は使っていません"),
       settle,
@@ -298,7 +304,7 @@ describe("sessionLayout の update: 共有画面の知らせ", () => {
 describe("sessionLayout の update: 相手の音声が届いていない知らせ（Issue #863）", () => {
   it("文を受けると出る。時間では消えない（サーバーが null の frame を送るまで残る）", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       tapNotice(TAP),
       settle,
@@ -309,7 +315,7 @@ describe("sessionLayout の update: 相手の音声が届いていない知ら�
 
   it("null（text なし）を受けると消える。出ていないときの null は何もしない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       tapNotice(null),
       model((m) => expect(count(m.tapNotice)).toBe(0)),
@@ -326,7 +332,7 @@ describe("sessionLayout の update: 相手の音声が届いていない知ら�
 
   it("同じ文をもう一度受けても出ている文は 1 つだけ。別の文を受けると古い文は消えて新しい文だけが出る", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       tapNotice(TAP),
       settle,
@@ -345,7 +351,7 @@ describe("sessionLayout の update: 相手の音声が届いていない知ら�
 
   it("共有画面の知らせ・取り込みの知らせとは別の表示。互いに影響しない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       screen(SCREEN),
       settle,
@@ -372,7 +378,7 @@ describe("sessionLayout の update: 相手の音声が届いていない知ら�
 describe("sessionLayout の update: 見る状態の知らせ", () => {
   it("auto のままなら何も出ない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       viewing("auto"),
       model((m) => expect(count(m.viewingNotice)).toBe(0)),
@@ -382,7 +388,7 @@ describe("sessionLayout の update: 見る状態の知らせ", () => {
 
   it("manual → overview → auto の順に、文が入れ替わり、最後に消える。時間では消えない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       viewing("manual"),
       settle,
@@ -403,7 +409,7 @@ describe("sessionLayout の update: 見る状態の知らせ", () => {
 
   it("overview → manual（Esc で戻るなど）でも、文が入れ替わる", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       viewing("overview"),
       settle,
@@ -416,7 +422,7 @@ describe("sessionLayout の update: 見る状態の知らせ", () => {
 
   it("同じ mode をもう一度受けても、出ている文は 1 つのまま", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       viewing("manual"),
       settle,
@@ -439,7 +445,7 @@ describe("sessionLayout の update: 知らせは種類ごとに別の表示 で�
 
   it("3 種類を同時に出せる。1 つを消しても、残りは出たまま", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("interrupted"),
       settle,
@@ -464,7 +470,7 @@ describe("sessionLayout の update: 知らせは種類ごとに別の表示 で�
 
   it("「再開しました」の時間切れは、取り込みの知らせだけを消す（共有画面・見る状態は残る）", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("interrupted"),
       settle,
@@ -488,7 +494,7 @@ describe("sessionLayout の update: 知らせは種類ごとに別の表示 で�
 describe("sessionLayout の update: 差分を見ているときの一言", () => {
   it("overview → diff → overview → auto の順に、文が入れ替わり（全体のときの一言と同じ場所・同じ表示位置）、最後に消える。時間では消えない", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       viewing("overview"),
       settle,
@@ -513,7 +519,7 @@ describe("sessionLayout の update: 差分を見ているときの一言", () =>
 
   it("manual → diff でも文が入れ替わる。diff の一言は、他の知らせと重ならず別の枠に出る", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       screen(SCREEN),
       settle,
@@ -533,7 +539,7 @@ describe("sessionLayout の update: 字幕・他の状態表示", () => {
   it("ChangedCaptions で字幕を置き換える。字幕は初めは出す側（隠していない）", () => {
     expect(init().captionsHidden).toBe(false);
     story(
-      update,
+      layoutStory,
       given(init()),
       message(Message.ChangedCaptions({ captions: { _tag: "Bubbles", bubbles: [{ id: "a", side: "left", name: Option.some("相手 A"), label: Option.none(), nameState: "settled", colorIndex: 1, text: "議題は採用です。", settledLength: 8 }] } })),
       model((m) => expect(m.captions).toEqual({ _tag: "Bubbles", bubbles: [{ id: "a", side: "left", name: Option.some("相手 A"), label: Option.none(), nameState: "settled", colorIndex: 1, text: "議題は採用です。", settledLength: 8 }] })),
@@ -545,7 +551,7 @@ describe("sessionLayout の update: 字幕・他の状態表示", () => {
 
   it("字幕の出す・隠すは ToggledCaptions が運ぶ新しい状態（isOpen）で決まる。隠す状態は captionsHidden の 1 か所だけ", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       message(Message.ToggledCaptions({ isOpen: false })),
       model((m) => expect(m.captionsHidden).toBe(true)),
@@ -557,7 +563,7 @@ describe("sessionLayout の update: 字幕・他の状態表示", () => {
 
   it("字幕を隠しても、話している文字は残る（出し直すと続きが出る）", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       message(Message.ChangedCaptions({ captions: { _tag: "Bubbles", bubbles: [{ id: "a", side: "left", name: Option.some("相手 A"), label: Option.none(), nameState: "settled", colorIndex: 1, text: "議題は採用です。", settledLength: 8 }] } })),
       message(Message.ToggledCaptions({ isOpen: false })),
@@ -568,7 +574,7 @@ describe("sessionLayout の update: 字幕・他の状態表示", () => {
 
   it("ReceivedDiffUpdate は差分更新の状態を Option で持つ。None で消える", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       message(Message.ReceivedDiffUpdate({ state: Option.some({ status: "paused", reason: "ChatGPT の利用上限" }) })),
       model((m) => expect(m.diffUpdate).toEqual(Option.some({ status: "paused", reason: "ChatGPT の利用上限" }))),
@@ -580,7 +586,7 @@ describe("sessionLayout の update: 字幕・他の状態表示", () => {
 
   it("ReceivedSessionMode でローカルモードかどうかを置き換える", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       message(Message.ReceivedSessionMode({ local: true })),
       model((m) => expect(m.local).toBe(true)),
@@ -604,7 +610,7 @@ describe("sessionLayout の Model: 本物の Schema", () => {
 
   it("update を通った後の Model も Schema に通る（通知を含む）", () => {
     story(
-      update,
+      layoutStory,
       given(init()),
       intake("interrupted"),
       settle,

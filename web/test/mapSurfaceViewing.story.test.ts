@@ -1,3 +1,4 @@
+import { surfaceStory } from "./surfaceStory.ts";
 import { HashMap, Option, Schema } from "effect";
 import { expectNoOutMessage, expectOutMessage, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
@@ -74,7 +75,7 @@ describe("mapSurface の Model: 見る状態の欄", () => {
 describe("mapSurface の update: ノード本体の click で選ぶ（reduceViewing の select）", () => {
   it("click すると viewing が select の結果（選択が id・byKey は false）になり、SelectedNode も出る", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(single())),
       clickNode("B"),
       model((m) => {
@@ -88,9 +89,10 @@ describe("mapSurface の update: ノード本体の click で選ぶ（reduceView
   it("別のノードを click すると選択が移る。人の開閉などの他の状態はそのまま残る", () => {
     const before: ViewingState = { ...INITIAL_VIEWING, selection: Option.some({ id: "B", byKey: true }), humanFolds: Option.fromUndefinedOr(openedA()) };
     story(
-      update,
+      surfaceStory,
       given(measuredModel(single(), "live", before, { mode: "manual", topic: "B" })),
       clickNode("root"),
+      expectOutMessage(OutMessage.SelectedNode({ nodeId: "root" })),
       model((m) => {
         expect(m.camera.mode).toBe("manual");
         expect(shownView(m).openness["A"]).toEqual({ state: "open", byHuman: true });
@@ -101,7 +103,7 @@ describe("mapSurface の update: ノード本体の click で選ぶ（reduceView
 
   it("still でも選べる（viewing が変わり、SelectedNode が出る）", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(single(), "still")),
       clickNode("A"),
       model((m) => expect(m.viewing.selection).toEqual(Option.some({ id: "A", byKey: false }))),
@@ -111,7 +113,7 @@ describe("mapSurface の update: ノード本体の click で選ぶ（reduceView
 
   it("ドラッグ（押した位置から離れた click）では選ばない。viewing は変わらず、SelectedNode も出ない", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(single())),
       message(Message.PressedNodeButton({ nodeId: "B", clientX: 50, clientY: 50 })),
       message(Message.MovedPointer({ clientX: 80, clientY: 50, buttons: 1 })),
@@ -124,16 +126,17 @@ describe("mapSurface の update: ノード本体の click で選ぶ（reduceView
 
   it("押した記録の無い click（キーボード）は選ぶ", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(single())),
       message(Message.ClickedNodeButtonWithoutPointer({ nodeId: "B" })),
+      expectOutMessage(OutMessage.SelectedNode({ nodeId: "B" })),
       model((m) => expect(m.viewing.selection).toEqual(Option.some({ id: "B", byKey: false }))),
     );
   });
 
   it("まとめのノード（run:）の click は選ばない。viewing は変わらず、SelectedNode も出ない", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(bundled())),
       clickNode("run:A"),
       model((m) => expect(m.viewing).toEqual(INITIAL_VIEWING)),
@@ -143,7 +146,7 @@ describe("mapSurface の update: ノード本体の click で選ぶ（reduceView
 
   it("まとめのノードを押してドラッグ判定になった click も、押した記録を使い切る（続くキーボードの click で他のノードは選べる）", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(bundled())),
       message(Message.PressedNodeButton({ nodeId: "run:A", clientX: 50, clientY: 50 })),
       message(Message.ReleasedPointer()),
@@ -151,6 +154,7 @@ describe("mapSurface の update: ノード本体の click で選ぶ（reduceView
       model((m) => expect(Option.isNone(m.nodePress)).toBe(true)),
       expectNoOutMessage(),
       clickNode("B"),
+      expectOutMessage(OutMessage.SelectedNode({ nodeId: "B" })),
       model((m) => expect(m.viewing.selection).toEqual(Option.some({ id: "B", byKey: false }))),
     );
   });
@@ -160,7 +164,7 @@ describe("mapSurface の update: 丸の click で開く・畳む（reduceViewing
 
   it("畳んだ議題を開くと子が見え、Esc で人の開閉と選択が None に戻り、子が隠れる", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(single())),
       clickFoldDot("A"),
       model((m) => {
@@ -170,6 +174,7 @@ describe("mapSurface の update: 丸の click で開く・畳む（reduceViewing
         expect(shownView(m).openness["A"]).toEqual({ state: "open", byHuman: true });
       }),
       clickNode("A1"),
+      expectOutMessage(OutMessage.SelectedNode({ nodeId: "A1" })),
       model((m) => expect(m.viewing.selection).toEqual(Option.some({ id: "A1", byKey: false }))),
       message(Message.PressedEscapeKey({ metaKey: false, ctrlKey: false, altKey: false })),
       model((m) => {
@@ -185,7 +190,7 @@ describe("mapSurface の update: 丸の click で開く・畳む（reduceViewing
     expect(shown.map((n) => n.id)).toContain("A1");
     const target = layout(shown, HEIGHTS);
     story(
-      update,
+      surfaceStory,
       given(measuredModel(single())),
       clickFoldDot("A"),
       tick(500),
@@ -202,7 +207,7 @@ describe("mapSurface の update: 丸の click で開く・畳む（reduceViewing
     const before = measuredModel(single());
     const from = positionsOf(before);
     story(
-      update,
+      surfaceStory,
       given(before),
       clickFoldDot("A"),
       model((m) => {
@@ -216,7 +221,7 @@ describe("mapSurface の update: 丸の click で開く・畳む（reduceViewing
 
   it("開いたノードの丸をもう一度押すと畳んだ表示になる", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(single())),
       clickFoldDot("A"),
       clickFoldDot("A"),
@@ -231,7 +236,7 @@ describe("mapSurface の update: 丸の click で開く・畳む（reduceViewing
   it("今の議題とその祖先・開閉できないノード・見えていないノード・知らない ID の丸は効かない（viewing も補間も変わらない）", () => {
     for (const id of ["B", "root", "A1", "nope"]) {
       story(
-        update,
+        surfaceStory,
         given(measuredModel(single())),
         clickFoldDot(id),
         model((m) => {
@@ -244,10 +249,11 @@ describe("mapSurface の update: 丸の click で開く・畳む（reduceViewing
 
   it("人の開閉は選択に使われる。選んだノードが畳むノードの子孫なら、選択は畳むノードへ移る", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(single())),
       clickFoldDot("A"),
       clickNode("A1"),
+      expectOutMessage(OutMessage.SelectedNode({ nodeId: "A1" })),
       clickFoldDot("A"),
       model((m) => {
         expect(shownView(m).openness["A"]?.state).toBe("folded");
@@ -258,7 +264,7 @@ describe("mapSurface の update: 丸の click で開く・畳む（reduceViewing
 
   it("still は畳まないので丸は無く、押しても viewing は変わらない", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(single(), "still")),
       clickFoldDot("A"),
       model((m) => expect(m.viewing).toEqual(INITIAL_VIEWING)),
@@ -267,7 +273,7 @@ describe("mapSurface の update: 丸の click で開く・畳む（reduceViewing
 
   it("まとめのノードの丸を押すと個々の議題になり、選択が先頭へ移る。中身は畳んだまま", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(bundled())),
       clickFoldDot("run:A"),
       model((m) => {
@@ -312,7 +318,7 @@ describe("mapSurface の update: 縁の点の click（reduceViewing の edgeDot�
 
   it("見えているノードの縁の点を押すと、reduceViewing の edgeDot の結果になる（止めたまま、今の議題を覚え直す。重ねる状態は残る）", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredModel(single(), "live", paused, { mode: "manual", topic: "A" })),
       clickEdgeDot("root"),
       model((m) => {
@@ -329,7 +335,7 @@ describe("mapSurface の update: 縁の点の click（reduceViewing の edgeDot�
     const expected = nodeFocusViewport(nodeRect("root", layout(shown, HEIGHTS), { root: { height: HEIGHTS.root } }), start.camera.viewport.zoom, { width: 800, height: 600 });
     expect(expected).not.toEqual(start.camera.viewport);
     story(
-      update,
+      surfaceStory,
       given(start),
       clickEdgeDot("root"),
       model((m) => {
@@ -345,7 +351,7 @@ describe("mapSurface の update: 縁の点の click（reduceViewing の edgeDot�
   it("畳まれて見えていないノード・知らない ID の縁の点は、何もしない", () => {
     for (const id of ["A1", "nope"]) {
       story(
-        update,
+        surfaceStory,
         given(measuredModel(single(), "live", paused, { mode: "manual", topic: "A" })),
         clickEdgeDot(id),
         model((m) => {

@@ -1,3 +1,5 @@
+import { Story } from "effect/ui/testing";
+import { makeComponent } from "../src/app/review/main.ts";
 import { INITIAL_VIEWING } from "../src/viewing.ts";
 import { HashMap, Option, Schema } from "effect";
 import { given, message, model, story } from "./storyHelper.ts";
@@ -76,7 +78,7 @@ describe("見返しの update: 反映の時刻への移動", () => {
     const seen: string[][] = [];
     const record = (m: Model) => seen.push(topicsOf(snapshotOf(context, m)));
     story(
-      update,
+      (initial) => Story.make(makeComponent(context), { initial }),
       given(init(context)),
       model((m) => {
         expect(m.playback.time).toBe(30);
@@ -108,13 +110,13 @@ describe("見返しの update: 反映の時刻への移動", () => {
 
   it("反映と反映の間の時刻からは、手前・先の反映の時刻へ動く", () => {
     story(
-      update,
+      (initial) => Story.make(makeComponent(context), { initial }),
       given(at(20)),
       message(Message.ClickedNext()),
       model((m) => expect(m.playback.time).toBe(30)),
     );
     story(
-      update,
+      (initial) => Story.make(makeComponent(context), { initial }),
       given(at(20)),
       message(Message.ClickedPrev()),
       model((m) => expect(m.playback.time).toBe(10)),
@@ -123,7 +125,7 @@ describe("見返しの update: 反映の時刻への移動", () => {
 
   it("最初の反映より前の時刻（0）から次へ動くと、最初の反映の時刻になる", () => {
     story(
-      update,
+      (initial) => Story.make(makeComponent(context), { initial }),
       given(at(0)),
       message(Message.ClickedNext()),
       model((m) => expect(m.playback.time).toBe(10)),
@@ -143,7 +145,7 @@ describe("見返しの update: 反映の時刻への移動", () => {
 describe("見返しの update: 表示面の実測", () => {
   it("MeasuredMapSurface で、画面の大きさとノードの高さが入り、再生の状態は変わらない", () => {
     story(
-      update,
+      (initial) => Story.make(makeComponent(context), { initial }),
       given(at(10)),
       message(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, t1: 64 } })),
       model((m) => {
@@ -156,7 +158,7 @@ describe("見返しの update: 表示面の実測", () => {
 
   it("実測の後に時刻を動かしても、実測は残り、Snapshot は新しい時刻のものになる", () => {
     story(
-      update,
+      (initial) => Story.make(makeComponent(context), { initial }),
       given(at(10)),
       message(MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40 } })),
       message(Message.ClickedNext()),
@@ -191,7 +193,7 @@ describe("見返しの update: 表示面の見る状態", () => {
 
   it("表示面のノードを click して選ぶと mapSurface.viewing に入り、時刻を動かしても残る", () => {
     story(
-      update,
+      (initial) => Story.make(makeComponent(context), { initial }),
       given(at(30)),
       message(MapSurfaceMessage.ClickedNodeButton({ nodeId: "t2", clientX: 0, clientY: 0 })),
       model((m) => { expect(m.mapSurface.viewing).toEqual({ ...INITIAL_VIEWING, selection: Option.some({ id: "t2", byKey: false }) });
@@ -215,7 +217,7 @@ describe("見返しの update: 表示面のカメラ", () => {
   it("人が動かすと見る状態が manual になり、viewport と idleStamp が mapSurface に残る。人が時刻を動かすと自動に戻る", () => {
     const base = measured(at(30));
     story(
-      update,
+      (initial) => Story.make(makeComponent(context), { initial }),
       given(base),
       message(surface(MapSurfaceMessage.WheeledMapSurface({ x: 0, y: 0, deltaX: 40, deltaY: 100, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0 }))),
       model((m) => {
@@ -239,7 +241,7 @@ describe("見返しの update: 表示面のカメラ", () => {
     const moved = scrolled(measured(at(30)));
     expect(moved.mapSurface.camera.mode).toBe("manual");
     story(
-      update,
+      (initial) => Story.make(makeComponent(context), { initial }),
       given(moved),
       message(surface(MapSurfaceMessage.ElapsedIdleTime())),
       model((m) => {
@@ -254,7 +256,7 @@ describe("見返しの update: 表示面のカメラ", () => {
   it("自動のままなら、ElapsedIdleTime は何も変えない", () => {
     const base = measured(at(30));
     story(
-      update,
+      (initial) => Story.make(makeComponent(context), { initial }),
       given(base),
       message(surface(MapSurfaceMessage.ElapsedIdleTime())),
       model((m) => {
@@ -282,30 +284,30 @@ describe("見返しの update: 表示面のカメラ", () => {
   it("自動・測定済みで prev すると、viewport が移動先の Snapshot へ寄せ直される", () => {
     const before = measured(at(30));
     expect(topicNameOf(snapshotOf(context, before))).not.toBe(topicNameOf(snapshotAt(context.timeline, 10)));
-    story(update, given(before), message(Message.ClickedPrev()), restarted, model((m) => expectFollowed(before, m, 10)));
+    story((initial) => Story.make(makeComponent(context), { initial }), given(before), message(Message.ClickedPrev()), restarted, model((m) => expectFollowed(before, m, 10)));
   });
 
   it("自動・測定済みで next すると、viewport が移動先の Snapshot へ寄せ直される", () => {
     const before = measured(at(10));
-    story(update, given(before), message(Message.ClickedNext()), restarted, model((m) => expectFollowed(before, m, 30)));
+    story((initial) => Story.make(makeComponent(context), { initial }), given(before), message(Message.ClickedNext()), restarted, model((m) => expectFollowed(before, m, 30)));
   });
 
   it("自動・測定済みで再生が進んで Snapshot が変わると（TickedFrame）、viewport が寄せ直される", () => {
     const start = measured(at(5));
     const before = { ...start, playback: { ...start.playback, playing: true, rate: 1 } };
-    story(update, given(before), message(Message.TickedFrame({ ms: 5000 })), restarted, model((m) => expectFollowed(before, m, 10)));
+    story((initial) => Story.make(makeComponent(context), { initial }), given(before), message(Message.TickedFrame({ ms: 5000 })), restarted, model((m) => expectFollowed(before, m, 10)));
   });
 
   it("自動・測定済みで曲が終わると（EndedAudio）、viewport が寄せ直される", () => {
     const start = measured(at(10));
     const before = { ...start, playback: { ...start.playback, playing: true, rate: 1 } };
-    story(update, given(before), message(Message.EndedAudio()), restarted, model((m) => expectFollowed(before, m, 30)));
+    story((initial) => Story.make(makeComponent(context), { initial }), given(before), message(Message.EndedAudio()), restarted, model((m) => expectFollowed(before, m, 30)));
   });
 
   it("Snapshot が変わらない時刻変更と、時刻を変えない操作では mapSurface を変えない", () => {
     const before = measured(at(10));
     const start = { ...before, playback: { ...before.playback, playing: true, rate: 1 } };
-    story(update, given(start), message(Message.TickedFrame({ ms: 19000 })), model((m) => {
+    story((initial) => Story.make(makeComponent(context), { initial }), given(start), message(Message.TickedFrame({ ms: 19000 })), model((m) => {
       expect(m.playback.time).toBe(29);
       expect(m.mapSurface).toEqual(before.mapSurface);
     }));
@@ -360,7 +362,7 @@ describe("見返しの update: 開閉の後の最終配置とカメラ", () => {
     const point = drawnAt(start, T1);
     expectChildStartsMotion(start, clickDot(T1));
     story(
-      upd,
+      (initial) => Story.make(makeComponent(ctx), { initial }),
       given(start),
       message(clickDot(T1)),
       model((m) => {
@@ -398,7 +400,7 @@ describe("見返しの update: 開閉の後の最終配置とカメラ", () => {
     const point = drawnAt(start, T1);
     expectChildStartsMotion(start, clickDot(T1));
     story(
-      upd,
+      (initial) => Story.make(makeComponent(ctx), { initial }),
       given(start),
       message(clickDot(T1)),
       model((m) => {
@@ -471,7 +473,7 @@ describe("見返しの update: 反映をまたぐ移動の補間", () => {
     expect(Option.isNone(before.mapSurface.motion)).toBe(true);
     const beforePositions = displayed(before);
     story(
-      update,
+      (initial) => Story.make(makeComponent(context), { initial }),
       given(before),
       message(Message.ClickedNext()),
       restarted,

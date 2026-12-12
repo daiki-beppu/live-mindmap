@@ -1,3 +1,5 @@
+import { Story } from "effect/ui/testing";
+import { Component } from "../src/app/meeting/main.ts";
 import { Duration, Option, Schema } from "effect";
 import { Command, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
@@ -39,7 +41,7 @@ describe("会議中の update: 見る mode の知らせ", () => {
 
   it("セッションのない画面に最初の frame が届くとセッションができ、見る mode の知らせは出ない", () => {
     story(
-      update,
+      (initial) => Story.make(Component, { initial, isMac: initial.isMac }),
       given(init(false)),
       model((m) => expect(Option.isNone(m.session)).toBe(true)),
       message(snapshotMessage(FIRST)),
@@ -53,7 +55,7 @@ describe("会議中の update: 見る mode の知らせ", () => {
 
   it("手動の知らせを表示した後、今の議題が変わる反映で自動に戻り知らせが消える", () => {
     story(
-      update,
+      (initial) => Story.make(Component, { initial, isMac: initial.isMac }),
       given(run([snapshotMessage(FIRST), measured]).model),
       message(keyMessage("=")),
       settleStory,
@@ -235,7 +237,7 @@ describe("会議中の update: 反映で点滅の再生し直し（RestartBlink�
 
   it("同じ Model に続けて反映を流しても、反映ごとに RestartBlink を出し、解いた後の続きの反映も受ける（Command を解いて次へ進める）", () => {
     story(
-      update,
+      (initial) => Story.make(Component, { initial, isMac: initial.isMac }),
       given(init(false)),
       message(snapshotMessage(FIRST)),
       message(measured),
@@ -267,7 +269,7 @@ describe("会議中の update: 取り込みの知らせの時間（RESUMED_NOTIC
 const settleThrough = (from: Model): Model => {
   let out: Model = from;
   story(
-    update,
+    (initial) => Story.make(Component, { initial, isMac: initial.isMac }),
     given(from),
     settleStory,
     model((m) => {

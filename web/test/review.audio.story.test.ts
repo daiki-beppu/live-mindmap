@@ -1,3 +1,5 @@
+import { Story } from "effect/ui/testing";
+import { makeComponent } from "../src/app/review/main.ts";
 import { Option } from "effect";
 import { Command, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
@@ -80,7 +82,7 @@ describe("再生", () => {
 
   it("続いた Model の上で、再生 → 結果の Message を解く、と進んでも再生中のまま", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 10, false)),
       message(Message.ClickedToggle()),
       Command.resolveAll([WriteAudioSettings, Message.CompletedWriteAudioSettings()], [PlayAudio, Message.SucceededPlayAudio()]),
@@ -93,7 +95,7 @@ describe("再生", () => {
 
   it("終わりからの再生も、Seek の結果を解いたあと 0 から再生中", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 30, false)),
       message(Message.ClickedToggle()),
       Command.resolveAll(
@@ -117,7 +119,7 @@ describe("一時停止", () => {
 
   it("再生 → 一時停止と続けて進める", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 10, false)),
       message(Message.ClickedToggle()),
       Command.resolveAll([WriteAudioSettings, Message.CompletedWriteAudioSettings()], [PlayAudio, Message.SucceededPlayAudio()]),
@@ -153,7 +155,7 @@ describe("play() の失敗", () => {
 
   it("再生 → 失敗の続きで止まり、再び再生できる", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 10, false)),
       message(Message.ClickedToggle()),
       Command.resolveAll([WriteAudioSettings, Message.CompletedWriteAudioSettings()], [PlayAudio, Message.FailedPlayAudio({ isAborted: false })]),
@@ -186,7 +188,7 @@ describe("終わり", () => {
 
   it("終わりで止まったあと、もう一度再生すると 0 から鳴る", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 12, true)),
       message(Message.EndedAudio()),
       model((m) => expect(m.playback).toMatchObject({ time: 30, playing: false })),
@@ -243,7 +245,7 @@ describe("時刻の同期（人が動かして <audio> へ書く側）", () => {
 
   it("Seek の結果の Message は Model を変えない", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 30, false)),
       message(Message.ClickedPrev()),
       Command.resolve(SeekAudio, Message.CompletedSeekAudio()),
@@ -287,7 +289,7 @@ describe("録音なしの時計（今と同じ）", () => {
 
   it("再生 → フレーム → 終わりまで、続いた Model で進む", () => {
     story(
-      plainUpdate,
+      (initial) => Story.make(makeComponent(plainContext), { initial }),
       given(stateAt(plainContext, 0, false)),
       message(Message.ClickedToggle()),
       message(Message.TickedFrame({ ms: 500 })),

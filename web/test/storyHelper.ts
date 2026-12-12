@@ -1,8 +1,6 @@
-import { Schema } from "effect";
-import { Html } from "effect/ui/html";
+import { Effect, type Scope } from "effect";
 import { Story, type Steps } from "effect/ui/testing";
 import { expect } from "vitest";
-import type { UpdateReturnWithOut } from "../src/app/update.ts";
 
 export type PendingCommand = {
   readonly name: string;
@@ -14,49 +12,36 @@ export type StorySimulation<Model, Msg, Out = never> = {
   readonly _msg?: Msg;
   readonly model: Model;
   readonly commands: ReadonlyArray<PendingCommand>;
-  readonly outMessage: Out | undefined;
 };
 
 export type StoryStep<Model = any, _Msg = any, Out = any> = (
   sim: StorySimulation<Model, any, Out>,
 ) => StorySimulation<Model, any, Out>;
 
-type UpdateFn<Model, Msg, Out = never> = (model: Model, message: Msg) => UpdateReturnWithOut<Model, Msg, Out>;
 
 type CommandTarget = Steps.Target;
 
 const snapshot = <Model, Msg, Out>(steps: Story.Steps<any>): StorySimulation<Model, Msg, Out> => ({
   steps,
-  model: steps.model.model,
-  outMessage: steps.model.outMessage,
+  model: steps.model,
   commands: steps.pending.map(({ command }) => ({ name: command.name, args: command.args })),
 });
 
 export const given = <Model>(initial: Model): Model => initial;
 
-export function story<Model, Msg, Out = never>(
-  update: UpdateFn<Model, Msg, Out>,
+export type Scenario<Model> = (initial: Model) => Effect.Effect<Story.Steps<any>, never, Scope.Scope>;
+
+export function story<Model>(
+  start: Scenario<Model>,
   initial: Model,
   ...steps: ReadonlyArray<StoryStep<NoInfer<Model>, any, any>>
-): StorySimulation<Model, Msg, Out> {
-  // 子の update も Story で実行できるように、親への出力を直近の状態と一緒に保持する。
-  const component = Html.component({
-    name: "UpdateStory",
-    model: Schema.Any,
-    message: Schema.Any,
-  }).make({
-    init: () => ({ model: initial, outMessage: undefined }),
-    update: ($, msg) => {
-      const result = update($.model.model, msg);
-      return $.set({ model: result.model, outMessage: result.outMessage }).run(...(result.commands ?? []));
-    },
-    view: (h) => h.div,
-  });
-  const runner = Story.start(component, {});
-  let sim = snapshot<Model, Msg, Out>(runner);
-  for (const step of steps) sim = step(sim);
-  runner.expectNone();
-  return sim;
+) {
+  return Effect.gen(function*() {
+    const runner = yield* start(initial);
+    let sim = snapshot<Model, any, any>(runner);
+    for (const step of steps) sim = step(sim);
+    return sim;
+  }).pipe(Effect.scoped, Effect.runSync);
 }
 
 export const message =
@@ -76,14 +61,14 @@ export const model =
 export const expectOutMessage =
   <Model = any, Msg = any, Out = any>(expected: Out): StoryStep<Model, Msg, Out> =>
   (sim) => {
-    expect(sim.outMessage).toEqual(expected);
+    sim.steps.emitted(expected);
     return sim;
   };
 
 export const expectNoOutMessage =
   <Model = any, Msg = any, Out = any>(): StoryStep<Model, Msg, Out> =>
   (sim) => {
-    expect(sim.outMessage).toBeUndefined();
+    sim.steps.check(({ emitted }) => expect(emitted).toEqual([]));
     return sim;
   };
 
