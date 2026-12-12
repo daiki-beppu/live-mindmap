@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { init, type Model } from "../src/app/review/main.ts";
 import { Message } from "../src/app/review/message.ts";
-import { shownText } from "../src/app/sessionLayout/toast.ts";
 import { audioContext, audioUpdate, commandNames, DURATION, plainContext, plainUpdate, restartedBlink, settleNotice, sideHiddenOf, stateAt } from "./reviewHarness.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
@@ -137,7 +136,7 @@ describe("見る状態の知らせは、どの入口で mode が変わっても�
   const update = plainUpdate;
 
   const settle = settleNotice<Model, Message>;
-  const noticeOf = (m: Model): string | null => Option.getOrNull(shownText(m.sessionLayout.viewingToast));
+  const noticeOf = (m: Model): string | null => Option.getOrNull(m.sessionLayout.viewingNotice);
 
   it("手動の知らせを表示した後、時刻を動かすボタンで自動に戻り知らせが消える", () => {
     story(
@@ -194,9 +193,9 @@ describe("見る状態の知らせは、どの入口で mode が変わっても�
   it("見返しでは取り込みの状態を受けない（取り込みの知らせの欄は空のまま）", () => {
     const m = init(plainContext);
     expect(Option.isNone(m.sessionLayout.intake)).toBe(true);
-    expect(Option.isNone(m.sessionLayout.intakeToast.text)).toBe(true);
-    expect(Option.isNone(m.sessionLayout.screenToast.text)).toBe(true);
-    expect(Option.isNone(m.sessionLayout.tapToast.text)).toBe(true);
+    expect(Option.isNone(m.sessionLayout.intakeNotice)).toBe(true);
+    expect(Option.isNone(m.sessionLayout.screenNotice)).toBe(true);
+    expect(Option.isNone(m.sessionLayout.tapNotice)).toBe(true);
   });
 });
 

@@ -7,7 +7,6 @@ import { RestartBlink } from "../src/app/mapSurface/command.ts";
 import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { spokenFrame } from "./fixtures/captions.ts";
 import { Model as MeetingModel } from "../src/app/meeting/main.ts";
-import { shownText } from "../src/app/sessionLayout/toast.ts";
 import {
   connectedMessage,
   disconnectedMessage,
@@ -36,7 +35,7 @@ const run = (messages: ReadonlyArray<MeetingMessage>, from: Model = init(false))
   messages.reduce<{ model: Model; commands?: ReadonlyArray<{ name: string }> }>((acc, next) => update(acc.model, next), { model: from });
 
 describe("会議中の update: 見る mode の知らせ", () => {
-  const noticeOf = (m: Model) => Option.getOrNull(shownText(Option.getOrThrow(m.session).sessionLayout.viewingToast));
+  const noticeOf = (m: Model) => Option.getOrNull(Option.getOrThrow(m.session).sessionLayout.viewingNotice);
 
   it("セッションのない画面に最初の frame が届くとセッションができ、見る mode の知らせは出ない", () => {
     story(

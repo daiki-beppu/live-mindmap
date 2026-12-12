@@ -399,7 +399,7 @@ describe("sessionLayout の Scene: 取り込みの知らせ（今と同じ位置
     scene(app, given(init()), intake("running"), expectScene(selector(".intake-notice")).toBeAbsent(), intake("none"), expectScene(selector(".intake-notice")).toBeAbsent());
   });
 
-  it("interrupted → running で文が「再開しました」に替わり、RESUMED_NOTICE_MS（Toast の duration）の時間切れで、その場で消える", () => {
+  it("interrupted → running で文が「再開しました」に替わり、RESUMED_NOTICE_MSの時間切れで、その場で消える", () => {
     scene(
       app,
       given(init()),
@@ -670,7 +670,7 @@ describe("sessionLayout の Scene: 見る状態の知らせ（今と同じ位置
   });
 });
 
-describe("sessionLayout の Scene: Toast に載せない知らせ（差分更新・ローカルモード）", () => {
+describe("sessionLayout の Scene: 他の状態表示（差分更新・ローカルモード）", () => {
   it("差分更新は、ChatGPT の利用上限で止まっている間だけ div.diff-update-notice[role=status] に指定の文が出る", () => {
     scene(
       app,
@@ -835,7 +835,7 @@ describe("sessionLayout の Scene: 知らせが出る・消えるとき、マッ
     expect(stableParts(s.html)).toEqual(before);
   });
   const expectNoWrapper = tap<ReturnType<typeof init>, Message>((s) => {
-    expect(findAll('[role="region"]')(s.html)).toEqual(findAll(".intake-notice, .screen-notice, .tap-notice")(s.html));
+    expect(findAll('[role="region"]')(s.html)).toHaveLength(0);
     for (const child of elements(layoutOf(s.html))) {
       expect(["map", "captions", "side", "local-mode-line", "local-mode-notice", "intake-notice", "screen-notice", "tap-notice", "diff-update-notice", "self-pause-notice"].some((name) => hasClass(child, name))).toBe(true);
     }
@@ -1086,7 +1086,7 @@ describe("sessionLayout の Scene: 出入りの動き・スワイプ・ホバー
     );
   });
 
-  it("取り込みと共有画面の通知自体が Toast の viewport になり、余分な包みや出入り・スワイプの属性は無い", () => {
+  it("取り込みと共有画面の通知自体が 読み上げ領域 になり、余分な包みや出入り・スワイプの属性は無い", () => {
     scene(
       app,
       given(withSpeaking),
@@ -1098,7 +1098,7 @@ describe("sessionLayout の Scene: 出入りの動き・スワイプ・ホバー
       viewing("overview"),
       settle,
       tap((s) => {
-        expect(findAll('[role="region"]')(s.html)).toEqual([directChild(s.html, "intake-notice"), directChild(s.html, "screen-notice")]);
+        expect(findAll('[role="status"]')(s.html)).toEqual([directChild(s.html, "intake-notice"), directChild(s.html, "screen-notice")]);
         for (const name of ["data-closed", "data-enter", "data-leave", "data-transition", "data-swipe"]) expect(findAll(`[${name}]`)(s.html)).toHaveLength(0);
       }),
     );

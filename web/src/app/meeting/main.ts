@@ -19,7 +19,7 @@ import { subscriptions } from "./subscription.ts";
 
 const Session = Schema.Struct({
   mapSurface: MapSurface.Stored,
-  sessionLayout: SessionLayout.Model.mapFields(Struct.omit(["captions"])),
+  sessionLayout: SessionLayout.Model.mapFields(Struct.omit(["captions", "screenNotice", "tapNotice", "discussionNotice"])),
   keyListOpen: Schema.Boolean,
 });
 
@@ -27,19 +27,18 @@ export const Model = Schema.Struct({ feed: LiveFeed.Model, isMac: Schema.Boolean
 export type Model = typeof Model.Type;
 type SessionModel = typeof Session.Type;
 type Return = UpdateReturn<Model, Message>;
-const sameOption = (a: Option.Option<string>, b: Option.Option<string>): boolean => (Option.isNone(a) ? Option.isNone(b) : Option.isSome(b) && a.value === b.value);
 
 export const init = (isMac: boolean, { startsNarrow }: Flags = WIDE): Model => ({ feed: LiveFeed.init(), isMac, startsNarrow, session: Option.none() });
 
 const surfaceOf = (feed: LiveFeed.Model, session: SessionModel): Option.Option<MapSurface.Model> =>
   Option.map(feed.snapshot, (snapshot) => ({ mode: "live" as const, snapshot, speakerNames: feed.speakerNames, ...session.mapSurface }));
-const layoutOf = (feed: LiveFeed.Model, session: SessionModel): SessionLayout.Model => ({ ...session.sessionLayout, captions: { _tag: "Bubbles", bubbles: displayBubbles(feed.captions, feed.captions.clock, feed.speakerNames) } });
+const layoutOf = (feed: LiveFeed.Model, session: SessionModel): SessionLayout.Model => ({ ...session.sessionLayout, screenNotice: feed.screenNotice, tapNotice: feed.tapNotice, discussionNotice: feed.discussionNotice, captions: { _tag: "Bubbles", bubbles: displayBubbles(feed.captions, feed.captions.clock, feed.speakerNames) } });
 const stripLayout = (layout: SessionLayout.Model): SessionModel["sessionLayout"] => {
-  const { captions: _captions, ...rest } = layout;
+  const { captions: _captions, screenNotice: _screen, tapNotice: _tap, discussionNotice: _discussion, ...rest } = layout;
   return rest;
 };
 
-const { foldSessionLayout, foldViewingMode, foldIntake, foldScreenNotice, foldTapNotice, foldDiscussionNotice, foldSelfPause, foldDiffUpdate, foldSessionMode } = SessionLayout.sessionLayoutFolds<Model, Message>({
+const { foldSessionLayout, foldViewingMode, foldIntake, foldSelfPause, foldDiffUpdate, foldSessionMode } = SessionLayout.sessionLayoutFolds<Model, Message>({
   read: (model) => Option.map(model.session, (s) => layoutOf(model.feed, s)),
   write: (model, layout) => UiStruct.evolve(model, { session: Option.map((s: SessionModel) => ({ ...s, sessionLayout: stripLayout(layout) })) }),
   toParentMessage: (message) => message,
@@ -67,9 +66,6 @@ const received = (model: Model, feed: LiveFeed.Model): Return => {
     const created = UiStruct.evolve(withFeed, { session: Option.some(session) });
     return combine(created, [
       (m: Model) => foldIntake(m, feed.intake),
-      (m: Model) => foldScreenNotice(m, feed.screenNotice),
-      (m: Model) => foldTapNotice(m, feed.tapNotice),
-      (m: Model) => foldDiscussionNotice(m, feed.discussionNotice),
       (m: Model) => foldSelfPause(m, feed.selfPaused),
       (m: Model) => foldDiffUpdate(m, feed.diffUpdate),
       (m: Model) => foldSessionMode(m, feed.local),
@@ -77,9 +73,6 @@ const received = (model: Model, feed: LiveFeed.Model): Return => {
   }
   const steps: Array<(m: Model) => Return> = [];
   if (before.intake !== feed.intake) steps.push((m) => foldIntake(m, feed.intake));
-  if (!sameOption(before.screenNotice, feed.screenNotice)) steps.push((m) => foldScreenNotice(m, feed.screenNotice));
-  if (!sameOption(before.tapNotice, feed.tapNotice)) steps.push((m) => foldTapNotice(m, feed.tapNotice));
-  if (!sameOption(before.discussionNotice, feed.discussionNotice)) steps.push((m) => foldDiscussionNotice(m, feed.discussionNotice));
   if (before.selfPaused !== feed.selfPaused) steps.push((m) => foldSelfPause(m, feed.selfPaused));
   if (before.diffUpdate !== feed.diffUpdate) steps.push((m) => foldDiffUpdate(m, feed.diffUpdate));
   if (before.local !== feed.local) steps.push((m) => foldSessionMode(m, feed.local));
