@@ -505,7 +505,7 @@ describe("会議中の Scene: 自分の休止（M・休止中の一言）", () =
 
   it("M: ⌘・Ctrl・Option と一緒なら指示を出さない。スナップショットが届くまでも出さない", () => {
     meetingScene(init(false),
-      raw(press("M")),
+      tap(({ steps }) => expect(steps.subscriptions).toEqual(["liveFeed"])),
       tap((sim) => expect(selfPauseRequests(sim)).toEqual([])),
       snapshotFrame(FIRST),
       settle,
@@ -968,14 +968,13 @@ describe("会議中の Scene: 自動のカメラは、スナップショット�
   const { currentTopic: _currentTopic, ...NO_TOPIC } = FIRST satisfies Snapshot;
   const remeasuredReference = () =>
     referenceUpdate(
-      referencePress(referenceUpdate(referenceOf(NO_TOPIC), MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 2000 })), "E"),
+      referencePress(referenceOf(NO_TOPIC), "E"),
       MapSurfaceMessage.MeasuredMapSurface({ width: 1100, height: 600, cssNodeHeights: HEIGHTS }),
     );
   const NO_TOPIC_NEXT: Snapshot = { ...NO_TOPIC, round: 2 };
   const remeasured = [
     snapshotFrame(NO_TOPIC),
     settle,
-    surface(MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 2000 })),
     raw(press("E")),
     raw(surface(MapSurfaceMessage.MeasuredMapSurface({ width: 1100, height: 600, cssNodeHeights: HEIGHTS }))),
   ] as const;

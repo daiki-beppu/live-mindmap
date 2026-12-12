@@ -1,5 +1,6 @@
-import { HashMap, Option, Schema } from "effect";
-import { Html } from "effect/ui/html";
+import { mapAndSide as app } from "./mapFixture.ts";
+import { parentInput } from "./parentInput.ts";
+import { HashMap, Option } from "effect";
 import { attr, click, expect as expectScene, find, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import { reviewSnapshot, type ChangeEntry, type Remark, type Snapshot, type SnapshotNode } from "../../server/src/core/index.ts";
@@ -13,20 +14,6 @@ import { foldingActions } from "./foldingActions.ts";
 import { styleOf, type VNode } from "./sceneTree.ts";
 
 type MapSurfaceModel = ReturnType<typeof init>;
-
-const app = Html.component({
-  name: "MapAndSide",
-  props: Schema.Struct({ initial: Model }),
-  model: Model,
-  message: Message,
-}).make({
-  init: ($) => $.props.initial,
-  update: ($, message) => {
-    const result = update($.model, message);
-    return result.commands && result.commands.length > 0 ? $.set(result.model).run(...result.commands) : $.set(result.model);
-  },
-  view: (h, model) => h.div.children(mapView(h, model, { notice: () => null }, (m) => m), sideView(h, model, (m) => m)),
-});
 
 const node = (id: string, parent: string | null, kind: Exclude<SnapshotNode["kind"], "補足">, extra: Partial<Exclude<SnapshotNode, { kind: "補足" }>> = {}): Exclude<SnapshotNode, { kind: "補足" }> => ({ id, parent, kind, text: id, evidence: [], ...extra });
 const REMARKS: Remark[] = [
@@ -61,7 +48,7 @@ const mounted = Mount.resolve(ObserveMapSurface, Message.MeasuredMapSurface({ ..
 const clickedNode = (nodeId: string) => Mount.resolve(ObserveMapSurface, Message.ClickedNodeButton({ nodeId, clientX: 0, clientY: 0 }));
 const nodeButton = (nodeId: string) => expectScene(selector(`[data-node-id="${nodeId}"] button.map-node__button`)).toExist();
 const opened = (): ViewingState => ({ ...INITIAL_VIEWING, humanFolds: Option.fromUndefinedOr(foldingActions(snap(), [{ type: "toggle", id: "A" }]).human) });
-const toggleSide = (isOpen: boolean) => Subscription.emit(Message.ToggledSide({ isOpen }));
+const toggleSide = (isOpen: boolean) => parentInput(Message.ToggledSide({ isOpen }));
 
 const EVIDENCE = selector("section.evidence");
 const CHANGE_LIST = selector("aside.changes");
@@ -86,7 +73,7 @@ describe("sidePanel の Scene: 根拠のパネル（選択と連動して今と�
     scene(app, given(modelOf(before)),
       nodeButton("n4"), clickedNode("n4"),
       tap((s) => expect(textOf(s.html, ".evidence__remark-text")).toEqual(["サービス水準を決めます"])),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: after })),
+      parentInput(Message.ChangedSnapshot({ snapshot: after })),
       expectScene(selector(".evidence__text")).toHaveText("月間稼働率による目標"),
       tap((s) => expect(textOf(s.html, ".evidence__remark-text")).toEqual(["サービス水準を決めます", "月間の稼働率を使います"])));
   });
@@ -100,11 +87,11 @@ describe("sidePanel の Scene: 根拠のパネル（選択と連動して今と�
       expectScene(selector("section.evidence h2")).toHaveText("根拠"),
       expectScene(selector(".evidence__text")).toHaveText(supplement.text),
       expectScene(selector(".evidence__remark-text")).toHaveText(REMARKS[0]!.text),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: after })),
+      parentInput(Message.ChangedSnapshot({ snapshot: after })),
       tap((s) => expect(textContent(Option.getOrThrow(find("section.evidence h2")(s.html)))).toMatch(/この語.*発言/)),
       expectScene(selector(".evidence__text")).toHaveText("一般に定まった語の意味"),
       expectScene(selector(".evidence__remark-text")).toHaveText(REMARKS[0]!.text),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: before })),
+      parentInput(Message.ChangedSnapshot({ snapshot: before })),
       expectScene(selector("section.evidence h2")).toHaveText("根拠"),
       expectScene(selector(".evidence__text")).toHaveText(supplement.text));
   });
@@ -237,7 +224,7 @@ describe("sidePanel の Scene: 根拠のパネル（選択と連動して今と�
       given(modelOf(snap(), { ...INITIAL_VIEWING, selection: Option.some({ id: "A2", byKey: false }) })),
       mounted,
       expectScene(selector("section.evidence p.evidence__text")).toHaveText("<b>2 回</b>"),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: { ...snap(), nodes: without } })),
+      parentInput(Message.ChangedSnapshot({ snapshot: { ...snap(), nodes: without } })),
       expectScene(selector("section.evidence p.evidence__empty")).toHaveText(EMPTY_NOT_ON_MAP),
       expectScene(selector("section.evidence p.evidence__text")).toBeAbsent(),
       expectScene(selector("section.evidence h2")).toHaveText("根拠"),
@@ -252,7 +239,7 @@ describe("sidePanel の Scene: 根拠のパネル（選択と連動して今と�
       nodeButton("A4"),
       clickedNode("A4"),
       expectScene(selector("section.evidence p.evidence__empty")).toHaveText(EMPTY_NO_REMARKS),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: grown })),
+      parentInput(Message.ChangedSnapshot({ snapshot: grown })),
       expectScene(selector("section.evidence p.evidence__empty")).toBeAbsent(),
       tap((s) => {
         expect(textOf(evidenceOf(s.html), ".evidence__remark-text")).toEqual(["追加の発言"]);
@@ -345,7 +332,7 @@ describe("sidePanel の Scene: 変わったことの列（今の ChangeList と�
       given(modelOf(snap([CHANGES[0]!]))),
       mounted,
       tap((s) => expect(textOf(s.html, ".changes__text")).toEqual(["採用"])),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: snap(CHANGES) })),
+      parentInput(Message.ChangedSnapshot({ snapshot: snap(CHANGES) })),
       tap((s) => expect(textOf(Option.getOrThrow(find("aside.changes")(s.html)), ".changes__text")).toEqual(["消えたノード", "面接は何回か", "採用"])),
     );
   });
@@ -503,7 +490,7 @@ describe("sidePanel の Scene: TODO の段（Issue #1287）", () => {
         expect(textOf(todosOf(s.html), ".todos__text")).toEqual(["求人を出す", "求人を出す（重複）"]);
         expect(textOf(todosOf(s.html), ".todos__time")).toEqual(["00:10", "00:50"]);
       }),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: merged })),
+      parentInput(Message.ChangedSnapshot({ snapshot: merged })),
       tap((s) => {
         expect(textOf(todosOf(s.html), ".todos__text")).toEqual(["求人を出す"]);
         expect(textOf(todosOf(s.html), ".todos__time")).toEqual(["00:10"]);
@@ -521,7 +508,7 @@ describe("sidePanel の Scene: TODO の段（Issue #1287）", () => {
       expectScene(selector("section.todos p.todos__empty")).toHaveText("TODO はまだありません"),
       expectScene(selector("li.todos__item")).toBeAbsent(),
       expectScene(selector("section.todos ul")).toBeAbsent(),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: todoSnap() })),
+      parentInput(Message.ChangedSnapshot({ snapshot: todoSnap() })),
       expectScene(selector("p.todos__empty")).toBeAbsent(),
       tap((s) => expect(itemsOf(s.html)).toHaveLength(4)),
     );
@@ -634,7 +621,7 @@ describe("sidePanel の Scene: 右の列の出す・隠す（Collapsible の pan
       mounted,
       toggleSide(false),
       expectScene(CHANGE_BUTTON).toBeAbsent(),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: snap([...CHANGES, { round: 4, at: 130, change: "追加", node: "B", kind: "議題", text: "報告" }]) })),
+      parentInput(Message.ChangedSnapshot({ snapshot: snap([...CHANGES, { round: 4, at: 130, change: "追加", node: "B", kind: "議題", text: "報告" }]) })),
       expectScene(selector(".side")).toBeAbsent(),
       toggleSide(true),
       tap((s) => expect(textOf(sideOf(s.html), ".changes__text")).toEqual(["報告", "消えたノード", "面接は何回か", "採用"])),

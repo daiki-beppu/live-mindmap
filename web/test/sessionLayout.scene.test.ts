@@ -1,11 +1,12 @@
+import { parentInput } from "./parentInput.ts";
 import { makeApp } from "./sessionLayoutFixture.ts";
 import { HtmlCommand } from "effect/ui/html";
-import { Duration, Option } from "effect";
-import { attr, blur, click, Command, expect as expectScene, find, findAll, given, keydown, Mount, scene, selector, submit, Subscription, tap, textContent, type as typeInto, type SceneSimulation } from "./sceneHelper.ts";
+import { Option } from "effect";
+import { attr, blur, click, Command, expect as expectScene, find, findAll, given, keydown, Mount, scene, selector, submit, tap, textContent, type as typeInto, type SceneSimulation } from "./sceneHelper.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAPTION_BUBBLE_WIDTH, CAPTION_PALETTE_SIZE, type DisplayBubble } from "../src/captions.ts";
 import { RESUMED_NOTICE_MS } from "../src/intake.ts";
-import { init, Model, update } from "../src/app/sessionLayout/main.ts";
+import { init } from "../src/app/sessionLayout/main.ts";
 import { Message } from "../src/app/sessionLayout/message.ts";
 import { RequestSpeakerName, WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
@@ -66,9 +67,9 @@ const closeTimerQuietly = (simulation: Sim): Sim => {
   const { version } = timers(simulation)[0]!.args as { version: number; durationMs: number };
   return Command.resolve(WaitIntakeNoticeDismissal, Message.DismissedIntakeNotice({ version: version + 1000 }))(simulation);
 };
-const lateTimer = (_n: number) => Subscription.emit(Message.DismissedIntakeNotice({ version: 0 }));
+const lateTimer = (_n: number) => parentInput(Message.DismissedIntakeNotice({ version: 0 }));
 
-const emit = (message: Message) => Subscription.emit(message);
+const emit = parentInput;
 const intake = (status: "running" | "interrupted" | "stopped" | "none") => emit(Message.ReceivedIntakeStatus({ status }));
 const screen = (text: string | null) => emit(Message.ReceivedScreenNotice({ text: Option.fromNullishOr(text) }));
 const tapNotice = (text: string | null) => emit(Message.ReceivedTapNotice({ text: Option.fromNullishOr(text) }));
@@ -90,6 +91,8 @@ describe("sessionLayout の Scene: 字幕", () => {
     expect(() => scene(app, given(init()), Mount.expectEnded(SlideCaptions))).toThrow(/SlideCaptions/);
     expect(() => scene(app, given(withSpeaking), Mount.expectEnded(SlideCaptions))).toThrow(/SlideCaptions/);
     expect(() => scene(app, given(withSpeaking), Mount.expectExact())).toThrow(/SlideCaptions/);
+    expect(() => scene(app, given(withSpeaking))).toThrow(/SlideCaptions/);
+    expect(() => scene(app, given(init()), intake("interrupted"), intake("running"))).toThrow(/WaitIntakeNoticeDismissal/);
   });
 
   it("話す文字が変わると、同じ部品の上で吹き出しの文が替わる。空に戻ると .captions ごと消える", () => {
@@ -1230,7 +1233,7 @@ describe("sessionLayout の Scene: 名前の欄の入力", () => {
       click(selector("button.captions__name")),
       focused,
       typeInto(selector(".captions__name input"), "田"),
-      Subscription.emit(Message.ChangedCaptions({ captions: { _tag: "Bubbles", bubbles: [cell("a", "相手 B", { text: "続きの文字" })] } })),
+      parentInput(Message.ChangedCaptions({ captions: { _tag: "Bubbles", bubbles: [cell("a", "相手 B", { text: "続きの文字" })] } })),
       tap((s) => expect(findAll(".captions__name input")(s.html)).toHaveLength(1)),
     );
   });
@@ -1239,7 +1242,7 @@ describe("sessionLayout の Scene: 名前の欄の入力", () => {
     click(selector("button.captions__name")),
     focused,
     typeInto(selector(".captions__name input"), "田"),
-    Subscription.emit(Message.ChangedCaptions({ captions: { _tag: "Bubbles", bubbles: next } })),
+    parentInput(Message.ChangedCaptions({ captions: { _tag: "Bubbles", bubbles: next } })),
   ] as const;
 
   it("入力中に対象の吹き出しが字幕から消えても、入力と下書きは残り、確定でラベルと下書きが送られる", () => {

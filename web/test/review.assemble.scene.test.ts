@@ -1,3 +1,6 @@
+import { HtmlLocator } from "effect/ui/html/testing";
+import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
+import { Mount } from "./sceneHelper.ts";
 import { click, expect as expectScene, findAll, given, scene, selector, Subscription, tap, textContent } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import { Effect } from "effect";
@@ -12,7 +15,7 @@ import { appOf, audioApp, audioContext, hasClass, plainApp, plainContext, plainU
 import { attrOf, elementsOf, one, type VNode } from "./sceneTree.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
-const press = (key: string) => Subscription.emit(Message.PressedKey({ key: key as never, ...NO_MODIFIERS }));
+const press = (key: string) => Subscription.emit("keys", Message.PressedKey({ key: key as never, ...NO_MODIFIERS }));
 const labelSel = (label: string) => selector(`[aria-label="${label}"]`);
 
 const MANUAL = "動かしています・議題が変わるか Esc で今の議題へ・? でキー一覧";
@@ -106,10 +109,10 @@ describe("見返しの Scene: 字幕は時刻の発言に追従し、C と字幕
       press("C"),
       settle,
       expectScene(selector(".captions")).toExist(),
-      click(labelSel("字幕")),
+      click(HtmlLocator.role("button", { name: "字幕" })),
       settle,
       expectScene(selector(".captions")).toBeAbsent(),
-      click(labelSel("字幕")),
+      click(HtmlLocator.role("button", { name: "字幕" })),
       settle,
       expectScene(selector(".captions")).toExist(),
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "true"),
@@ -300,11 +303,11 @@ describe("見返しの Scene: 右の列は表示面の見る状態に従い、E 
         expect(attrOf(button, "aria-controls")).toBe(attrOf(panel, "id"));
         expect(attrOf(panel, "id")).toBe("side-panel");
       }),
-      click(labelSel("右の列")),
+      click(HtmlLocator.role("button", { name: "右の列" })),
       settle,
       expectScene(selector(".side")).toBeAbsent(),
       expectScene(selector(".captions")).toExist(),
-      click(labelSel("右の列")),
+      click(HtmlLocator.role("button", { name: "右の列" })),
       settle,
       expectScene(selector(".side")).toExist(),
     );
@@ -321,13 +324,13 @@ describe("見返しの Scene: 右の列は表示面の見る状態に従い、E 
       settle,
       expectScene(selector(".side")).toExist(),
       expectScene(labelSel("右の列")).toHaveAttr("aria-pressed", "true"),
-      Subscription.emit(MapSurfaceMessage.MeasuredMapSurface({ width: 390, height: 844, cssNodeHeights: {} })),
+      Mount.resolve(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ width: 390, height: 844, cssNodeHeights: {} })),
       settle,
       press("Home"),
       settle,
       expectScene(selector(".side")).toExist(),
       expectScene(labelSel("右の列")).toHaveAttr("aria-pressed", "true"),
-      click(labelSel("右の列")),
+      click(HtmlLocator.role("button", { name: "右の列" })),
       settle,
       expectScene(selector(".side")).toBeAbsent(),
     );
@@ -364,7 +367,7 @@ describe("見返しの Scene: 見る状態の知らせ", () => {
       press("F"),
       settle,
       expectScene(selector(".viewing-notice")).toHaveText(OVERVIEW),
-      click(labelSel("反映 1 つ戻る")),
+      click(HtmlLocator.role("button", { name: "反映 1 つ戻る" })),
       settle,
       expectScene(selector(".viewing-notice")).toBeAbsent(),
     );
@@ -384,7 +387,7 @@ describe("見返しの Scene: 見る状態の知らせ", () => {
       settle,
       expectScene(selector(".viewing-notice")).toHaveText(DIFF),
       tap((sim) => expect(findAll(one(sim.html, ".map"), "p.viewing-notice")).toHaveLength(1)),
-      click(labelSel("反映 1 つ戻る")),
+      click(HtmlLocator.role("button", { name: "反映 1 つ戻る" })),
       settle,
       expectScene(selector(".viewing-notice")).toBeAbsent(),
     );

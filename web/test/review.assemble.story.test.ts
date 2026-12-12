@@ -135,7 +135,6 @@ describe("字幕の出し入れ（C・字幕のボタン）は字幕だけを変
 });
 
 describe("見る状態の知らせは、どの入口で mode が変わっても追従する", () => {
-  const update = plainUpdate;
 
   const settle = settleNotice<Model, Message>;
   const noticeOf = (m: Model): string | null => Option.getOrNull(m.sessionLayout.viewingNotice);

@@ -2,7 +2,7 @@ import { HtmlCommand } from "effect/ui/html";
 import { Option } from "effect";
 import { expect } from "vitest";
 import { Command as StoryCommand, type StorySimulation } from "./storyHelper.ts";
-import { Command, findAll, given, Mount, scene, Subscription, textContent, type SceneSimulation, type SceneStep } from "./sceneHelper.ts";
+import { Command, findAll, Mount, scene, interact, Subscription, textContent, type SceneSimulation, type SceneStep } from "./sceneHelper.ts";
 import type { Snapshot } from "../../server/src/core/index.ts";
 import type { LiveFrame } from "../src/app/liveFeed/message.ts";
 import { Message as LiveFeedMessage } from "../src/app/liveFeed/message.ts";
@@ -79,12 +79,16 @@ export const surfaceMessage = (message: MapSurfaceMessage) => message;
 export const keyMessage = (key: KeyId, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) =>
   Message.PressedKey({ key, metaKey: false, ctrlKey: false, altKey: false, ...mods });
 
-export const frame = (f: LiveFrame) => Subscription.emit(frameMessage(f));
-export const snapshotFrame = (snapshot: Snapshot) => Subscription.emit(snapshotMessage(snapshot));
-export const connected = () => Subscription.emit(connectedMessage());
-export const disconnected = () => Subscription.emit(disconnectedMessage());
-export const press = (key: KeyId, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) => Subscription.emit(keyMessage(key, mods));
-export const surface = (message: MapSurfaceMessage) => Subscription.emit(surfaceMessage(message));
+export const frame = (f: LiveFrame) => Subscription.emit("liveFeed", frameMessage(f));
+export const snapshotFrame = (snapshot: Snapshot) => Subscription.emit("liveFeed", snapshotMessage(snapshot));
+export const connected = () => Subscription.emit("liveFeed", connectedMessage());
+export const disconnected = () => Subscription.emit("liveFeed", disconnectedMessage());
+export const press = (key: KeyId, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) => Subscription.emit("keys", keyMessage(key, mods));
+export const surface = (message: MapSurfaceMessage) => interact((s) => {
+  if (message._tag === "TickedAnimationFrame") s.frame(message.deltaMs);
+  else if (message._tag === "MeasuredMapSurface" || message._tag === "WheeledMapSurface") s.mounted(ObserveMapSurface, message);
+  else throw new Error(message._tag);
+});
 export const speak = (text: string, track: "相手" | "自分" = "相手") => frame(spokenFrame(text, track));
 export const selfPause = (paused: boolean, reason: "手動" | "自動" = "手動") => frame(paused ? { type: "self-pause", paused: true, reason } : { type: "self-pause", paused: false });
 export const intake = (status: "running" | "interrupted" | "stopped" | "none") => frame({ type: "intake", status });
@@ -103,7 +107,7 @@ const expand = (step: MeetingStep): SceneStep<Model, MeetingMessage, undefined>[
       ? [quiet, step as unknown as EmitStep, settle]
       : [step as SceneStep<Model, MeetingMessage, undefined>];
 
-export const meetingScene = (model: Model, ...steps: ReadonlyArray<MeetingStep>): void => scene(app, given(model), ...steps.flatMap(expand), settle, quiet);
+export const meetingScene = (model: Model, ...steps: ReadonlyArray<MeetingStep>): void => scene(app, { initial: model, isMac: model.isMac }, ...steps.flatMap(expand), settle, quiet);
 
 export const referenceOf = (snapshot: Snapshot, isMac = false): MapSurface.Model =>
   MapSurface.update(MapSurface.init(snapshot, "live", isMac), MapSurfaceMessage.MeasuredMapSurface({ ...SIZE, cssNodeHeights: HEIGHTS })).model;
@@ -181,15 +185,11 @@ const commandStep = (name: string): Step | undefined => {
 
 export const settle = <M, Msg, Out>(simulation: SceneSimulation<M, Msg, Out>): SceneSimulation<M, Msg, Out> => {
   let sim = simulation;
-  try {
+  if (sim.mounts.some((mount) => mount.name === ObserveMapSurface.name)) {
     sim = Mount.resolve(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ ...SIZE, cssNodeHeights: HEIGHTS }))(sim);
-  } catch {
-    // not mounted yet
   }
-  try {
+  if (sim.mounts.some((mount) => mount.name === SlideCaptions.name)) {
     sim = Mount.resolve(SlideCaptions, SessionLayoutMessage.CompletedSlideCaptions())(sim);
-  } catch {
-    // not mounted
   }
   return settleCommands(sim);
 };
@@ -213,10 +213,8 @@ export const expire = (simulation: Sim): Sim => {
 };
 export const quiet = <M, Msg, Out>(simulation: SceneSimulation<M, Msg, Out>): SceneSimulation<M, Msg, Out> => {
   let sim = simulation;
-  try {
+  if (sim.mounts.some((mount) => mount.name === SlideCaptions.name)) {
     sim = Mount.resolve(SlideCaptions, SessionLayoutMessage.CompletedSlideCaptions())(sim);
-  } catch {
-    // not mounted
   }
   const pending = timers(sim)[0];
   if (pending === undefined) return sim;

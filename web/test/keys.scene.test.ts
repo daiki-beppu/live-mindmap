@@ -8,7 +8,7 @@ import { audioApp, audioContext, audioUpdate, descendants, hasClass, plainApp, p
 import { attrOf, one, styleOf, type VNode } from "./sceneTree.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
-const pressQuestion = Subscription.emit(Message.PressedKey({ key: "?", ...NO_MODIFIERS }));
+const pressQuestion = Subscription.emit("keys", Message.PressedKey({ key: "?", ...NO_MODIFIERS }));
 
 const measuredModel = (context: typeof plainContext, _app: typeof plainApp) => {
   const update = context === audioContext ? audioUpdate : plainUpdate;
@@ -136,7 +136,7 @@ describe("キーの一覧の Scene: 開いたままマップを動かせる（�
       pressQuestion,
       settle,
       tap((simulation) => void (before = viewportTransform(simulation.html))),
-      Subscription.emit(Message.PressedKey({ key: "=", ...NO_MODIFIERS })),
+      Subscription.emit("keys", Message.PressedKey({ key: "=", ...NO_MODIFIERS })),
       tap((simulation) => {
         expect(viewportTransform(simulation.html)).not.toBe(before);
         expect(keyListIn(simulation.html, ".map")).toHaveLength(1);

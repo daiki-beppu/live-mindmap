@@ -62,7 +62,7 @@ describe("見返しの Scene: 時刻のマップが表示面に出る", () => {
       Mount.resolve(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40 } })),
       settle,
       expectScene(selector('[data-node-id="n2"] button.map-node__button')).toExist(),
-      Subscription.emit(MapSurfaceMessage.ClickedNodeButton({ nodeId: "n2", clientX: 0, clientY: 0 })),
+      Mount.resolve(ObserveMapSurface, MapSurfaceMessage.ClickedNodeButton({ nodeId: "n2", clientX: 0, clientY: 0 })),
       settle,
       expectScene(selector('[data-node-id="n2"] .map-node')).toHaveClass("map-node--selected"),
       expectScene(selector(".evidence__text")).toHaveText("月間稼働率による目標"),

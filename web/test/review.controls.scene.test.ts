@@ -1,5 +1,6 @@
+import { HtmlLocator } from "effect/ui/html/testing";
 import { Menu, Slider, Tooltip } from "effect/ui/kit";
-import { childEmit, click, expect as expectScene, findAll, given, Mount, pointerDown, scene, selector, Subscription, tap, textContent } from "./sceneHelper.ts";
+import { childEmit, click, expect as expectScene, findAll, given, Mount, pointerDown, scene, selector, interact, tap, textContent } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import { makeContext } from "../src/app/review/context.ts";
 import { RATE_MENU_ID, SEEK_SLIDER_ID, tooltipId, VOLUME_SLIDER_ID } from "../src/app/review/controls.ts";
@@ -468,7 +469,7 @@ describe("音量: 録音つきだけ。Slider とミュートのボタン", () =
       audioApp,
       given(stateAt(audioContext, 100, { volume: 0.4 })),
       settle,
-      click(labelSel("ミュート")),
+      click(HtmlLocator.role("button", { name: "ミュート" })),
       tap((sim: Sim) => {
         expect(commandNames(sim.commands)).toEqual(["ReleaseFocus", "WriteAudioSettings"]);
         expect(argsOf(sim.commands, "WriteAudioSettings")).toEqual([{ rate: 1, muted: true, volume: 0.4 }]);
@@ -476,7 +477,7 @@ describe("音量: 録音つきだけ。Slider とミュートのボタン", () =
       settle,
       expectScene(labelSel("ミュートを戻す")).toExist(),
       expectScene(volumeThumb).toHaveAttr("aria-valuenow", "0"),
-      click(labelSel("ミュートを戻す")),
+      click(HtmlLocator.role("button", { name: "ミュートを戻す" })),
       settle,
       expectScene(labelSel("ミュート")).toExist(),
       expectScene(volumeThumb).toHaveAttr("aria-valuenow", "0.4"),
@@ -662,14 +663,14 @@ describe("字幕と右の列のボタン", () => {
       plainApp,
       given(stateAt(plainContext, 100)),
       settle,
-      click(labelSel("字幕")),
+      click(HtmlLocator.role("button", { name: "字幕" })),
       tap((sim: Sim) => expect(commandNames(sim.commands)).toEqual(["ReleaseFocus"])),
       settle,
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "false"),
       expectScene(labelSel("字幕")).toHaveAttr("aria-expanded", "false"),
       expectScene(labelSel("字幕")).not.toHaveAttr("aria-controls"),
       tap((sim) => expectVideoJsIcon(labelled(sim.html, "字幕"), "CaptionsOffIcon")),
-      click(labelSel("字幕")),
+      click(HtmlLocator.role("button", { name: "字幕" })),
       settle,
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "true"),
       expectScene(labelSel("字幕")).toHaveAttr("aria-expanded", "true"),
@@ -695,14 +696,14 @@ describe("字幕と右の列のボタン", () => {
       plainApp,
       given(stateAt(plainContext, 100)),
       settle,
-      click(labelSel("右の列")),
+      click(HtmlLocator.role("button", { name: "右の列" })),
       tap((sim: Sim) => expect(commandNames(sim.commands)).toEqual(["ReleaseFocus"])),
       settle,
       expectScene(labelSel("右の列")).toHaveAttr("aria-pressed", "false"),
       expectScene(labelSel("右の列")).toHaveAttr("aria-expanded", "false"),
       expectScene(labelSel("右の列")).not.toHaveAttr("aria-controls"),
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "true"),
-      click(labelSel("右の列")),
+      click(HtmlLocator.role("button", { name: "右の列" })),
       settle,
       expectScene(labelSel("右の列")).toHaveAttr("aria-pressed", "true"),
       expectScene(labelSel("右の列")).toHaveAttr("aria-expanded", "true"),
@@ -845,7 +846,7 @@ describe("押して離したらフォーカスを外す（Scene）", () => {
       settle,
       pointerDown(seekRoot),
       settle,
-      Subscription.emit(Message.ReleasedSliderPointer()),
+      interact((s) => s.fireDocument("pointerup")),
       tap((sim: Sim) => expect(commandNames(sim.commands)).toEqual(["ReleaseFocus"])),
       settle,
     );
@@ -858,7 +859,7 @@ describe("押して離したらフォーカスを外す（Scene）", () => {
       settle,
       pointerDown(selector(".review-volume__slider")),
       settle,
-      Subscription.emit(Message.ReleasedSliderPointer()),
+      interact((s) => s.fireDocument("pointerup")),
       tap((sim: Sim) => expect(commandNames(sim.commands)).toEqual(["ReleaseFocus"])),
       settle,
     );
@@ -871,9 +872,9 @@ describe("押して離したらフォーカスを外す（Scene）", () => {
       settle,
       pointerDown(seekRoot),
       settle,
-      Subscription.emit(Message.CancelledSliderPointer()),
+      interact((s) => s.fireDocument("pointercancel")),
       settle,
-      Subscription.emit(Message.ReleasedSliderPointer()),
+      tap(({ steps }) => expect(() => steps.fireDocument("pointerup")).toThrow(/nothing listens/)),
       tap((sim: Sim) => expect(commandNames(sim.commands)).toEqual([])),
     );
   });
