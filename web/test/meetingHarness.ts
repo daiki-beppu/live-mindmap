@@ -5,25 +5,25 @@ import { Command as StoryCommand, type StorySimulation } from "./storyHelper.ts"
 import { Command, findAll, Mount, scene, interact, Subscription, textContent, type SceneSimulation, type SceneStep } from "./sceneHelper.ts";
 import type { Snapshot } from "../../server/src/core/index.ts";
 import type { LiveFrame } from "../src/app/liveFeed/message.ts";
-import { Message as LiveFeedMessage } from "../src/app/liveFeed/message.ts";
+import { LiveFeedMessage } from "../src/app/liveFeed/message.ts";
 import { RestartBlink } from "../src/app/mapSurface/command.ts";
-import * as MapSurface from "../src/app/mapSurface/main.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceModel, displayedPositions as mapSurfaceDisplayedPositions, init as mapSurfaceInit, update as mapSurfaceUpdate } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { RequestSpeakerName, WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
-import { Message as SessionLayoutMessage } from "../src/app/sessionLayout/message.ts";
+import { SessionLayoutMessage } from "../src/app/sessionLayout/message.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import type { KeyId } from "../src/app/keys/table.ts";
 import { RequestSelfPause } from "../src/app/meeting/command.ts";
 import { Component, init, update } from "../src/app/meeting/main.ts";
-import { Message } from "../src/app/meeting/message.ts";
+import { MeetingMessage as Message } from "../src/app/meeting/message.ts";
 import { spokenFrame } from "./fixtures/captions.ts";
 import { attrOf, elementsOf, one, styleOf, type VNode } from "./sceneTree.ts";
 
 export const app = Component;
 export { init, update, Message };
 export type Model = ReturnType<typeof init>;
-export type MeetingMessage = typeof Message.Type;
+type MeetingMessage = typeof Message.Type;
 
 const node = (id: string, parent: string | null, kind: Exclude<Snapshot["nodes"][number]["kind"], "補足">, text: string, evidence: string[] = []) => ({ id, parent, kind, text, evidence });
 const remark = (id: string, start: number, end: number, text: string) => ({ id, track: "相手" as const, start, end, text });
@@ -109,22 +109,22 @@ const expand = (step: MeetingStep): SceneStep<Model, MeetingMessage, undefined>[
 
 export const meetingScene = (model: Model, ...steps: ReadonlyArray<MeetingStep>): void => scene(app, { initial: model, isMac: model.isMac }, ...steps.flatMap(expand), settle, quiet);
 
-export const referenceOf = (snapshot: Snapshot, isMac = false): MapSurface.Model =>
-  MapSurface.update(MapSurface.init(snapshot, "live", isMac), MapSurfaceMessage.MeasuredMapSurface({ ...SIZE, cssNodeHeights: HEIGHTS })).model;
+export const referenceOf = (snapshot: Snapshot, isMac = false): MapSurfaceModel =>
+  mapSurfaceUpdate(mapSurfaceInit(snapshot, "live", isMac), MapSurfaceMessage.MeasuredMapSurface({ ...SIZE, cssNodeHeights: HEIGHTS })).model;
 
 type Mods = { metaKey: boolean; ctrlKey: boolean; altKey: boolean };
 const NONE: Mods = { metaKey: false, ctrlKey: false, altKey: false };
 const VIEW_KEYS = ["F", "=", "-", "0", "Z", "Shift+ArrowLeft", "Shift+ArrowRight", "Shift+ArrowUp", "Shift+ArrowDown"] as const;
 const ARROWS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" } as const;
-export const referencePress = (model: MapSurface.Model, key: KeyId, mods: Mods = NONE): MapSurface.Model => {
-  if ((VIEW_KEYS as readonly string[]).includes(key)) return MapSurface.pressViewKey(model, { key: key as (typeof VIEW_KEYS)[number], ...mods }).model;
-  if (key in ARROWS) return MapSurface.pressArrowKey(model, { dir: ARROWS[key as keyof typeof ARROWS], ...mods }).model;
-  if (key === "Escape") return MapSurface.pressEscapeKey(model, mods).model;
-  if (key === "Enter") return MapSurface.pressEnterKey(model, mods).model;
-  if (key === "E") return MapSurface.pressSideKey(model, mods).model;
+export const referencePress = (model: MapSurfaceModel, key: KeyId, mods: Mods = NONE): MapSurfaceModel => {
+  if ((VIEW_KEYS as readonly string[]).includes(key)) return mapSurfaceUpdate(model, MapSurfaceMessage.PressedViewKey({ key: key as (typeof VIEW_KEYS)[number], ...mods })).model;
+  if (key in ARROWS) return mapSurfaceUpdate(model, MapSurfaceMessage.PressedArrowKey({ dir: ARROWS[key as keyof typeof ARROWS], ...mods })).model;
+  if (key === "Escape") return mapSurfaceUpdate(model, MapSurfaceMessage.PressedEscapeKey(mods)).model;
+  if (key === "Enter") return mapSurfaceUpdate(model, MapSurfaceMessage.PressedEnterKey(mods)).model;
+  if (key === "E") return mapSurfaceUpdate(model, MapSurfaceMessage.PressedSideKey(mods)).model;
   throw new Error(`referencePress: 表示面に渡すキーではない ${key}`);
 };
-export const referenceUpdate = (model: MapSurface.Model, message: MapSurfaceMessage): MapSurface.Model => MapSurface.update(model, message).model;
+export const referenceUpdate = (model: MapSurfaceModel, message: MapSurfaceMessage): MapSurfaceModel => mapSurfaceUpdate(model, message).model;
 
 export type Sim = SceneSimulation<Model, Message, undefined>;
 
@@ -158,13 +158,13 @@ export const shapeOf = (vnode: VNode | string): unknown =>
         children: vnode.children.map((child) => (child._tag === "Text" ? child.text : shapeOf(child as VNode))),
       };
 
-export const matchesReference = (html: VNode, reference: MapSurface.Model) => {
+export const matchesReference = (html: VNode, reference: MapSurfaceModel) => {
   const viewport = viewportOf(html);
   expectClose(viewport.x, reference.camera.viewport.x);
   expectClose(viewport.y, reference.camera.viewport.y);
   expectClose(viewport.zoom, reference.camera.viewport.zoom);
   const positions = nodePositionsOf(html);
-  const expected = MapSurface.displayedPositions(reference);
+  const expected = mapSurfaceDisplayedPositions(reference);
   for (const [id, position] of Object.entries(positions)) {
     expectClose(position.x, expected[id]!.x);
     expectClose(position.y, expected[id]!.y);

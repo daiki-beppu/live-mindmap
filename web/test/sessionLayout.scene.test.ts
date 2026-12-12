@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAPTION_BUBBLE_WIDTH, CAPTION_PALETTE_SIZE, type DisplayBubble } from "../src/captions.ts";
 import { RESUMED_NOTICE_MS } from "../src/intake.ts";
 import { init } from "../src/app/sessionLayout/main.ts";
-import { Message } from "../src/app/sessionLayout/message.ts";
+import { SessionLayoutMessage as Message } from "../src/app/sessionLayout/message.ts";
 import { RequestSpeakerName, WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import { SPEAKER_NAME_COLORS } from "../src/app/sessionLayout/speakerName.ts";

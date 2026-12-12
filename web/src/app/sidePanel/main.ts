@@ -5,8 +5,8 @@ import type { Html } from "effect/ui/html";
 import { formatClock } from "../../changes.ts";
 import { evidenceOf, type Evidence } from "../../evidence.ts";
 import { todoAssignee } from "../../../../server/src/core/index.ts";
-import type { Model } from "../mapSurface/main.ts";
-import { Message } from "../mapSurface/message.ts";
+import type { MapSurfaceModel } from "../mapSurface/main.ts";
+import { MapSurfaceMessage } from "../mapSurface/message.ts";
 
 function evidenceBody<Msg>(h: Html.H<Msg>, { node, remarks }: Evidence): View.Input<Msg> {
   const status = node.kind === "論点" ? node.pointStatus : node.kind === "案" ? node.planStatus : undefined;
@@ -30,7 +30,7 @@ function evidenceBody<Msg>(h: Html.H<Msg>, { node, remarks }: Evidence): View.In
   ];
 }
 
-function evidencePanel<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Msg): View.Content<Msg> {
+function evidencePanel<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (m: MapSurfaceMessage) => Msg): View.Content<Msg> {
   const selectedId = Option.getOrUndefined(model.viewing.selection)?.id ?? null;
   const evidence = selectedId === null ? null : evidenceOf(model.snapshot, selectedId, Option.getOrUndefined(model.viewing.humanFolds));
   return h.section
@@ -38,7 +38,7 @@ function evidencePanel<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) =>
     .attr("aria-labelledby", "evidence-heading")
     .children(
       h.h2.id("evidence-heading").children(evidence?.node.origin === "会議の外" ? "この語が話された発言" : "根拠"),
-      selectedId === null ? null : h.button.attr("type", "button").class("side__close").on("click", toMsg(Message.ClickedEvidenceClose())).children("閉じる"),
+      selectedId === null ? null : h.button.attr("type", "button").class("side__close").on("click", toMsg(MapSurfaceMessage.ClickedEvidenceClose())).children("閉じる"),
       selectedId === null
         ? h.p.class("evidence__empty").children("ノードを選ぶと、根拠の発言が出ます")
         : evidence === null
@@ -47,7 +47,7 @@ function evidencePanel<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) =>
     );
 }
 
-function todoList<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Msg): View.Content<Msg> {
+function todoList<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (m: MapSurfaceMessage) => Msg): View.Content<Msg> {
   const todos = model.snapshot.nodes.filter((n) => n.kind === "TODO");
   return h.section
     .class("todos")
@@ -67,7 +67,7 @@ function todoList<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Msg)
                   h.button
                     .attr("type", "button")
                     .class("todos__button")
-                    .on("click", toMsg(Message.ClickedChangeItem({ nodeId: node.id })))
+                    .on("click", toMsg(MapSurfaceMessage.ClickedChangeItem({ nodeId: node.id })))
                     .children(
                       at === undefined ? null : h.time.class("todos__time").children(formatClock(at)),
                       who === null ? null : h.span.class("todos__assignee").children(who),
@@ -80,7 +80,7 @@ function todoList<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Msg)
     );
 }
 
-function changeList<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Msg): View.Content<Msg> {
+function changeList<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (m: MapSurfaceMessage) => Msg): View.Content<Msg> {
   return h.aside
     .class("changes")
     .attr("aria-labelledby", "changes-heading")
@@ -95,7 +95,7 @@ function changeList<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Ms
               h.button
                 .attr("type", "button")
                 .class("changes__button")
-                .on("click", toMsg(Message.ClickedChangeItem({ nodeId: c.node })))
+                .on("click", toMsg(MapSurfaceMessage.ClickedChangeItem({ nodeId: c.node })))
                 .children(
                   h.time.class("changes__time").children(formatClock(c.at)),
                   h.span.class("changes__type").children(c.change),
@@ -108,7 +108,7 @@ function changeList<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Ms
     );
 }
 
-export const view = <Msg>(h: Html.H<Msg>, model: Model, toMsg: (message: Message) => Msg): View.Input<Msg, Html.Host> => {
+export const view = <Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (message: MapSurfaceMessage) => Msg): View.Input<Msg, Html.Host> => {
   const selected = Option.isSome(model.viewing.selection);
   const children = () => [evidencePanel(h, model, toMsg), todoList(h, model, toMsg), changeList(h, model, toMsg)];
   // 狭い会議画面では列を閉じても選択した根拠を下から出す。hidden を付けない。

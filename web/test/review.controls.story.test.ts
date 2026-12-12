@@ -1,7 +1,7 @@
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { init, Model, makeUpdate, snapshotOf } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
+import { init, ReviewModel as Model, makeUpdate, snapshotOf } from "../src/app/review/main.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { AUDIO_RATES, PLAYBACK_RATES } from "../src/reviewPlayback.ts";
 import { argsOf, audioContext, commandNames, DURATION, ownCommandNames, plainContext, stateAt } from "./reviewHarness.ts";
 
@@ -37,7 +37,7 @@ describe("見返しの Model: 操作の行の状態", () => {
       seekTo(40),
       volumeTo(0.95),
       Message.ClickedMute(),
-      Message.SetRateMenuOpen({ open: true }),
+      Message.RequestedOpenRateMenu(),
       selectRate(AUDIO_RATES, 3),
       Message.ToggledCaptions({ isOpen: false }),
       Message.ToggledSide({ isOpen: false }),
@@ -158,7 +158,7 @@ describe("速さ: SelectedRate だけで速さが変わる", () => {
 
   it("選ぶ前に Menu を開いただけでは、速さは変わらない", () => {
     const start = stateAt(audioContext, 100);
-    const result = audioUpdate(start, Message.SetRateMenuOpen({ open: true }));
+    const result = audioUpdate(start, Message.RequestedOpenRateMenu());
     expect(result.model.playback).toEqual(start.playback);
     expect(result.model.rateMenuOpen).toBe(true);
     expect(ownCommandNames(result.commands)).toEqual([]);

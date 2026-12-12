@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
-import { Message } from "./message.ts";
+import { ReviewMessage } from "./message.ts";
 
 export const REVIEW_AUDIO_ID = "review-audio";
 
@@ -12,13 +12,13 @@ class AudioNotPlayed extends Schema.TaggedError<AudioNotPlayed>()("AudioNotPlaye
 export const PlayAudio = Command.make("PlayAudio", {}, () =>
   Effect.flatMap(audioElement, (audio) =>
     audio === null
-      ? Effect.succeed(Message.FailedPlayAudio({ isAborted: false }))
+      ? Effect.succeed(ReviewMessage.FailedPlayAudio({ isAborted: false }))
       : Effect.tryPromise({
           try: () => audio.play(),
           catch: (error) => new AudioNotPlayed({ isAborted: error instanceof DOMException && error.name === "AbortError" }),
         }).pipe(
-          Effect.as(Message.SucceededPlayAudio()),
-          Effect.catch(({ isAborted }) => Effect.succeed(Message.FailedPlayAudio({ isAborted }))),
+          Effect.as(ReviewMessage.SucceededPlayAudio()),
+          Effect.catch(({ isAborted }) => Effect.succeed(ReviewMessage.FailedPlayAudio({ isAborted }))),
         ),
   ),
 );
@@ -27,7 +27,7 @@ export const PauseAudio = Command.make("PauseAudio", {}, () =>
   audioElement.pipe(
     Effect.map((audio) => {
       audio?.pause();
-      return Message.CompletedPauseAudio();
+      return ReviewMessage.CompletedPauseAudio();
     }),
   ),
 );
@@ -36,7 +36,7 @@ export const SeekAudio = Command.make("SeekAudio", { args: { time: Schema.Finite
   audioElement.pipe(
     Effect.map((audio) => {
       if (audio !== null) audio.currentTime = time;
-      return Message.CompletedSeekAudio();
+      return ReviewMessage.CompletedSeekAudio();
     }),
   ),
 );
@@ -55,7 +55,7 @@ export const WriteAudioSettings = Command.make(
           audio.muted = muted;
           audio.volume = volume;
         }
-        return Message.CompletedWriteAudioSettings();
+        return ReviewMessage.CompletedWriteAudioSettings();
       }),
     ),
 );
@@ -65,7 +65,7 @@ const releaseFocus = Effect.sync(() => {
   if (active instanceof HTMLElement) active.blur();
 });
 
-export const ReleaseFocus = Command.make("ReleaseFocus", {}, () => releaseFocus.pipe(Effect.as(Message.CompletedReleaseFocus())));
+export const ReleaseFocus = Command.make("ReleaseFocus", {}, () => releaseFocus.pipe(Effect.as(ReviewMessage.CompletedReleaseFocus())));
 
 const waitNextFrame = Effect.callback<void>((resume) => {
   const id = requestAnimationFrame(() => resume(Effect.void));
@@ -74,5 +74,5 @@ const waitNextFrame = Effect.callback<void>((resume) => {
 
 // Menu は閉じるときにボタンへフォーカスを戻すため、次の描画を待ってから最後にフォーカスを外す
 export const ReleaseFocusAfterMenuClose = Command.make("ReleaseFocusAfterMenuClose", {}, () =>
-  waitNextFrame.pipe(Effect.andThen(releaseFocus), Effect.as(Message.CompletedReleaseFocusAfterMenuClose())),
+  waitNextFrame.pipe(Effect.andThen(releaseFocus), Effect.as(ReviewMessage.CompletedReleaseFocusAfterMenuClose())),
 );

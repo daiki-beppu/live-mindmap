@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 import { expect, it } from "vitest";
 import type { Snapshot } from "../../server/src/core/index.ts";
-import { init, Stored, toStored, update } from "../src/app/mapSurface/main.ts";
-import { Message } from "../src/app/mapSurface/message.ts";
+import { init, MapSurfaceStored as Stored, toStored, update } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage as Message } from "../src/app/mapSurface/message.ts";
 
 it.each(["live", "review"] as const)("画面に保持する部分を取り出し、外部の3フィールド以外の値を保つ（%s）", (mode) => {
   const snapshot: Snapshot = {

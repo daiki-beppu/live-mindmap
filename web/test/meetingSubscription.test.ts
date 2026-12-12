@@ -1,10 +1,11 @@
+import type { MeetingMessage } from "../src/app/meeting/message.ts";
 import { Effect, Fiber, Stream } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bindingsOf } from "../src/app/keys/table.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { subscriptions } from "../src/app/meeting/subscription.ts";
 import { element, eventOfBinding, fakeDocument, keydown, settleKeyEvents, type KeyInit } from "./keysHarness.ts";
-import { FIRST, HEIGHTS, init, Message, SIZE, snapshotMessage, surfaceMessage, update, type MeetingMessage, type Model } from "./meetingHarness.ts";
+import { FIRST, HEIGHTS, init, Message, SIZE, snapshotMessage, surfaceMessage, update, type Model } from "./meetingHarness.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
 const pressed = (key: string) => Message.PressedKey({ key: key as never, ...NO_MODIFIERS });

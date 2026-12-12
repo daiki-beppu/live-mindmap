@@ -1,10 +1,10 @@
-import { OutMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceOutMessage as OutMessage } from "../src/app/mapSurface/message.ts";
 import { HashMap, Option } from "effect";
 import { attr, click, expect as expectScene, findAll, given, Mount, scene, selector, tap } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import type { Snapshot, SnapshotNode } from "../../server/src/core/index.ts";
-import { Component as app, init, Model } from "../src/app/mapSurface/main.ts";
-import { Message } from "../src/app/mapSurface/message.ts";
+import { Component as app, init, MapSurfaceModel as Model } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage as Message } from "../src/app/mapSurface/message.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { initialCamera, edgeDots, nodeFocusViewport, nodeRect } from "../src/camera.ts";
 import { foldView } from "../src/folding.ts";

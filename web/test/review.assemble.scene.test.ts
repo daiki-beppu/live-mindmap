@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { Effect } from "effect";
 import { mapOnlyReviewEvents } from "../../server/src/core/index.ts";
 import { makeContext } from "../src/app/review/context.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
-import { Message } from "../src/app/review/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 
 import { captionBubblesAt } from "../src/reviewTimeline.ts";
 import { init, snapshotOf } from "../src/app/review/main.ts";

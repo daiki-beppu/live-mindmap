@@ -1,12 +1,12 @@
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import * as MapSurface from "../src/app/mapSurface/main.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { init as mapSurfaceInit, update as mapSurfaceUpdate } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { snapshotAt } from "../src/reviewTimeline.ts";
 import { foldView } from "../src/folding.ts";
 import { makeContext } from "../src/app/review/context.ts";
-import { init, Model, makeUpdate } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
+import { init, ReviewModel as Model, makeUpdate } from "../src/app/review/main.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { bindingsOf, type Screen } from "../src/app/keys/table.ts";
 import { keyPressStream } from "../src/app/keys/subscription.ts";
 import { playbackReducer } from "../src/reviewPlayback.ts";
@@ -99,7 +99,7 @@ describe("? でキーの一覧を開閉する（背景を止めない）", () =>
 });
 
 describe("Esc: 速さのメニュー → キーの一覧 → 見る状態 の優先で、閉じるだけ", () => {
-  const menuOpened = Message.SetRateMenuOpen({ open: true });
+  const menuOpened = Message.RequestedOpenRateMenu();
   const selectedOpen = (update: Update, context: Context) => {
     const selected = withSelection(update, update(measured(context, update), keyOf("=")).model);
     expect(Option.isSome(selected.mapSurface.viewing.selection)).toBe(true);
@@ -292,8 +292,8 @@ describe.each([
 
   const NODE_HEIGHTS = { root: 40, n1: 40, n2: 40, n3: 40 };
   const autoViewportAt = (time: number) =>
-    MapSurface.update(
-      MapSurface.update(MapSurface.init(snapshotAt(context.timeline, time), "review", context.isMac), MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: NODE_HEIGHTS })).model,
+    mapSurfaceUpdate(
+      mapSurfaceUpdate(mapSurfaceInit(snapshotAt(context.timeline, time), "review", context.isMac), MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: NODE_HEIGHTS })).model,
       MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 500 }),
     ).model.camera.viewport;
   const wheeled = (model: ReturnType<typeof stateAt>) =>

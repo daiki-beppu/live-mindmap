@@ -1,3 +1,4 @@
+import type { Command, Component as UiComponent } from "effect/ui";
 import { Option, Schema } from "effect";
 import { Mount, UiStruct, type View } from "effect/ui";
 import { Collapsible } from "effect/ui/kit";
@@ -5,16 +6,15 @@ import { HtmlCommand, type Html } from "effect/ui/html";
 import { DiffUpdateState, SelfPaused } from "../../../../server/src/core/index.ts";
 import { CAPTION_BUBBLE_WIDTH, Captions, DisplayBubble, NO_CAPTIONS } from "../../captions.ts";
 import { intakeNoticeText, RESUMED_NOTICE_MS } from "../../intake.ts";
-import { foldChild, type UpdateReturn } from "../update.ts";
 import { RequestSpeakerName, WaitIntakeNoticeDismissal } from "./command.ts";
-import { IntakeStatus, Message } from "./message.ts";
+import { IntakeStatus, SessionLayoutMessage } from "./message.ts";
 import { CAPTION_ID_KEY, SlideCaptions } from "./mount.ts";
 import { NameInput, SPEAKER_NAME_COLORS, speakerNameCell } from "./speakerName.ts";
 
 const NameEdit = Schema.Struct({ bubble: DisplayBubble, label: Schema.String, draft: Schema.String });
 type NameEdit = typeof NameEdit.Type;
 
-export const Model = Schema.Struct({
+export const SessionLayoutModel = Schema.Struct({
   captions: Captions,
   captionsHidden: Schema.Boolean,
   intake: Schema.Option(IntakeStatus),
@@ -29,9 +29,9 @@ export const Model = Schema.Struct({
   local: Schema.Boolean,
   nameEdit: Schema.Option(NameEdit),
 });
-export type Model = typeof Model.Type;
+export type SessionLayoutModel = typeof SessionLayoutModel.Type;
 
-export const init = (): Model => ({
+export const init = (): SessionLayoutModel => ({
   captions: NO_CAPTIONS,
   captionsHidden: false,
   intake: Option.none(),
@@ -47,10 +47,13 @@ export const init = (): Model => ({
   nameEdit: Option.none(),
 });
 
-type Return = UpdateReturn<Model, Message>;
+type Return = {
+  readonly model: SessionLayoutModel;
+  readonly commands?: ReadonlyArray<Command.Command<SessionLayoutMessage | UiComponent.Noop, never>>;
+};
 
-export const update = (model: Model, message: Message): Return =>
-  Message.match(message, {
+export const update = (model: SessionLayoutModel, message: SessionLayoutMessage): Return =>
+  SessionLayoutMessage.match(message, {
     ChangedCaptions: ({ captions }) => ({ model: UiStruct.evolve(model, { captions }) }),
     CompletedSlideCaptions: () => ({ model }),
     ToggledCaptions: ({ isOpen }) => ({ model: UiStruct.evolve(model, { captionsHidden: !isOpen }) }),
@@ -83,7 +86,7 @@ export const update = (model: Model, message: Message): Return =>
       const bubble = model.captions.bubbles.find((b) => b.id === bubbleId);
       return bubble === undefined
         ? { model }
-        : { model: UiStruct.evolve(model, { nameEdit: Option.some({ bubble, label, draft: "" }) }), commands: [HtmlCommand.focus(NameInput, () => Message.CompletedFocusSpeakerNameInput())] };
+        : { model: UiStruct.evolve(model, { nameEdit: Option.some({ bubble, label, draft: "" }) }), commands: [HtmlCommand.focus(NameInput, () => SessionLayoutMessage.CompletedFocusSpeakerNameInput())] };
     },
     ChangedSpeakerNameDraft: ({ draft }) => ({ model: UiStruct.evolve(model, { nameEdit: Option.map((edit: NameEdit) => ({ ...edit, draft })) }) }),
     SubmittedSpeakerName: () =>
@@ -100,29 +103,10 @@ export const update = (model: Model, message: Message): Return =>
     ChangedViewingMode: ({ mode }) => ({ model: UiStruct.evolve(model, { viewingNotice: viewingText(mode) }) }),
   });
 
-export const receiveIntakeStatus = (model: Model, status: typeof IntakeStatus.Type): Return => update(model, Message.ReceivedIntakeStatus({ status }));
-export const receiveSelfPause = (model: Model, selfPaused: SelfPaused): Return => update(model, Message.ReceivedSelfPause({ selfPaused }));
-export const receiveDiffUpdate = (model: Model, state: Model["diffUpdate"]): Return => update(model, Message.ReceivedDiffUpdate({ state }));
-export const receiveSessionMode = (model: Model, local: boolean): Return => update(model, Message.ReceivedSessionMode({ local }));
-export const changeViewingMode = (model: Model, mode: "auto" | "manual" | "overview" | "diff"): Return => update(model, Message.ChangedViewingMode({ mode }));
-
-export const sessionLayoutFolds = <ParentModel, ParentMessage>(parent: {
-  readonly read: (model: ParentModel) => Option.Option<Model>;
-  readonly write: (model: ParentModel, layout: Model) => ParentModel;
-  readonly toParentMessage: (message: Message) => ParentMessage;
-}) => ({
-  foldSessionLayout: foldChild({ update, ...parent }),
-  foldViewingMode: foldChild({ update: changeViewingMode, ...parent }),
-  foldIntake: foldChild({ update: receiveIntakeStatus, ...parent }),
-  foldSelfPause: foldChild({ update: receiveSelfPause, ...parent }),
-  foldDiffUpdate: foldChild({ update: receiveDiffUpdate, ...parent }),
-  foldSessionMode: foldChild({ update: receiveSessionMode, ...parent }),
-});
-
 const MANUAL_TEXT = "動かしています・議題が変わるか Esc で今の議題へ・? でキー一覧";
 const OVERVIEW_TEXT = "全体を見ています・F で変わったところへ・Esc で戻る・? でキー一覧";
 const DIFF_TEXT = "変わったところを見ています・Esc で戻る・? でキー一覧";
-const viewingText = (mode: "auto" | "manual" | "overview" | "diff"): Option.Option<string> =>
+export const viewingText = (mode: "auto" | "manual" | "overview" | "diff"): Option.Option<string> =>
   mode === "manual" ? Option.some(MANUAL_TEXT) : mode === "overview" ? Option.some(OVERVIEW_TEXT) : mode === "diff" ? Option.some(DIFF_TEXT) : Option.none();
 
 export type Slots<Msg, R = never> = {
@@ -158,7 +142,7 @@ const bubbleTextView = <Msg>(h: Html.H<Msg>, bubble: DisplayBubble): View.Input<
     : [settled, h.span.class("captions__pending").children(pending, h.span.class("captions__cursor"))];
 };
 
-const bubbleRowView = <Msg>(h: Html.H<Msg>, bubble: DisplayBubble, nameEdit: Model["nameEdit"], toMsg: (m: Message) => Msg): View.Content<Msg> =>
+const bubbleRowView = <Msg>(h: Html.H<Msg>, bubble: DisplayBubble, nameEdit: SessionLayoutModel["nameEdit"], toMsg: (m: SessionLayoutMessage) => Msg): View.Content<Msg> =>
   h.div
     .key(bubble.id)
     .class(`captions__row ${bubble.side === "right" ? "captions__row--right" : ""}`)
@@ -171,7 +155,7 @@ const bubbleRowView = <Msg>(h: Html.H<Msg>, bubble: DisplayBubble, nameEdit: Mod
         .children(bubbleTextView(h, bubble)),
     );
 
-function rowsWithEditedBubblePinnedFirst(model: Model): ReadonlyArray<DisplayBubble> {
+function rowsWithEditedBubblePinnedFirst(model: SessionLayoutModel): ReadonlyArray<DisplayBubble> {
   const { bubbles } = model.captions;
   return Option.match(model.nameEdit, {
     onNone: () => bubbles,
@@ -179,9 +163,9 @@ function rowsWithEditedBubblePinnedFirst(model: Model): ReadonlyArray<DisplayBub
   });
 }
 
-export const captionsVisible = (model: Model) => !model.captionsHidden && rowsWithEditedBubblePinnedFirst(model).length > 0;
+export const captionsVisible = (model: SessionLayoutModel) => !model.captionsHidden && rowsWithEditedBubblePinnedFirst(model).length > 0;
 
-function captionsView<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => Msg): View.Input<Msg, Html.Host> {
+function captionsView<Msg>(h: Html.H<Msg>, model: SessionLayoutModel, toMsg: (m: SessionLayoutMessage) => Msg): View.Input<Msg, Html.Host> {
   const bubbles = rowsWithEditedBubblePinnedFirst(model);
   if (!captionsVisible(model)) return null;
   return Collapsible(h, {
@@ -197,7 +181,7 @@ function captionsView<Msg>(h: Html.H<Msg>, model: Model, toMsg: (m: Message) => 
   });
 }
 
-function localModeViews<Msg>(h: Html.H<Msg>, model: Model): View.Input<Msg> {
+function localModeViews<Msg>(h: Html.H<Msg>, model: SessionLayoutModel): View.Input<Msg> {
   if (!model.local) return [];
   const status = Option.map(model.diffUpdate, (state) => state.status);
   const suffix = Option.match(status, {
@@ -212,10 +196,10 @@ function localModeViews<Msg>(h: Html.H<Msg>, model: Model): View.Input<Msg> {
 }
 
 const SELF_PAUSE_TEXT = { 手動: "自分を休止中（M で再開）", 自動: "自分を休止中（会議アプリがマイクを使っていない）" } as const;
-const selfPauseView = <Msg>(h: Html.H<Msg>, model: Model): View.Input<Msg> =>
+const selfPauseView = <Msg>(h: Html.H<Msg>, model: SessionLayoutModel): View.Input<Msg> =>
   model.selfPaused ? h.div.class("self-pause-notice").attr("aria-live", "polite").children(SELF_PAUSE_TEXT[model.selfPaused]) : null;
 
-const diffUpdateView = <Msg>(h: Html.H<Msg>, model: Model): View.Input<Msg> =>
+const diffUpdateView = <Msg>(h: Html.H<Msg>, model: SessionLayoutModel): View.Input<Msg> =>
   Option.match(model.diffUpdate, {
     onNone: () => null,
     onSome: (state) =>
@@ -226,9 +210,9 @@ const diffUpdateView = <Msg>(h: Html.H<Msg>, model: Model): View.Input<Msg> =>
 
 export const view = <Msg, R = never>(
   h: Html.H<Msg>,
-  model: Model,
+  model: SessionLayoutModel,
   slots: Slots<Msg, R>,
-  toMsg: (message: Message) => Msg,
+  toMsg: (message: SessionLayoutMessage) => Msg,
 ): View.Content<Msg, R | Html.Host> =>
   h.div
     .class(model.local ? "layout layout--local" : "layout")

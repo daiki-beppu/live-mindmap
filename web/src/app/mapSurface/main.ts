@@ -1,3 +1,4 @@
+import type { Command, Component as UiComponent } from "effect/ui";
 import { HashMap, Option, Schema, Struct } from "effect";
 import { Mount, UiStruct, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -9,10 +10,9 @@ import { KIND_COLOR, markOf } from "../../kinds.ts";
 import { layout, NODE_WIDTH, type Position } from "../../layout.ts";
 import { interpolate, startPositions } from "../../motion.ts";
 import { relocations } from "../../relocation.ts";
-import { type ArrowDir, INITIAL_VIEWING, reduceViewing, relocateSelection, ViewingState, type ViewingEvent, type ViewKey, type VisibleTree } from "../../viewing.ts";
-import type { UpdateReturnWithOut } from "../update.ts";
+import { INITIAL_VIEWING, reduceViewing, relocateSelection, ViewingState, type ViewingEvent, type VisibleTree } from "../../viewing.ts";
 import { RestartBlink } from "./command.ts";
-import { Message, OutMessage } from "./message.ts";
+import { MapSurfaceMessage, MapSurfaceOutMessage } from "./message.ts";
 import { ObserveMapSurface } from "./mount.ts";
 import { subscriptions } from "./subscription.ts";
 
@@ -58,7 +58,7 @@ const changedOnlyCriteria = (before: Snapshot, after: Snapshot): boolean => {
   });
 };
 
-export const Model = Schema.Struct({
+export const MapSurfaceModel = Schema.Struct({
   mode: Schema.Literals(["still", "live", "review"]),
   snapshot: Snapshot,
   foldingContext: FoldingContext,
@@ -75,18 +75,18 @@ export const Model = Schema.Struct({
   idleStamp: Schema.Finite,
   speakerNames: Schema.Record(Schema.String, Schema.String),
 });
-export type Model = typeof Model.Type;
+export type MapSurfaceModel = typeof MapSurfaceModel.Type;
 
-export const Stored = Model.mapFields(Struct.omit(["mode", "snapshot", "speakerNames"]));
+export const MapSurfaceStored = MapSurfaceModel.mapFields(Struct.omit(["mode", "snapshot", "speakerNames"]));
 
-export const toStored = (surface: Model): typeof Stored.Type => {
+export const toStored = (surface: MapSurfaceModel): typeof MapSurfaceStored.Type => {
   const { mode: _mode, snapshot: _snapshot, speakerNames: _speakerNames, ...rest } = surface;
   return rest;
 };
 
 const IDENTITY: Viewport = { x: 0, y: 0, zoom: 1 };
 
-export const init = (snapshot: Snapshot, mode: Model["mode"], isMac: boolean): Model => ({
+export const init = (snapshot: Snapshot, mode: MapSurfaceModel["mode"], isMac: boolean): MapSurfaceModel => ({
   mode,
   snapshot,
   foldingContext: foldingContextOf(snapshot),
@@ -108,16 +108,16 @@ const MOTION_DURATION_MS = 500;
 
 type Seen = CameraSeen & { selection: ViewingState["selection"] };
 
-const positionsOf = (motion: Model["motion"], target: Record<string, Position>): Record<string, Position> =>
+const positionsOf = (motion: MapSurfaceModel["motion"], target: Record<string, Position>): Record<string, Position> =>
   Option.match(motion, {
     onNone: () => target,
     onSome: ({ start, elapsedMs }) => interpolate(Object.fromEntries(HashMap.toEntries(start)), target, elapsedMs / MOTION_DURATION_MS),
   });
 
-const layoutHeightsOf = (model: Model): Record<string, number> =>
+const layoutHeightsOf = (model: MapSurfaceModel): Record<string, number> =>
   Object.fromEntries(HashMap.toEntries(model.cssNodeHeights).map(([id, height]) => [id, Math.round(height)]));
 
-const surfaceOf = (model: Model) => {
+const surfaceOf = (model: MapSurfaceModel) => {
   const context = model.foldingContext;
   const { currentTopic, now, ...base } = model.snapshot;
   const snapshot = {
@@ -171,16 +171,16 @@ const surfaceOf = (model: Model) => {
 };
 type Surface = ReturnType<typeof surfaceOf>;
 
-const edgeAnchorY = (model: Model, id: string, top: number): number => top + Option.getOrThrow(HashMap.get(model.cssNodeHeights, id)) / 2;
+const edgeAnchorY = (model: MapSurfaceModel, id: string, top: number): number => top + Option.getOrThrow(HashMap.get(model.cssNodeHeights, id)) / 2;
 
-export const displayedPositions = (model: Model): Record<string, Position> => surfaceOf(model).seen.positions;
+export const displayedPositions = (model: MapSurfaceModel): Record<string, Position> => surfaceOf(model).seen.positions;
 
 const samePositions = (a: Record<string, Position>, b: Record<string, Position>): boolean => {
   const ids = Object.keys(a);
   return ids.length === Object.keys(b).length && ids.every((id) => b[id] !== undefined && a[id]!.x === b[id].x && a[id]!.y === b[id].y);
 };
 
-const followTarget = (before: Model, after: Model, previous: Seen, surface: Surface): Model => {
+const followTarget = (before: MapSurfaceModel, after: MapSurfaceModel, previous: Seen, surface: Surface): MapSurfaceModel => {
   if (after.mode === "still") return after;
   const target = surface.seen.targets;
   if (samePositions(previous.targets, target)) return after;
@@ -191,9 +191,9 @@ const followTarget = (before: Model, after: Model, previous: Seen, surface: Surf
   });
 };
 
-const seenAfterMotion = (model: Model, seen: Seen): Seen => ({ ...seen, positions: positionsOf(model.motion, seen.targets) });
+const seenAfterMotion = (model: MapSurfaceModel, seen: Seen): Seen => ({ ...seen, positions: positionsOf(model.motion, seen.targets) });
 
-export const fitsAllOf = (model: Model): Option.Option<boolean> => {
+export const fitsAllOf = (model: MapSurfaceModel): Option.Option<boolean> => {
   const { seen } = surfaceOf(model);
   if (Option.isNone(seen.size)) return Option.none();
   const { width, height } = seen.size.value;
@@ -208,14 +208,14 @@ export const fitsAllOf = (model: Model): Option.Option<boolean> => {
   return Option.some(left * zoom + x >= 0 && top * zoom + y >= 0 && right * zoom + x <= width && bottom * zoom + y <= height);
 };
 
-const updateCamera = (model: Model, input: CameraInput, previous: Seen, seen: Seen): Model =>
+const updateCamera = (model: MapSurfaceModel, input: CameraInput, previous: Seen, seen: Seen): MapSurfaceModel =>
   UiStruct.evolve(model, { camera: stepCamera(model.camera, input, previous, seen) });
 
 const keepsIdleTimer = (event: ViewingEvent): boolean => event.type === "side" || event.type === "select" || event.type === "deselect";
 
-type PreviousSurface = { model: Model; surface: Surface };
+type PreviousSurface = { model: MapSurfaceModel; surface: Surface };
 
-const applyViewing = (model: Model, event: ViewingEvent, previous: PreviousSurface = { model, surface: surfaceOf(model) }, current: Surface = previous.surface): Model => {
+const applyViewing = (model: MapSurfaceModel, event: ViewingEvent, previous: PreviousSurface = { model, surface: surfaceOf(model) }, current: Surface = previous.surface): MapSurfaceModel => {
   const { state, input, preserveIdleTimer } = reduceViewing(model.viewing, event, current.tree);
   const reduced = UiStruct.evolve(model, { viewing: state, idleStamp: (stamp) => (preserveIdleTimer || keepsIdleTimer(event) || (event.type === "timeMoved" && model.camera.mode === "auto") ? stamp : stamp + 1) });
   if (model.mode === "still") return reduced;
@@ -227,7 +227,7 @@ const applyViewing = (model: Model, event: ViewingEvent, previous: PreviousSurfa
   return updateCamera(followed, input, previous.surface.seen, seen);
 };
 
-const reflectionOf = (before: PreviousSurface, after: Model, surface: Surface): ViewingEvent | null => {
+const reflectionOf = (before: PreviousSurface, after: MapSurfaceModel, surface: Surface): ViewingEvent | null => {
   if (after.mode === "still" || before.model.snapshot.round === after.snapshot.round) return null;
   const replaced = relocations({ tree: before.surface.tree, snapshot: before.model.snapshot, selectedId: Option.getOrUndefined(before.model.viewing.selection)?.id ?? null }, { tree: surface.tree, snapshot: after.snapshot });
   return { type: "reflect", replaced };
@@ -248,7 +248,11 @@ function onlyDigressionChanged(before: Snapshot, after: Snapshot): boolean {
   });
 }
 
-type Return = UpdateReturnWithOut<Model, Message, OutMessage>;
+type Return = {
+  readonly model: MapSurfaceModel;
+  readonly commands?: ReadonlyArray<Command.Command<MapSurfaceMessage | UiComponent.Noop, never>>;
+  readonly outMessage?: MapSurfaceOutMessage;
+};
 
 const CLICK_SLOP = 4;
 const awayFrom = (press: { x: number; y: number }, x: number, y: number): boolean => Math.hypot(x - press.x, y - press.y) > CLICK_SLOP;
@@ -256,34 +260,28 @@ const startsPan = (button: number, ctrlKey: boolean): boolean => button <= 1 && 
 // MouseEvent.buttons のビットは主=1・右=2・中=4 で、button の番号（主=0・中=1）とは並びが違う
 const buttonsBit = (button: number): number => (button === 1 ? 4 : 1);
 
-const movedByUser = (model: Model, viewport: Viewport): Model => {
+const movedByUser = (model: MapSurfaceModel, viewport: Viewport): MapSurfaceModel => {
   if (model.mode === "still") return model;
   const seen = surfaceOf(model).seen;
   return UiStruct.evolve(updateCamera(model, { type: "movedByUser", viewport }, seen, seen), { idleStamp: (stamp) => stamp + 1 });
 };
 
-const panBy = (model: Model, x: number, y: number): Model => movedByUser(model, { x: model.camera.viewport.x + x, y: model.camera.viewport.y + y, zoom: model.camera.viewport.zoom });
+const panBy = (model: MapSurfaceModel, x: number, y: number): MapSurfaceModel => movedByUser(model, { x: model.camera.viewport.x + x, y: model.camera.viewport.y + y, zoom: model.camera.viewport.zoom });
 
-const zoomBy = (model: Model, point: { x: number; y: number }, factor: number): Model => movedByUser(model, zoomAtPoint(model.camera.viewport, point, factor));
+const zoomBy = (model: MapSurfaceModel, point: { x: number; y: number }, factor: number): MapSurfaceModel => movedByUser(model, zoomAtPoint(model.camera.viewport, point, factor));
 
-const pressed = (model: Model, event: ViewingEvent): Return => ({ model: model.mode === "still" ? model : applyViewing(model, event) });
+const pressed = (model: MapSurfaceModel, event: ViewingEvent): Return => ({ model: model.mode === "still" ? model : applyViewing(model, event) });
 
 export type KeyModifiers = { metaKey: boolean; ctrlKey: boolean; altKey: boolean };
-export const pressViewKey = (model: Model, input: KeyModifiers & { key: ViewKey }): Return => update(model, Message.PressedViewKey(input));
-export const pressArrowKey = (model: Model, input: KeyModifiers & { dir: ArrowDir }): Return => update(model, Message.PressedArrowKey(input));
-export const pressEscapeKey = (model: Model, input: KeyModifiers): Return => update(model, Message.PressedEscapeKey(input));
-export const pressSideKey = (model: Model, input: KeyModifiers): Return => update(model, Message.PressedSideKey(input));
-export const setSideOpen = (model: Model, input: { isOpen: boolean }): Return => update(model, Message.ToggledSide(input));
-export const pressEnterKey = (model: Model, input: KeyModifiers): Return => update(model, Message.PressedEnterKey(input));
 
-export const movedTime = (model: Model): Model => update(model, Message.MovedTime()).model;
+export const movedTime = (model: MapSurfaceModel): MapSurfaceModel => update(model, MapSurfaceMessage.MovedTime()).model;
 
-const clickedNode = (model: Model, nodeId: string): Return => {
+const clickedNode = (model: MapSurfaceModel, nodeId: string): Return => {
   const surface = surfaceOf(model);
-  return surface.view?.openness[nodeId]?.state === "bundle" ? { model } : { model: applyViewing(model, { type: "select", id: nodeId }, { model, surface }), outMessage: OutMessage.SelectedNode({ nodeId }) };
+  return surface.view?.openness[nodeId]?.state === "bundle" ? { model } : { model: applyViewing(model, { type: "select", id: nodeId }, { model, surface }), outMessage: MapSurfaceOutMessage.SelectedNode({ nodeId }) };
 };
 
-const replaceSnapshot = (model: Model, snapshot: Snapshot): Model => {
+const replaceSnapshot = (model: MapSurfaceModel, snapshot: Snapshot): MapSurfaceModel => {
   const replaced = UiStruct.evolve(model, { snapshot });
   const unchangedWhileHeld = sameNodes(model.snapshot.nodes, snapshot.nodes) && !sameFoldingContext(model.foldingContext, foldingContextOf(model.snapshot));
   if (model.mode === "live" && (changedOnlyCriteria(model.snapshot, snapshot) || unchangedWhileHeld)) return replaced;
@@ -306,8 +304,8 @@ const replaceSnapshot = (model: Model, snapshot: Snapshot): Model => {
   return updateCamera(followed, { type: "replacedSnapshot" }, previous.surface.seen, seen);
 };
 
-export const update = (model: Model, message: Message): Return =>
-  Message.match(message, {
+export const update = (model: MapSurfaceModel, message: MapSurfaceMessage): Return =>
+  MapSurfaceMessage.match(message, {
     MeasuredMapSurface: ({ width, height, cssNodeHeights }) => {
       const measured = UiStruct.evolve(model, {
         size: Option.some({ width, height }),
@@ -428,7 +426,7 @@ const digressionDescription = (node: SnapshotNode, openness: FoldView["openness"
 
 const supplementClasses = (node: SnapshotNode): string => node.kind === "補足" ? classes("map-node--supplement", node.origin === "会議の外" && "map-node--external") : "";
 
-function nodeBody<Msg>(h: Html.H<Msg>, node: SnapshotNode, view: FoldView | null, selected: boolean, speakerNames: SpeakerNames, criteria: readonly string[], toMsg: (m: Message) => Msg): View.Content<Msg> {
+function nodeBody<Msg>(h: Html.H<Msg>, node: SnapshotNode, view: FoldView | null, selected: boolean, speakerNames: SpeakerNames, criteria: readonly string[], toMsg: (m: MapSurfaceMessage) => Msg): View.Content<Msg> {
   const openness = view?.openness[node.id];
   const fold = openness?.state === "folded" || openness?.state === "bundle" ? openness : null;
   const mark = markOf(node);
@@ -454,16 +452,16 @@ function nodeBody<Msg>(h: Html.H<Msg>, node: SnapshotNode, view: FoldView | null
         ),
       fold === null
         ? null
-        : h.button.attr("type", "button").class(`map-node__count ${FOLD_DOT_CLASSES[0]}`).attr("aria-label", "開く").on("click", toMsg(Message.ClickedFoldDot({ nodeId: node.id }))).children(String(fold.hidden)),
-      openness?.state === "open" && openness.byHuman ? h.button.attr("type", "button").class(FOLD_DOT_CLASSES[1]).attr("aria-label", "畳む").on("click", toMsg(Message.ClickedFoldDot({ nodeId: node.id }))) : null,
+        : h.button.attr("type", "button").class(`map-node__count ${FOLD_DOT_CLASSES[0]}`).attr("aria-label", "開く").on("click", toMsg(MapSurfaceMessage.ClickedFoldDot({ nodeId: node.id }))).children(String(fold.hidden)),
+      openness?.state === "open" && openness.byHuman ? h.button.attr("type", "button").class(FOLD_DOT_CLASSES[1]).attr("aria-label", "畳む").on("click", toMsg(MapSurfaceMessage.ClickedFoldDot({ nodeId: node.id }))) : null,
     );
 }
 
 export function view<Msg, R = never>(
   h: Html.H<Msg>,
-  model: Model,
+  model: MapSurfaceModel,
   slots: { readonly notice: () => View.Input<Msg, R> },
-  toMsg: (message: Message) => Msg,
+  toMsg: (message: MapSurfaceMessage) => Msg,
 ): View.Content<Msg, R> {
   const { view: view_, tree, shown, seen } = surfaceOf(model);
   const selectedId = view_ === null ? null : (Option.getOrUndefined(seen.selection)?.id ?? null);
@@ -508,7 +506,7 @@ export function view<Msg, R = never>(
       .class("edge-dot nopan nowheel")
       .style({ left: `${dot.x}px`, top: `${dot.y}px` })
       .attr("aria-label", `画面の外で変わったノードへ寄る（${dot.ids.length} 件）`)
-      .on("click", toMsg(Message.ClickedEdgeDot({ nodeId: dot.id }))),
+      .on("click", toMsg(MapSurfaceMessage.ClickedEdgeDot({ nodeId: dot.id }))),
   );
 
   return h.div
@@ -534,10 +532,10 @@ export function view<Msg, R = never>(
 
 export const Component = Html.component({
   name: "MapSurface",
-  props: Schema.Struct({ initial: Model }),
-  model: Model,
-  message: Message,
-  events: OutMessage,
+  props: Schema.Struct({ initial: MapSurfaceModel }),
+  model: MapSurfaceModel,
+  message: MapSurfaceMessage,
+  events: MapSurfaceOutMessage,
 }).make({
   init: ($) => $.props.initial,
   update: ($, message) => {

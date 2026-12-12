@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { runCollectingLogs } from "./debugLogs.ts";
 import { RequestSelfPause } from "../src/app/meeting/command.ts";
-import { Message } from "../src/app/meeting/message.ts";
+import { MeetingMessage as Message } from "../src/app/meeting/message.ts";
 
 const request = (send: typeof ServerFetch.Service, paused: boolean) =>
   RequestSelfPause.make({ paused }).effect.pipe(Effect.provideService(ServerFetch, send));

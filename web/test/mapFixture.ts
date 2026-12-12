@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Html } from "effect/ui/html";
-import { Model, update, view as mapView } from "../src/app/mapSurface/main.ts";
-import { Message } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceModel as Model, update, view as mapView } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage as Message } from "../src/app/mapSurface/message.ts";
 import { view as sideView } from "../src/app/sidePanel/main.ts";
 
 const makeMap = (withSide: boolean) => Html.component({

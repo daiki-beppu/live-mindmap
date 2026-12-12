@@ -1,16 +1,18 @@
+import { meetingLayout } from "../src/app/meeting/main.ts";
+import { reviewLayout } from "../src/app/review/main.ts";
 import { Story } from "effect/ui/testing";
 import { Option } from "effect";
 import type { Scenario } from "./storyHelper.ts";
 import { given, message, model as inspectModel, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
-import { Message as SurfaceMessage } from "../src/app/mapSurface/message.ts";
-import * as Review from "../src/app/review/main.ts";
-import { Message as ReviewMessage } from "../src/app/review/message.ts";
+import { MapSurfaceMessage as SurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { ReviewModel, makeComponent as reviewMakeComponent, makeUpdate as reviewMakeUpdate } from "../src/app/review/main.ts";
+import { ReviewMessage } from "../src/app/review/message.ts";
 import { Component, init as initMeeting, update as updateMeeting } from "../src/app/meeting/main.ts";
-import { Message as MeetingMessage } from "../src/app/meeting/message.ts";
-import { Message as FeedMessage } from "../src/app/liveFeed/message.ts";
+import { MeetingMessage } from "../src/app/meeting/message.ts";
+import { LiveFeedMessage as FeedMessage } from "../src/app/liveFeed/message.ts";
 import type { KeyId } from "../src/app/keys/table.ts";
-import type { Stored } from "../src/app/mapSurface/main.ts";
+import type { MapSurfaceStored as Stored } from "../src/app/mapSurface/main.ts";
 import { snapshotAt } from "../src/reviewTimeline.ts";
 import { spokenFrame } from "./fixtures/captions.ts";
 import { plainContext, settleNotice, stateAt } from "./reviewHarness.ts";
@@ -63,7 +65,7 @@ describe.each([
         key: (key) => MeetingMessage.PressedKey({ key, ...modifiers }),
         surfaceMessage: (message) => message,
         surfaceOf: (model) => Option.getOrThrow(model.session).mapSurface,
-        noticeOf: (model) => Option.getOrThrow(model.session).sessionLayout.viewingNotice,
+        noticeOf: (model) => meetingLayout(model.feed, Option.getOrThrow(model.session)).viewingNotice,
       });
     },
     prepare: (measured: boolean) => {
@@ -77,18 +79,18 @@ describe.each([
   {
     screen: "見返し",
     prepareViewing: () => {
-      const update = Review.makeUpdate(plainContext);
-      return observeViewing<Review.Model, ReviewMessage>({
-        start: (initial) => Story.make(Review.makeComponent(plainContext), { initial }),
+      const update = reviewMakeUpdate(plainContext);
+      return observeViewing<ReviewModel, ReviewMessage>({
+        start: (initial) => Story.make(reviewMakeComponent(plainContext), { initial }),
         initial: update(stateAt(plainContext, 100), measuredMessage).model,
         key: (key) => ReviewMessage.PressedKey({ key, ...modifiers }),
         surfaceMessage: (message) => message,
         surfaceOf: (model) => model.mapSurface,
-        noticeOf: (model) => model.sessionLayout.viewingNotice,
+        noticeOf: (model) => reviewLayout(plainContext, model).viewingNotice,
       });
     },
     prepare: (measured: boolean) => {
-      const update = Review.makeUpdate(plainContext);
+      const update = reviewMakeUpdate(plainContext);
       const shown = stateAt(plainContext, 10, { playing: true, rate: 1 });
       const model = update(shown, measuredMessage).model;
       const input = measured ? model : { ...model, mapSurface: { ...model.mapSurface, size: Option.none() } };

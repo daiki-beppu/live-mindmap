@@ -1,14 +1,14 @@
 import { HashMap, Option } from "effect";
 import { click, expect as expectScene, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { makeContext } from "../src/app/review/context.ts";
-import { init, type Model, makeComponent, makeUpdate, snapshotOf } from "../src/app/review/main.ts";
+import { init, type ReviewModel as Model, makeComponent, makeUpdate, snapshotOf } from "../src/app/review/main.ts";
 import { foldView } from "../src/folding.ts";
 import { layout } from "../src/layout.ts";
-import { Message as ReviewMessage } from "../src/app/review/message.ts";
+import { ReviewMessage } from "../src/app/review/message.ts";
 import { ObserveSeekPointer } from "../src/app/review/mount.ts";
 import { settle } from "./reviewHarness.ts";
 import { attrOf, styleOf, type VNode } from "./sceneTree.ts";

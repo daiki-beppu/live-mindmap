@@ -1,19 +1,19 @@
 import { Effect, Option, Queue, Stream } from "effect";
 import { Subscription } from "effect/ui";
 import { HtmlSubscription } from "effect/ui/html";
-import type { Model } from "./main.ts";
-import { Message } from "./message.ts";
+import type { MapSurfaceModel } from "./main.ts";
+import { MapSurfaceMessage } from "./message.ts";
 
-export const idleElapsedStream = ({ isWaiting, afterMs }: { isWaiting: boolean; afterMs: number }): Stream.Stream<Message> =>
-  Stream.when(Stream.fromEffect(Effect.sleep(afterMs).pipe(Effect.as(Message.ElapsedIdleTime()))), Effect.sync(() => isWaiting));
+export const idleElapsedStream = ({ isWaiting, afterMs }: { isWaiting: boolean; afterMs: number }): Stream.Stream<MapSurfaceMessage> =>
+  Stream.when(Stream.fromEffect(Effect.sleep(afterMs).pipe(Effect.as(MapSurfaceMessage.ElapsedIdleTime()))), Effect.sync(() => isWaiting));
 
-export const pointerStream = (): Stream.Stream<Message> =>
-  Stream.callback<Message>((queue) =>
+export const pointerStream = (): Stream.Stream<MapSurfaceMessage> =>
+  Stream.callback<MapSurfaceMessage>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
-        const onMove = (event: PointerEvent) => Queue.offerUnsafe(queue, Message.MovedPointer({ clientX: event.clientX, clientY: event.clientY, buttons: event.buttons }));
-        const onUp = () => Queue.offerUnsafe(queue, Message.ReleasedPointer());
-        const onCancel = () => Queue.offerUnsafe(queue, Message.CanceledPointer());
+        const onMove = (event: PointerEvent) => Queue.offerUnsafe(queue, MapSurfaceMessage.MovedPointer({ clientX: event.clientX, clientY: event.clientY, buttons: event.buttons }));
+        const onUp = () => Queue.offerUnsafe(queue, MapSurfaceMessage.ReleasedPointer());
+        const onCancel = () => Queue.offerUnsafe(queue, MapSurfaceMessage.CanceledPointer());
         document.addEventListener("pointermove", onMove);
         document.addEventListener("pointerup", onUp);
         document.addEventListener("pointercancel", onCancel);
@@ -28,14 +28,14 @@ export const pointerStream = (): Stream.Stream<Message> =>
   );
 
 export const subscriptions = <Msg>(
-  model: Option.Option<Model>,
-  toMsg: (message: Message) => Msg,
+  model: Option.Option<MapSurfaceModel>,
+  toMsg: (message: MapSurfaceMessage) => Msg,
   options: { includeAnimationFrame?: boolean } = {},
 ) => {
   const isAnimating = Option.exists(model, (m) => Option.isSome(m.motion));
   const isPressing = Option.exists(model, (m) => Option.isSome(m.pointer));
   return [
-    (options.includeAnimationFrame ?? true) && isAnimating && HtmlSubscription.onAnimationFrame((deltaMs) => toMsg(Message.TickedAnimationFrame({ deltaMs }))),
+    (options.includeAnimationFrame ?? true) && isAnimating && HtmlSubscription.onAnimationFrame((deltaMs) => toMsg(MapSurfaceMessage.TickedAnimationFrame({ deltaMs }))),
     isPressing && Subscription.make("mapSurfacePointer", pointerStream().pipe(Stream.map(toMsg))),
   ];
 };

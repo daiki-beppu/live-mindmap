@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PauseAudio, PlayAudio, REVIEW_AUDIO_ID, SeekAudio, WriteAudioSettings } from "../src/app/review/command.ts";
 import { makeContext } from "../src/app/review/context.ts";
 import { init } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { ObserveAudio } from "../src/app/review/mount.ts";
 import { makeSubscriptions } from "../src/app/review/subscription.ts";
 import { initialPlayback } from "../src/reviewPlayback.ts";

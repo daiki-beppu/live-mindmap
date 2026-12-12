@@ -21,9 +21,11 @@ const controls = {
   CompletedWriteAudioSettings: {},
   ChangedSeekValue: { value: Schema.Finite },
   ChangedVolumeValue: { value: Schema.Finite },
-  SetRateMenuOpen: { open: Schema.Boolean },
+  RequestedOpenRateMenu: {},
+  RequestedCloseRateMenu: {},
   SelectedRate: { rate: Schema.Finite },
-  SetTooltipOpen: { tooltipId: TooltipKey, open: Schema.Boolean },
+  RequestedOpenTooltip: { tooltipId: TooltipKey },
+  RequestedCloseTooltip: { tooltipId: TooltipKey },
   ClosedKeyList: {},
   PressedKey: pressedKeyFields,
   ClickedMute: {},
@@ -39,14 +41,14 @@ const controls = {
 } as const;
 
 export const ReviewControls = UiSchema.TaggedEnum(controls);
-export const Message = UiSchema.TaggedEnum({
+export const ReviewMessage = UiSchema.TaggedEnum({
   ...mapSurfaceEvents,
   ...sessionLayoutEvents,
   ...controls,
 });
-export type Message = typeof Message.Type;
+export type ReviewMessage = typeof ReviewMessage.Type;
 
 // 同じ操作を複数の部品が使う場合、画面側の操作を優先する。
-export function isReviewControl(event: Message): event is typeof ReviewControls.Type {
+export function isReviewControl(event: ReviewMessage): event is typeof ReviewControls.Type {
   return Object.hasOwn(controls, event._tag);
 }

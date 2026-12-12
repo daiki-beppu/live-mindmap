@@ -6,8 +6,8 @@ import { Command, given, message, model, story, type StorySimulation } from "./s
 import { describe, expect, it } from "vitest";
 import { RESUMED_NOTICE_MS } from "../src/intake.ts";
 import { WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
-import { init, Model } from "../src/app/sessionLayout/main.ts";
-import { Message } from "../src/app/sessionLayout/message.ts";
+import { init, SessionLayoutModel as Model } from "../src/app/sessionLayout/main.ts";
+import { SessionLayoutMessage as Message } from "../src/app/sessionLayout/message.ts";
 
 const layout = makeApp(false);
 const layoutStory = (initial: Model) => Story.make(layout, { initial });

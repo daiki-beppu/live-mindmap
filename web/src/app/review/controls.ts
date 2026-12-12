@@ -7,11 +7,11 @@ import { rateItemLabel } from "../../reviewPlayback.ts";
 import { chapterNameAt, formatHms, type Chapter } from "../../reviewTimeline.ts";
 import type { Context } from "./context.ts";
 import { CaptionsOffIcon, CaptionsOnIcon, CheckIcon, PauseIcon, PlayIcon, SideIcon, SpeedIcon, StepIcon, VolumeHighIcon, VolumeLowIcon, VolumeOffIcon } from "./icons.ts";
-import type { Model } from "./main.ts";
-import { Message, type TooltipKey } from "./message.ts";
+import type { ReviewModel } from "./main.ts";
+import { ReviewMessage, type TooltipKey } from "./message.ts";
 import { ObserveSeekPointer } from "./mount.ts";
 
-type H = Html.H<Message>;
+type H = Html.H<ReviewMessage>;
 
 export const SEEK_SLIDER_ID = "review-seek";
 export const VOLUME_SLIDER_ID = "review-volume";
@@ -23,28 +23,28 @@ export const tooltipId = (key: TooltipKey): string => `review-tip-${key}`;
 
 const pct = (fraction: number): string => `${fraction * 100}%`;
 
-const volumeIcon = (h: H, muted: boolean, volume: number): View.Content<Message> => (muted || volume === 0 ? VolumeOffIcon(h) : volume < 0.5 ? VolumeLowIcon(h) : VolumeHighIcon(h));
+const volumeIcon = (h: H, muted: boolean, volume: number): View.Content<ReviewMessage> => (muted || volume === 0 ? VolumeOffIcon(h) : volume < 0.5 ? VolumeLowIcon(h) : VolumeHighIcon(h));
 
 type Align = "start" | "end";
 
 const barButton = (
   h: H,
-  model: Model,
+  model: ReviewModel,
   key: TooltipKey,
   align: Align,
   label: string,
-  message: Message,
-  icon: View.Content<Message>,
+  message: ReviewMessage,
+  icon: View.Content<ReviewMessage>,
   text: string,
   extra?: { readonly pressed?: boolean; readonly id?: string; readonly expanded?: boolean; readonly controls?: string },
-): View.Content<Message, Html.Host> =>
+): View.Content<ReviewMessage, Html.Host> =>
   Tooltip(h, {
     key: tooltipId(key),
     props: { open: Option.contains(model.openTooltip, key), delay: 0, side: "top", align, describesTrigger: true },
     onEmit: (event) =>
       event._tag === "RequestedOpen"
-        ? Message.SetTooltipOpen({ tooltipId: key, open: true })
-        : Message.SetTooltipOpen({ tooltipId: key, open: false }),
+        ? ReviewMessage.RequestedOpenTooltip({ tooltipId: key })
+        : ReviewMessage.RequestedCloseTooltip({ tooltipId: key }),
     view: (parts) =>
       h.span.class("review-bar__anchor").children(
         parts.trigger(
@@ -63,7 +63,7 @@ const barButton = (
       ),
   });
 
-const seekBar = (context: Context, model: Model, h: H): View.Content<Message, Html.Host> => {
+const seekBar = (context: Context, model: ReviewModel, h: H): View.Content<ReviewMessage, Html.Host> => {
   const duration = context.playback.duration;
   const time = model.playback.time;
   const chapters = context.chapters;
@@ -76,7 +76,7 @@ const seekBar = (context: Context, model: Model, h: H): View.Content<Message, Ht
     props: { value: time, min: 0, max: duration, step: SEEK_STEP_SECONDS },
     onEmit: (event) =>
       event._tag === "Moved"
-        ? Message.ChangedSeekValue({ value: typeof event.value === "number" ? event.value : (event.value[0] ?? 0) })
+        ? ReviewMessage.ChangedSeekValue({ value: typeof event.value === "number" ? event.value : (event.value[0] ?? 0) })
         : undefined,
     view: (parts) =>
       parts.root(
@@ -84,7 +84,7 @@ const seekBar = (context: Context, model: Model, h: H): View.Content<Message, Ht
           .id(SEEK_SLIDER_ID)
           .class("review-seek")
           .attr("data-pointing", Option.isSome(maybePointer) ? "" : undefined)
-          .on("pointerdown", Message.PressedSliderPointer())
+          .on("pointerdown", ReviewMessage.PressedSliderPointer())
           .onMount(ObserveSeekPointer())
           .children(
             parts.control(
@@ -125,25 +125,25 @@ const seekBar = (context: Context, model: Model, h: H): View.Content<Message, Ht
   });
 };
 
-const volumeControl = (model: Model, h: H): View.Content<Message, Html.Host> => {
+const volumeControl = (model: ReviewModel, h: H): View.Content<ReviewMessage, Html.Host> => {
   const { muted, volume } = model.playback;
   const label = muted ? "ミュートを戻す" : "ミュート";
   const value = muted ? 0 : volume;
   return h.div.class("review-volume").children(
-    barButton(h, model, "mute", "start", label, Message.ClickedMute(), volumeIcon(h, muted, volume), `${label}（M）`),
+    barButton(h, model, "mute", "start", label, ReviewMessage.ClickedMute(), volumeIcon(h, muted, volume), `${label}（M）`),
     Slider(h, {
       key: VOLUME_SLIDER_ID,
       props: { value, min: 0, max: 1, step: VOLUME_STEP },
       onEmit: (event) =>
         event._tag === "Moved"
-          ? Message.ChangedVolumeValue({ value: typeof event.value === "number" ? event.value : (event.value[0] ?? 0) })
+          ? ReviewMessage.ChangedVolumeValue({ value: typeof event.value === "number" ? event.value : (event.value[0] ?? 0) })
           : undefined,
       view: (parts) =>
         parts.root(
           h.div
             .id(VOLUME_SLIDER_ID)
             .class("review-volume__slider")
-            .on("pointerdown", Message.PressedSliderPointer())
+            .on("pointerdown", ReviewMessage.PressedSliderPointer())
             .children(
               parts.control(
                 h.div.class("review-slider-hit").children(
@@ -162,7 +162,7 @@ const volumeControl = (model: Model, h: H): View.Content<Message, Html.Host> => 
 
 // 操作バーはパネルの外にあり、字幕が空でも次の発言を表示するかを選べる。
 // pressed は表示設定、expanded と controls は現在表示しているパネルに合わせる。
-const captionsButton = (model: Model, h: H, visible: boolean): View.Content<Message, Html.Host> => {
+const captionsButton = (model: ReviewModel, h: H, visible: boolean): View.Content<ReviewMessage, Html.Host> => {
   const isOpen = !model.captionsHidden;
   return barButton(
     h,
@@ -170,14 +170,14 @@ const captionsButton = (model: Model, h: H, visible: boolean): View.Content<Mess
     "captions",
     "end",
     "字幕",
-    Message.ToggledCaptions({ isOpen: !isOpen }),
+    ReviewMessage.ToggledCaptions({ isOpen: !isOpen }),
     isOpen ? CaptionsOnIcon(h) : CaptionsOffIcon(h),
     "字幕（C）",
     { pressed: isOpen, id: "captions-button", expanded: visible, ...(visible ? { controls: "captions-panel" } : {}) },
   );
 };
 
-const sideButton = (model: Model, h: H): View.Content<Message, Html.Host> => {
+const sideButton = (model: ReviewModel, h: H): View.Content<ReviewMessage, Html.Host> => {
   const isOpen = !model.mapSurface.viewing.sideHidden;
   return barButton(
     h,
@@ -185,14 +185,14 @@ const sideButton = (model: Model, h: H): View.Content<Message, Html.Host> => {
     "side",
     "end",
     "右の列",
-    Message.ToggledSide({ isOpen: !isOpen }),
+    ReviewMessage.ToggledSide({ isOpen: !isOpen }),
     SideIcon(h, !isOpen),
     "右の列（E）",
     { pressed: isOpen, id: "side-button", expanded: isOpen, ...(isOpen ? { controls: "side-panel" } : {}) },
   );
 };
 
-const rateControl = (context: Context, model: Model, h: H): View.Content<Message, Html.Host> => {
+const rateControl = (context: Context, model: ReviewModel, h: H): View.Content<ReviewMessage, Html.Host> => {
   const { rate } = model.playback;
   const duration = context.playback.duration;
   const timesOnly = Option.isSome(context.maybeAudioUrl);
@@ -202,17 +202,17 @@ const rateControl = (context: Context, model: Model, h: H): View.Content<Message
     props: { open: Option.contains(model.openTooltip, "rate") && !model.rateMenuOpen, delay: 0, side: "top", align: "end", describesTrigger: true },
     onEmit: (event) =>
       event._tag === "RequestedOpen"
-        ? Message.SetTooltipOpen({ tooltipId: "rate", open: true })
-        : Message.SetTooltipOpen({ tooltipId: "rate", open: false }),
+        ? ReviewMessage.RequestedOpenTooltip({ tooltipId: "rate" })
+        : ReviewMessage.RequestedCloseTooltip({ tooltipId: "rate" }),
     view: (tipParts) =>
       h.span.class("review-bar__anchor").children(
         Menu(h, {
           key: RATE_MENU_ID,
           props: { open: model.rateMenuOpen, items, side: "top", align: "end" },
           onEmit: (event) => {
-            if (event._tag === "RequestedOpen") return Message.SetRateMenuOpen({ open: true });
-            if (event._tag === "RequestedClose") return Message.SetRateMenuOpen({ open: false });
-            if (event._tag === "Picked") return Message.SelectedRate({ rate: Number(event.value) });
+            if (event._tag === "RequestedOpen") return ReviewMessage.RequestedOpenRateMenu();
+            if (event._tag === "RequestedClose") return ReviewMessage.RequestedCloseRateMenu();
+            if (event._tag === "Picked") return ReviewMessage.SelectedRate({ rate: Number(event.value) });
             return undefined;
           },
           view: (parts) =>
@@ -265,7 +265,7 @@ const rateControl = (context: Context, model: Model, h: H): View.Content<Message
   });
 };
 
-export const controlsView = (context: Context, model: Model, topicName: string, h: H, captionsVisible: boolean): View.Content<Message, Html.Host> => {
+export const controlsView = (context: Context, model: ReviewModel, topicName: string, h: H, captionsVisible: boolean): View.Content<ReviewMessage, Html.Host> => {
   const { time, playing } = model.playback;
   const duration = context.playback.duration;
   const rates = context.playback.rates;
@@ -273,9 +273,9 @@ export const controlsView = (context: Context, model: Model, topicName: string, 
   return h.div.class("review-controls").children(
     seekBar(context, model, h),
     h.div.class("review-bar").children(
-      barButton(h, model, "prev", "start", "反映 1 つ戻る", Message.ClickedPrev(), StepIcon(h, "prev"), "反映 1 つ戻る（,）"),
-      barButton(h, model, "toggle", "start", playLabel, Message.ClickedToggle(), playing ? PauseIcon(h) : PlayIcon(h), `${playLabel}（Space・K）`),
-      barButton(h, model, "next", "start", "反映 1 つ進む", Message.ClickedNext(), StepIcon(h, "next"), "反映 1 つ進む（.）"),
+      barButton(h, model, "prev", "start", "反映 1 つ戻る", ReviewMessage.ClickedPrev(), StepIcon(h, "prev"), "反映 1 つ戻る（,）"),
+      barButton(h, model, "toggle", "start", playLabel, ReviewMessage.ClickedToggle(), playing ? PauseIcon(h) : PlayIcon(h), `${playLabel}（Space・K）`),
+      barButton(h, model, "next", "start", "反映 1 つ進む", ReviewMessage.ClickedNext(), StepIcon(h, "next"), "反映 1 つ進む（.）"),
       Option.isSome(context.maybeAudioUrl) ? volumeControl(model, h) : null,
       h.span.class("review-bar__time").children(formatHms(time), h.span.class("review-bar__duration").children(` / ${formatHms(duration)}`)),
       h.span.class("review-bar__topic").children(topicName),

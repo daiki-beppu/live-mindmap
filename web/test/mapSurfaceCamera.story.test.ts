@@ -1,4 +1,4 @@
-import { OutMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceOutMessage as OutMessage } from "../src/app/mapSurface/message.ts";
 import { expectOutMessage } from "./storyHelper.ts";
 import { surfaceStory } from "./surfaceStory.ts";
 import { INITIAL_VIEWING } from "../src/viewing.ts";
@@ -6,12 +6,12 @@ import { HashMap, Option, Schema } from "effect";
 import { Command, given, message, model, story } from "./storyHelper.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Snapshot, type ChangeEntry, type SnapshotNode } from "../../server/src/core/index.ts";
-import { displayedPositions, init, Model, update } from "../src/app/mapSurface/main.ts";
-import { Message } from "../src/app/mapSurface/message.ts";
+import { displayedPositions, init, MapSurfaceModel as Model, update } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage as Message } from "../src/app/mapSurface/message.ts";
 import { RestartBlink } from "../src/app/mapSurface/command.ts";
-import * as Meeting from "../src/app/meeting/main.ts";
-import { Message as MeetingMessage } from "../src/app/meeting/message.ts";
-import { Message as LiveFeedMessage } from "../src/app/liveFeed/message.ts";
+import { init as meetingInit, update as meetingUpdate } from "../src/app/meeting/main.ts";
+import { MeetingMessage } from "../src/app/meeting/message.ts";
+import { LiveFeedMessage } from "../src/app/liveFeed/message.ts";
 import {
   cameraFocus,
   anchoredViewport,
@@ -279,10 +279,10 @@ describe("入力と前の見方から決まるカメラ", () => {
     cases.push({ input: `空の反映の後の ${modifier}＋Esc`, before: "auto", after: "auto", start: afterQuietReflection, apply: (m) => run(m, Message.PressedEscapeKey({ ...mods, [modifier]: true })), expected: unchanged });
   }
   const parentKey = (surface: MapSurfaceModel, key: "?" | "C"): MapSurfaceModel => {
-    const initial = Meeting.update(Meeting.init(false), LiveFeedMessage.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot: surface.snapshot }, receivedAt: 0 })).model;
+    const initial = meetingUpdate(meetingInit(false), LiveFeedMessage.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot: surface.snapshot }, receivedAt: 0 })).model;
     const session = Option.getOrThrow(initial.session);
     const parent = { ...initial, session: Option.some({ ...session, mapSurface: surface }) };
-    const result = Meeting.update(parent, MeetingMessage.PressedKey({ key, ...mods })).model;
+    const result = meetingUpdate(parent, MeetingMessage.PressedKey({ key, ...mods })).model;
     const next = Option.getOrThrow(result.session);
     if (key === "?") expect(next.keyListOpen).toBe(true);
     else expect(next.sessionLayout.captionsHidden).toBe(!session.sessionLayout.captionsHidden);
