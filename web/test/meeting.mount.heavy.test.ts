@@ -79,6 +79,29 @@ const settledMap = async (page: Page): Promise<void> => {
   if (!stable) throw new Error("ノード・字幕・カメラの配置が落ち着きません");
 };
 
+it("話者名の編集を取り消して再開しても、描画した入力欄にフォーカスし、変換中の Enter では送信しない", () =>
+  withContext(browser, { viewport: PAGE_VIEWPORT }, async (context) => {
+    const posts: unknown[] = [];
+    await context.route("**/session/speaker-name", (route) => {
+      posts.push(route.request().postDataJSON());
+      return route.fulfill({ status: 204 });
+    });
+    const page = await open(context);
+    await sendFrame(page, spokenFrame("合成の発言"));
+    const button = page.locator("button.captions__name").first();
+    const input = page.getByRole("textbox", { name: "話者の名前" });
+    await button.click();
+    await expect.poll(() => input.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press("Escape");
+    await button.click();
+    await expect.poll(() => input.evaluate((el) => el === document.activeElement)).toBe(true);
+    await input.fill("田中");
+    await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    expect(posts).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => posts).toEqual([{ label: "相手 A", name: "田中" }]);
+  }), MEETING_TIMEOUT);
+
 describe("会議中（Effect UI 版）の入口", () => {
   it(
     "起動すると Effect UI の画面が出て、React の root も React Flow も無く、<audio> も無い。スナップショットが届くまでは待ち表示だけ",

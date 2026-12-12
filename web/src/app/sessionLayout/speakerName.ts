@@ -1,6 +1,6 @@
 import { Option } from "effect";
 import type { View } from "effect/ui";
-import type { Html } from "effect/ui/html";
+import { Html } from "effect/ui/html";
 import { Input } from "effect/ui/kit";
 import type { DisplayBubble } from "../../captions.ts";
 import { Message } from "./message.ts";
@@ -15,7 +15,7 @@ export const SPEAKER_NAME_COLORS = [
 
 type NameEdit = { readonly bubble: DisplayBubble; readonly label: string; readonly draft: string };
 
-export const NAME_INPUT_ID = "speaker-name-input";
+export const NameInput = Html.ref("SpeakerName", "input");
 
 const cellClass = (bubble: DisplayBubble): string =>
   `captions__name ${bubble.nameState === "provisional" ? "captions__name--provisional" : ""}`;
@@ -34,7 +34,7 @@ const nameInputView = <Msg>(h: Html.H<Msg>, bubble: DisplayBubble, edit: NameEdi
             props: { value: edit.draft },
             onUpdate: ({ value }) => toMsg(Message.ChangedSpeakerNameDraft({ draft: value })),
           })
-            .id(NAME_INPUT_ID)
+            .id("speaker-name-input").ref(NameInput)
             .class("captions__name-input")
             .attr("aria-label", "話者の名前")
             .on("blur", toMsg(Message.CancelledSpeakerName()))

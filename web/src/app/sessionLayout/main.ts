@@ -1,15 +1,15 @@
 import { Option, Schema } from "effect";
 import { Mount, UiStruct, type View } from "effect/ui";
 import { Collapsible } from "effect/ui/kit";
-import type { Html } from "effect/ui/html";
+import { HtmlCommand, type Html } from "effect/ui/html";
 import { DiffUpdateState, SelfPaused } from "../../../../server/src/core/index.ts";
 import { CAPTION_BUBBLE_WIDTH, Captions, DisplayBubble, NO_CAPTIONS } from "../../captions.ts";
 import { intakeNoticeText, RESUMED_NOTICE_MS } from "../../intake.ts";
 import { foldChild, type UpdateReturn } from "../update.ts";
-import { FocusSpeakerNameInput, RequestSpeakerName, WaitIntakeNoticeDismissal } from "./command.ts";
+import { RequestSpeakerName, WaitIntakeNoticeDismissal } from "./command.ts";
 import { IntakeStatus, Message } from "./message.ts";
 import { CAPTION_ID_KEY, SlideCaptions } from "./mount.ts";
-import { NAME_INPUT_ID, SPEAKER_NAME_COLORS, speakerNameCell } from "./speakerName.ts";
+import { NameInput, SPEAKER_NAME_COLORS, speakerNameCell } from "./speakerName.ts";
 
 const NameEdit = Schema.Struct({ bubble: DisplayBubble, label: Schema.String, draft: Schema.String });
 type NameEdit = typeof NameEdit.Type;
@@ -83,7 +83,7 @@ export const update = (model: Model, message: Message): Return =>
       const bubble = model.captions.bubbles.find((b) => b.id === bubbleId);
       return bubble === undefined
         ? { model }
-        : { model: UiStruct.evolve(model, { nameEdit: Option.some({ bubble, label, draft: "" }) }), commands: [FocusSpeakerNameInput.make({ id: NAME_INPUT_ID })] };
+        : { model: UiStruct.evolve(model, { nameEdit: Option.some({ bubble, label, draft: "" }) }), commands: [HtmlCommand.focus(NameInput, () => Message.CompletedFocusSpeakerNameInput())] };
     },
     ChangedSpeakerNameDraft: ({ draft }) => ({ model: UiStruct.evolve(model, { nameEdit: Option.map((edit: NameEdit) => ({ ...edit, draft })) }) }),
     SubmittedSpeakerName: () =>

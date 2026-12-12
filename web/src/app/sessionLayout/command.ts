@@ -14,40 +14,6 @@ export const RequestSpeakerName = Command.make(
     ),
 );
 
-// autofocus は文書で最初の 1 回しか効かないので、押すたびにフォーカスを移す
-export const FocusSpeakerNameInput = Command.make(
-  "FocusSpeakerNameInput",
-  { args: { id: Schema.String } },
-  ({ id }) =>
-    Effect.callback<Message>((resume) => {
-      const done = () => resume(Effect.succeed(Message.CompletedFocusSpeakerNameInput()));
-      const focusNow = (): boolean => {
-        const el = document.getElementById(id);
-        if (el instanceof HTMLElement) {
-          el.focus();
-          return true;
-        }
-        return false;
-      };
-      if (focusNow()) {
-        done();
-      } else {
-        queueMicrotask(() => {
-          if (focusNow()) {
-            done();
-          } else if (typeof requestAnimationFrame === "function") {
-            requestAnimationFrame(() => {
-              focusNow();
-              done();
-            });
-          } else {
-            done();
-          }
-        });
-      }
-    }),
-);
-
 export const WaitIntakeNoticeDismissal = Command.make(
   "WaitIntakeNoticeDismissal",
   { args: { version: Schema.Finite, durationMs: Schema.Finite } },
