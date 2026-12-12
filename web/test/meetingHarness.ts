@@ -1,3 +1,4 @@
+import { HtmlCommand } from "effect/ui/html";
 import { Option } from "effect";
 import { expect } from "vitest";
 import { Command as StoryCommand, type StorySimulation } from "./storyHelper.ts";
@@ -9,7 +10,7 @@ import { RestartBlink } from "../src/app/mapSurface/command.ts";
 import * as MapSurface from "../src/app/mapSurface/main.ts";
 import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
-import { FocusSpeakerNameInput, RequestSpeakerName, WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
+import { RequestSpeakerName, WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
 import { Message as SessionLayoutMessage } from "../src/app/sessionLayout/message.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import type { KeyId } from "../src/app/keys/table.ts";
@@ -173,7 +174,7 @@ type Step = SceneStep<any, any, any>;
 const commandStep = (name: string): Step | undefined => {
   if (name === "RequestSelfPause") return Command.resolveAll([RequestSelfPause, Message.CompletedRequestSelfPause()]);
   if (name === "RequestSpeakerName") return Command.resolveAll([RequestSpeakerName, SessionLayoutMessage.CompletedRequestSpeakerName()]);
-  if (name === "FocusSpeakerNameInput") return Command.resolveAll([FocusSpeakerNameInput, SessionLayoutMessage.CompletedFocusSpeakerNameInput()]);
+  if (name === "HtmlCommand.focus") return Command.resolveAll([HtmlCommand.Focus, { found: true }]);
   if (name === "RestartBlink") return Command.resolveAll([RestartBlink, MapSurfaceMessage.CompletedRestartBlink()]);
   return undefined;
 };

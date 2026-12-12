@@ -1,3 +1,4 @@
+import { HtmlCommand } from "effect/ui/html";
 import { Duration, Option, Schema } from "effect";
 import { Html } from "effect/ui/html";
 import { attr, blur, click, Command, expect as expectScene, find, findAll, given, keydown, Mount, scene, selector, submit, Subscription, tap, textContent, type as typeInto, type SceneSimulation } from "./sceneHelper.ts";
@@ -6,7 +7,7 @@ import { CAPTION_BUBBLE_WIDTH, CAPTION_PALETTE_SIZE, type DisplayBubble } from "
 import { RESUMED_NOTICE_MS } from "../src/intake.ts";
 import { init, Model, update, view } from "../src/app/sessionLayout/main.ts";
 import { Message } from "../src/app/sessionLayout/message.ts";
-import { FocusSpeakerNameInput, RequestSpeakerName, WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
+import { RequestSpeakerName, WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import { SPEAKER_NAME_COLORS } from "../src/app/sessionLayout/speakerName.ts";
 import { elementsOf, styleOf, type VNode } from "./sceneTree.ts";
@@ -1150,7 +1151,7 @@ describe("sessionLayout の Scene: 名前の欄の入力", () => {
   const mineCell = (id: string): DisplayBubble => ({ id, side: "right", name: Option.none(), label: Option.none(), nameState: "settled", colorIndex: 0, text: id, settledLength: id.length });
   const withBubbles = (...bubbles: DisplayBubble[]) => ({ ...init(), captions: { _tag: "Bubbles" as const, bubbles } });
   const settled = Mount.resolve(SlideCaptions, Message.CompletedSlideCaptions());
-  const focused = Command.resolveAll([FocusSpeakerNameInput, Message.CompletedFocusSpeakerNameInput()]);
+  const focused = Command.resolveAll([HtmlCommand.Focus, { found: true }]);
   const nameCells = (html: VNode) => findAll(".captions__name")(html);
   const requests = (s: Sim) => s.commands.filter((c) => c.name === "RequestSpeakerName").map((c) => c.args);
 
