@@ -1,3 +1,5 @@
+import { Story } from "effect/ui/testing";
+import { makeComponent } from "../src/app/review/main.ts";
 import { Option } from "effect";
 import { given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
@@ -140,7 +142,7 @@ describe("見る状態の知らせは、どの入口で mode が変わっても�
 
   it("手動の知らせを表示した後、時刻を動かすボタンで自動に戻り知らせが消える", () => {
     story(
-      update,
+      (initial) => Story.make(makeComponent(plainContext), { initial }),
       given(measured(plainContext, 150)),
       message(keyOf("=")),
       settle,
@@ -156,7 +158,7 @@ describe("見る状態の知らせは、どの入口で mode が変わっても�
 
   it("ホイールで動かすと出て、触らずに 10 秒たって自動に戻ると消える", () => {
     story(
-      update,
+      (initial) => Story.make(makeComponent(plainContext), { initial }),
       given(measured(plainContext, 150)),
       message(wheel(100)),
       settle,
@@ -175,7 +177,7 @@ describe("見る状態の知らせは、どの入口で mode が変わっても�
 
   it("シークバーで時刻を動かすと自動に戻り、表示していた知らせが消える", () => {
     story(
-      update,
+      (initial) => Story.make(makeComponent(plainContext), { initial }),
       given(measured(plainContext, 150)),
       message(keyOf("=")),
       settle,

@@ -1,3 +1,6 @@
+import { OutMessage } from "../src/app/mapSurface/message.ts";
+import { expectOutMessage } from "./storyHelper.ts";
+import { surfaceStory } from "./surfaceStory.ts";
 import { HashMap, Option } from "effect";
 import { expectNoOutMessage, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
@@ -64,7 +67,7 @@ describe("mapSurface の update: 変わったことの項目を押す（reduceVi
     const snapshot = single();
     const start = measuredModel(snapshot);
     story(
-      update,
+      surfaceStory,
       given(start),
       clickChange("A"),
       model((m) => {
@@ -85,7 +88,7 @@ describe("mapSurface の update: 変わったことの項目を押す（reduceVi
     const folded: ViewingState = { ...INITIAL_VIEWING, humanFolds: Option.fromUndefinedOr(foldingActions(single(), [{ type: "toggle", id: "A" }, { type: "toggle", id: "A" }]).human) };
     const start = measuredModel(snapshot, folded);
     story(
-      update,
+      surfaceStory,
       given(start),
       clickChange("A1"),
       model((m) => {
@@ -104,7 +107,7 @@ describe("mapSurface の update: 変わったことの項目を押す（reduceVi
     const snapshot = single();
     const before: ViewingState = { ...INITIAL_VIEWING, humanFolds: Option.fromUndefinedOr(foldingActions({ ...snapshot, currentTopic: "A1" }, [{ type: "toggle", id: "B" }]).human) };
     story(
-      update,
+      surfaceStory,
       given(measuredModel(snapshot, before, { mode: "manual", topic: "B" })),
       clickChange("A1"),
       model((m) => {
@@ -118,7 +121,7 @@ describe("mapSurface の update: 変わったことの項目を押す（reduceVi
   it("今のマップに無いノードの項目を押すと、select と同じ（mode は変えず、選ぶだけ）で、ビューポートは押したノードへ寄らず、select のときと同じ", () => {
     const snapshot = single();
     story(
-      update,
+      surfaceStory,
       given(measuredModel(snapshot)),
       clickChange("gone"),
       model((m) => {
@@ -136,7 +139,7 @@ describe("mapSurface の update: 変わったことの項目を押す（reduceVi
     const before: ViewingState = { ...INITIAL_VIEWING, selection: Option.some({ id: "B", byKey: true }) };
     const start = measuredModel(snapshot, before, { mode: "manual", topic: "B" });
     story(
-      update,
+      surfaceStory,
       given(start),
       clickChange("A1"),
       model((m) => {
@@ -151,7 +154,7 @@ describe("mapSurface の update: 変わったことの項目を押す（reduceVi
     let atA: Viewport | undefined;
     let atB: Viewport | undefined;
     story(
-      update,
+      surfaceStory,
       given(measuredModel(snapshot)),
       clickChange("A"),
       model((m) => {
@@ -177,7 +180,7 @@ describe("mapSurface の update: 変わったことの項目を押す（reduceVi
   it("項目を押すと、畳んだ議題 A が開いて A1 が見え、更新前の位置から補間が始まる（選択・開閉で目標の位置が変わる）", () => {
     const snapshot = single();
     story(
-      update,
+      surfaceStory,
       given(measuredModel(snapshot)),
       clickChange("A1"),
       model((m) => {
@@ -193,7 +196,7 @@ describe("mapSurface の update: 変わったことの項目を押す（reduceVi
     const start = measuredModel(snapshot);
     expect(start.camera.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
     story(
-      update,
+      surfaceStory,
       given(start),
       clickChange("A"),
       model((m) => expect(m.snapshot).toEqual(single())),
@@ -205,9 +208,10 @@ describe("mapSurface の update: 他の出来事（select）では、自動の�
   it("ノード本体の click（select）の後は、自動のカメラが今の議題へ寄せる。項目を押したときのように押したノードへは寄らない", () => {
     const snapshot = single();
     story(
-      update,
+      surfaceStory,
       given(measuredModel(snapshot)),
       message(Message.ClickedNodeButton({ nodeId: "B", clientX: 0, clientY: 0 })),
+      expectOutMessage(OutMessage.SelectedNode({ nodeId: "B" })),
       model((m) => {
         expect(m.viewing).toEqual(reduced(INITIAL_VIEWING, { type: "select", id: "B" }, snapshot).state);
         expectViewport(m.camera.viewport, autoFocused(m));
@@ -222,7 +226,7 @@ describe("mapSurface の update: 右の列の出す・隠す（reduceViewing の
     const before: ViewingState = { ...INITIAL_VIEWING, selection: Option.some({ id: "A", byKey: false }), humanFolds: Option.fromUndefinedOr(foldingActions(single(), [{ type: "toggle", id: "A" }]).human) };
     const start = measuredModel(snapshot, before, { mode: "manual", topic: "B" });
     story(
-      update,
+      surfaceStory,
       given(start),
       toggleSide(false),
       model((m) => {
@@ -239,7 +243,7 @@ describe("mapSurface の update: 右の列の出す・隠す（reduceViewing の
   it("出す（isOpen=true）と sideHidden が false になり、INITIAL_VIEWING に戻る", () => {
     const snapshot = single();
     story(
-      update,
+      surfaceStory,
       given(measuredModel(snapshot, { ...INITIAL_VIEWING, sideHidden: true })),
       toggleSide(true),
       model((m) => {
@@ -254,7 +258,7 @@ describe("mapSurface の update: 右の列の出す・隠す（reduceViewing の
     const snapshot = single();
     const shown = measuredModel(snapshot);
     story(
-      update,
+      surfaceStory,
       given(shown),
       toggleSide(true),
       model((m) => {
@@ -264,7 +268,7 @@ describe("mapSurface の update: 右の列の出す・隠す（reduceViewing の
     );
     const hidden = measuredModel(snapshot, { ...INITIAL_VIEWING, sideHidden: true });
     story(
-      update,
+      surfaceStory,
       given(hidden),
       toggleSide(false),
       model((m) => {
@@ -278,7 +282,7 @@ describe("mapSurface の update: 右の列の出す・隠す（reduceViewing の
     const snapshot = single();
     const before: ViewingState = { ...INITIAL_VIEWING, selection: Option.some({ id: "A1", byKey: false }) };
     story(
-      update,
+      surfaceStory,
       given(measuredModel(snapshot, before, { mode: "manual", topic: "B" })),
       toggleSide(false),
       model((m) => expect(m.viewing.sideHidden).toBe(true)),
@@ -294,7 +298,7 @@ describe("mapSurface の update: 右の列の出す・隠す（reduceViewing の
     const expected = shiftIntoView(hidden.camera.viewport, focusBoxes(hidden).rects, narrow);
     expect(differs(expected, hidden.camera.viewport)).toBe(true);
     story(
-      update,
+      surfaceStory,
       given(hidden),
       toggleSide(true),
       model((m) => {
@@ -313,7 +317,7 @@ describe("mapSurface の update: 右の列の出す・隠す（reduceViewing の
     const snapshot = single();
     const start = measuredModel(snapshot, { ...INITIAL_VIEWING, sideHidden: true });
     story(
-      update,
+      surfaceStory,
       given(start),
       clickChange("A"),
       model((m) => {

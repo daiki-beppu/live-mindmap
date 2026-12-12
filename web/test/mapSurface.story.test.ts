@@ -1,3 +1,4 @@
+import { surfaceStory } from "./surfaceStory.ts";
 import { INITIAL_VIEWING } from "../src/viewing.ts";
 import { HashMap, Option, Schema } from "effect";
 import { expectNoOutMessage, expectOutMessage, given, message, model, story } from "./storyHelper.ts";
@@ -22,7 +23,7 @@ const heightsOf = (m: MapSurfaceModel) => Object.fromEntries(HashMap.toEntries(m
 describe("mapSurface の update: Mount の Message を受ける", () => {
   it("MeasuredMapSurface 1 つで、画面の大きさ（Some）とノードの高さが入る", () => {
     story(
-      update,
+      surfaceStory,
       given(initial()),
       message(Message.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, A: 64 } })),
       model((m) => {
@@ -40,7 +41,7 @@ describe("mapSurface の update: Mount の Message を受ける", () => {
 
   it("高さは足されていく。同じノードは上書きされ、今回触れなかったノードは捨てない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial()),
       message(Message.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, A: 64 } })),
       message(Message.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { A: 90, P: 52 } })),
@@ -52,7 +53,7 @@ describe("mapSurface の update: Mount の Message を受ける", () => {
 
   it("画面の大きさだけが変わったとき（高さは空）は、大きさを置き換え、高さは残す", () => {
     story(
-      update,
+      surfaceStory,
       given(initial()),
       message(Message.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40 } })),
       message(Message.MeasuredMapSurface({ width: 1024, height: 500, cssNodeHeights: {} })),
@@ -65,7 +66,7 @@ describe("mapSurface の update: Mount の Message を受ける", () => {
 
   it("mode と Snapshot は測った結果で変わらない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(Message.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40 } })),
       model((m) => {
@@ -154,7 +155,7 @@ const release = () => Message.ReleasedPointer();
 describe("mapSurface の update: 二本指スクロールでパン（live）", () => {
   it("pixel 単位は、画面が delta × 0.5 だけ逆向きに動く。deltaX 40・deltaY 100 で pan (-20, -50)", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(wheel({ deltaX: 40, deltaY: 100 })),
       model((m) => expectPan(m, -20, -50)),
@@ -163,7 +164,7 @@ describe("mapSurface の update: 二本指スクロールでパン（live）", (
 
   it("続けるほど足し上がる", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(wheel({ deltaX: 40, deltaY: 100 })),
       message(wheel({ deltaX: -10, deltaY: 20 })),
@@ -173,7 +174,7 @@ describe("mapSurface の update: 二本指スクロールでパン（live）", (
 
   it("行単位（deltaMode 1）は 20 倍になる", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(wheel({ deltaX: 3, deltaY: 2, deltaMode: 1 })),
       model((m) => expectPan(m, -30, -20)),
@@ -182,7 +183,7 @@ describe("mapSurface の update: 二本指スクロールでパン（live）", (
 
   it("Mac でなく Shift 付きなら、縦の量が横に使われ、縦は動かない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live", false)),
       message(wheel({ deltaX: 40, deltaY: 100, shiftKey: true })),
       model((m) => expectPan(m, -50, 0)),
@@ -191,7 +192,7 @@ describe("mapSurface の update: 二本指スクロールでパン（live）", (
 
   it("Mac で Shift 付きなら、入れ替えない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live", true)),
       message(wheel({ deltaX: 40, deltaY: 100, shiftKey: true })),
       model((m) => expectPan(m, -20, -50)),
@@ -200,7 +201,7 @@ describe("mapSurface の update: 二本指スクロールでパン（live）", (
 
   it("パンは Snapshot・mode・測った結果を変えない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(Message.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40 } })),
       message(wheel({ deltaX: 40, deltaY: 100 })),
@@ -216,7 +217,7 @@ describe("mapSurface の update: 二本指スクロールでパン（live）", (
   it("Mac の ⌘ だけの wheel は、パンもズームもしない。動かしていないので自動のカメラも止めない", () => {
     const before = measuredLive(true);
     story(
-      update,
+      surfaceStory,
       given(before),
       message(wheel({ deltaX: 40, deltaY: 100, metaKey: true, x: 300, y: 200 })),
       model((m) => {
@@ -230,13 +231,13 @@ describe("mapSurface の update: 二本指スクロールでパン（live）", (
 describe("mapSurface の update: ⌘/Ctrl＋Shift＋スクロールの軸固定（live）", () => {
   it("最初の入力で大きい方の軸だけが動く。量は delta の生の値（0.5 倍も 20 倍もしない）", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(wheel({ deltaX: 30, deltaY: 5, shiftKey: true, metaKey: true, timeStamp: 1000 })),
       model((m) => expectPan(m, -30, 0)),
     );
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(wheel({ deltaX: 5, deltaY: -30, shiftKey: true, ctrlKey: true, timeStamp: 1000 })),
       model((m) => expectPan(m, 0, 30)),
@@ -245,7 +246,7 @@ describe("mapSurface の update: ⌘/Ctrl＋Shift＋スクロールの軸固定�
 
   it("deltaMode が 1 でも量は raw のまま", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(wheel({ deltaX: 0, deltaY: 3, deltaMode: 1, shiftKey: true, metaKey: true, timeStamp: 1000 })),
       model((m) => expectPan(m, 0, -3)),
@@ -254,7 +255,7 @@ describe("mapSurface の update: ⌘/Ctrl＋Shift＋スクロールの軸固定�
 
   it("250ms 未満の間は前の軸を保つ（反対の軸の量が大きくても、その量が保った軸に使われる）。250ms 以上空くと決め直す", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(wheel({ deltaX: 2, deltaY: 20, shiftKey: true, metaKey: true, timeStamp: 1000 })),
       message(wheel({ deltaX: 50, deltaY: 1, shiftKey: true, metaKey: true, timeStamp: 1100 })),
@@ -266,14 +267,14 @@ describe("mapSurface の update: ⌘/Ctrl＋Shift＋スクロールの軸固定�
 
   it("前回から 249ms なら保ち、250ms なら決め直す", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(wheel({ deltaX: 0, deltaY: 10, shiftKey: true, metaKey: true, timeStamp: 0 })),
       message(wheel({ deltaX: 40, deltaY: 0, shiftKey: true, metaKey: true, timeStamp: 249 })),
       model((m) => expectPan(m, 0, -50)),
     );
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(wheel({ deltaX: 0, deltaY: 10, shiftKey: true, metaKey: true, timeStamp: 0 })),
       message(wheel({ deltaX: 40, deltaY: 0, shiftKey: true, metaKey: true, timeStamp: 250 })),
@@ -283,7 +284,7 @@ describe("mapSurface の update: ⌘/Ctrl＋Shift＋スクロールの軸固定�
 
   it("Shift だけ・⌘/Ctrl だけでは軸固定にならない（Shift だけは通常のスクロールの式）", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live", true)),
       message(wheel({ deltaX: 30, deltaY: 5, shiftKey: true, timeStamp: 1000 })),
       model((m) => expectPan(m, -15, -2.5)),
@@ -294,7 +295,7 @@ describe("mapSurface の update: ⌘/Ctrl＋Shift＋スクロールの軸固定�
 describe("mapSurface の update: 空いたところのドラッグでパン（live）", () => {
   it("押して (100, 100) から (130, 90) へ動かすと、ポインタが動いた分だけ pan (30, -10)。続けて動かすと差が積み上がる", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane({ clientX: 100, clientY: 100 })),
       message(movePointer(130, 90)),
@@ -306,7 +307,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 
   it("中ボタン（button:1、移動時の buttons:4）で押して動かしても pan (30, -10)、続けて (40, -5)", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane({ button: 1 })),
       message(movePointer(130, 90, 4)),
@@ -318,7 +319,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 
   it("中ボタンのパン中に離す・キャンセルした後の移動では動かない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane({ button: 1 })),
       message(movePointer(130, 90, 4)),
@@ -327,7 +328,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
       model((m) => expectPan(m, 30, -10)),
     );
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane({ button: 1 })),
       message(movePointer(130, 90, 4)),
@@ -339,7 +340,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 
   it("中ボタンのビットが消えた buttons:0 の移動でパンを終え、その差分は足さない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane({ button: 1 })),
       message(movePointer(130, 90, 4)),
@@ -350,13 +351,13 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
   });
 
   it("開始したボタンとは別のビットだけの移動ではパンしない（中ボタン開始は buttons:1、主ボタン開始は buttons:4）", () => {
-    story(update, given(initial("live")), message(pressPane({ button: 1 })), message(movePointer(130, 90, 1)), model((m) => expectPan(m, 0, 0)));
-    story(update, given(initial("live")), message(pressPane({ button: 0 })), message(movePointer(130, 90, 4)), model((m) => expectPan(m, 0, 0)));
+    story(surfaceStory, given(initial("live")), message(pressPane({ button: 1 })), message(movePointer(130, 90, 1)), model((m) => expectPan(m, 0, 0)));
+    story(surfaceStory, given(initial("live")), message(pressPane({ button: 0 })), message(movePointer(130, 90, 4)), model((m) => expectPan(m, 0, 0)));
   });
 
   it("押しただけでは動かない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane()),
       model((m) => expectPan(m, 0, 0)),
@@ -365,7 +366,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 
   it("離した後の移動では動かない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane()),
       message(movePointer(130, 90)),
@@ -377,7 +378,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 
   it("キャンセルした後の移動では動かない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane()),
       message(movePointer(130, 90)),
@@ -389,7 +390,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 
   it("押していないときの移動では動かない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(movePointer(130, 90)),
       model((m) => expectPan(m, 0, 0)),
@@ -398,7 +399,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 
   it("次のドラッグは、前のドラッグの終わりではなく新しく押した位置から測る", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane({ clientX: 100, clientY: 100 })),
       message(movePointer(130, 90)),
@@ -411,7 +412,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 
   it("押したまま離したことを取りこぼしても（buttons が 0 の移動）、そこでパンを終える", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane()),
       message(movePointer(130, 90)),
@@ -423,7 +424,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 
   it(".nopan（ノードの上）で始めたドラッグでは動かない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane({ insideNoPan: true })),
       message(movePointer(130, 90)),
@@ -433,14 +434,14 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 
   it("主ボタン以外（右ボタン）・Ctrl 付きの押下では動かない（@xyflow のフィルタと同じ）", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane({ button: 2 })),
       message(movePointer(130, 90)),
       model((m) => expectPan(m, 0, 0)),
     );
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(pressPane({ ctrlKey: true })),
       message(movePointer(130, 90)),
@@ -450,7 +451,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 
   it("ノードのボタンを押して動かしても、画面は動かない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(Message.PressedNodeButton({ nodeId: "A", clientX: 50, clientY: 50 })),
       message(movePointer(90, 80)),
@@ -462,7 +463,7 @@ describe("mapSurface の update: 空いたところのドラッグでパン（li
 describe("mapSurface の update: still ではパンしない", () => {
   it("スクロール・軸固定・ドラッグのどれでも viewport は変わらない（見る状態も変えない）", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("still")),
       message(wheel({ deltaX: 40, deltaY: 100 })),
       message(wheel({ deltaX: 30, deltaY: 5, shiftKey: true, metaKey: true, timeStamp: 1000 })),
@@ -483,37 +484,37 @@ describe("mapSurface の update: クリックとドラッグの見分け（MapNo
   const selected = (nodeId: string) => expectOutMessage(OutMessage.SelectedNode({ nodeId }));
 
   it("① 押して 3px 動かして離した click は、ノードを選ぶ", () => {
-    story(update, given(initial("live")), pressNode("A", 50, 50), message(movePointer(53, 50)), message(release()), clickNode("A", 53, 50), selected("A"));
+    story(surfaceStory, given(initial("live")), pressNode("A", 50, 50), message(movePointer(53, 50)), message(release()), clickNode("A", 53, 50), selected("A"));
   });
 
   it("しきい値は 4px ちょうどまでクリック（超えたらドラッグ）", () => {
-    story(update, given(initial("live")), pressNode("A", 50, 50), message(movePointer(54, 50)), message(release()), clickNode("A", 54, 50), selected("A"));
-    story(update, given(initial("live")), pressNode("A", 50, 50), message(movePointer(55, 50)), message(release()), clickNode("A", 55, 50), expectNoOutMessage());
+    story(surfaceStory, given(initial("live")), pressNode("A", 50, 50), message(movePointer(54, 50)), message(release()), clickNode("A", 54, 50), selected("A"));
+    story(surfaceStory, given(initial("live")), pressNode("A", 50, 50), message(movePointer(55, 50)), message(release()), clickNode("A", 55, 50), expectNoOutMessage());
   });
 
   it("② 途中で 4px を超えたら、押した点に戻って離しても、ドラッグ扱いで選ばない", () => {
-    story(update, given(initial("live")), pressNode("A", 50, 50), message(movePointer(55, 50)), message(movePointer(50, 50)), message(release()), clickNode("A", 50, 50), expectNoOutMessage());
+    story(surfaceStory, given(initial("live")), pressNode("A", 50, 50), message(movePointer(55, 50)), message(movePointer(50, 50)), message(release()), clickNode("A", 50, 50), expectNoOutMessage());
   });
 
   it("④ 移動の Message が無くても、押した点から 4px を超えて離れた点での click は選ばない", () => {
-    story(update, given(initial("live")), pressNode("A", 50, 50), message(release()), clickNode("A", 55, 50), expectNoOutMessage());
+    story(surfaceStory, given(initial("live")), pressNode("A", 50, 50), message(release()), clickNode("A", 55, 50), expectNoOutMessage());
   });
 
   it("⑤ 押した記録の無い click（キーボード）は選ぶ", () => {
-    story(update, given(initial("live")), message(Message.ClickedNodeButtonWithoutPointer({ nodeId: "A" })), selected("A"));
+    story(surfaceStory, given(initial("live")), message(Message.ClickedNodeButtonWithoutPointer({ nodeId: "A" })), selected("A"));
   });
 
   it("click は記録を使い切る。続く 2 回目の click は記録が無いので選ぶ", () => {
-    story(update, given(initial("live")), pressNode("A", 50, 50), message(movePointer(80, 50)), message(release()), clickNode("A", 80, 50), expectNoOutMessage(), clickNode("A", 80, 50), selected("A"));
+    story(surfaceStory, given(initial("live")), pressNode("A", 50, 50), message(movePointer(80, 50)), message(release()), clickNode("A", 80, 50), expectNoOutMessage(), clickNode("A", 80, 50), selected("A"));
   });
 
   it("別のノードの click は、押したノードの記録に影響されず選ぶ。押したノードの記録は残る", () => {
-    story(update, given(initial("live")), pressNode("A", 50, 50), message(release()), clickNode("B", 200, 200), selected("B"), clickNode("A", 200, 200), expectNoOutMessage());
+    story(surfaceStory, given(initial("live")), pressNode("A", 50, 50), message(release()), clickNode("B", 200, 200), selected("B"), clickNode("A", 200, 200), expectNoOutMessage());
   });
 
   it("mode に関係なく記録する（still でも選べる・見分けも同じ）", () => {
-    story(update, given(initial("still")), pressNode("A", 50, 50), message(release()), clickNode("A", 50, 50), selected("A"));
-    story(update, given(initial("still")), pressNode("A", 50, 50), message(release()), clickNode("A", 60, 50), expectNoOutMessage());
+    story(surfaceStory, given(initial("still")), pressNode("A", 50, 50), message(release()), clickNode("A", 50, 50), selected("A"));
+    story(surfaceStory, given(initial("still")), pressNode("A", 50, 50), message(release()), clickNode("A", 60, 50), expectNoOutMessage());
   });
 
   describe("押した後に click が届かなかったノードを、キーボードの click で選ぶ（ブラウザが出す順の Message）", () => {
@@ -523,13 +524,13 @@ describe("mapSurface の update: クリックとドラッグの見分け（MapNo
       ["click が出ない押下（macOS の Ctrl＋左・Ctrl/⌘＋右・中・修飾なしの右）", [release()]],
       ["⌘＋左（click は拡大に使われる）", [release(), zoomClick]],
     ])("%s の後は選ぶ", (_, afterPress) => {
-      story(update, given(initial("live")), pressNode("A", 50, 50), ...afterPress.map((m) => message(m)), keyboardClick, selected("A"));
+      story(surfaceStory, given(initial("live")), pressNode("A", 50, 50), ...afterPress.map((m) => message(m)), keyboardClick, selected("A"));
     });
   });
 
   it("修飾キーつきでノードをクリックした後、ふつうにクリックすると選べる", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       pressNode("A", 50, 50),
       message(release()),
@@ -542,7 +543,7 @@ describe("mapSurface の update: クリックとドラッグの見分け（MapNo
   });
 
   it("Message を受けるだけでは OutMessage は出ない（押した・動いた・離した）", () => {
-    story(update, given(initial("live")), pressNode("A", 50, 50), expectNoOutMessage(), message(movePointer(53, 50)), expectNoOutMessage(), message(release()), expectNoOutMessage());
+    story(surfaceStory, given(initial("live")), pressNode("A", 50, 50), expectNoOutMessage(), message(movePointer(53, 50)), expectNoOutMessage(), message(release()), expectNoOutMessage());
   });
 });
 
@@ -569,7 +570,7 @@ describe("mapSurface の update: 差分更新の反映で位置が補間され�
 
   it("live: 測った後に ChangedSnapshot を受けると、直後は今までの位置（新しいノードは祖先の位置）、250ms で interpolate の 0.5、500ms で目標になる", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(measure(HEIGHTS)),
       model((m) => {
@@ -606,7 +607,7 @@ describe("mapSurface の update: 差分更新の反映で位置が補間され�
 
   it("500ms を超えて進めても目標で止まる。補間が終わった後の tick は Model を変えない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(measure(HEIGHTS)),
       message(Message.ChangedSnapshot({ snapshot: next })),
@@ -627,7 +628,7 @@ describe("mapSurface の update: 差分更新の反映で位置が補間され�
     const third: Snapshot = { ...next, round: 3, nodes: [...next.nodes, node("E", "A", "案")] };
     let shownMid: Record<string, { x: number; y: number }> = {};
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(measure(HEIGHTS)),
       message(Message.ChangedSnapshot({ snapshot: next })),
@@ -654,7 +655,7 @@ describe("mapSurface の update: 差分更新の反映で位置が補間され�
 
   it("まだ何も測っていない live の ChangedSnapshot では補間しない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(Message.ChangedSnapshot({ snapshot: next })),
       model((m) => {
@@ -666,7 +667,7 @@ describe("mapSurface の update: 差分更新の反映で位置が補間され�
 
   it("still: ChangedSnapshot の直後から目標の位置で、motion は None のまま", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("still")),
       message(measure(HEIGHTS)),
       message(Message.ChangedSnapshot({ snapshot: next })),
@@ -679,7 +680,7 @@ describe("mapSurface の update: 差分更新の反映で位置が補間され�
 
   it("live: 測り済みのノードの高さが変わって目標が動いたときも補間する。今の位置から始まる", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(measure(HEIGHTS)),
       message(measure({ P: 140 })),
@@ -701,7 +702,7 @@ describe("mapSurface の update: 差分更新の反映で位置が補間され�
 
   it("目標が変わらない測定（同じ高さ）・大きさだけの測定では補間を始めない", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(measure(HEIGHTS)),
       message(measure({ P: 88 })),
@@ -718,7 +719,7 @@ describe("mapSurface の update: 差分更新の反映で位置が補間され�
   it("補間中に大きさだけの測定が来ても、経過を戻さず、始まりも変えない", () => {
     let startBefore: Record<string, { x: number; y: number }> = {};
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(measure(HEIGHTS)),
       message(Message.ChangedSnapshot({ snapshot: next })),
@@ -736,7 +737,7 @@ describe("mapSurface の update: 差分更新の反映で位置が補間され�
 
   it("補間中でないとき TickedAnimationFrame を受けても motion は None のまま", () => {
     story(
-      update,
+      surfaceStory,
       given(initial("live")),
       message(tick(16)),
       model((m) => {
@@ -783,7 +784,7 @@ describe("mapSurface の update: Ctrl＋ホイール（ピンチ）でズーム�
     const factor = pinchZoomFactor({ deltaY: -100, deltaMode: 0, ctrlKey: true }, false);
     expect(factor).toBeGreaterThan(1);
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(wheel({ ctrlKey: true, deltaY: -100, ...POINT })),
       model((m) => expectViewport(m.camera.viewport, zoomAtPoint(before, POINT, factor))),
@@ -795,7 +796,7 @@ describe("mapSurface の update: Ctrl＋ホイール（ピンチ）でズーム�
     const factor = pinchZoomFactor({ deltaY: 100, deltaMode: 0, ctrlKey: true }, false);
     expect(factor).toBeLessThan(1);
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(wheel({ ctrlKey: true, deltaY: 100, ...POINT })),
       model((m) => expectViewport(m.camera.viewport, zoomAtPoint(before, POINT, factor))),
@@ -806,7 +807,7 @@ describe("mapSurface の update: Ctrl＋ホイール（ピンチ）でズーム�
     const before = measuredLive(true).camera.viewport;
     const factor = pinchZoomFactor({ deltaY: -3, deltaMode: 1, ctrlKey: true }, true);
     story(
-      update,
+      surfaceStory,
       given(measuredLive(true)),
       message(wheel({ ctrlKey: true, deltaY: -3, deltaMode: 1, ...POINT })),
       model((m) => expectViewport(m.camera.viewport, zoomAtPoint(before, POINT, factor))),
@@ -818,7 +819,7 @@ describe("mapSurface の update: Ctrl＋ホイール（ピンチ）でズーム�
     const f1 = pinchZoomFactor({ deltaY: -50, deltaMode: 0, ctrlKey: true }, false);
     const f2 = pinchZoomFactor({ deltaY: -30, deltaMode: 0, ctrlKey: true }, false);
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(wheel({ ctrlKey: true, deltaY: -50, ...POINT })),
       message(wheel({ ctrlKey: true, deltaY: -30, ...POINT })),
@@ -832,13 +833,13 @@ describe("mapSurface の update: Ctrl＋ホイール（ピンチ）でズーム�
 
   it("倍率は 0.5〜2 に収まる", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       ...Array.from({ length: 20 }, () => message(wheel({ ctrlKey: true, deltaY: -500, ...POINT }))),
       model((m) => expect(m.camera.viewport.zoom).toBeCloseTo(USER_MAX_ZOOM, 9)),
     );
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       ...Array.from({ length: 20 }, () => message(wheel({ ctrlKey: true, deltaY: 500, ...POINT }))),
       model((m) => expect(m.camera.viewport.zoom).toBeCloseTo(USER_MIN_ZOOM, 9)),
@@ -850,7 +851,7 @@ describe("mapSurface の update: Ctrl＋ホイール（ピンチ）でズーム�
     const zoomed = zoomedModel.camera.viewport;
     expect(zoomed.zoom).not.toBe(measuredLive().camera.viewport.zoom);
     story(
-      update,
+      surfaceStory,
       given(zoomedModel),
       message(wheel({ deltaX: 40, deltaY: 100 })),
       model((m) => expectViewport(m.camera.viewport, { x: zoomed.x - 20, y: zoomed.y - 50, zoom: zoomed.zoom })),
@@ -859,7 +860,7 @@ describe("mapSurface の update: Ctrl＋ホイール（ピンチ）でズーム�
 
   it("Snapshot・mode・測った結果を変えない", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(wheel({ ctrlKey: true, deltaY: -100, ...POINT })),
       model((m) => {
@@ -874,7 +875,7 @@ describe("mapSurface の update: Ctrl＋ホイール（ピンチ）でズーム�
   it("still ではズームしない", () => {
     const before = stillMeasured();
     story(
-      update,
+      surfaceStory,
       given(before),
       message(wheel({ ctrlKey: true, deltaY: -100, ...POINT })),
       model((m) => expect(m.camera.viewport).toEqual(before.camera.viewport)),
@@ -883,7 +884,7 @@ describe("mapSurface の update: Ctrl＋ホイール（ピンチ）でズーム�
 
   it("⌘/Ctrl＋Shift の軸固定は先に働き、ズームしない", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(wheel({ ctrlKey: true, shiftKey: true, deltaX: 30, deltaY: 5, timeStamp: 1000, ...POINT })),
       model((m) => {
@@ -927,7 +928,7 @@ describe("mapSurface の update: ⌘/Ctrl＋クリックでズーム（live）",
   it("Ctrl＋クリックで、押した点を中心に CLICK_ZOOM_FACTOR（1.5）倍", () => {
     const before = measuredLive().camera.viewport;
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(clickWith({ ctrlKey: true })),
       model((m) => expectViewport(m.camera.viewport, zoomAtPoint(before, POINT, CLICK_ZOOM_FACTOR))),
@@ -937,7 +938,7 @@ describe("mapSurface の update: ⌘/Ctrl＋クリックでズーム（live）",
   it("⌘＋クリックも同じ", () => {
     const before = measuredLive().camera.viewport;
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(clickWith({ metaKey: true })),
       model((m) => expectViewport(m.camera.viewport, zoomAtPoint(before, POINT, CLICK_ZOOM_FACTOR))),
@@ -947,7 +948,7 @@ describe("mapSurface の update: ⌘/Ctrl＋クリックでズーム（live）",
   it("Alt 付きなら縮小（1.5 で割る）", () => {
     const before = measuredLive().camera.viewport;
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(clickWith({ metaKey: true, altKey: true })),
       model((m) => expectViewport(m.camera.viewport, zoomAtPoint(before, POINT, 1 / CLICK_ZOOM_FACTOR))),
@@ -955,12 +956,12 @@ describe("mapSurface の update: ⌘/Ctrl＋クリックでズーム（live）",
   });
 
   it("ノードの選択（OutMessage）は出さない", () => {
-    story(update, given(measuredLive()), message(clickWith({ ctrlKey: true })), expectNoOutMessage());
+    story(surfaceStory, given(measuredLive()), message(clickWith({ ctrlKey: true })), expectNoOutMessage());
   });
 
   it("still ではズームしない", () => {
     story(
-      update,
+      surfaceStory,
       given(stillMeasured()),
       message(clickWith({ ctrlKey: true })),
       model((m) => expect(m.camera.viewport).toEqual(stillMeasured().camera.viewport)),
@@ -974,7 +975,7 @@ describe("mapSurface の update: Safari の gesture でズーム（live）", () 
     const step1 = zoomAtPoint(before, POINT, 1.2);
     const step2 = zoomAtPoint(step1, POINT, 1.5 / 1.2);
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(Message.StartedMapSurfaceGesture()),
       message(Message.ChangedMapSurfaceGesture({ cumulativeScale: 1.2, ...POINT })),
@@ -987,7 +988,7 @@ describe("mapSurface の update: Safari の gesture でズーム（live）", () 
   it("縮小（scale < 1）も同じ式", () => {
     const before = measuredLive().camera.viewport;
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(Message.StartedMapSurfaceGesture()),
       message(Message.ChangedMapSurfaceGesture({ cumulativeScale: 0.8, ...POINT })),
@@ -1000,7 +1001,7 @@ describe("mapSurface の update: Safari の gesture でズーム（live）", () 
     const step1 = zoomAtPoint(before, POINT, 1.5);
     const step2 = zoomAtPoint(step1, POINT, 1.2);
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(Message.StartedMapSurfaceGesture()),
       message(Message.ChangedMapSurfaceGesture({ cumulativeScale: 1.5, ...POINT })),
@@ -1013,7 +1014,7 @@ describe("mapSurface の update: Safari の gesture でズーム（live）", () 
   it("開始を受けていなくても、前の scale は 1 として扱う", () => {
     const before = measuredLive().camera.viewport;
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(Message.ChangedMapSurfaceGesture({ cumulativeScale: 1.3, ...POINT })),
       model((m) => expectViewport(m.camera.viewport, zoomAtPoint(before, POINT, 1.3))),
@@ -1022,7 +1023,7 @@ describe("mapSurface の update: Safari の gesture でズーム（live）", () 
 
   it("倍率は 0.5〜2 に収まる", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(Message.StartedMapSurfaceGesture()),
       message(Message.ChangedMapSurfaceGesture({ cumulativeScale: 100, ...POINT })),
@@ -1032,7 +1033,7 @@ describe("mapSurface の update: Safari の gesture でズーム（live）", () 
 
   it("still ではズームしない", () => {
     story(
-      update,
+      surfaceStory,
       given(stillMeasured()),
       message(Message.StartedMapSurfaceGesture()),
       message(Message.ChangedMapSurfaceGesture({ cumulativeScale: 1.5, ...POINT })),
@@ -1045,7 +1046,7 @@ describe("mapSurface の update: キーの一覧の開閉（ToggledKeyList）", 
   it("idleStamp が 1 進むだけで、ほかの欄はすべて等しい（OutMessage も出ない）", () => {
     const before = measuredLive();
     story(
-      update,
+      surfaceStory,
       given(before),
       message(Message.ToggledKeyList()),
       model((m) => expect(m).toEqual({ ...before, idleStamp: before.idleStamp + 1 })),
@@ -1114,7 +1115,7 @@ describe("mapSurface の update: 反映番号が変わったら点滅をやり�
 
   it("CompletedRestartBlink は何も変えない", () => {
     const before = surfaceAt(3, ["P"]);
-    story(update, given(before), message(Message.CompletedRestartBlink()), model((m) => expect(m).toEqual(before)));
+    story(surfaceStory, given(before), message(Message.CompletedRestartBlink()), model((m) => expect(m).toEqual(before)));
   });
 });
 
@@ -1124,7 +1125,7 @@ describe("mapSurface の update: 根拠のシートの閉じるボタン（Click
     const humanFolds = foldingActions({ ...base.snapshot, currentTopic: "root", nodes: base.snapshot.nodes.map((n) => n.id === "A" ? { ...n, talkStatus: "済み" } : n) }, [{ type: "toggle", id: "A" }]).human;
     const before: MapSurfaceModel = { ...base, camera: { ...base.camera, mode: "manual", topic: "A" }, viewing: { ...INITIAL_VIEWING, humanFolds: Option.fromUndefinedOr(humanFolds), selection: Option.some({ id: "P", byKey: false }) } };
     story(
-      update,
+      surfaceStory,
       given(before),
       message(Message.ClickedEvidenceClose()),
       model((m) => { expect(m.viewing).toEqual({ ...INITIAL_VIEWING, humanFolds: Option.fromUndefinedOr(humanFolds) });
@@ -1135,7 +1136,7 @@ describe("mapSurface の update: 根拠のシートの閉じるボタン（Click
 
   it("選んでいないときに押しても、選びは無いまま", () => {
     story(
-      update,
+      surfaceStory,
       given(measuredLive()),
       message(Message.ClickedEvidenceClose()),
       model((m) => expect(m.viewing.selection).toEqual(Option.none())),

@@ -1,11 +1,12 @@
+import { Story } from "effect/ui/testing";
 import { Option } from "effect";
-import type { UpdateReturn } from "../src/app/update.ts";
+import type { Scenario } from "./storyHelper.ts";
 import { given, message, model as inspectModel, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import { Message as SurfaceMessage } from "../src/app/mapSurface/message.ts";
 import * as Review from "../src/app/review/main.ts";
 import { Message as ReviewMessage } from "../src/app/review/message.ts";
-import { init as initMeeting, update as updateMeeting } from "../src/app/meeting/main.ts";
+import { Component, init as initMeeting, update as updateMeeting } from "../src/app/meeting/main.ts";
 import { Message as MeetingMessage } from "../src/app/meeting/message.ts";
 import { Message as FeedMessage } from "../src/app/liveFeed/message.ts";
 import type { KeyId } from "../src/app/keys/table.ts";
@@ -19,7 +20,7 @@ const OVERVIEW = "全体を見ています・F で変わったところへ・Esc
 const DIFF = "変わったところを見ています・Esc で戻る・? でキー一覧";
 
 const observeViewing = <Model, Message>(config: {
-  update: (model: Model, message: Message) => UpdateReturn<Model, Message>;
+  start: Scenario<Model>;
   initial: Model;
   key: (key: KeyId) => Message;
   surfaceMessage: (message: SurfaceMessage) => Message;
@@ -28,7 +29,7 @@ const observeViewing = <Model, Message>(config: {
 }) => {
   let current = config.initial;
   const send = (input: Message) => story(
-    config.update,
+    config.start,
     given(current),
     message(input),
     settleNotice,
@@ -56,8 +57,8 @@ describe.each([
     screen: "会議の画面",
     prepareViewing: () => {
       const shown = updateMeeting(initMeeting(false), FeedMessage.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot: snapshotAt(plainContext.timeline, 100) }, receivedAt: 0 })).model;
-      return observeViewing({
-        update: updateMeeting,
+      return observeViewing<typeof shown, MeetingMessage>({
+        start: (initial) => Story.make(Component, { initial, isMac: initial.isMac }),
         initial: updateMeeting(shown, measuredMessage).model,
         key: (key) => MeetingMessage.PressedKey({ key, ...modifiers }),
         surfaceMessage: (message) => message,
@@ -77,8 +78,8 @@ describe.each([
     screen: "見返し",
     prepareViewing: () => {
       const update = Review.makeUpdate(plainContext);
-      return observeViewing({
-        update,
+      return observeViewing<Review.Model, ReviewMessage>({
+        start: (initial) => Story.make(Review.makeComponent(plainContext), { initial }),
         initial: update(stateAt(plainContext, 100), measuredMessage).model,
         key: (key) => ReviewMessage.PressedKey({ key, ...modifiers }),
         surfaceMessage: (message) => message,

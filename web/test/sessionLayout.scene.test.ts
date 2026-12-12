@@ -1,11 +1,11 @@
+import { makeApp } from "./sessionLayoutFixture.ts";
 import { HtmlCommand } from "effect/ui/html";
-import { Duration, Option, Schema } from "effect";
-import { Html } from "effect/ui/html";
+import { Duration, Option } from "effect";
 import { attr, blur, click, Command, expect as expectScene, find, findAll, given, keydown, Mount, scene, selector, submit, Subscription, tap, textContent, type as typeInto, type SceneSimulation } from "./sceneHelper.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAPTION_BUBBLE_WIDTH, CAPTION_PALETTE_SIZE, type DisplayBubble } from "../src/captions.ts";
 import { RESUMED_NOTICE_MS } from "../src/intake.ts";
-import { init, Model, update, view } from "../src/app/sessionLayout/main.ts";
+import { init, Model, update } from "../src/app/sessionLayout/main.ts";
 import { Message } from "../src/app/sessionLayout/message.ts";
 import { RequestSpeakerName, WaitIntakeNoticeDismissal } from "../src/app/sessionLayout/command.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
@@ -14,30 +14,6 @@ import { elementsOf, styleOf, type VNode } from "./sceneTree.ts";
 
 type Sim = SceneSimulation<ReturnType<typeof init>, Message>;
 
-const makeApp = (keyList: boolean, withSide: boolean = true) =>
-  Html.component({
-    name: keyList ? "SessionLayoutWithKeyList" : withSide ? "SessionLayoutTest" : "SessionLayoutNoSide",
-    props: Schema.Struct({ initial: Model }),
-    model: Model,
-    message: Message,
-  }).make({
-    init: ($) => $.props.initial,
-    update: ($, message) => {
-      const result = update($.model, message);
-      return result.commands && result.commands.length > 0 ? $.set(result.model).run(...result.commands) : $.set(result.model);
-    },
-    view: (h, model) =>
-      view(
-        h,
-        model,
-        {
-          map: (notice) => h.div.class("map-surface").children(notice),
-          keyList: () => (keyList ? h.div.class("key-list__anchor") : null),
-          side: () => (withSide ? h.div.class("side").children(h.div.class("evidence-panel")) : null),
-        },
-        (m) => m,
-      ),
-  });
 const app = makeApp(false);
 const appWithKeyList = makeApp(true);
 const appNoSide = makeApp(false, false);
