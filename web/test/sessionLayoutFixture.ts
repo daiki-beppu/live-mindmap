@@ -6,7 +6,7 @@ import { Message } from "../src/app/sessionLayout/message.ts";
 export const makeApp = (keyList: boolean, withSide: boolean = true) =>
   Html.component({
     name: keyList ? "SessionLayoutWithKeyList" : withSide ? "SessionLayoutTest" : "SessionLayoutNoSide",
-    props: Schema.Struct({ initial: Model }),
+    props: Schema.Struct({ initial: Model, input: Schema.optional(Message) }),
     model: Model,
     message: Message,
   }).make({
@@ -15,8 +15,9 @@ export const makeApp = (keyList: boolean, withSide: boolean = true) =>
       const result = update($.model, message);
       return result.commands && result.commands.length > 0 ? $.set(result.model).run(...result.commands) : $.set(result.model);
     },
-    view: (h, model) =>
-      view(
+    view: (h, model) => {
+      const { input } = h.props;
+      const layout = view(
         h,
         model,
         {
@@ -25,5 +26,7 @@ export const makeApp = (keyList: boolean, withSide: boolean = true) =>
           side: () => (withSide ? h.div.class("side").children(h.div.class("evidence-panel")) : null),
         },
         (m) => m,
-      ),
+      );
+      return h.div.children(layout, input ? h.button("反映").on("click", input) : null);
+    },
   });

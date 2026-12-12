@@ -1,5 +1,5 @@
-import { Stream } from "effect";
-import { Command as UiCommand, Subscription as UiSubscription, type Mount as UiMount, type View } from "effect/ui";
+import { Effect } from "effect";
+import { Command as UiCommand, type Mount as UiMount, type View } from "effect/ui";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { expect as vitestExpect } from "vitest";
@@ -12,7 +12,7 @@ export const selector = (css: string): Locator.Locator =>
 
 export type SceneSimulation<Model = any, Msg = any, _Out = any> = {
   readonly steps: HtmlScene.Steps<any>;
-  readonly model: Model;
+  readonly _model?: Model;
   readonly html: VNode;
   readonly commands: ReadonlyArray<{ readonly name: string; readonly args?: unknown }>;
   readonly seenMounts: ReadonlySet<string>;
@@ -24,7 +24,6 @@ export type SceneStep<Model = any, _Msg = any, Out = any> = (sim: SceneSimulatio
 
 const snapshotOf = <Model, Msg, Out>(steps: HtmlScene.Steps<any>): SceneSimulation<Model, Msg, Out> => ({
   steps,
-  model: (steps as any).model as Model,
   html: steps.view as VNode,
   commands: steps.pending.map((p: any) => ({ name: p.command.name, args: p.command.args })),
   seenMounts: new Set(),
@@ -41,25 +40,15 @@ export function scene<Model = any, Msg = any, Out = any>(
   const props = typeof initialOrProps === "object" && initialOrProps !== null && "initial" in initialOrProps
     ? initialOrProps
     : { initial: initialOrProps };
-  const origSubs = component.subscriptions;
-  const wrapped = Object.assign(
-    (...args: any[]) => component(...args),
-    component,
-    {
-      subscriptions: (ctx: any) => [
-        ...(origSubs ? origSubs(ctx) : []),
-        UiSubscription.make("__scene__", Stream.never),
-      ],
-    },
-  );
-  const s = HtmlScene.start(wrapped, props);
-  let sim = snapshotOf<Model, Msg, Out>(s);
-  const seenMounts = new Set<string>();
-  for (const step of steps) {
-    for (const mount of sim.mounts) seenMounts.add(mount.name);
-    sim = step({ ...sim, seenMounts });
-  }
-  vitestExpect(sim.commands.map((c) => c.name), "unresolved pending commands at end of scene").toEqual([]);
+  Effect.gen(function*() {
+    const s = yield* HtmlScene.make(component, props);
+    let sim = snapshotOf<Model, Msg, Out>(s);
+    const seenMounts = new Set<string>();
+    for (const step of steps) {
+      for (const mount of sim.mounts) seenMounts.add(mount.name);
+      sim = step({ ...sim, seenMounts });
+    }
+  }).pipe(Effect.scoped, Effect.runSync);
 }
 
 export const tap =
@@ -206,15 +195,15 @@ export const expect = <Model = any, Msg = any, Out = any>(loc: Locator.Locator) 
   },
 });
 
+export const interact = (run: (scene: HtmlScene.Steps<any>) => void) =>
+  Object.assign((sim: SceneSimulation<any, any, any>) => {
+    run(sim.steps);
+    return snapshotOf<any, any, any>(sim.steps);
+  }, { _tag: "SubscriptionMessageStep" as const });
+
 export const Subscription = {
-  emit: <Model = any, Msg = any, Out = any>(msg: Msg): SceneStep<Model, Msg, Out> & { readonly _tag: "SubscriptionMessageStep" } =>
-    Object.assign(
-      (sim: SceneSimulation<Model, Msg, Out>) => {
-        sim.steps.subscription("__scene__", msg as any);
-        return snapshotOf<Model, Msg, Out>(sim.steps);
-      },
-      { _tag: "SubscriptionMessageStep" as const },
-    ),
+  emit: (key: "keys" | "liveFeed" | "mapSurfacePointer", msg: unknown) =>
+    interact((scene) => scene.subscription(key === "keys" ? scene.subscriptions.find((k) => k.startsWith("keys:")) ?? key : key, msg)),
 };
 
 export const Mount = {

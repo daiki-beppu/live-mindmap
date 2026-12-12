@@ -1,6 +1,6 @@
 import { Story } from "effect/ui/testing";
 import { Component } from "../src/app/meeting/main.ts";
-import { Duration, Option, Schema } from "effect";
+import { Option, Schema } from "effect";
 import { Command, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import { RESUMED_NOTICE_MS } from "../src/intake.ts";

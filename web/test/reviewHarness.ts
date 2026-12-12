@@ -70,16 +70,15 @@ const commandSteps: Record<string, () => Step> = {
 
 export const settle = <Model, Message, OutMessage>(simulation: SceneSimulation<Model, Message, OutMessage>): SceneSimulation<Model, Message, OutMessage> => {
   let sim = simulation;
+  for (const mount of [ObserveAudio(), ObserveSeekPointer()]) {
+    if (sim.mounts.some((current) => current.name === mount.name)) sim.steps.expectMount(mount);
+  }
   for (const [def, res] of [
     [ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: {} })],
-    [ObserveAudio, Message.UpdatedAudioTime({ time: 0 })],
-    [ObserveSeekPointer, Message.LeftSeekPointer()],
     [SlideCaptions, SessionLayoutMessage.CompletedSlideCaptions()],
   ] as const) {
-    try {
+    if (sim.mounts.some((mount) => mount.name === def.name)) {
       sim = Mount.resolve(def, res)(sim);
-    } catch {
-      // not mounted
     }
   }
   const command = sim.commands[0];
