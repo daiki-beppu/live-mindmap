@@ -1,0 +1,25 @@
+import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { Snapshot } from "../../../../server/src/core/index.ts";
+import { fitsAllOf, init, Model, update, view } from "./main.ts";
+import { Message } from "./message.ts";
+
+export const StillSurfaceEvents = UiSchema.TaggedEnum({ MeasuredFit: { fits: Schema.Option(Schema.Boolean) } });
+
+// 撮影では実測だけを受け取り、ポインターやアニメーションの購読を開始しない。
+export const StillSurface = Html.component({
+  name: "StillSurface",
+  props: Schema.Struct({ snapshot: Snapshot }),
+  model: Model,
+  message: Message,
+  events: StillSurfaceEvents,
+}).make({
+  init: ($) => init($.props.snapshot, "still", false),
+  update: ($, message) => {
+    if (message._tag !== "MeasuredMapSurface") return $.model;
+    const { model } = update($.model, message);
+    return $.set(model).emit(StillSurfaceEvents.MeasuredFit({ fits: fitsAllOf(model) }));
+  },
+  view: (h, model) => view(h, model, { notice: () => null }, (event) => event),
+});

@@ -1,10 +1,11 @@
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { View } from "effect/ui";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { CAPTURE_OVERFLOW_ATTRIBUTE, CAPTURE_READY_ATTRIBUTE } from "../../server/src/core/capture.ts";
 import type { Snapshot, SnapshotNode } from "../../server/src/core/index.ts";
+import { StillSurface, StillSurfaceEvents } from "../src/app/mapSurface/still.ts";
 import { Component } from "../src/app/capture/main.ts";
 import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
@@ -30,28 +31,35 @@ const nodes = (): SnapshotNode[] => [
 const HEIGHTS = { root: 40, A: 64, P: 88, D: 52 };
 const SIZE = { width: 800, height: 600 };
 
-const runScene = (snapshot: Snapshot, fn: (s: HtmlScene.Steps<typeof Component>) => void) =>
+type CaptureScene = { frame: HtmlScene.Steps<typeof Component>; surface: HtmlScene.Steps<typeof StillSurface> };
+
+const runScene = (snapshot: Snapshot, fn: (s: CaptureScene) => void) =>
   Effect.gen(function* () {
-    const s = yield* HtmlScene.make(Component, { snapshot });
-    fn(s);
+    const frame = yield* HtmlScene.make(Component, { snapshot });
+    const surface = yield* HtmlScene.make(StillSurface, { snapshot });
+    fn({ frame, surface });
   }).pipe(Effect.scoped, Effect.runSync);
 
-const measure = (s: HtmlScene.Steps<typeof Component>, cssNodeHeights: Record<string, number>, size = SIZE) =>
-  s.mounted(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ ...size, cssNodeHeights }));
+const measure = ({ frame, surface }: CaptureScene, cssNodeHeights: Record<string, number>, fits: Option.Option<boolean> = Option.some(true)) => {
+  surface.mounted(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ ...SIZE, cssNodeHeights }));
+  const event = StillSurfaceEvents.MeasuredFit({ fits });
+  surface.emitted(event);
+  frame.childEmit(StillSurface, event);
+};
 
-const expectNoCaptureAttribute = (s: HtmlScene.Steps<typeof Component>) => {
-  s.expect(Locator.attr(CAPTURE_READY_ATTRIBUTE)).toHaveCount(0);
-  s.expect(Locator.attr(CAPTURE_OVERFLOW_ATTRIBUTE)).toHaveCount(0);
+const expectNoCaptureAttribute = (s: CaptureScene) => {
+  s.frame.expect(Locator.attr(CAPTURE_READY_ATTRIBUTE)).toHaveCount(0);
+  s.frame.expect(Locator.attr(CAPTURE_OVERFLOW_ATTRIBUTE)).toHaveCount(0);
 };
 
 describe("撮影の Scene: ready / overflow の属性", () => {
   it("判断軸を指定順に一度表示し、通知を表示しない", () => {
     runScene(snap(nodes(), { criteria: ["採用のしやすさ", "運用負荷"] }), (s) => {
       measure(s, HEIGHTS);
-      s.expect(Locator.className("criteria-strip")).toHaveCount(1);
-      const items = Locator.all(s.view as any, Locator.inside(Locator.className("criteria-strip"), Locator.tag("li")));
+      s.surface.expect(Locator.className("criteria-strip")).toHaveCount(1);
+      const items = Locator.all(s.surface.view as any, Locator.inside(Locator.className("criteria-strip"), Locator.tag("li")));
       expect(items.map((node) => View.textOf(node as any))).toEqual(["採用のしやすさ", "運用負荷"]);
-      s.expect(Locator.className("discussion-notice")).toHaveCount(0);
+      s.surface.expect(Locator.className("discussion-notice")).toHaveCount(0);
     });
   });
 
@@ -62,7 +70,7 @@ describe("撮影の Scene: ready / overflow の属性", () => {
 
   it("実測の前は、ready も overflow も付かない", () => {
     runScene(snap(nodes()), (s) => {
-      s.expectMount(ObserveMapSurface());
+      s.surface.expectMount(ObserveMapSurface());
       expectNoCaptureAttribute(s);
       measure(s, HEIGHTS);
     });
@@ -70,14 +78,14 @@ describe("撮影の Scene: ready / overflow の属性", () => {
 
   it("画面の大きさだけ分かって、ノードが 1 つも測れていない間は、付かない", () => {
     runScene(snap(nodes()), (s) => {
-      measure(s, {});
+      measure(s, {}, Option.none());
       expectNoCaptureAttribute(s);
     });
   });
 
   it("一部のノードしか測れていない間は、付かない（全ノードが測られるまで待つ）", () => {
     runScene(snap(nodes()), (s) => {
-      measure(s, { root: HEIGHTS.root, A: HEIGHTS.A });
+      measure(s, { root: HEIGHTS.root, A: HEIGHTS.A }, Option.none());
       expectNoCaptureAttribute(s);
     });
   });
@@ -85,8 +93,8 @@ describe("撮影の Scene: ready / overflow の属性", () => {
   it("全ノードが測られて全体が画面に入れば、ready だけが付く", () => {
     runScene(snap(nodes()), (s) => {
       measure(s, HEIGHTS);
-      s.expect(Locator.attr(CAPTURE_READY_ATTRIBUTE)).toHaveCount(1);
-      s.expect(Locator.attr(CAPTURE_OVERFLOW_ATTRIBUTE)).toHaveCount(0);
+      s.frame.expect(Locator.attr(CAPTURE_READY_ATTRIBUTE)).toHaveCount(1);
+      s.frame.expect(Locator.attr(CAPTURE_OVERFLOW_ATTRIBUTE)).toHaveCount(0);
     });
   });
 
@@ -100,7 +108,7 @@ describe("撮影の Scene: ready / overflow の属性", () => {
     const expected = getViewportForBounds(bounds, SIZE.width, SIZE.height, 0.02, 2, 0.1);
     runScene(snap(all), (s) => {
       measure(s, HEIGHTS);
-      const vp = Locator.all(s.view as any, Locator.className("map-viewport"));
+      const vp = Locator.all(s.surface.view as any, Locator.className("map-viewport"));
       expect(vp).toHaveLength(1);
       const transform = ((vp[0] as any).attrs?.style ?? "").match(/transform:\s*([^;]+)/)?.[1] ?? "";
       const nums = (transform.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g) ?? []).map(Number);
@@ -111,17 +119,17 @@ describe("撮影の Scene: ready / overflow の属性", () => {
   it("下限 0.02 まで縮めても全体が入らないときは、ready ではなく overflow だけが付く", () => {
     const tall = [node("root", null, "会議", "定例"), node("A", "root", "議題", "予算")];
     runScene(snap(tall), (s) => {
-      measure(s, { root: 40, A: 100000 });
-      s.expect(Locator.attr(CAPTURE_OVERFLOW_ATTRIBUTE)).toHaveCount(1);
-      s.expect(Locator.attr(CAPTURE_READY_ATTRIBUTE)).toHaveCount(0);
+      measure(s, { root: 40, A: 100000 }, Option.some(false));
+      s.frame.expect(Locator.attr(CAPTURE_OVERFLOW_ATTRIBUTE)).toHaveCount(1);
+      s.frame.expect(Locator.attr(CAPTURE_READY_ATTRIBUTE)).toHaveCount(0);
     });
   });
 
   it("ノードが 0 件のスナップショットは、画面の大きさが分かれば ready になる", () => {
     runScene(snap([]), (s) => {
       measure(s, {});
-      s.expect(Locator.attr(CAPTURE_READY_ATTRIBUTE)).toHaveCount(1);
-      s.expect(Locator.attr(CAPTURE_OVERFLOW_ATTRIBUTE)).toHaveCount(0);
+      s.frame.expect(Locator.attr(CAPTURE_READY_ATTRIBUTE)).toHaveCount(1);
+      s.frame.expect(Locator.attr(CAPTURE_OVERFLOW_ATTRIBUTE)).toHaveCount(0);
     });
   });
 });
@@ -143,22 +151,22 @@ describe("撮影の Scene: 静止した 1 枚（強調・丸・選択を描か�
   it("最新の反映で変わったノードがあっても、点滅のクラスは付かず、済みの議題も畳まずに全ノードを描く", () => {
     runScene(changed(), (s) => {
       measure(s, HEIGHTS_CHANGED);
-      s.expect(Locator.className("map-node--blink")).toHaveCount(0);
-      s.expect(Locator.className("map-node--folded")).toHaveCount(0);
-      s.expect(Locator.className("map-node--selected")).toHaveCount(0);
-      s.expect(Locator.className("map-node__count")).toHaveCount(0);
-      s.expect(Locator.className("map-node-slot")).toHaveCount(5);
-      for (const id of Object.keys(HEIGHTS_CHANGED)) s.expect(Locator.attr("data-node-id", id)).toHaveCount(1);
-      s.expect(Locator.attr(CAPTURE_READY_ATTRIBUTE)).toHaveCount(1);
+      s.surface.expect(Locator.className("map-node--blink")).toHaveCount(0);
+      s.surface.expect(Locator.className("map-node--folded")).toHaveCount(0);
+      s.surface.expect(Locator.className("map-node--selected")).toHaveCount(0);
+      s.surface.expect(Locator.className("map-node__count")).toHaveCount(0);
+      s.surface.expect(Locator.className("map-node-slot")).toHaveCount(5);
+      for (const id of Object.keys(HEIGHTS_CHANGED)) s.surface.expect(Locator.attr("data-node-id", id)).toHaveCount(1);
+      s.frame.expect(Locator.attr(CAPTURE_READY_ATTRIBUTE)).toHaveCount(1);
     });
   });
 
   it("仮のノード・右の列・待機の表示は描かない", () => {
     runScene(changed(), (s) => {
       measure(s, HEIGHTS_CHANGED);
-      for (const cls of ["draft-node", "side", "waiting", "map-node__fold-dot"]) s.expect(Locator.className(cls)).toHaveCount(0);
-      s.expect(Locator.className("capture")).toHaveCount(1);
-      s.expect(Locator.className("map-surface")).toHaveCount(1);
+      for (const cls of ["draft-node", "side", "waiting", "map-node__fold-dot"]) s.surface.expect(Locator.className(cls)).toHaveCount(0);
+      s.frame.expect(Locator.className("capture")).toHaveCount(1);
+      s.surface.expect(Locator.className("map-surface")).toHaveCount(1);
     });
   });
 });
