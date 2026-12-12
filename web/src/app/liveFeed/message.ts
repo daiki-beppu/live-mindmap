@@ -5,10 +5,11 @@ import { ViewerFrame } from "../../../../server/src/core/index.ts";
 export const LiveFrame = ViewerFrame;
 export type LiveFrame = typeof LiveFrame.Type;
 
-export const Message = UiSchema.TaggedEnum({
+export const liveFeedEvents = {
   ConnectedLiveFeed: {},
   ReceivedLiveFrame: { frame: LiveFrame, receivedAt: Schema.Finite },
   ReachedCaptionDeadline: { at: Schema.Finite },
   DisconnectedLiveFeed: {},
-});
+} as const;
+export const Message = UiSchema.TaggedEnum(liveFeedEvents);
 export type Message = typeof Message.Type;

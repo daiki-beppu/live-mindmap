@@ -5,7 +5,7 @@ import { DiffUpdateState, SelfPaused } from "../../../../server/src/core/index.t
 
 export const IntakeStatus = Schema.Literals(["running", "interrupted", "stopped", "none"]);
 
-export const Message = UiSchema.TaggedEnum({
+export const sessionLayoutEvents = {
   ChangedCaptions: { captions: Captions },
   CompletedSlideCaptions: {},
   ReceivedIntakeStatus: { status: IntakeStatus },
@@ -24,5 +24,6 @@ export const Message = UiSchema.TaggedEnum({
   ChangedViewingMode: { mode: Schema.Literals(["auto", "manual", "overview", "diff"]) },
   ToggledCaptions: { isOpen: Schema.Boolean },
   DismissedIntakeNotice: { version: Schema.Finite },
-});
+} as const;
+export const Message = UiSchema.TaggedEnum(sessionLayoutEvents);
 export type Message = typeof Message.Type;

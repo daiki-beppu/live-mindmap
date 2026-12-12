@@ -276,7 +276,7 @@ describe("入力と前の見方から決まるカメラ", () => {
     cases.push({ input: `空の反映の後の ${modifier}＋Esc`, before: "auto", after: "auto", start: afterQuietReflection, apply: (m) => run(m, Message.PressedEscapeKey({ ...mods, [modifier]: true })), expected: unchanged });
   }
   const parentKey = (surface: MapSurfaceModel, key: "?" | "C"): MapSurfaceModel => {
-    const initial = Meeting.update(Meeting.init(false), MeetingMessage.GotLiveFeedMessage({ message: LiveFeedMessage.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot: surface.snapshot }, receivedAt: 0 }) })).model;
+    const initial = Meeting.update(Meeting.init(false), LiveFeedMessage.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot: surface.snapshot }, receivedAt: 0 })).model;
     const session = Option.getOrThrow(initial.session);
     const parent = { ...initial, session: Option.some({ ...session, mapSurface: surface }) };
     const result = Meeting.update(parent, MeetingMessage.PressedKey({ key, ...mods })).model;
