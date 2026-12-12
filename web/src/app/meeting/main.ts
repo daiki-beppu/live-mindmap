@@ -5,7 +5,6 @@ import { displayBubbles } from "../../captions.ts";
 import { keyListView } from "../keys/keyList.ts";
 import type { KeyId } from "../keys/table.ts";
 import * as LiveFeed from "../liveFeed/main.ts";
-import type { Message as LiveFeedMessage } from "../liveFeed/message.ts";
 import * as MapSurface from "../mapSurface/main.ts";
 import type { Message as MapSurfaceMessage } from "../mapSurface/message.ts";
 import { plainKey, surfaceFolds, type KeyHandler } from "../mapSurface/parentFolds.ts";
@@ -14,7 +13,7 @@ import * as SessionLayout from "../sessionLayout/main.ts";
 import * as SidePanel from "../sidePanel/main.ts";
 import { appHead, combine, runUpdate, type UpdateReturn } from "../update.ts";
 import { RequestSelfPause } from "./command.ts";
-import { Message } from "./message.ts";
+import { Message, Controls, isControl, isMapSurfaceEvent, isSessionLayoutEvent } from "./message.ts";
 import { subscriptions } from "./subscription.ts";
 
 const Session = Schema.Struct({
@@ -42,13 +41,13 @@ const stripLayout = (layout: SessionLayout.Model): SessionModel["sessionLayout"]
 const { foldSessionLayout, foldViewingMode, foldIntake, foldScreenNotice, foldTapNotice, foldDiscussionNotice, foldSelfPause, foldDiffUpdate, foldSessionMode } = SessionLayout.sessionLayoutFolds<Model, Message>({
   read: (model) => Option.map(model.session, (s) => layoutOf(model.feed, s)),
   write: (model, layout) => UiStruct.evolve(model, { session: Option.map((s: SessionModel) => ({ ...s, sessionLayout: stripLayout(layout) })) }),
-  toParentMessage: (message) => Message.GotSessionLayoutMessage({ message }),
+  toParentMessage: (message) => message,
 });
 
 const { foldMapSurface, foldSnapshot, withViewingNotice, foldEscapeKey, foldKeyListToggled, keyHandlers: surfaceKeyHandlers } = surfaceFolds<Model, Message>({
   read: (model) => Option.flatMap(model.session, (s) => surfaceOf(model.feed, s)),
   write: (model, surface) => UiStruct.evolve(model, { session: Option.map((s: SessionModel) => ({ ...s, mapSurface: MapSurface.toStored(surface) })) }),
-  toParentMessage: (message) => Message.GotMapSurfaceMessage({ message }),
+  toParentMessage: (message) => message,
   onViewingMode: foldViewingMode,
 });
 
@@ -105,15 +104,18 @@ const KEY_HANDLERS: Record<KeyId, KeyHandler<Model, Message>> = {
   M: plainKey((model) => ({ model, commands: [RequestSelfPause.make({ paused: !Option.exists(model.session, (s) => s.sessionLayout.selfPaused !== false) })] })),
 };
 
-const updateOwn = (model: Model, message: Message): Return =>
-  Message.match(message, {
-    GotLiveFeedMessage: ({ message: feedMessage }) => received(model, LiveFeed.update(model.feed, feedMessage as LiveFeedMessage).model),
-    GotMapSurfaceMessage: ({ message: m }) => foldMapSurface(model, m),
-    GotSessionLayoutMessage: ({ message: m }) => foldSessionLayout(model, m),
+const updateOwn = (model: Model, message: Message): Return => {
+  if (!isControl(message)) {
+    if (isMapSurfaceEvent(message)) return foldMapSurface(model, message);
+    if (isSessionLayoutEvent(message)) return foldSessionLayout(model, message);
+    return received(model, LiveFeed.update(model.feed, message).model);
+  }
+  return Controls.match(message, {
     ClosedKeyList: () => setKeyListOpen(false)(model),
     CompletedRequestSelfPause: () => ({ model }),
     PressedKey: ({ key, metaKey, ctrlKey, altKey }) => (Option.isNone(model.session) ? { model } : KEY_HANDLERS[key](model, { metaKey, ctrlKey, altKey })),
   });
+};
 
 export const update = (model: Model, message: Message): Return => withViewingNotice(model, updateOwn(model, message));
 
@@ -122,13 +124,13 @@ export const view = (h: Html.H<Message>, model: Model): View.Content<Message, Ht
     onNone: () => h.p.class("waiting").children("サーバーを待っています"),
     onSome: (session) => {
       const surface = Option.getOrThrow(surfaceOf(model.feed, session));
-      const toMapSurface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+      const toMapSurface = (message: MapSurfaceMessage) => message;
       const slots = {
         map: (notice: View.Input<Message, Html.Host>) => MapSurface.view(h, surface, { notice: () => notice }, toMapSurface),
         keyList: () => keyListView(h, session.keyListOpen, "live", () => Message.ClosedKeyList()),
         side: () => SidePanel.view(h, surface, toMapSurface),
       };
-      return SessionLayout.view(h, layoutOf(model.feed, session), slots, (message) => Message.GotSessionLayoutMessage({ message }));
+      return SessionLayout.view(h, layoutOf(model.feed, session), slots, (message) => message);
     },
   });
 

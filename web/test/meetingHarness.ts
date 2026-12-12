@@ -70,11 +70,11 @@ export const SELF_PAUSE_TEXT = "自分を休止中（M で再開）";
 export const SELF_PAUSE_AUTO_TEXT = "自分を休止中（会議アプリがマイクを使っていない）";
 export const PAUSED_TEXT = "マップの更新が止まっています（ChatGPT の利用上限）";
 
-export const frameMessage = (frame: LiveFrame, receivedAt = 0) => Message.GotLiveFeedMessage({ message: LiveFeedMessage.ReceivedLiveFrame({ frame, receivedAt }) });
+export const frameMessage = (frame: LiveFrame, receivedAt = 0) => LiveFeedMessage.ReceivedLiveFrame({ frame, receivedAt });
 export const snapshotMessage = (snapshot: Snapshot, receivedAt = 0) => frameMessage({ type: "snapshot", snapshot }, receivedAt);
-export const connectedMessage = () => Message.GotLiveFeedMessage({ message: LiveFeedMessage.ConnectedLiveFeed() });
-export const disconnectedMessage = () => Message.GotLiveFeedMessage({ message: LiveFeedMessage.DisconnectedLiveFeed() });
-export const surfaceMessage = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+export const connectedMessage = () => LiveFeedMessage.ConnectedLiveFeed();
+export const disconnectedMessage = () => LiveFeedMessage.DisconnectedLiveFeed();
+export const surfaceMessage = (message: MapSurfaceMessage) => message;
 export const keyMessage = (key: KeyId, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) =>
   Message.PressedKey({ key, metaKey: false, ctrlKey: false, altKey: false, ...mods });
 

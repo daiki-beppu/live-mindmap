@@ -4,7 +4,7 @@ import { Snapshot } from "../../../../server/src/core/index.ts";
 
 const ViewKey = Schema.Literals(["=", "-", "0", "F", "Z", "Shift+ArrowLeft", "Shift+ArrowRight", "Shift+ArrowUp", "Shift+ArrowDown"]);
 
-export const Message = UiSchema.TaggedEnum({
+export const mapSurfaceEvents = {
   MeasuredMapSurface: { width: Schema.Finite, height: Schema.Finite, cssNodeHeights: Schema.Record(Schema.String, Schema.Finite) },
   PressedMapSurface: { clientX: Schema.Finite, clientY: Schema.Finite, button: Schema.Finite, ctrlKey: Schema.Boolean, insideNoPan: Schema.Boolean },
   PressedNodeButton: { nodeId: Schema.String, clientX: Schema.Finite, clientY: Schema.Finite },
@@ -43,7 +43,8 @@ export const Message = UiSchema.TaggedEnum({
   MovedPointer: { clientX: Schema.Finite, clientY: Schema.Finite, buttons: Schema.Finite },
   ReleasedPointer: {},
   CanceledPointer: {},
-});
+} as const;
+export const Message = UiSchema.TaggedEnum(mapSurfaceEvents);
 export type Message = typeof Message.Type;
 
 export const OutMessage = UiSchema.TaggedEnum({

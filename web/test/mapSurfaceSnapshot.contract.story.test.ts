@@ -56,20 +56,20 @@ describe.each([
   {
     screen: "会議の画面",
     prepareViewing: () => {
-      const shown = updateMeeting(initMeeting(false), MeetingMessage.GotLiveFeedMessage({ message: FeedMessage.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot: snapshotAt(plainContext.timeline, 100) }, receivedAt: 0 }) })).model;
+      const shown = updateMeeting(initMeeting(false), FeedMessage.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot: snapshotAt(plainContext.timeline, 100) }, receivedAt: 0 })).model;
       return observeViewing({
         update: updateMeeting,
-        initial: updateMeeting(shown, MeetingMessage.GotMapSurfaceMessage({ message: measuredMessage })).model,
+        initial: updateMeeting(shown, measuredMessage).model,
         key: (key) => MeetingMessage.PressedKey({ key, ...modifiers }),
-        surfaceMessage: (message) => MeetingMessage.GotMapSurfaceMessage({ message }),
+        surfaceMessage: (message) => message,
         surfaceOf: (model) => Option.getOrThrow(model.session).mapSurface,
         toastOf: (model) => Option.getOrThrow(model.session).sessionLayout.viewingToast,
       });
     },
     prepare: (measured: boolean) => {
-      const frameMessage = (frame: Parameters<typeof FeedMessage.ReceivedLiveFrame>[0]["frame"]) => MeetingMessage.GotLiveFeedMessage({ message: FeedMessage.ReceivedLiveFrame({ frame, receivedAt: 0 }) });
+      const frameMessage = (frame: Parameters<typeof FeedMessage.ReceivedLiveFrame>[0]["frame"]) => FeedMessage.ReceivedLiveFrame({ frame, receivedAt: 0 });
       const shown = updateMeeting(initMeeting(false), frameMessage({ type: "snapshot", snapshot: snapshotAt(plainContext.timeline, 10) })).model;
-      const model = updateMeeting(shown, MeetingMessage.GotMapSurfaceMessage({ message: measuredMessage })).model;
+      const model = updateMeeting(shown, measuredMessage).model;
       const input = measured ? model : { ...model, session: Option.map(model.session, (session) => ({ ...session, mapSurface: { ...session.mapSurface, size: Option.none() } })) };
       return observe(updateMeeting, input, frameMessage({ type: "snapshot", snapshot: snapshotAt(plainContext.timeline, 100) }), frameMessage(spokenFrame("字幕です。", "相手")));
     },

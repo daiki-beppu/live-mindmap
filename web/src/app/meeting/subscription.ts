@@ -19,7 +19,7 @@ export const subscriptions = (model: Model) => {
         hasSelection,
         (selected) => keyPressStream({ screen: "live", hasSelection: () => selected }).pipe(Stream.map((m) => Message.PressedKey(m))),
       ),
-    ...LiveFeed.subscriptions(model.feed, (message) => Message.GotLiveFeedMessage({ message })),
-    ...mapSurfaceSubscriptions(surfaceModel, (message) => Message.GotMapSurfaceMessage({ message })),
+    ...LiveFeed.subscriptions(model.feed, (message) => message),
+    ...mapSurfaceSubscriptions(surfaceModel, (message) => message),
   ];
 };
