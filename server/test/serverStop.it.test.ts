@@ -120,9 +120,9 @@ describe("cli server stop", () => {
     expect(result.signalled).toEqual([]);
   }).pipe(Effect.scoped));
 
-  it.live("/server が 404 を返す server（/server より前の版）には、Ctrl-C で止めるよう案内して断り、シグナルを送らない", () => Effect.gen(function* () {
+  it.live("POST /server/stop が 404 を返す server（この経路より前の版）には、Ctrl-C で止めるよう案内して断り、シグナルを送らない", () => Effect.gen(function* () {
     const sessionsDir = join(yield* directory, "sessions");
-    const port = yield* fakeServerPort(() => ({ status: 404, body: { error: "未対応のリクエスト: GET /server" } }));
+    const port = yield* fakeServerPort(() => ({ status: 404, body: { error: "未対応のリクエスト: POST /server/stop" } }));
     yield* writePid(sessionsDir, port, 424242);
     const result = yield* stopWithoutSignal(sessionsDir, port);
     expect(result.failed).toBe(true);
