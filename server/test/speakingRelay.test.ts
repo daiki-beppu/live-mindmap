@@ -6,12 +6,12 @@ import { createSpeakingRelay, SPEAKING_INTERVAL_MS } from "../src/speakingRelay.
 import { lastTexts, partialOf, spoken } from "./fixtures/speakingRelay.ts";
 
 describe("途中結果の間引き（フレーム全体で SPEAKING_INTERVAL_MS に 1 回まで）", () => {
-  const setup = Effect.fn("setup")(function* () {
+  const setup = Effect.fn("setup")(function* (beforeSend: Effect.Effect<void> = Effect.void) {
     const frames: CaptionsFrame[] = [];
     let unreflected: { id: string; remark: SettledRemark }[] = [];
     const relay = yield* createSpeakingRelay({
       context: Effect.sync(() => ({ unreflected, held: [], intervals: [], previewLabel: () => "相手 A" })),
-      send: (f) => Effect.sync(() => frames.push(f)),
+      send: (f) => Effect.andThen(beforeSend, Effect.sync(() => frames.push(f))),
     });
     return { relay, frames, setUnreflected: (r: typeof unreflected) => (unreflected = r) };
   });
@@ -111,6 +111,24 @@ describe("途中結果の間引き（フレーム全体で SPEAKING_INTERVAL_MS 
       yield* relay.partial(partialOf("相手", "え"));
       yield* relay.flushAll;
       expect(frames).toEqual([]);
+    }));
+
+  it.effect("clear が先行送信を待つ間に届いた途中結果は、空フレームの後に予約送信する", () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { relay, frames } = yield* setup(Effect.andThen(Deferred.succeed(entered, undefined), Deferred.await(release)));
+
+      const sending = yield* Effect.forkChild(relay.partial(partialOf("相手", "古い途中")), { startImmediately: true });
+      yield* Deferred.await(entered);
+      const clearing = yield* Effect.forkChild(relay.clear, { startImmediately: true });
+      yield* relay.partial(partialOf("自分", "新しい途中"));
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(sending);
+      yield* Fiber.join(clearing);
+      yield* TestClock.adjust(SPEAKING_INTERVAL_MS);
+
+      expect(frames.map(lastTextsOf)).toEqual([["古い途中"], [], ["新しい途中"]]);
     }));
 
   it.effect("送る途中で譲って送信が重なっても、最後に送る字幕は最新の発言と途中結果から作る", () =>

@@ -67,8 +67,9 @@ export const createSpeakingRelay = Effect.fnUntraced(function* ({ context, send 
 
   const emptyFrame = Effect.fnUntraced(function* () {
     yield* cancel();
+    // 送信待ちの間に届く新しい途中結果を消さないよう、待つ前にリセットする。
+    yield* Ref.update(state, (s) => ({ ...s, partials: { 相手: undefined, 自分: undefined } }));
     yield* sending.withPermit(Effect.gen(function* () {
-      yield* Ref.update(state, (s) => ({ ...s, partials: { 相手: undefined, 自分: undefined } }));
       board.reset();
       yield* emit({ type: "captions", bubbles: [] });
     }));
