@@ -1,11 +1,12 @@
 import { dirname } from "node:path";
 import { NodeRuntime } from "@effect/platform-node";
-import { Clock, Effect, Option, Result, Schema, Stream } from "effect";
+import { Clock, Effect, Option, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import type { ChildProcessSpawner } from "effect/process";
 import { escapeCell } from "../src/core/markdownTable.ts";
 import { exitNaturally } from "../src/exitNaturally.ts";
 import { benchProgram, write } from "./entry.ts";
+import { spawnText } from "./spawnText.ts";
 
 export type AblationStage = "play" | "eval" | "mapShape" | "edgeJudge" | "siblingJudge";
 
@@ -471,34 +472,15 @@ function formatInvocation(invocation: CommandInvocation): string {
 
 export const childProcessRunner: CommandRunner<CommandSpawnFailed, ChildProcessSpawner.ChildProcessSpawner> = Effect.fnUntraced(
   function* (invocation: CommandInvocation) {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const startedAt = yield* Clock.currentTimeMillis;
     const command = invocation.command === "node" ? process.execPath : invocation.command;
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* spawner.spawn(
-          ChildProcess.make(command, [...invocation.args], {
-            env: invocation.env,
-            extendEnv: true,
-            stdin: "ignore",
-          }),
-        );
-        const [stdout, stderr, exitCode] = yield* Effect.all(
-          [
-            Stream.mkString(Stream.decodeText(handle.stdout)),
-            Stream.mkString(Stream.decodeText(handle.stderr)),
-            handle.exitCode,
-          ],
-          { concurrency: "unbounded" },
-        );
-        const finishedAt = yield* Clock.currentTimeMillis;
-        return { exitCode, stdout, stderr, durationMs: Math.max(0, finishedAt - startedAt) };
-      }),
-    ).pipe(
+    const { exitCode, stdout, stderr } = yield* spawnText(command, invocation.args, { env: invocation.env, extendEnv: true }).pipe(
       Effect.catchTag("PlatformError", (error) =>
         Effect.fail(new CommandSpawnFailed({ stage: invocation.stage, message: error.message })),
       ),
     );
+    const finishedAt = yield* Clock.currentTimeMillis;
+    return { exitCode, stdout, stderr, durationMs: Math.max(0, finishedAt - startedAt) };
   },
 );
 

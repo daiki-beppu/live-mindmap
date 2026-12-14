@@ -60,6 +60,13 @@ private struct SystemClock: LiveClock {
 
 extension ScreenCapture: LiveScreenSource {}
 
+/// WebSocket はこのトークンを載せた接続だけを受け付けるので、無ければ誰もつなげない。待ち続けずに始める前に止める
+private func requireControlToken() -> Bool {
+    if !(ProcessInfo.processInfo.environment[helperControlTokenEnvironmentKey] ?? "").isEmpty { return true }
+    printError("error: \(helperControlTokenEnvironmentKey) が無い（WebSocket の接続を認証できない）")
+    return false
+}
+
 private func run(app bundleID: String, port: UInt16, closeDeadline: Duration, audioDir: String?, origin explicitOrigin: UInt64?, audioIndex: Int, noScreen: Bool, selfPauseCarryOver: SelfPauseCarryOver) async throws {
     let targets = try tapTargets(forApp: bundleID, in: try currentAudioProcesses())
     let outputRoute = try currentOutputRoute()
@@ -124,7 +131,8 @@ private func transcribeFile(file: String, selfFile: String?, port: UInt16, close
     try await theirs.transcriber.prepare()
     let mine = selfURL.map { FileSessionSource(url: $0, transcriber: SpeechAnalyzerTranscriber(), from: selfFrom ?? 0) }
     try await mine?.transcriber.prepare()
-    let server = WebSocketServer(port: port, closeDeadline: closeDeadline)
+    let controlToken = ProcessInfo.processInfo.environment[helperControlTokenEnvironmentKey] ?? ""
+    let server = WebSocketServer(port: port, token: controlToken, closeDeadline: closeDeadline)
     let actualPort = try await server.start()
     printError("listening on ws://127.0.0.1:\(actualPort) (file: \(file), \(header.duration) s)")
     await broadcastFileHeader(header, on: server)
@@ -133,14 +141,8 @@ private func transcribeFile(file: String, selfFile: String?, port: UInt16, close
     }
 
     let gate = FileReadingGate()
-    let controlToken = ProcessInfo.processInfo.environment[helperControlTokenEnvironmentKey] ?? ""
-    var readingPauseTask: Task<Void, Never>?
-    if controlToken.isEmpty {
-        printError("reading-pause: \(helperControlTokenEnvironmentKey) が無いので、読み取りの停止の指示を受け付けない")
-    } else {
-        readingPauseTask = Task { await serveFileReadingRequests(server.messages, token: controlToken, gate: gate) }
-    }
-    defer { readingPauseTask?.cancel() }
+    let readingPauseTask = Task { await serveFileReadingRequests(server.messages, token: controlToken, gate: gate) }
+    defer { readingPauseTask.cancel() }
 
     let work = Task {
         await server.waitForClient()
@@ -205,6 +207,7 @@ private func main() async -> Int32 {
                 printError("\(error.message)\n\(usage)")
                 return 2
             case .success(let args):
+                guard requireControlToken() else { return 2 }
                 try await run(app: args.app, port: args.port, closeDeadline: args.closeDeadline, audioDir: args.audioDir, origin: args.origin, audioIndex: args.audioIndex, noScreen: args.noScreen, selfPauseCarryOver: args.selfPauseCarryOver)
             }
         case "transcribe-file":
@@ -213,6 +216,7 @@ private func main() async -> Int32 {
                 printError("\(error.message)\n\(usage)")
                 return 2
             case .success(let args):
+                guard requireControlToken() else { return 2 }
                 try await transcribeFile(file: args.file, selfFile: args.selfFile, port: args.port, closeDeadline: args.closeDeadline, audioDir: args.audioDir, from: args.from, selfFrom: args.selfFrom)
             }
         case "creation-date":

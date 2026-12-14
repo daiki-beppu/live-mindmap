@@ -6,7 +6,7 @@ import { embedReviewLog, type Snapshot, type SnapshotNode } from "../../server/s
 import { buildReviewTemplateHtml } from "../../server/test/fixtures/reviewTemplate.ts";
 import { launchBrowser, withContext, type Browser, type Page } from "./browser.ts";
 import { closeSocket, connectionCount, openMeetingPage, sendFrame, startMeetingServer, waitForMeasuredNodes, type MeetingServer } from "./meetingPage.ts";
-import { near, openReviewPage, PAGE_VIEWPORT, readFoldkitViewport, settled, styleOf, TIMEOUT } from "./reviewPage.ts";
+import { near, openReviewPage, PAGE_VIEWPORT, readMapViewport, settled, styleOf, TIMEOUT } from "./reviewPage.ts";
 
 let browser: Browser;
 let server: MeetingServer;
@@ -110,7 +110,7 @@ describe("脱線の描画と連続更新", () => {
       await page.getByText("変わったところを見ています", { exact: false }).waitFor();
       await settled(page);
       const before = await geometry(page);
-      const viewport = await readFoldkitViewport(page);
+      const viewport = await readMapViewport(page);
       const text = await page.locator(selector).textContent();
       const original = await styleOf(page, selector, ["border-top-color", "border-top-width", "opacity", "--kind-color"]);
       const button = page.locator(`${selector} .map-node__button`);
@@ -123,7 +123,7 @@ describe("脱線の描画と連続更新", () => {
         await sendFrame(page, frames[0]);
         await waitForBorder(page, id, marked ? "dashed" : "solid");
         await settled(page);
-        expect(await readFoldkitViewport(page)).toEqual(viewport);
+        expect(await readMapViewport(page)).toEqual(viewport);
         expectDescription(await button.getAttribute("aria-description"), marked, display === "複数議題のまとめ");
         expect(await button.getAttribute("aria-pressed")).toBe(pressed);
         expect(await page.locator(".changes__item").count()).toBe(round);
@@ -141,13 +141,13 @@ describe("脱線の描画と連続更新", () => {
         expect(await page.locator(selector).textContent()).toBe(text);
         await expectGeometry(page, before);
         await resend(page, next);
-        expect(await readFoldkitViewport(page)).toEqual(viewport);
+        expect(await readMapViewport(page)).toEqual(viewport);
         await expectGeometry(page, before);
         const connections = connectionCount(page);
         await closeSocket(page);
         await expect.poll(() => connectionCount(page), { timeout: 15_000 }).toBe(connections + 1);
         await waitForReceipt(page);
-        expect(await readFoldkitViewport(page)).toEqual(viewport);
+        expect(await readMapViewport(page)).toEqual(viewport);
         await expectGeometry(page, before);
         await waitForBorder(page, id, marked ? "dashed" : "solid");
         expectDescription(await button.getAttribute("aria-description"), marked, display === "複数議題のまとめ");
@@ -165,7 +165,7 @@ describe("脱線の描画と連続更新", () => {
       await page.keyboard.press("f");
       await page.getByText("変わったところを見ています", { exact: false }).waitFor();
       await settled(page);
-      const before = await readFoldkitViewport(page);
+      const before = await readMapViewport(page);
       const next = snapshot("通常", true, 2);
       if (afterReconnect) {
         await resend(page, next);
@@ -176,14 +176,14 @@ describe("脱線の描画と連続更新", () => {
         await closeSocket(page);
         await expect.poll(() => connectionCount(page), { timeout: 15_000 }).toBe(connections + 1);
         await waitForReceipt(page);
-        expect(await readFoldkitViewport(page)).toEqual(before);
+        expect(await readMapViewport(page)).toEqual(before);
       }
       next.nodes = next.nodes.map((n) => n.id === "n1" ? { ...n, text: "研修先の検討" } : n);
       await sendFrame(page, { type: "snapshot", snapshot: next });
       await page.getByRole("button", { name: "研修先の検討", exact: true }).waitFor();
       await waitForBorder(page, "n1", "dashed");
       await settled(page);
-      expect(await readFoldkitViewport(page)).not.toEqual(before);
+      expect(await readMapViewport(page)).not.toEqual(before);
     }), TIMEOUT);
 
   it("同じ map.html で反映を前後すると、その時点の脱線表示へ戻る", () =>

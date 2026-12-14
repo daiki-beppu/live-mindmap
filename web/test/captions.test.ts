@@ -627,7 +627,7 @@ describe("会議中の字幕: 話者の名前（Issue #1026）", () => {
     expect(displayBubbles(provisional, 0, {}).map(labelOf)).toEqual([undefined]);
     expect(displayBubbles(provisional, CAPTION_PROVISIONAL_LIMIT_MS, {}).map((b) => [nameOf(b), labelOf(b)])).toEqual([["相手", undefined]]);
 
-    const unlabeled = receiveCaptions(createCaptionState(), [bubble("n", { label: "なし", speaker: undefined, start: 1 })], 0);
+    const unlabeled = receiveCaptions(createCaptionState(), [bubble("n", { label: "なし", start: 1 })], 0);
     expect(displayBubbles(advanceCaptions(unlabeled, CAPTION_LABEL_WAIT_MS), CAPTION_LABEL_WAIT_MS, { "相手": "誰か" }).map((b) => [nameOf(b), labelOf(b)])).toEqual([["相手", undefined]]);
   });
 

@@ -1,19 +1,19 @@
+import { ServerFetch } from "../src/app/serverRequest.ts";
 import { Effect } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runCollectingLogs } from "./debugLogs.ts";
 import { RequestSelfPause } from "../src/app/meeting/command.ts";
-import { Message } from "../src/app/meeting/message.ts";
+import { MeetingMessage as Message } from "../src/app/meeting/message.ts";
 
-const run = (paused: boolean) => Effect.runPromise((RequestSelfPause({ paused }) as unknown as { effect: Effect.Effect<unknown> }).effect);
-
-afterEach(() => vi.unstubAllGlobals());
+const request = (send: typeof ServerFetch.Service, paused: boolean) =>
+  RequestSelfPause.make({ paused }).effect.pipe(Effect.provideService(ServerFetch, send));
 
 describe("RequestSelfPause の実行", () => {
   for (const paused of [true, false]) {
     it(`paused:${paused} を POST /session/self-pause の JSON 本文で送り、完了の Message を返す`, async () => {
       const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
-      vi.stubGlobal("fetch", fetchMock);
-      const result = await run(paused);
+
+      const result = await Effect.runPromise(request(fetchMock, paused));
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
       expect(url).toBe("/session/self-pause");
@@ -24,24 +24,20 @@ describe("RequestSelfPause の実行", () => {
   }
 
   it("送れなかった・断られたときも、画面は変えず完了の Message を返す", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("network"); }));
-    expect(await run(true)).toEqual(Message.CompletedRequestSelfPause());
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 409 })));
-    expect(await run(false)).toEqual(Message.CompletedRequestSelfPause());
+    expect(await Effect.runPromise(request(async () => { throw new TypeError("network"); }, true))).toEqual(Message.CompletedRequestSelfPause());
+    expect(await Effect.runPromise(request(async () => new Response(null, { status: 409 }), false))).toEqual(Message.CompletedRequestSelfPause());
   });
 
   for (const status of [409, 500]) {
     it(`status ${status} の応答は失敗として Debug ログに残し、完了の Message を返す`, async () => {
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status })));
-      const { result, logs } = await runCollectingLogs((RequestSelfPause({ paused: false }) as unknown as { effect: Effect.Effect<unknown> }).effect);
+      const { result, logs } = await runCollectingLogs(request(async () => new Response(null, { status }), false));
       expect(result).toEqual(Message.CompletedRequestSelfPause());
       expect(logs).toContainEqual({ level: "Debug", message: "自分の一時停止を server に送れない" });
     });
   }
 
   it("2xx の応答では失敗のログを出さない", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
-    const { logs } = await runCollectingLogs((RequestSelfPause({ paused: false }) as unknown as { effect: Effect.Effect<unknown> }).effect);
+    const { logs } = await runCollectingLogs(request(async () => new Response(null, { status: 204 }), false));
     expect(logs).not.toContainEqual(expect.objectContaining({ message: "自分の一時停止を server に送れない" }));
   });
 });

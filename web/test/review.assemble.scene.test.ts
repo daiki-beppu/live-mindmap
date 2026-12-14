@@ -1,18 +1,21 @@
-import { click, expect as expectScene, findAll, given, scene, selector, Subscription, tap, textContent } from "foldkit/scene";
+import { HtmlLocator } from "effect/ui/html/testing";
+import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
+import { Mount } from "./sceneHelper.ts";
+import { click, expect as expectScene, findAll, given, scene, selector, Subscription, tap, textContent } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import { Effect } from "effect";
 import { mapOnlyReviewEvents } from "../../server/src/core/index.ts";
 import { makeContext } from "../src/app/review/context.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
-import { Message } from "../src/app/review/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 
 import { captionBubblesAt } from "../src/reviewTimeline.ts";
 import { init, snapshotOf } from "../src/app/review/main.ts";
-import { appOf, audioApp, audioContext, hasClass, plainApp, plainContext, settle, stateAt, tagOf, type Sim } from "./reviewHarness.ts";
+import { appOf, audioApp, audioContext, hasClass, plainApp, plainContext, plainUpdate, settle, stateAt, tagOf, type Sim } from "./reviewHarness.ts";
 import { attrOf, elementsOf, one, type VNode } from "./sceneTree.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
-const press = (key: string) => Subscription.emit(Message.PressedKey({ key: key as never, ...NO_MODIFIERS }));
+const press = (key: string) => Subscription.emit("keys", Message.PressedKey({ key: key as never, ...NO_MODIFIERS }));
 const labelSel = (label: string) => selector(`[aria-label="${label}"]`);
 
 const MANUAL = "動かしています・議題が変わるか Esc で今の議題へ・? でキー一覧";
@@ -38,7 +41,7 @@ describe("見返しの Scene: 画面の並び", () => {
       settle,
       tap((sim) => {
         const review = one(sim.html, ".review");
-        const parts = elementsOf(review).map((v) => (hasClass(v, "review__session") ? "session" : hasClass(v, "review-controls") ? "controls" : v.sel?.startsWith("audio") ? "audio" : "other"));
+        const parts = elementsOf(review).map((v) => (hasClass(v, "review__session") ? "session" : hasClass(v, "review-controls") ? "controls" : tagOf(v) === "audio" ? "audio" : "other"));
         expect(parts).toEqual(context === audioContext ? ["session", "controls", "audio"] : ["session", "controls"]);
         expect(classesOf(one(sim.html, ".review__session")).map((c) => c.split(/\s+/).filter(Boolean)[0])).toEqual(["layout"]);
       }),
@@ -106,10 +109,10 @@ describe("見返しの Scene: 字幕は時刻の発言に追従し、C と字幕
       press("C"),
       settle,
       expectScene(selector(".captions")).toExist(),
-      click(labelSel("字幕")),
+      click(HtmlLocator.role("button", { name: "字幕" })),
       settle,
       expectScene(selector(".captions")).toBeAbsent(),
-      click(labelSel("字幕")),
+      click(HtmlLocator.role("button", { name: "字幕" })),
       settle,
       expectScene(selector(".captions")).toExist(),
       expectScene(labelSel("字幕")).toHaveAttr("aria-pressed", "true"),
@@ -300,11 +303,11 @@ describe("見返しの Scene: 右の列は表示面の見る状態に従い、E 
         expect(attrOf(button, "aria-controls")).toBe(attrOf(panel, "id"));
         expect(attrOf(panel, "id")).toBe("side-panel");
       }),
-      click(labelSel("右の列")),
+      click(HtmlLocator.role("button", { name: "右の列" })),
       settle,
       expectScene(selector(".side")).toBeAbsent(),
       expectScene(selector(".captions")).toExist(),
-      click(labelSel("右の列")),
+      click(HtmlLocator.role("button", { name: "右の列" })),
       settle,
       expectScene(selector(".side")).toExist(),
     );
@@ -321,13 +324,13 @@ describe("見返しの Scene: 右の列は表示面の見る状態に従い、E 
       settle,
       expectScene(selector(".side")).toExist(),
       expectScene(labelSel("右の列")).toHaveAttr("aria-pressed", "true"),
-      Subscription.emit(Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 390, height: 844, cssNodeHeights: {} }) })),
+      Mount.resolve(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ width: 390, height: 844, cssNodeHeights: {} })),
       settle,
       press("Home"),
       settle,
       expectScene(selector(".side")).toExist(),
       expectScene(labelSel("右の列")).toHaveAttr("aria-pressed", "true"),
-      click(labelSel("右の列")),
+      click(HtmlLocator.role("button", { name: "右の列" })),
       settle,
       expectScene(selector(".side")).toBeAbsent(),
     );
@@ -353,7 +356,7 @@ describe("見返しの Scene: 見る状態の知らせ", () => {
     scene(
       plainApp,
       given(
-        plainApp.update(stateAt(plainContext, 105), Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: {} }) })).model,
+        plainUpdate(stateAt(plainContext, 105), MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: {} })).model,
       ),
       settle,
       expectScene(selector(".viewing-notice")).toBeAbsent(),
@@ -364,7 +367,7 @@ describe("見返しの Scene: 見る状態の知らせ", () => {
       press("F"),
       settle,
       expectScene(selector(".viewing-notice")).toHaveText(OVERVIEW),
-      click(labelSel("反映 1 つ戻る")),
+      click(HtmlLocator.role("button", { name: "反映 1 つ戻る" })),
       settle,
       expectScene(selector(".viewing-notice")).toBeAbsent(),
     );
@@ -374,7 +377,7 @@ describe("見返しの Scene: 見る状態の知らせ", () => {
     scene(
       plainApp,
       given(
-        plainApp.update(stateAt(plainContext, 105), Message.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: {} }) })).model,
+        plainUpdate(stateAt(plainContext, 105), MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: {} })).model,
       ),
       settle,
       press("F"),
@@ -384,7 +387,7 @@ describe("見返しの Scene: 見る状態の知らせ", () => {
       settle,
       expectScene(selector(".viewing-notice")).toHaveText(DIFF),
       tap((sim) => expect(findAll(one(sim.html, ".map"), "p.viewing-notice")).toHaveLength(1)),
-      click(labelSel("反映 1 つ戻る")),
+      click(HtmlLocator.role("button", { name: "反映 1 つ戻る" })),
       settle,
       expectScene(selector(".viewing-notice")).toBeAbsent(),
     );

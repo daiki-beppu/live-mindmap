@@ -4,14 +4,6 @@
   "payload": {
     "actions": [
       {
-        "name": "tap",
-        "summary": "tap slider \"時刻\"",
-        "target": {
-          "role": "slider",
-          "name": "時刻"
-        }
-      },
-      {
         "name": "press",
         "summary": "press \"Home\" on slider \"時刻\"",
         "target": {

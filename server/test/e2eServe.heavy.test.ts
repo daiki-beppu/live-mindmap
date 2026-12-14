@@ -27,7 +27,7 @@ async function unusedPort(): Promise<number> {
   });
 }
 
-async function launch(args: string[], webPort: number, options: { discussion?: string } = { discussion: "0" }) {
+async function launch(args: string[], webPort: number, options: { discussion?: string; claudeMissing?: string } = { discussion: "0" }) {
   const home = await mkdtemp(join(tmpdir(), "e2e-serve-test-"));
   const runInfoPath = join(e2eDir, ".run", `${webPort}.json`);
   if (existsSync(runInfoPath)) {
@@ -50,6 +50,7 @@ async function launch(args: string[], webPort: number, options: { discussion?: s
       LIVE_MINDMAP_PORT: "0",
       LIVE_MINDMAP_VERIFY_REAL_HELPER: "0",
       LIVE_MINDMAP_VERIFY_DISCUSSION: options.discussion,
+      ...(options.claudeMissing === undefined ? {} : { LIVE_MINDMAP_VERIFY_CLAUDE_MISSING: options.claudeMissing }),
       NO_COLOR: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -233,5 +234,19 @@ describe("e2e serve CLI", () => {
         expect(await response.text()).toBe("");
       }
     }
+  }, TIMEOUT);
+
+  it("refuses POST /session/start with 503 when LIVE_MINDMAP_VERIFY_CLAUDE_MISSING=1", async () => {
+    const webPort = await unusedPort();
+    const app = await launch(["--web-port", String(webPort), "--events", "1"], webPort, { discussion: "0", claudeMissing: "1" });
+    const info = await app.ready();
+    const response = await fetch(`http://127.0.0.1:${info.port}/session/start`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ app: "us.zoom.xos", audio: false, screen: false }),
+    });
+    expect(response.status).toBe(503);
+    const body = await response.text();
+    expect(body.toLowerCase()).toContain("claude");
   }, TIMEOUT);
 });

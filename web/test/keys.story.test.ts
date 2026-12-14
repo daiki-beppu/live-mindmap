@@ -1,14 +1,12 @@
-import * as Menu from "@foldkit/ui/menu";
-import * as Popover from "@foldkit/ui/popover";
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import * as MapSurface from "../src/app/mapSurface/main.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { init as mapSurfaceInit, update as mapSurfaceUpdate } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { snapshotAt } from "../src/reviewTimeline.ts";
 import { foldView } from "../src/folding.ts";
 import { makeContext } from "../src/app/review/context.ts";
-import { init, Model, makeUpdate } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
+import { init, ReviewModel as Model, makeUpdate } from "../src/app/review/main.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { bindingsOf, type Screen } from "../src/app/keys/table.ts";
 import { keyPressStream } from "../src/app/keys/subscription.ts";
 import { playbackReducer } from "../src/reviewPlayback.ts";
@@ -18,12 +16,10 @@ import { eventOfBinding, keydown, pressEach, type KeyInit } from "./keysHarness.
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
 type Mods = Partial<typeof NO_MODIFIERS>;
 const keyOf = (id: string, mods: Mods = {}) => Message.PressedKey({ key: id as never, ...NO_MODIFIERS, ...mods });
-const surface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+const surface = (message: MapSurfaceMessage) => message;
 const viewKey = (key: string, mods: Mods = {}) => surface(MapSurfaceMessage.PressedViewKey({ key: key as never, ...NO_MODIFIERS, ...mods }));
 const arrowKey = (dir: "left" | "right" | "up" | "down", mods: Mods = {}) => surface(MapSurfaceMessage.PressedArrowKey({ dir, ...NO_MODIFIERS, ...mods }));
 const enterKey = (mods: Mods = {}) => surface(MapSurfaceMessage.PressedEnterKey({ ...NO_MODIFIERS, ...mods }));
-const keyList = (message: Popover.Message) => Message.GotKeyListMessage({ message });
-const rateMenu = (message: Menu.Message) => Message.GotRateMenuMessage({ message });
 
 const commandsOf = (commands: ReadonlyArray<{ name: string; args?: unknown }> | undefined) => (commands ?? []).map(({ name, args }) => ({ name, args }));
 
@@ -40,9 +36,9 @@ const plainUpdate = updateOf(plainContext);
 const audioUpdate = updateOf(audioContext);
 
 describe("キーの一覧の Model: Popover（モーダルでない）で、最初は閉じている", () => {
-  it("最初は閉じていて、isModal: false（背景を止めない）、パネルにフォーカスを移さない（contentFocus: true）", () => {
+  it("最初は閉じている", () => {
     for (const context of [plainContext, audioContext]) {
-      expect(init(context).keyList).toMatchObject({ isOpen: false, isModal: false, contentFocus: true });
+      expect(init(context).keyListOpen).toBe(false);
     }
   });
 
@@ -65,7 +61,7 @@ describe("? でキーの一覧を開閉する（背景を止めない）", () =>
     for (const [key, isOpen] of [["?", true], ["?", false], ["?", true], ["Escape", false]] as const) {
       const before = current.mapSurface;
       current = plainUpdate(current, keyOf(key)).model;
-      expect(current.keyList.isOpen, key).toBe(isOpen);
+      expect(current.keyListOpen, key).toBe(isOpen);
       expect(current.mapSurface, key).toEqual({ ...before, idleStamp: before.idleStamp + 1 });
     }
   });
@@ -83,14 +79,14 @@ describe("? でキーの一覧を開閉する（背景を止めない）", () =>
     const opened = plainUpdate(measured(plainContext, plainUpdate), keyOf("?")).model;
     const wheeled = plainUpdate(opened, surface(MapSurfaceMessage.WheeledMapSurface({ x: 0, y: 0, deltaX: 0, deltaY: 100, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0 }))).model;
     expect(wheeled.mapSurface.camera.mode).toBe("manual");
-    expect(wheeled.keyList.isOpen).toBe(true);
+    expect(wheeled.keyListOpen).toBe(true);
     const pressed = plainUpdate(wheeled, surface(MapSurfaceMessage.PressedMapSurface({ clientX: 100, clientY: 100, button: 0, ctrlKey: false, insideNoPan: false }))).model;
-    expect(pressed.keyList.isOpen).toBe(true);
+    expect(pressed.keyListOpen).toBe(true);
   });
 
   it("フォーカスを移さない一覧なので、開いてもパネルへフォーカスを移す Command（FocusPanel）は出ない。パネルに blur の受け口がないことは Scene で確かめる", () => {
     const result = plainUpdate(measured(plainContext, plainUpdate), keyOf("?"));
-    expect(result.model.keyList.contentFocus).toBe(true);
+    expect(result.model.keyListOpen).toBe(true);
     expect(commandNames(result.commands)).not.toContain("FocusPanel");
   });
 
@@ -98,12 +94,12 @@ describe("? でキーの一覧を開閉する（背景を止めない）", () =>
   it("開いたまま倍率・位置・選択のキーを押しても、一覧は開いたまま", () => {
     const opened = plainUpdate(withSelection(plainUpdate, measured(plainContext, plainUpdate)), keyOf("?")).model;
     const after = ["=", "-", "0", "F", "Z", "ArrowRight", "Shift+ArrowLeft"].reduce((model, id) => plainUpdate(model, keyOf(id)).model, opened);
-    expect(after.keyList.isOpen).toBe(true);
+    expect(after.keyListOpen).toBe(true);
   });
 });
 
 describe("Esc: 速さのメニュー → キーの一覧 → 見る状態 の優先で、閉じるだけ", () => {
-  const menuOpened = Message.GotRateMenuMessage({ message: Menu.Message.Opened({ maybeActiveItemIndex: Option.none() }) });
+  const menuOpened = Message.RequestedOpenRateMenu();
   const selectedOpen = (update: Update, context: Context) => {
     const selected = withSelection(update, update(measured(context, update), keyOf("=")).model);
     expect(Option.isSome(selected.mapSurface.viewing.selection)).toBe(true);
@@ -113,11 +109,11 @@ describe("Esc: 速さのメニュー → キーの一覧 → 見る状態 の優
 
   it("一覧と速さのメニューが両方開いているとき、1 回目の Esc はメニューだけを閉じる。一覧も選択も残る", () => {
     const both = selectedOpen(plainUpdate, plainContext);
-    expect(both.rateMenu.isOpen).toBe(true);
-    expect(both.keyList.isOpen).toBe(true);
+    expect(both.rateMenuOpen).toBe(true);
+    expect(both.keyListOpen).toBe(true);
     const after = plainUpdate(both, keyOf("Escape")).model;
-    expect(after.rateMenu.isOpen).toBe(false);
-    expect(after.keyList.isOpen).toBe(true);
+    expect(after.rateMenuOpen).toBe(false);
+    expect(after.keyListOpen).toBe(true);
     expect(Option.isSome(after.mapSurface.viewing.selection)).toBe(true);
     expect(after.mapSurface).toEqual(both.mapSurface);
   });
@@ -126,23 +122,23 @@ describe("Esc: 速さのメニュー → キーの一覧 → 見る状態 の優
     const both = selectedOpen(plainUpdate, plainContext);
     const first = plainUpdate(both, keyOf("Escape")).model;
     const second = plainUpdate(first, keyOf("Escape")).model;
-    expect(second.rateMenu.isOpen).toBe(false);
-    expect(second.keyList.isOpen).toBe(false);
+    expect(second.rateMenuOpen).toBe(false);
+    expect(second.keyListOpen).toBe(false);
     expect(Option.isSome(second.mapSurface.viewing.selection)).toBe(true);
     expect(second.mapSurface).toEqual({ ...first.mapSurface, idleStamp: first.mapSurface.idleStamp + 1 });
     const third = plainUpdate(second, keyOf("Escape")).model;
     expect(third.mapSurface.viewing.selection).toEqual(Option.none());
-    expect(third.keyList.isOpen).toBe(false);
+    expect(third.keyListOpen).toBe(false);
   });
 
   it("速さのメニューだけが開いているときは、メニューだけを閉じる（選択は残る）", () => {
     const selected = withSelection(plainUpdate, measured(plainContext, plainUpdate));
     const menuOnly = plainUpdate(selected, menuOpened).model;
-    expect(menuOnly.rateMenu.isOpen).toBe(true);
+    expect(menuOnly.rateMenuOpen).toBe(true);
     const after = plainUpdate(menuOnly, keyOf("Escape")).model;
-    expect(after.rateMenu.isOpen).toBe(false);
+    expect(after.rateMenuOpen).toBe(false);
     expect(Option.isSome(after.mapSurface.viewing.selection)).toBe(true);
-    expect(after.keyList.isOpen).toBe(false);
+    expect(after.keyListOpen).toBe(false);
     expect(after.mapSurface).toEqual(menuOnly.mapSurface);
   });
 
@@ -296,8 +292,8 @@ describe.each([
 
   const NODE_HEIGHTS = { root: 40, n1: 40, n2: 40, n3: 40 };
   const autoViewportAt = (time: number) =>
-    MapSurface.update(
-      MapSurface.update(MapSurface.init(snapshotAt(context.timeline, time), "review", context.isMac), MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: NODE_HEIGHTS })).model,
+    mapSurfaceUpdate(
+      mapSurfaceUpdate(mapSurfaceInit(snapshotAt(context.timeline, time), "review", context.isMac), MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: NODE_HEIGHTS })).model,
       MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 500 }),
     ).model.camera.viewport;
   const wheeled = (model: ReturnType<typeof stateAt>) =>
@@ -397,7 +393,7 @@ describe("日本語入力がオンのとき・押したままの繰り返し: �
 
   it("変換中の Slash（Shift）は ? として受けて、キーの一覧が開く", async () => {
     const { model } = await viaStream([{ key: "Process", code: "Slash", shiftKey: true, isComposing: true }]);
-    expect(model.keyList.isOpen).toBe(true);
+    expect(model.keyListOpen).toBe(true);
   });
 
   it("キーを押したままの繰り返し（repeat: true の keydown）でも、1 回ごとに結果が積み上がる: = を 3 回で 3 段、1 回とは違う", async () => {

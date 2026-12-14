@@ -4,7 +4,7 @@ import { createServer, type ViteDevServer } from "vite";
 import type { CaptionsFrame, SnapshotFrame } from "../../server/src/core/index.ts";
 import { spokenBubble } from "./fixtures/captions.ts";
 import { buildReviewTimeline, CAPTION_SECONDS, snapshotAt } from "../src/reviewTimeline.ts";
-import { LOG_PATH, readFoldkitViewport } from "./reviewBrowser.ts";
+import { LOG_PATH, readMapViewport } from "./reviewBrowser.ts";
 import type { BrowserContext, Page } from "./browser.ts";
 
 export const MEETING_TIMEOUT = 180_000;
@@ -92,7 +92,7 @@ export async function openMeetingPage(context: BrowserContext, server: MeetingSe
   return page;
 }
 
-export const readMeetingViewport = readFoldkitViewport;
+export const readMeetingViewport = readMapViewport;
 
 export const waitForMeasuredNodes = (page: Page, count: number): Promise<unknown> =>
   page.waitForFunction(

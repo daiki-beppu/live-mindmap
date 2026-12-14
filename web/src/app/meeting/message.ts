@@ -1,16 +1,24 @@
-import { Popover } from "@foldkit/ui";
-import { defineMessageUnion } from "foldkit/message";
+import { mapSurfaceEvents } from "../mapSurface/message.ts";
+import { sessionLayoutEvents, type SessionLayoutMessage as SessionLayoutEvent } from "../sessionLayout/message.ts";
+import { liveFeedEvents } from "../liveFeed/message.ts";
+import { UiSchema } from "effect/ui";
 import { pressedKeyFields } from "../keys/message.ts";
-import { Message as LiveFeedMessage } from "../liveFeed/message.ts";
-import { Message as MapSurfaceMessage } from "../mapSurface/message.ts";
-import { Message as SessionLayoutMessage } from "../sessionLayout/message.ts";
 
-export const Message = defineMessageUnion({
-  GotLiveFeedMessage: { message: LiveFeedMessage },
-  GotMapSurfaceMessage: { message: MapSurfaceMessage },
-  GotSessionLayoutMessage: { message: SessionLayoutMessage },
-  GotKeyListMessage: { message: Popover.Message },
+const controls = {
+  ClosedKeyList: {},
   PressedKey: pressedKeyFields,
   CompletedRequestSelfPause: {},
+} as const;
+
+export const Controls = UiSchema.TaggedEnum(controls);
+export const MeetingMessage = UiSchema.TaggedEnum({
+  ...mapSurfaceEvents,
+  ...sessionLayoutEvents,
+  ...liveFeedEvents,
+  ...controls,
 });
-export type Message = typeof Message.Type;
+export type MeetingMessage = typeof MeetingMessage.Type;
+
+// 同じ操作を複数の部品が使う場合、画面側の操作を優先する。
+export const isControl = (event: MeetingMessage): event is typeof Controls.Type => Object.hasOwn(controls, event._tag);
+export const isSessionLayoutEvent = (event: MeetingMessage): event is SessionLayoutEvent => Object.hasOwn(sessionLayoutEvents, event._tag);

@@ -1,10 +1,10 @@
 import { Schema } from "effect";
-import { defineMessageUnion } from "foldkit/message";
+import { UiSchema } from "effect/ui";
 import { Snapshot } from "../../../../server/src/core/index.ts";
 
 const ViewKey = Schema.Literals(["=", "-", "0", "F", "Z", "Shift+ArrowLeft", "Shift+ArrowRight", "Shift+ArrowUp", "Shift+ArrowDown"]);
 
-export const Message = defineMessageUnion({
+export const mapSurfaceEvents = {
   MeasuredMapSurface: { width: Schema.Finite, height: Schema.Finite, cssNodeHeights: Schema.Record(Schema.String, Schema.Finite) },
   PressedMapSurface: { clientX: Schema.Finite, clientY: Schema.Finite, button: Schema.Finite, ctrlKey: Schema.Boolean, insideNoPan: Schema.Boolean },
   PressedNodeButton: { nodeId: Schema.String, clientX: Schema.Finite, clientY: Schema.Finite },
@@ -43,10 +43,13 @@ export const Message = defineMessageUnion({
   MovedPointer: { clientX: Schema.Finite, clientY: Schema.Finite, buttons: Schema.Finite },
   ReleasedPointer: {},
   CanceledPointer: {},
-});
-export type Message = typeof Message.Type;
+} as const;
+export const MapSurfaceMessage = UiSchema.TaggedEnum(mapSurfaceEvents);
+export type MapSurfaceMessage = typeof MapSurfaceMessage.Type;
 
-export const OutMessage = defineMessageUnion({
+export const MapSurfaceOutMessage = UiSchema.TaggedEnum({
   SelectedNode: { nodeId: Schema.String },
 });
-export type OutMessage = typeof OutMessage.Type;
+export type MapSurfaceOutMessage = typeof MapSurfaceOutMessage.Type;
+
+export const isMapSurfaceEvent = (event: { readonly _tag: string }): event is MapSurfaceMessage => Object.hasOwn(mapSurfaceEvents, event._tag);

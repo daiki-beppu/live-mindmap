@@ -10,7 +10,7 @@ struct RelayITTests {
         let port = try await server.start()
         defer { Task { await server.stop() } }
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
         for _ in 0..<100 where await server.clientCount != 1 { try await Task.sleep(for: .milliseconds(50)) }
@@ -51,7 +51,7 @@ private final class TerminationFlag: @unchecked Sendable {
 }
 
 private func connect(to server: WebSocketServer, port: UInt16) async throws -> URLSessionWebSocketTask {
-    let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+    let task = helperSocketTask(port: port)
     task.resume()
     for _ in 0..<100 where await server.clientCount != 1 { try await Task.sleep(for: .milliseconds(50)) }
     return task

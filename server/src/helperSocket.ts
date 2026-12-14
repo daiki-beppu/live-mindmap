@@ -1,6 +1,8 @@
 // ws は、ハンドシェイクの応答と同じ塊で届いたフレームを、open の直後に process.nextTick で流す。
 // open を待ってから message を購読すると、その間に流れたフレームが消える。
 // そこで、前もって作った Queue へ、new WebSocket と同じ同期区間で message の登録を済ませ、届いたものを流し込む。
+// ヘルパーは、起動ごとの乱数トークンを Sec-WebSocket-Protocol に載せ、最初のメッセージの hello でも同じトークンを送った接続だけに
+// イベントを送る（他のサイトのページからの接続を断つため）。
 import { Cause, Effect, Queue, Schema, Stream, type Scope } from "effect";
 import { WebSocket } from "ws";
 
@@ -16,15 +18,17 @@ export type HelperSocket = { events: Stream.Stream<string>; send: (text: string)
 
 export const openHelperSocket = Effect.fnUntraced(function* (
   url: string,
+  token: string,
 ): Effect.fn.Return<HelperSocket, HelperSocketError, Scope.Scope> {
   const queue = yield* Queue.make<string, Cause.Done>();
   const ws = yield* Effect.acquireRelease(
     Effect.callback<WebSocket, HelperSocketError>((resume) => {
-      const ws = new WebSocket(url);
+      const ws = new WebSocket(url, [token]);
       ws.on("message", (data) => Queue.offerUnsafe(queue, String(data)));
       let opened = false;
       ws.once("open", () => {
         opened = true;
+        ws.send(JSON.stringify({ type: "hello", token }), () => {});
         resume(Effect.succeed(ws));
       });
       // 開いた後の error は close が続くだけなので、Queue を終えて読む側へ伝える（未処理の error にしない）

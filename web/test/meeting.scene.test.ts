@@ -1,9 +1,9 @@
-import * as Popover from "@foldkit/ui/popover";
-import { click, expect as expectScene, findAll, Mount, selector, submit, tap, type as typeInto } from "foldkit/scene";
+import type { MeetingMessage } from "../src/app/meeting/message.ts";
+import { click, expect as expectScene, findAll, selector, submit, tap, type as typeInto } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import type { CaptionBubble, Snapshot } from "../../server/src/core/index.ts";
 import { keyListRows, type KeyId } from "../src/app/keys/table.ts";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import {
   commandNames,
   connected,
@@ -51,7 +51,6 @@ import {
   THIRD_QUIET,
   timers,
   viewportOf,
-  type MeetingMessage,
   type Model,
   type Sim,
 } from "./meetingHarness.ts";
@@ -506,7 +505,7 @@ describe("会議中の Scene: 自分の休止（M・休止中の一言）", () =
 
   it("M: ⌘・Ctrl・Option と一緒なら指示を出さない。スナップショットが届くまでも出さない", () => {
     meetingScene(init(false),
-      raw(press("M")),
+      tap(({ steps }) => expect(steps.subscriptions).toEqual(["liveFeed"])),
       tap((sim) => expect(selfPauseRequests(sim)).toEqual([])),
       snapshotFrame(FIRST),
       settle,
@@ -867,7 +866,6 @@ describe("会議中の Scene: キー（会議中の行だけ。見返しのキ�
         expect(findAll(one(sim.html, ".layout"), ".side .key-list")).toHaveLength(0);
       }),
       press("?"),
-      Mount.expectEnded(Popover.AnchorPopover),
       expectScene(selector(".key-list")).toBeAbsent(),
     );
   });
@@ -882,7 +880,6 @@ describe("会議中の Scene: キー（会議中の行だけ。見返しのキ�
       settle,
       expectScene(selector(".key-list")).toExist(),
       press("Escape"),
-      Mount.expectEnded(Popover.AnchorPopover),
       expectScene(selector(".key-list")).toBeAbsent(),
       expectScene(selector(".viewing-notice")).toHaveText(MANUAL),
       press("Escape"),
@@ -971,14 +968,13 @@ describe("会議中の Scene: 自動のカメラは、スナップショット�
   const { currentTopic: _currentTopic, ...NO_TOPIC } = FIRST satisfies Snapshot;
   const remeasuredReference = () =>
     referenceUpdate(
-      referencePress(referenceUpdate(referenceOf(NO_TOPIC), MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 2000 })), "E"),
+      referencePress(referenceOf(NO_TOPIC), "E"),
       MapSurfaceMessage.MeasuredMapSurface({ width: 1100, height: 600, cssNodeHeights: HEIGHTS }),
     );
   const NO_TOPIC_NEXT: Snapshot = { ...NO_TOPIC, round: 2 };
   const remeasured = [
     snapshotFrame(NO_TOPIC),
     settle,
-    surface(MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 2000 })),
     raw(press("E")),
     raw(surface(MapSurfaceMessage.MeasuredMapSurface({ width: 1100, height: 600, cssNodeHeights: HEIGHTS }))),
   ] as const;

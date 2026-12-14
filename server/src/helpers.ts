@@ -271,7 +271,7 @@ const make = Effect.fnUntraced(function* (helper: HelperCommand) {
     const stop = handle.kill({ forceKillAfter: stopTimeoutMs }).pipe(Effect.ignore({ log: "Debug", message: "ヘルパーを止められない" }));
     yield* Effect.forkIn(Effect.andThen(Deferred.await(stopRequested), stop), scope);
 
-    const connect = openHelperSocket(`ws://127.0.0.1:${port}`).pipe(
+    const connect = openHelperSocket(`ws://127.0.0.1:${port}`, controlToken).pipe(
       Effect.retry(connectRetry),
       Effect.catchTag("HelperSocketError", (error) => Effect.die(error)),
     );

@@ -77,8 +77,8 @@
     // 一緒に上げないと壊れる仲間。自動マージの規則より後に置き、後の groupName が勝つことで
     // 仲間の片方が npm 非 major の束に入らないようにする
     {
-      matchPackageNames: ['effect', '@effect/*', 'foldkit', '@foldkit/*'],
-      groupName: 'effect-foldkit',
+      matchPackageNames: ['effect', '@effect/*'],
+      groupName: 'effect',
     },
     {
       matchPackageNames: ['@anthropic-ai/claude-agent-sdk', '@anthropic-ai/sdk'],

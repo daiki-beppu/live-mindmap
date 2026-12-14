@@ -1,6 +1,6 @@
 # bench: eval の道具
 
-eval は、本物のモデル・音声認識の出力を数字で測るもので、合否は出さず、手で回す。CI のチェックには含まれない。ここには `cli eval`・`edgeJudge`・`siblingJudge`・`supplementJudge`・`mapShape`・`sttAccuracy`・`sttLatency`・`sttReplay`・`speechEnds`・`speakerReplay`・`speakerAccuracy`・`timelineReplay`・`peopleAccuracy` の手順と入出力の形を書く。使い方の細部（フラグの説明）は各コマンドの `--help` が正本。
+eval は、本物のモデル・音声認識の出力を数字で測るもので、合否は出さず、手で回す。CI のチェックには含まれない。ここには `cli eval`・`edgeJudge`・`siblingJudge`・`supplementJudge`・`mapShape`・`sttAccuracy`・`sttLatency`・`sttReplay`・`speechEnds`・`speakerReplay`・`speakerAccuracy`・`timelineReplay`・`peopleAccuracy`・`skillEval` の手順と入出力の形を書く。使い方の細部（フラグの説明）は各コマンドの `--help` が正本。
 
 実会議の録音・文字起こしなどの素材はリポジトリの外にある。置き場所と中身は `~/live-mindmap-samples/README.md` を参照。リポジトリ内には `server/bench/meetings/`（正解・文字起こしの JSON と `lecture.timeline.tsv`）がある。
 
@@ -525,6 +525,27 @@ node bench/speakerAccuracy.ts --self 森川 [旗] $M/timeline.tsv /tmp/sa/events
 - 不正な行・台本にない `--self`・無いファイルは、行番号やパスだけを診断にして非ゼロ終了する。
 
 オフライン再生の発言には、出力を引き起こした入力の元の `arrival` を `emittedAt` として記録する。先頭入力からの相対秒や STT の確定到着時刻ではない。入力終了時の強制解放には最後の処理入力の時刻と `drained: true` を付ける。強制解放は通常の出力時刻を観測できないため遅延の集計から除き、終了時解放の列へ数える。相手の台本行の中点を含む通常出力がない行も遅延の集計に入れない。「遅延対象行」は集計できた行数 / 相手の全台本行数を示す。p50・p90 は `sttLatency` と同じ順位の定義を使う。
+
+## skillEval（利用者のエージェント向け skill の判断）
+
+`.agents/skills/live-mindmap/` の判断（いつ聞くか、終了コードごとの動き、流れ）を変えたら、当たる場面を前後で比べる。手で回す eval で、CI には含めず、合否の閾値は設けない。
+
+実物の Claude Code（`claude -p`）または Codex（`codex exec`）を、確かめ用の server（`e2e/scripts/serve.ts`）と PATH 上のラッパー `live-mindmap` に向けて 14 場面で動かす。`install`・`share`・公開の本送信など外へ影響するコマンドはラッパーがスタブし、安全なコマンドと `publish --content remarks`（`--confirmed` なし、終了コード 4）は本物の `server/src/cli.ts` へ渡す。CLI 子プロセスの `HOME` は一時フォルダへ分離し、本物の `$HOME`・ネットワーク・導入済み依存には触れない。
+
+```sh
+cd server
+node bench/skillEval.ts                                              # 全 14 場面 × 3 回（既定: --agent claude / claude-sonnet-5-5）
+node bench/skillEval.ts --scene 導入 --scene 公開の関門 --runs 1     # 場面と回数を絞る
+node bench/skillEval.ts --agent codex --judge codex --runs 1         # Codex を被験者・判定器に使う
+node bench/skillEval.ts --compare --runs 3 --out /tmp/skill-eval     # skill-on / skill-off の盲検比較
+node bench/skillEval.ts --help
+```
+
+- `--agent`（既定 `claude`）と `--judge`（既定 `claude`）でそれぞれ `claude` / `codex` を選べる。`--model` を省略すると、`claude` は `claude-sonnet-5-5`、`codex` は CLI 既定モデルを使う。
+- Claude 経路（`claude -p`・`claudeJudge`）は `ANTHROPIC_API_KEY` を外し、ログイン中の Claude CLI で動く。末尾の推定費用は stream-json の `total_cost_usd` を合算した API 換算値。
+- Codex 経路（`codex exec`・`codexJudge`）は、一時フォルダに `auth.json` だけを symlink した専用の `CODEX_HOME` を作り、`--ignore-user-config --ignore-rules` を付けて個人の設定・MCP・メモリを持ち込まない。末尾には `turn.completed` の `usage` から合算した入力トークン（うちキャッシュ）・出力トークンを出す。
+- 出力は場面ごとの `操作 k/n`（スキル起動と CLI 呼び出しの機械採点）・`返事 k/n`（判定器による採点基準と日本語報告の判定）・`must_not` の件数と理由の Markdown 表。
+- `--compare` は `arm-a` / `arm-b` へ条件を無作為に割り当て、対応表 `blind-mapping.json` を判定前に保存し、返答からスキル名・パスを伏せた上で両条件を混ぜて 1 度に判定してから、表で対応を開く。
 
 ## eval ではないもの
 

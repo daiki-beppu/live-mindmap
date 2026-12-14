@@ -19,6 +19,7 @@ const handle = (stdout: string, stderr: string, code: number) =>
     ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(4242),
       exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+      exitStatus: Effect.succeed({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(code) }),
       isRunning: Effect.succeed(false), kill: () => Effect.void,
       stdin: Sink.drain, stdout: Stream.succeed(encode(stdout)),
       stderr: Stream.succeed(encode(stderr)), all: Stream.empty,

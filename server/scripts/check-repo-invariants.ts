@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readSources, reportViolations, type SourceFile } from "./sourceFiles.ts";
 
@@ -10,7 +10,6 @@ type PackageJson = {
 };
 
 const EXACT_SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-const FOLDKIT_EXACT = new Set(["foldkit", "@foldkit/ui", "@foldkit/vite-plugin", "@foldkit/oxlint-plugin"]);
 const BANNED_SUPPRESSION_REASON = /\b(?:false\s+positive|fix\s+later|todo)\b/i;
 
 const allDeps = (pkg: PackageJson): Array<[string, string]> => [
@@ -43,7 +42,7 @@ export const checkPackagePins = (files: {
   const violations: Violation[] = [
     ...checkExactPins("package.json", files.rootPkg, (n) => n === "fallow"),
     ...checkExactPins("server/package.json", files.serverPkg, (n) => n === "effect" || n.startsWith("@effect/")),
-    ...checkExactPins("web/package.json", files.webPkg, (n) => n === "effect" || n.startsWith("@effect/") || FOLDKIT_EXACT.has(n)),
+    ...checkExactPins("web/package.json", files.webPkg, (n) => n === "effect" || n.startsWith("@effect/")),
   ];
 
   const serverEffect = (JSON.parse(files.serverPkg) as PackageJson).dependencies?.effect;
@@ -75,20 +74,6 @@ export const checkTsconfigOutdatedApi = (configs: ReadonlyArray<SourceFile>): Vi
       : [{ path, message: 'tsconfig.json must keep @effect/language-service "outdatedApi": "error"' }],
   );
 
-export const checkWebViteConfig = (path: string, content: string): Violation[] => {
-  const violations: Violation[] = [];
-  if (!/@foldkit\/vite-plugin/.test(content) || !/\bfoldkit\s*\(/.test(content)) {
-    violations.push({ path, message: "web/vite.config.ts must enable @foldkit/vite-plugin foldkit()" });
-  }
-  if (/freezeModel\s*:\s*false/.test(content)) {
-    violations.push({ path, line: lineOf(content, "freezeModel"), message: "Do not disable freezeModel in @foldkit/vite-plugin" });
-  }
-  if (/\bretry\s*:\s*[1-9]\d*/.test(content)) {
-    violations.push({ path, line: lineOf(content, "retry"), message: "Vitest retry must remain 0" });
-  }
-  return violations;
-};
-
 export const checkNoVitestRetry = (path: string, content: string): Violation[] =>
   /\bretry\s*:\s*[1-9]\d*/.test(content)
     ? [{ path, line: lineOf(content, "retry"), message: "Vitest retry must remain 0" }]
@@ -119,9 +104,37 @@ export const checkSuppressionComments = (files: ReadonlyArray<SourceFile>): Viol
     }),
   );
 
+const workspaceLockDoc = (lockfile: string): string => {
+  const docs = lockfile.split(/^---\r?\n/m).filter((doc) => doc.length > 0);
+  return docs.at(-1) ?? "";
+};
+
+export const checkInstalledLockfile = (input: {
+  rootLock: string;
+  installedLock: string | null;
+}): Violation[] => {
+  if (input.installedLock === null) {
+    return [{
+      path: "node_modules/.pnpm/lock.yaml",
+      message: "node_modules/.pnpm/lock.yaml is missing; run pnpm install --frozen-lockfile (or bash scripts/setup-deps.sh)",
+    }];
+  }
+  if (workspaceLockDoc(input.rootLock) !== workspaceLockDoc(input.installedLock)) {
+    return [{
+      path: "node_modules/.pnpm/lock.yaml",
+      message: "node_modules/.pnpm/lock.yaml does not match pnpm-lock.yaml; run pnpm install --frozen-lockfile (or bash scripts/setup-deps.sh)",
+    }];
+  }
+  return [];
+};
+
 if (import.meta.main) {
   const root = join(import.meta.dirname, "../..");
   const read = (rel: string) => readFileSync(join(root, rel), "utf8");
+  const readOptional = (rel: string): string | null => {
+    const full = join(root, rel);
+    return existsSync(full) ? readFileSync(full, "utf8") : null;
+  };
   const isTest = (f: SourceFile) => /\.test\.tsx?$/.test(f.path);
   const webSrc = readSources(root, "web/src", [".ts", ".tsx"]).filter((f) => !isTest(f));
   const allCode = [
@@ -132,6 +145,10 @@ if (import.meta.main) {
   ];
 
   reportViolations([
+    ...checkInstalledLockfile({
+      rootLock: read("pnpm-lock.yaml"),
+      installedLock: readOptional("node_modules/.pnpm/lock.yaml"),
+    }),
     ...checkPackagePins({
       rootPkg: read("package.json"),
       fallowRc: read(".fallowrc.json"),
@@ -142,7 +159,7 @@ if (import.meta.main) {
       { path: "server/tsconfig.json", content: read("server/tsconfig.json") },
       { path: "web/tsconfig.json", content: read("web/tsconfig.json") },
     ]),
-    ...checkWebViteConfig("web/vite.config.ts", read("web/vite.config.ts")),
+    ...checkNoVitestRetry("web/vite.config.ts", read("web/vite.config.ts")),
     ...checkNoVitestRetry("server/vitest.config.ts", read("server/vitest.config.ts")),
     ...checkWebNoSchemaDeclare(webSrc),
     ...checkSuppressionComments(allCode),

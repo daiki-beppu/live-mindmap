@@ -1,4 +1,5 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { WebSocketServer } from "ws";
 
@@ -55,7 +56,12 @@ if (command === "check") {
   const audioDir = audioDirIndex >= 0 ? rest[audioDirIndex + 1] : undefined;
   const audioIndexArgIndex = rest.indexOf("--audio-index");
   const audioIndex = audioIndexArgIndex >= 0 ? Number(rest[audioIndexArgIndex + 1]) : undefined;
-  const wss = new WebSocketServer({ port, host: "127.0.0.1" });
+  const token = process.env["LIVE_MINDMAP_HELPER_CONTROL_TOKEN"];
+  const wss = new WebSocketServer({
+    port,
+    host: "127.0.0.1",
+    verifyClient: ({ req }: { req: IncomingMessage }) => token !== undefined && token !== "" && req.headers["sec-websocket-protocol"] === token && req.headers.origin === undefined,
+  });
   process.on("SIGTERM", () => {
     record({ type: "signal", signal: "SIGTERM" });
     if (script.ignoreSigterm) return;

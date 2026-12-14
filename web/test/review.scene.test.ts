@@ -1,16 +1,17 @@
 import { HashMap, Option } from "effect";
-import { click, expect as expectScene, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "foldkit/scene";
+import { click, expect as expectScene, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
-import { Message as MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { makeContext } from "../src/app/review/context.ts";
-import { init, type Model, makeUpdate, makeView, snapshotOf } from "../src/app/review/main.ts";
+import { init, type ReviewModel as Model, makeComponent, makeUpdate, snapshotOf } from "../src/app/review/main.ts";
 import { foldView } from "../src/folding.ts";
 import { layout } from "../src/layout.ts";
-import { Message as ReviewMessage } from "../src/app/review/message.ts";
+import { ReviewMessage } from "../src/app/review/message.ts";
 import { ObserveSeekPointer } from "../src/app/review/mount.ts";
-import { settle, TOOLTIPS_PLAIN, tooltipMounts } from "./reviewHarness.ts";
+import { settle } from "./reviewHarness.ts";
+import { attrOf, styleOf, type VNode } from "./sceneTree.ts";
 
 const remark = (id: string, end: number, text: string) => ({ at: "x", type: "remark", remark: { id, track: "相手", start: end - 5, end, text } });
 const add = (ref: string, parent: string, kind: string, text: string, evidence: string[]) => ({ op: "add", ref, parent, kind, text, evidence });
@@ -24,18 +25,16 @@ const events = [
 ];
 
 const context = makeContext(events);
-const app = { update: makeUpdate(context), view: makeView(context) };
+const app = makeComponent(context);
+const update = makeUpdate(context);
 const at = (time: number): Model => {
   const start = init(context);
   return { ...start, playback: { ...start.playback, time } };
 };
 const expectedIds = (time: number): string[] => foldView(snapshotOf(context, at(time)), undefined, null).nodes.map((n) => n.id);
 const measuredAll = (time: number) => Mount.resolve(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: Object.fromEntries(expectedIds(time).map((id) => [id, 40])) }));
-const renderedIds = (html: { children?: unknown }): string[] => {
-  type V = { data?: { attrs?: Record<string, unknown> }; children?: Array<V | string> };
-  const walk = (v: V): string[] => [...(typeof v.data?.attrs?.["data-node-id"] === "string" ? [v.data.attrs["data-node-id"] as string] : []), ...(v.children ?? []).flatMap((c) => (typeof c === "string" ? [] : walk(c)))];
-  return walk(html as V);
-};
+const renderedIds = (html: VNode): string[] =>
+  findAll(html, "[data-node-id]").map((v) => attrOf(v, "data-node-id")!);
 
 describe("見返しの Scene: 時刻のマップが表示面に出る", () => {
   const supplementContext = () => makeContext([
@@ -59,11 +58,11 @@ describe("見返しの Scene: 時刻のマップが表示面に出る", () => {
     expect(before.round).toBe(after.round);
     expect(before.nodes.some((node) => node.id === "n2")).toBe(true);
     expect(after.nodes.some((node) => node.id === "n2")).toBe(false);
-    scene({ update: makeUpdate(context), view: makeView(context) }, given(model),
+    scene(makeComponent(context), given(model),
       Mount.resolve(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: { root: 40, n1: 40, n2: 40 } })),
       settle,
       expectScene(selector('[data-node-id="n2"] button.map-node__button')).toExist(),
-      Subscription.emit(ReviewMessage.GotMapSurfaceMessage({ message: MapSurfaceMessage.ClickedNodeButton({ nodeId: "n2", clientX: 0, clientY: 0 }) })),
+      Mount.resolve(ObserveMapSurface, MapSurfaceMessage.ClickedNodeButton({ nodeId: "n2", clientX: 0, clientY: 0 })),
       settle,
       expectScene(selector('[data-node-id="n2"] .map-node')).toHaveClass("map-node--selected"),
       expectScene(selector(".evidence__text")).toHaveText("月間稼働率による目標"),
@@ -80,7 +79,7 @@ describe("見返しの Scene: 時刻のマップが表示面に出る", () => {
 
   it("判断軸を一度表示し、通知を表示しない", () => {
     const withCriteria = makeContext([{ type: "start", title: "定例", criteria: ["採用のしやすさ", "運用負荷"] }, ...events.slice(1)]);
-    scene({ update: makeUpdate(withCriteria), view: makeView(withCriteria) }, given(init(withCriteria)), settle,
+    scene(makeComponent(withCriteria), given(init(withCriteria)), settle,
       tap((sim) => {
         expect(findAll(sim.html, ".criteria-strip")).toHaveLength(1);
         expect(findAll(sim.html, ".criteria-strip li").map(textContent)).toEqual(["採用のしやすさ", "運用負荷"]);
@@ -92,7 +91,7 @@ describe("見返しの Scene: 時刻のマップが表示面に出る", () => {
     scene(
       app,
       given(at(10)),
-      Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveSeekPointer, ...tooltipMounts(TOOLTIPS_PLAIN)),
+      Mount.expectExact(ObserveMapSurface, SlideCaptions, ObserveSeekPointer),
       tap((simulation) => expect(renderedIds(simulation.html).sort()).toEqual(expectedIds(10).sort())),
       measuredAll(10),
       expectScene(selector(`[data-node-id="${expectedIds(10)[0]}"]`)).not.toHaveStyle("visibility", "hidden"),
@@ -126,21 +125,19 @@ describe("見返しの Scene: 時刻のマップが表示面に出る", () => {
     const after = layout(nodes, changed);
     expect(ids.some((id) => before[id]!.y !== after[id]!.y)).toBe(true);
     const measure = (m: Model, cssNodeHeights: Record<string, number>): Model =>
-      app.update(m, ReviewMessage.GotMapSurfaceMessage({ message: MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights }) })).model;
+      update(m, MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights })).model;
     const remeasured = measure(measure(at(30), base), changed);
     expect(Option.isSome(remeasured.mapSurface.motion)).toBe(true);
-    const settledModel = app.update(remeasured, ReviewMessage.GotMapSurfaceMessage({ message: MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 500 }) })).model;
+    const settledModel = update(remeasured, MapSurfaceMessage.TickedAnimationFrame({ deltaMs: 500 })).model;
     expect(Option.isNone(settledModel.mapSurface.motion)).toBe(true);
-    type V = { data?: { attrs?: Record<string, unknown>; style?: Record<string, string> }; children?: Array<V | string> };
-    const wrappers = (v: V): V[] => [...(typeof v.data?.attrs?.["data-node-id"] === "string" ? [v] : []), ...(v.children ?? []).flatMap((c) => (typeof c === "string" ? [] : wrappers(c)))];
     scene(
       app,
       given(settledModel),
       Mount.resolve(ObserveMapSurface, MapSurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: changed })),
       tap((simulation) => {
-        for (const w of wrappers(simulation.html as V)) {
-          const id = w.data!.attrs!["data-node-id"] as string;
-          const [x, y] = (w.data?.style?.transform ?? "").match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+        for (const w of findAll(simulation.html, "[data-node-id]")) {
+          const id = attrOf(w, "data-node-id")!;
+          const [x, y] = (styleOf(w).transform ?? "").match(/-?\d+(?:\.\d+)?/g)!.map(Number);
           expect([x, y]).toEqual([after[id]!.x, after[id]!.y]);
         }
       }),

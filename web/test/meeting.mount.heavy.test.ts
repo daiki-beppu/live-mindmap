@@ -79,9 +79,32 @@ const settledMap = async (page: Page): Promise<void> => {
   if (!stable) throw new Error("ノード・字幕・カメラの配置が落ち着きません");
 };
 
-describe("会議中（Foldkit 版）の入口", () => {
+it("話者名の編集を取り消して再開しても、描画した入力欄にフォーカスし、変換中の Enter では送信しない", () =>
+  withContext(browser, { viewport: PAGE_VIEWPORT }, async (context) => {
+    const posts: unknown[] = [];
+    await context.route("**/session/speaker-name", (route) => {
+      posts.push(route.request().postDataJSON());
+      return route.fulfill({ status: 204 });
+    });
+    const page = await open(context);
+    await sendFrame(page, spokenFrame("合成の発言"));
+    const button = page.locator("button.captions__name").first();
+    const input = page.getByRole("textbox", { name: "話者の名前" });
+    await button.click();
+    await expect.poll(() => input.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press("Escape");
+    await button.click();
+    await expect.poll(() => input.evaluate((el) => el === document.activeElement)).toBe(true);
+    await input.fill("田中");
+    await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    expect(posts).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => posts).toEqual([{ label: "相手 A", name: "田中" }]);
+  }), MEETING_TIMEOUT);
+
+describe("会議中（Effect UI 版）の入口", () => {
   it(
-    "起動すると Foldkit の画面が出て、React の root も React Flow も無く、<audio> も無い。スナップショットが届くまでは待ち表示だけ",
+    "起動すると Effect UI の画面が出て、React の root も React Flow も無く、<audio> も無い。スナップショットが届くまでは待ち表示だけ",
     () => withContext(browser, { viewport: PAGE_VIEWPORT }, async (context) => {
       const page = await context.newPage();
       await connectFrames(page, []);
@@ -107,7 +130,7 @@ describe("会議中（Foldkit 版）の入口", () => {
 
 });
 
-describe("会議中（Foldkit 版）の Mount", () => {
+describe("会議中（Effect UI 版）の Mount", () => {
   describe.each([
     { closed: false, from: [], updates: [["採用のしやすさ"], ["運用負荷"], [], ["採用のしやすさ"]] },
     { closed: true, from: [], updates: [["採用のしやすさ"]] },
@@ -432,7 +455,7 @@ describe("会議中（Foldkit 版）の Mount", () => {
 
 });
 
-describe("会議中（Foldkit 版）の Subscription", () => {
+describe("会議中（Effect UI 版）の Subscription", () => {
 
   it(
     "WebSocket: 切れると共有画面・相手の音声の一文が消え、スナップショットと字幕は残る。1 秒後に自動でつなぎ直し、server が先に送る値で画面が最新になる",
@@ -461,7 +484,7 @@ describe("会議中（Foldkit 版）の Subscription", () => {
   );
 });
 
-describe("会議中（Foldkit 版）の寸法", () => {
+describe("会議中（Effect UI 版）の寸法", () => {
   const CAPTIONS_WIDTH = 648;
 
   it(
@@ -853,7 +876,7 @@ const selectFirstNode = async (page: Page): Promise<void> => {
   await page.waitForFunction(() => document.querySelector(".map-node--selected") !== null, undefined, { timeout: 10_000 });
 };
 
-describe.each(NARROW_VIEWPORTS)("会議中（Foldkit 版）の狭い幅: $width×$height", (viewport) => {
+describe.each(NARROW_VIEWPORTS)("会議中（Effect UI 版）の狭い幅: $width×$height", (viewport) => {
   it(
     "字幕は画面の下に左右 12px の余白を除いた幅いっぱいで、幅は 0 より大きく画面に収まる。マップは画面全体を覆う",
     () => withContext(browser, { viewport }, async (context) => {
@@ -1003,7 +1026,7 @@ describe.each(NARROW_VIEWPORTS)("会議中（Foldkit 版）の狭い幅: $width�
   );
 });
 
-describe("会議中（Foldkit 版）の開いたときの字幕と右の列", () => {
+describe("会議中（Effect UI 版）の開いたときの字幕と右の列", () => {
   it(
     "390×844 で開くと字幕を隠して始め、C で出せる（右の列は狭い幅の CSS が隠すので、隠して始めることは meeting.story.test.ts が見る）",
     () => withContext(browser, { viewport: NARROW_VIEWPORTS[0] }, async (context) => {
@@ -1029,7 +1052,7 @@ describe("会議中（Foldkit 版）の開いたときの字幕と右の列", ()
   );
 });
 
-describe("会議中（Foldkit 版）の広い幅: 769px 以上は今の並べ方のまま", () => {
+describe("会議中（Effect UI 版）の広い幅: 769px 以上は今の並べ方のまま", () => {
   it(
     "1280×800（Mac の幅）: 何も選ばなくても右の列が幅 300px で見え、ノードを選んでも右の列のまま。閉じるボタンは出ない。字幕は幅 648px。? でキーの一覧が出る",
     () => withContext(browser, { viewport: PAGE_VIEWPORT }, async (context) => {

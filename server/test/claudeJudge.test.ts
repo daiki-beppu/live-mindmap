@@ -16,6 +16,7 @@ function fakeProcess(stdout: string, stderr: string, code: number, exitWait: Eff
     return ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(4242),
       exitCode: Effect.andThen(exitWait, Effect.succeed(ChildProcessSpawner.ExitCode(code))),
+      exitStatus: Effect.andThen(exitWait, Effect.succeed({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(code) })),
       isRunning: Effect.succeed(false), kill: () => Effect.void,
       stdin: Sink.drain,
       stdout: Stream.fromIterable([new TextEncoder().encode(stdout.slice(0, 4)), new TextEncoder().encode(stdout.slice(4))]),

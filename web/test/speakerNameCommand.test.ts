@@ -1,19 +1,19 @@
+import { ServerFetch } from "../src/app/serverRequest.ts";
 import { Effect } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runCollectingLogs } from "./debugLogs.ts";
 import { RequestSpeakerName } from "../src/app/sessionLayout/command.ts";
-import { Message } from "../src/app/sessionLayout/message.ts";
+import { SessionLayoutMessage as Message } from "../src/app/sessionLayout/message.ts";
 
-const run = (label: string, name: string) => Effect.runPromise((RequestSpeakerName({ label, name }) as unknown as { effect: Effect.Effect<unknown> }).effect);
-
-afterEach(() => vi.unstubAllGlobals());
+const request = (send: typeof ServerFetch.Service, label: string, name: string) =>
+  RequestSpeakerName.make({ label, name }).effect.pipe(Effect.provideService(ServerFetch, send));
 
 describe("RequestSpeakerName の実行", () => {
   it("label と name を POST /session/speaker-name の JSON 本文で送り、完了の Message を返す", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
-    vi.stubGlobal("fetch", fetchMock);
 
-    const result = await run("相手 B", "田中");
+
+    const result = await Effect.runPromise(request(fetchMock, "相手 B", "田中"));
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
@@ -24,24 +24,20 @@ describe("RequestSpeakerName の実行", () => {
   });
 
   it("送れなかった・断られたときも、画面は変えず（名前は /ws の frame でだけ変わる）完了の Message を返す", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("network"); }));
-    expect(await run("相手 B", "田中")).toEqual(Message.CompletedRequestSpeakerName());
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 409 })));
-    expect(await run("相手 B", "田中")).toEqual(Message.CompletedRequestSpeakerName());
+    expect(await Effect.runPromise(request(async () => { throw new TypeError("network"); }, "相手 B", "田中"))).toEqual(Message.CompletedRequestSpeakerName());
+    expect(await Effect.runPromise(request(async () => new Response(null, { status: 409 }), "相手 B", "田中"))).toEqual(Message.CompletedRequestSpeakerName());
   });
 
   for (const status of [409, 500]) {
     it(`status ${status} の応答は失敗として Debug ログに残し、完了の Message を返す`, async () => {
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status })));
-      const { result, logs } = await runCollectingLogs((RequestSpeakerName({ label: "相手 B", name: "田中" }) as unknown as { effect: Effect.Effect<unknown> }).effect);
+      const { result, logs } = await runCollectingLogs(request(async () => new Response(null, { status }), "相手 B", "田中"));
       expect(result).toEqual(Message.CompletedRequestSpeakerName());
       expect(logs).toContainEqual({ level: "Debug", message: "話者の名前を server に送れない" });
     });
   }
 
   it("2xx の応答では失敗のログを出さない", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
-    const { logs } = await runCollectingLogs((RequestSpeakerName({ label: "相手 B", name: "田中" }) as unknown as { effect: Effect.Effect<unknown> }).effect);
+    const { logs } = await runCollectingLogs(request(async () => new Response(null, { status: 204 }), "相手 B", "田中"));
     expect(logs).not.toContainEqual(expect.objectContaining({ message: "話者の名前を server に送れない" }));
   });
 });

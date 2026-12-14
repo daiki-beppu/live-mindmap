@@ -54,6 +54,7 @@ export const fakeAppleLifecycle = Effect.fnUntraced(function* (scripts: readonly
     return ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(4242 + processes.length - (availability ? 0 : 1)),
       exitCode: Deferred.await(exited),
+      exitStatus: Effect.map(Deferred.await(exited), (code) => ({ _tag: "Exited" as const, code })),
       isRunning: Effect.map(Deferred.isDone(exited), (done) => !done),
       kill: () => Effect.asVoid(Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0))),
       stdin: Sink.drain,
