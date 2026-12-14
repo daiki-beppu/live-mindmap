@@ -1123,8 +1123,7 @@ const serverStop = Command.make(
             ? "セッションの開始・終了の処理中です。終わってから、もう一度 server stop を打ってください"
             : "セッションが進行中です。先に cli stop で書き出してから、もう一度 server stop を打ってください",
         });
-      case "terminate": {
-        yield* processes.terminate(plan.pid);
+      case "wait": {
         const exited = yield* processes.alive(plan.pid).pipe(
           Effect.repeat({ until: (alive) => !alive, schedule: Schedule.spaced(SERVER_EXIT_POLL_MS) }),
           Effect.timeoutOption(SERVER_EXIT_TIMEOUT_MS),
@@ -1135,7 +1134,7 @@ const serverStop = Command.make(
     }
   }),
 ).pipe(Command.withDescription(
-  "常駐サーバー（pnpm dev）を止める。LIVE_MINDMAP_PORT のポートで応答したサーバー自身の PID にだけ SIGTERM を送り、終わるまで待つ。"
+  "常駐サーバー（pnpm dev）を止める。LIVE_MINDMAP_PORT のポートで応答したサーバーに終了を依頼し、その PID が消えるまで待つ。"
     + "セッションが進行中なら断る（先に stop）。動いていなければ何もしない。pkill などで止めない",
 ));
 

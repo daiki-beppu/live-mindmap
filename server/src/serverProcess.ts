@@ -39,7 +39,7 @@ export const removeServerPid = Effect.fnUntraced(function* (sessionsDir: string,
 });
 
 export type ServerStopPlan =
-  | { readonly action: "terminate"; readonly pid: number }
+  | { readonly action: "wait"; readonly pid: number }
   | { readonly action: "refuse"; readonly reason: "session" | "transition" }
   | { readonly action: "not-running"; readonly stale: number | undefined }
   | { readonly action: "unresponsive"; readonly pid: number };
@@ -49,7 +49,7 @@ export const planServerStop = (input: {
   readonly recorded: number | undefined;
   readonly recordedAlive: boolean;
 }): ServerStopPlan => {
-  if (input.stop?.outcome === "accepted") return { action: "terminate", pid: input.stop.pid };
+  if (input.stop?.outcome === "accepted") return { action: "wait", pid: input.stop.pid };
   if (input.stop !== undefined) return { action: "refuse", reason: input.stop.outcome };
   if (input.recorded === undefined) return { action: "not-running", stale: undefined };
   if (!input.recordedAlive) return { action: "not-running", stale: input.recorded };
@@ -65,13 +65,6 @@ export const ServerProcess = Context.Reference("live-mindmap/ServerProcess", {
         return true;
       } catch (error) {
         return Predicate.hasProperty(error, "code") && error.code === "EPERM";
-      }
-    }),
-    terminate: (pid: number): Effect.Effect<void> => Effect.sync(() => {
-      try {
-        process.kill(pid, "SIGTERM");
-      } catch (error) {
-        if (!(Predicate.hasProperty(error, "code") && error.code === "ESRCH")) throw error;
       }
     }),
   }),

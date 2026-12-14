@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { NodeChildProcessSpawner, NodeFileSystem, NodeHttpClient, NodePath, NodeRuntime } from "@effect/platform-node";
-import { Cause, ConfigProvider, Effect, Exit, type FileSystem, Layer, Logger, Runtime } from "effect";
+import { Cause, ConfigProvider, Deferred, Effect, Exit, type FileSystem, Layer, Logger, Runtime } from "effect";
 import { HttpServer, type HttpClient } from "effect/http";
 import type { ChildProcessSpawner } from "effect/process";
 import { AudioMix } from "./audioMix.ts";
@@ -75,14 +75,15 @@ export const startup = Effect.fnUntraced(function* (options: ListenOptions, laye
     ),
   );
   return yield* Effect.gen(function* () {
-    yield* serveSessions(token);
+    const stop = yield* Deferred.make<void>();
+    yield* serveSessions(token, Effect.asVoid(Deferred.succeed(stop, undefined)));
     const viewers = yield* Viewers;
     yield* Effect.addFinalizer(() => viewers.drained);
     const port = yield* portOf((yield* HttpServer.HttpServer).address);
     yield* publishModelTransferToken(options.sessionsDir, port, token).pipe(Effect.provide(NodeFileSystem.layer));
     yield* publishServerPid(options.sessionsDir, port, process.pid).pipe(Effect.provide(NodeFileSystem.layer));
     options.onListening?.(port);
-    return port;
+    return { port, awaitStop: Deferred.await(stop) };
   }).pipe(Effect.provide(context));
 });
 
@@ -125,8 +126,8 @@ if (import.meta.main) {
         helper: helperCommand,
         onListening: (port) => console.error(`live-mindmap サーバーを起動しました: http://127.0.0.1:${port}`),
       };
-      yield* startup(options, realLayers(options, exportServices));
-      return yield* Effect.never;
+      const server = yield* startup(options, realLayers(options, exportServices));
+      yield* server.awaitStop;
     })), { teardown });
   }
 }

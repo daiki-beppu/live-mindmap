@@ -95,7 +95,7 @@ const program = Command.make("serve", {
   );
   yield* Effect.sync(() => mkdirSync(sessionsDir, { recursive: true }));
   const layers = realLayers(options, exportServices);
-  const port = yield* startup(options, claudeMissing ? layers : { ...layers, managedDeps: withFakeClaude(layers.managedDeps) });
+  const { port, awaitStop } = yield* startup(options, claudeMissing ? layers : { ...layers, managedDeps: withFakeClaude(layers.managedDeps) });
 
   const serveFile = (urlPath: string, res: ServerResponse) => Effect.try(() => {
     const path = normalize(join(sessionsDir, decodeURIComponent(urlPath)));
@@ -132,7 +132,7 @@ const program = Command.make("serve", {
   );
   yield* closeServer(webPortClaim);
   yield* Effect.promise(() => vite.listen());
-  return yield* Effect.never;
+  return yield* awaitStop;
 }).pipe(Effect.scoped));
 
 program.pipe(Command.run({ version: "0.0.0" }), Effect.provide(NodeServices.layer), NodeRuntime.runMain);
