@@ -213,10 +213,10 @@ describe("decideIntakeRestart（つながらないまま終わった回）", () 
     return decisions;
   };
 
-  it("75 以外は、60 秒より長く間が空いても毎回失敗に数え、3 回目で諦める（理由は failures）", () => {
+  it("75 以外は、60 秒より長く間が空いても毎回失敗に数え、3 回目で諦める（理由は connection-failures）", () => {
     const decisions = neverConnected(CRASH, MAX_CONSECUTIVE_FAILURES, RESTART_WINDOW_MS + 1);
     expect(decisions.map((d) => d.action)).toEqual(["restart", "restart", "giveup"]);
-    expect(decisions.at(-1)).toEqual({ failures: MAX_CONSECUTIVE_FAILURES, configurationChanges: [], action: "giveup", reason: "failures" });
+    expect(decisions.at(-1)).toEqual({ failures: MAX_CONSECUTIVE_FAILURES, configurationChanges: [], action: "giveup", reason: "connection-failures" });
   });
 
   it("75 は failures を増やさず、終わった時刻を構成の変化として記録する", () => {
@@ -227,10 +227,10 @@ describe("decideIntakeRestart（つながらないまま終わった回）", () 
     });
   });
 
-  it("75 は 60 秒の窓の外に出た記録も除かず、70 秒おきでも 11 回目で諦める（理由は configuration-changes）", () => {
+  it("75 は 60 秒の窓の外に出た記録も除かず、70 秒おきでも 11 回目で諦める（理由は configuration-changes-before-connect）", () => {
     const decisions = neverConnected(CONFIG_CHANGE, MAX_CONFIGURATION_CHANGES + 1, 70_000);
     expect(decisions.slice(0, MAX_CONFIGURATION_CHANGES).every((d) => d.action === "restart")).toBe(true);
-    expect(decisions.at(-1)).toMatchObject({ failures: 0, action: "giveup", reason: "configuration-changes" });
+    expect(decisions.at(-1)).toMatchObject({ failures: 0, action: "giveup", reason: "configuration-changes-before-connect" });
     expect(decisions.at(-1)?.configurationChanges).toHaveLength(MAX_CONFIGURATION_CHANGES + 1);
   });
 

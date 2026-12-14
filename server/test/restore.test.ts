@@ -229,7 +229,7 @@ describe("ログからの復元", () => {
         ...lines.slice(1, 3),
         { type: "intake-restarted", trigger: "auto" },
         ...lines.slice(3, 5),
-        { type: "intake-gave-up" },
+        { type: "intake-gave-up", reason: "future-reason" },
         { type: "intake-restarted", trigger: "resume" },
         ...lines.slice(5),
       ];

@@ -155,10 +155,18 @@ describe("取り込みの試行", () => {
       { type: "intake-stopped", code: null, signal: null, stderrTail: ["二回目"] },
       { type: "intake-stopped", code: 9, signal: null, stderrTail: ["最後の失敗"] },
     ]);
-    expect(r.logs.filter((line) => line.type === "intake-gave-up")).toEqual([{ type: "intake-gave-up", reason: "failures" }]);
+    expect(r.logs.filter((line) => line.type === "intake-gave-up")).toEqual([{ type: "intake-gave-up", reason: "connection-failures" }]);
     expect(r.fake.lifecycle.filter((entry) => entry.startsWith("closed:"))).toEqual(["closed:0", "closed:1", "closed:2"]);
     expect(r.transitions.map((transition) => transition.kind)).toEqual(expect.arrayContaining(["crashed", "stopped"]));
-    expect((yield* TestConsole.errorLines).join("\n")).toContain("起動し直しを諦めました。取り込みは止まった状態です");
+    expect((yield* TestConsole.errorLines).join("\n")).toContain("ヘルパーに接続できず、起動し直しを諦めました。取り込みは止まった状態です");
+  }));
+
+  it.effect("つながった後にすぐ終わるのが続いて諦めたときは、その旨の注記を出す", () => Effect.gen(function* () {
+    const r = yield* setup([crashed(1), crashed(1), crashed(1)]);
+    yield* TestClock.adjust(10);
+    expect(yield* r.running.end).toMatchObject({ kind: "gaveUp" });
+    expect(r.logs.filter((line) => line.type === "intake-gave-up")).toEqual([{ type: "intake-gave-up", reason: "failures" }]);
+    expect(yield* TestConsole.errorLines).toContain("ヘルパーが起動してすぐ終わったため、起動し直しを諦めました。取り込みは止まった状態です");
   }));
 
   it.effect("再起動ごとに番号を進め、接続失敗した番号も再使用しない", () => Effect.gen(function* () {
@@ -224,7 +232,10 @@ describe("取り込みの試行", () => {
     }
   }));
 
-  it.effect.each([false, true])("75の終了は接続の前後とも十回まで再試行し、十一回で諦める（接続前=%s）", (beforeConnect) => Effect.gen(function* () {
+  it.effect.each([
+    [false, "configuration-changes", "マイクの入力の構成の変化が 60 秒に 10 回を超えて続いたため"],
+    [true, "configuration-changes-before-connect", "ヘルパーがつながる前に、マイクの入力の構成の変化が 10 回を超えて続いたため"],
+  ] as const)("75の終了は接続の前後とも十回まで再試行し、十一回で実際に合う注記を出して諦める（接続前=%s）", ([beforeConnect, reason, words]) => Effect.gen(function* () {
     const change: AttemptScript = beforeConnect ? { connect: false, launchExit: { code: 75, signal: null } } : crashed(1, 75);
     const r = yield* setup([...(beforeConnect ? [crashed(1)] : []), ...Array.from({ length: 11 }, () => change), {}]);
     yield* TestClock.adjust(10 + (beforeConnect ? 1 : 0));
@@ -232,8 +243,25 @@ describe("取り込みの試行", () => {
     expect(r.logs.filter((line) => line.type === "intake-gave-up")).toEqual([]);
     yield* TestClock.adjust(1);
     expect(yield* r.running.end).toMatchObject({ kind: "gaveUp" });
-    expect(r.logs.filter((line) => line.type === "intake-gave-up")).toEqual([{ type: "intake-gave-up", reason: "configuration-changes" }]);
-    expect((yield* TestConsole.errorLines).join("\n")).toContain("マイクの入力の構成の変化が 60 秒に 10 回を超えて続いたため");
+    expect(r.logs.filter((line) => line.type === "intake-gave-up")).toEqual([{ type: "intake-gave-up", reason }]);
+    const errors = (yield* TestConsole.errorLines).join("\n");
+    expect(errors).toContain(words);
+    if (beforeConnect) expect(errors).not.toContain("60 秒に 10 回を超えて続いたため");
+  }));
+
+  it.effect("つながる前の75が60秒より長く間を空けて続いても、窓の注記ではなく接続前の注記を出す", () => Effect.gen(function* () {
+    const change: AttemptScript = { connect: false, failAfterMs: 70_000, launchExit: { code: 75, signal: null } };
+    const r = yield* setup([crashed(1), ...Array.from({ length: 11 }, () => change)]);
+    yield* TestClock.adjust(1);
+    for (let attempt = 1; attempt <= 11; attempt++) {
+      yield* waitFor(() => r.fake.calls.length === 1 + attempt, `接続前の75の ${attempt} 回目の起動`);
+      yield* TestClock.adjust(70_000);
+    }
+    expect(yield* r.running.end).toMatchObject({ kind: "gaveUp" });
+    expect(r.logs.filter((line) => line.type === "intake-gave-up")).toEqual([{ type: "intake-gave-up", reason: "configuration-changes-before-connect" }]);
+    const errors = (yield* TestConsole.errorLines).join("\n");
+    expect(errors).toContain("ヘルパーがつながる前に、マイクの入力の構成の変化が 10 回を超えて続いたため");
+    expect(errors).not.toContain("60 秒に 10 回を超えて続いたため");
   }));
 
   it.effect.each([60_000, 60_001])("75の窓は%sミリ秒前の終了を規則どおりに扱う", (elapsed) => Effect.gen(function* () {
@@ -467,8 +495,8 @@ describe("取り込みの試行", () => {
   }));
 
   it.effect.each([
-    [MAX_CONSECUTIVE_FAILURES, 1, "failures"],
-    [MAX_CONFIGURATION_CHANGES + 1, 75, "configuration-changes"],
+    [MAX_CONSECUTIVE_FAILURES, 1, "connection-failures"],
+    [MAX_CONFIGURATION_CHANGES + 1, 75, "configuration-changes-before-connect"],
   ] as const)("resumeの後、つながらないまま60秒より長く動いて終わる回が続いても、%i回目で諦めてreachedを決める（コード%i）", ([attempts, code, reason]) => Effect.gen(function* () {
     const neverConnects = { connect: false, failAfterMs: RESTART_WINDOW_MS + 1, launchExit: { code, signal: null }, stderrTail: ["再開の最後"] };
     const r = yield* setup([crashed(1), { connect: false }, { connect: false }, neverConnects]);

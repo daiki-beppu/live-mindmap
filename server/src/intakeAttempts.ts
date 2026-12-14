@@ -1,5 +1,5 @@
 import { Clock, Console, Deferred, Effect, Exit, Fiber, Ref, Result, Scope, Stream, SynchronizedRef } from "effect";
-import { type SessionWriteFailed, CONFIGURATION_CHANGE_WINDOW_MS, MAX_CONFIGURATION_CHANGES, SelfPauseSeq, decideIntakeRestart, decodeHelperEvent, type HelperEvent, type IntakeLogEvent } from "./core/index.ts";
+import { type SessionWriteFailed, CONFIGURATION_CHANGE_WINDOW_MS, MAX_CONFIGURATION_CHANGES, SelfPauseSeq, decideIntakeRestart, decodeHelperEvent, type HelperEvent, type IntakeGiveUpReason, type IntakeLogEvent } from "./core/index.ts";
 import { HelperLaunchFailure, Helpers, type HelperAttempt, type HelperExitInfo, type HelperInstruction, type HelperLaunchOptions, type HelperMessage } from "./helpers.ts";
 import { HelperExited } from "./sessionFailure.ts";
 import { withoutFinalNewline } from "./consoleText.ts";
@@ -50,6 +50,18 @@ const acknowledge = (link: Link, event: HelperEvent): Link =>
     : link;
 
 const note = (text: string) => Console.error(withoutFinalNewline(text));
+const giveUpNote = (reason: IntakeGiveUpReason) => {
+  switch (reason) {
+    case "configuration-changes":
+      return `マイクの入力の構成の変化が ${CONFIGURATION_CHANGE_WINDOW_MS / 1000} 秒に ${MAX_CONFIGURATION_CHANGES} 回を超えて続いたため、起動し直しを諦めました。取り込みは止まった状態です\n`;
+    case "configuration-changes-before-connect":
+      return `ヘルパーがつながる前に、マイクの入力の構成の変化が ${MAX_CONFIGURATION_CHANGES} 回を超えて続いたため、起動し直しを諦めました。取り込みは止まった状態です\n`;
+    case "connection-failures":
+      return "ヘルパーに接続できず、起動し直しを諦めました。取り込みは止まった状態です\n";
+    case "failures":
+      return "ヘルパーが起動してすぐ終わったため、起動し直しを諦めました。取り込みは止まった状態です\n";
+  }
+};
 const defectReason = (defect: unknown) => defect instanceof Error ? defect.message : String(defect);
 const handleEvent = (apply: RunOptions["apply"], noticedTypes: Ref.Ref<ReadonlySet<string>>) => (data: string) => decodeHelperEvent(data).pipe(
   Effect.flatMap((decoded) => Effect.gen(function* () {
@@ -125,9 +137,7 @@ export const openIntake = Effect.fnUntraced(function* (options: {
       yield* Ref.set(history, { failures: decision.failures, configurationChanges: decision.configurationChanges });
       if (decision.action === "giveup") {
         yield* p.log({ type: "intake-gave-up", reason: decision.reason });
-        yield* note(decision.reason === "configuration-changes"
-          ? `マイクの入力の構成の変化が ${CONFIGURATION_CHANGE_WINDOW_MS / 1000} 秒に ${MAX_CONFIGURATION_CHANGES} 回を超えて続いたため、起動し直しを諦めました。取り込みは止まった状態です\n`
-          : "起動し直しを諦めました。取り込みは止まった状態です\n");
+        yield* note(giveUpNote(decision.reason));
         yield* p.observe({ kind: "stopped" });
         yield* Deferred.succeed(reached, { kind: "gaveUp", stderrTail: last.stderrTail });
       } else {

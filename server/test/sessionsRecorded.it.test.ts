@@ -86,7 +86,7 @@ describe("Sessions と録画 sink の保存・再起動", () => {
     const ids = remarksOf(lines).map((remark) => remark.id);
     expect(ids.length).toBeGreaterThanOrEqual(1);
     expect(ids).toEqual(["r1", "r2"].slice(0, ids.length));
-    expect(lines.filter((line) => line.type === "intake-gave-up")).toEqual([expect.objectContaining({ reason: "failures" })]);
+    expect(lines.filter((line) => line.type === "intake-gave-up")).toEqual([expect.objectContaining({ reason: failLaunch ? "connection-failures" : "failures" })]);
     for (const name of ["map.md", "map.json", "map.drawnix"]) expect(existsSync(join(dir, name))).toBe(true);
   }).pipe(Effect.scoped));
 

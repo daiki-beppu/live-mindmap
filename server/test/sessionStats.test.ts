@@ -52,7 +52,7 @@ describe("セッションの数だけの集計", () => {
       JSON.stringify({ type: "diff", ops: [], dropped: [], error: "x" }),
       JSON.stringify({ type: "intake-stopped", code: null, signal: "SIGKILL", stderrTail: [] }),
       JSON.stringify({ type: "intake-restarted", trigger: "auto" }),
-      JSON.stringify({ type: "intake-gave-up" }),
+      JSON.stringify({ type: "intake-gave-up", reason: "future-reason" }),
       '{"type":"remark","rem',
     ];
     const s = sessionStats(yield* parseLog(lines.join("\n")));
