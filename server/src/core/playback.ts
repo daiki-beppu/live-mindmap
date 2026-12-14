@@ -79,7 +79,9 @@ export const playback = Effect.fnUntraced(function* <E = never>(
         return;
       }
       const { start, image, lines, ocrFailed } = change;
-      yield* session.pushScreen({ start, image: image === null ? null : { id: image.id, bytes: yield* image.load }, ...(ocrFailed === true ? { ocrFailed } : {}) }, lines);
+      const loaded = image === null ? null : { id: image.id, bytes: yield* image.load };
+      if (loaded !== null) yield* ensureUnpaused;
+      yield* session.pushScreen({ start, image: loaded, ...(ocrFailed === true ? { ocrFailed } : {}) }, lines);
     });
 
     for (const item of remarks) {

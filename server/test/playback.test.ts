@@ -105,6 +105,34 @@ describe("再生", () => {
         expect(events.filter((e) => e.type === "diff-update-resumed")).toHaveLength(1);
       }));
 
+    it.effect("wait: 画像の読み込み中に一時停止したら、再開後にだけ共有画面を入れる", () =>
+      Effect.gen(function* () {
+        const events: LogEvent[] = [];
+        const loading = yield* Deferred.make<void>();
+        let calls = 0;
+        const update = (): Effect.Effect<DiffOutput, UpdateFailure> => Effect.gen(function* () {
+          if (++calls === 1) {
+            yield* Deferred.await(loading);
+            return yield* Effect.fail(paused);
+          }
+          return { ops: [] };
+        });
+        const session = yield* makeSession({ title: "定例" }).pipe(Effect.provide(Layer.merge(updaterLayer(update), collectLog(events))));
+        const load = Effect.gen(function* () {
+          yield* Deferred.succeed(loading, undefined);
+          yield* session.idle;
+          return new Uint8Array([1]);
+        });
+        const playing = yield* playback(session, remarks.slice(0, 1), {
+          pause: "wait", sleep: () => Effect.void, screens: [{ start: 10, image: { id: "s10", load } }],
+        }).pipe(Effect.forkChild);
+        yield* settleUntil(() => events.some((e) => e.type === "diff-update-paused"));
+        yield* TestClock.adjust(1200);
+        yield* Fiber.join(playing);
+        expect(events.map((e) => e.type).filter((type) => type === "screen" || type === "diff-update-resumed"))
+          .toEqual(["diff-update-resumed", "screen"]);
+      }));
+
     it.effect("wait: 最後の呼び出しが一時停止しても、書き出し前に再開を待つ", () =>
       Effect.gen(function* () {
         const calls: string[][] = [];
