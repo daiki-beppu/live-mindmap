@@ -49,10 +49,10 @@ const waitForFile = (path: string) => new Promise<void>((resolve, reject) => {
     if (error === undefined) resolve();
     else reject(error);
   };
-  const timeout = setTimeout(() => finish(new Error(`ファイルの出現を待てません: ${path}`)), FILE_EVENT_DEADLINE_MS);
   const watcher = watch(dirname(path), (_event, name) => {
-    if (name === basename(path) && existsSync(path)) finish();
+    if ((name === null || name === basename(path)) && existsSync(path)) finish();
   });
+  const timeout = setTimeout(() => finish(new Error(`ファイルの出現を待てません: ${path}`)), FILE_EVENT_DEADLINE_MS);
   watcher.on("error", finish);
   if (existsSync(path)) finish();
 });

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
 import { command } from "../bench/speakerAccuracy.ts";
-import { runBenchCommand, runCommand, temporaryDirectory } from "./benchRun.ts";
+import { runBenchCommand, runCommand, runScript, temporaryDirectory } from "./benchRun.ts";
 import { logText, offlineMixedRestartLog, type Line } from "./speakerReplayFixtures.ts";
 
 const BODY = ["TIMELINESECRETALPHA", "EVENTSSECRETBETA", "EVENTSSECRETGAMMA", "EVENTSSECRETDELTA", "SELFSECRETOMEGA", "EVENTSSECRETALPHA"];
@@ -123,7 +123,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
   it.effect("--self の行を除いた台本と、オフライン出力を採点し、正解・取り違え・話者なし・DER・仮→確定・規則の効き目の表を 1 つ出し、本文を出さない", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(basicTimeline, basicEvents);
 
-    const { code, stdout, stderr } = yield* runBenchCommand(command, ["--self", "森川", timelinePath, eventsPath]);
+    const { code, stdout, stderr } = yield* runScript("speakerAccuracy.ts", ["--self", "森川", timelinePath, eventsPath]);
 
     expect(code).toBe(0);
     expect(stderr).toBe("");
@@ -208,7 +208,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     const { timelinePath, eventsPath } = yield* setup(basicTimeline, basicEvents);
     writeFileSync(eventsPath, `${logText(basicEvents.slice(0, 1))}{"text":"${BODY[1]}",BROKEN}\n`);
 
-    const { code, stdout, stderr } = yield* runBenchCommand(command, ["--self", "森川", timelinePath, eventsPath]);
+    const { code, stdout, stderr } = yield* runScript("speakerAccuracy.ts", ["--self", "森川", timelinePath, eventsPath]);
 
     expect(code).not.toBe(0);
     expect(stdout).toBe("");
