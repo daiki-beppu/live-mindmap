@@ -2,8 +2,14 @@
 import { defineConfig } from "vite";
 import { configDefaults } from "vitest/config";
 
-const port = process.env.LIVE_MINDMAP_PORT ?? "4319";
+const port = () => process.env.LIVE_MINDMAP_PORT ?? "4319";
 const headers = { "Content-Security-Policy": "connect-src 'self'" };
+
+export const devServerConfig = () => {
+  const targetPort = port();
+  return { headers, proxy: { "/ws": { target: `ws://127.0.0.1:${targetPort}`, ws: true }, "/session/self-pause": { target: `http://127.0.0.1:${targetPort}` }, "/session/speaker-name": { target: `http://127.0.0.1:${targetPort}` } } };
+};
+export const previewServerConfig = { headers };
 
 const IT = "**/*.it.test.?(c|m)[jt]s?(x)";
 const HEAVY = "**/*.heavy.test.?(c|m)[jt]s?(x)";
@@ -16,6 +22,6 @@ export default defineConfig({
       { extends: true, test: { name: "heavy", include: [HEAVY] } },
     ],
   },
-  server: { headers, proxy: { "/ws": { target: `ws://127.0.0.1:${port}`, ws: true }, "/session/self-pause": { target: `http://127.0.0.1:${port}` }, "/session/speaker-name": { target: `http://127.0.0.1:${port}` } } },
-  preview: { headers },
+  server: devServerConfig(),
+  preview: previewServerConfig,
 });

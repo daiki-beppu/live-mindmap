@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { Console, Effect, Layer, Predicate, Result } from "effect";
 import { CliError, Command } from "effect/cli";
+import { BENCH_VERSION, reportFailure } from "../bench/entry.ts";
 
 export const temporaryDirectory = Effect.acquireRelease(
   Effect.tryPromise(() => mkdtemp(join(tmpdir(), "live-mindmap-bench-"))),
@@ -31,6 +32,19 @@ export function runCommand<Name extends string, Input, ContextInput, E, R>(
     Effect.provide(capture.layer),
     Effect.result,
     Effect.map((result) => ({ result, stdout: capture.stdout.join(""), stderr: capture.stderr.join("") })),
+  );
+}
+
+export function runBenchCommand<Name extends string, Input, ContextInput, E, R>(
+  command: Command.Command<Name, Input, ContextInput, E, R>,
+  argv: string[],
+  capture = consoleCapture(),
+) {
+  return Command.runWith(command, { version: BENCH_VERSION })(argv).pipe(
+    Effect.tapCause(reportFailure),
+    Effect.provide(capture.layer),
+    Effect.result,
+    Effect.map((result) => ({ code: Result.isSuccess(result) ? 0 : 1, result, stdout: capture.stdout.join(""), stderr: capture.stderr.join("") })),
   );
 }
 
