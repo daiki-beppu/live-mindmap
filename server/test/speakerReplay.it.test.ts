@@ -2,7 +2,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { runScript, temporaryDirectory } from "./benchRun.ts";
+import { command } from "../bench/speakerReplay.ts";
+import { runBenchCommand, runScript, temporaryDirectory } from "./benchRun.ts";
 import {
   fillLog, logText, minRunLog, offlineLog, overlapLog, remarkLine, restartLog, segLine, settledLine, startLine, textsOf, waitLog, type Line,
 } from "./speakerReplayFixtures.ts";
@@ -59,8 +60,8 @@ describe("speakerReplay の CLI（light IT）", () => {
     const path = join(dir, "log.jsonl");
     writeFileSync(path, logText(privateLog()));
 
-    const fromDir = yield* runScript("speakerReplay.ts", [dir]);
-    const fromFile = yield* runScript("speakerReplay.ts", [path]);
+    const fromDir = yield* runBenchCommand(command, [dir]);
+    const fromFile = yield* runBenchCommand(command, [path]);
 
     expect(fromFile.code).toBe(0);
     expect(fromFile.stdout).toBe(fromDir.stdout);
@@ -71,7 +72,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     const path = join(dir, "offline.jsonl");
     writeFileSync(path, logText(offlineLog));
 
-    const { code, stdout, stderr } = yield* runScript("speakerReplay.ts", ["--offline", path]);
+    const { code, stdout, stderr } = yield* runBenchCommand(command, ["--offline", path]);
 
     expect(code).toBe(0);
     expect(stderr).toBe("");
@@ -89,8 +90,8 @@ describe("speakerReplay の CLI（light IT）", () => {
     const path = join(dir, "log.jsonl");
     writeFileSync(path, logText(log));
 
-    const plain = yield* runScript("speakerReplay.ts", [path]);
-    const flagged = yield* runScript("speakerReplay.ts", [flag, path]);
+    const plain = yield* runBenchCommand(command, [path]);
+    const flagged = yield* runBenchCommand(command, [flag, path]);
 
     expect(plain.code).toBe(0);
     expect(flagged.code).toBe(0);
@@ -104,7 +105,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     const path = join(dir, "log.jsonl");
     writeFileSync(path, logText(restartLog));
 
-    const { code, stdout, stderr } = yield* runScript("speakerReplay.ts", ["--restart-at", "10", path]);
+    const { code, stdout, stderr } = yield* runBenchCommand(command, ["--restart-at", "10", path]);
 
     expect(code).toBe(0);
     expect(stderr).toBe("");
@@ -124,7 +125,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     const path = join(dir, "log.jsonl");
     writeFileSync(path, text);
 
-    const { code, stdout, stderr } = yield* runScript("speakerReplay.ts", [dir]);
+    const { code, stdout, stderr } = yield* runBenchCommand(command, [dir]);
 
     expect(code).not.toBe(0);
     expect(stdout).toBe("");
@@ -151,7 +152,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     const path = join(dir, "offline.jsonl");
     writeFileSync(path, `\n${logText([{ arrival: 0, type: "remark", track: "invalid", start: 0, end: 1, text: privateText[0]!, duplicate: false }])}`);
 
-    const { code, stdout, stderr } = yield* runScript("speakerReplay.ts", ["--offline", path]);
+    const { code, stdout, stderr } = yield* runBenchCommand(command, ["--offline", path]);
 
     expect(code).not.toBe(0);
     expect(stdout).toBe("");
@@ -164,7 +165,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     const root = yield* temporaryDirectory;
     const missing = join(root, "missing");
 
-    const { code, stdout, stderr } = yield* runScript("speakerReplay.ts", [missing]);
+    const { code, stdout, stderr } = yield* runBenchCommand(command, [missing]);
 
     expect(code).not.toBe(0);
     expect(stdout).toBe("");
@@ -176,7 +177,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     const path = join(dir, "log.jsonl");
     mkdirSync(path);
 
-    const { code, stdout, stderr } = yield* runScript("speakerReplay.ts", [dir]);
+    const { code, stdout, stderr } = yield* runBenchCommand(command, [dir]);
 
     expect(code).not.toBe(0);
     expect(stdout).toBe("");

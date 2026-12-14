@@ -2,9 +2,9 @@ import { createServer as createHttpServer } from "node:http";
 import { join } from "node:path";
 import { createServer } from "vite";
 import { describe, expect, it } from "vitest";
+import { devServerConfig } from "../vite.config.ts";
 
 const root = join(import.meta.dirname, "..");
-const configFile = join(root, "vite.config.ts");
 
 const proxied = [
   { path: "/session/self-pause", body: { paused: true } },
@@ -29,7 +29,7 @@ describe("開発用サーバーの proxy", () => {
     const previous = process.env.LIVE_MINDMAP_PORT;
     process.env.LIVE_MINDMAP_PORT = String(address.port);
     try {
-      const server = await createServer({ root, configFile, server: { host: "127.0.0.1", port: 0, hmr: false } });
+      const server = await createServer({ configFile: false, root, optimizeDeps: { noDiscovery: true, include: [] }, server: { ...devServerConfig(), host: "127.0.0.1", port: 0, hmr: false, preTransformRequests: false } });
       try {
         await server.listen();
         const web = server.httpServer!.address();
@@ -47,7 +47,7 @@ describe("開発用サーバーの proxy", () => {
     } finally {
       if (previous === undefined) delete process.env.LIVE_MINDMAP_PORT;
       else process.env.LIVE_MINDMAP_PORT = previous;
-      await new Promise<void>((resolve) => target.close(() => resolve()));
+      await new Promise<void>((resolve) => { target.close(() => resolve()); target.closeAllConnections(); });
     }
   });
 });

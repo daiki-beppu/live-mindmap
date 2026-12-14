@@ -1,7 +1,7 @@
 import { StartupChecks } from "../src/startupChecks.ts";
-import { existsSync } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import { mkdir, readFile, readdir, realpath, rename, symlink, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { NodeHttpClient, NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Console, Deferred, Effect, Fiber, FileSystem, Layer, PlatformError, Stream } from "effect";
@@ -34,6 +34,29 @@ const entity = async (root: string, name: string) => {
   await writeFile(join(pkg, "index.js"), `export const chromium = { launch: async () => ({ version: () => ${JSON.stringify(name)}, close: async () => {} }) };`);
   return dir;
 };
+
+// ファイルの出現は watch の通知で待つ。期限は通知機構そのものが欠損したときにテストを止める保険で、
+// 子プロセスの進行を実時間で推測するための待ちではない。
+const FILE_EVENT_DEADLINE_MS = 10_000;
+
+const waitForFile = (path: string) => new Promise<void>((resolve, reject) => {
+  let settled = false;
+  const finish = (error?: Error) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timeout);
+    watcher.close();
+    if (error === undefined) resolve();
+    else reject(error);
+  };
+  const watcher = watch(dirname(path), (_event, name) => {
+    if ((name === null || name === basename(path)) && existsSync(path)) finish();
+  });
+  const timeout = setTimeout(() => finish(new Error(`ファイルの出現を待てません: ${path}`)), FILE_EVENT_DEADLINE_MS);
+  watcher.on("error", finish);
+  if (existsSync(path)) finish();
+});
+
 const publish = async (root: string, name: string) => {
   await symlink(name, join(root, "chromium/next"));
   await rename(join(root, "chromium/next"), join(root, "chromium/current"));
@@ -227,7 +250,7 @@ describe("712: 管理実体の削除", () => {
       yield* Deferred.await(reading);
       const installing = yield* Stream.runCollect(deps.install(["chromium"])).pipe(Effect.forkChild);
       try {
-        yield* Effect.tryPromise(() => vi.waitFor(() => expect(existsSync(join(dir, "browser-started"))).toBe(true)));
+        yield* Effect.tryPromise(() => waitForFile(join(dir, "browser-started")));
       } finally {
         yield* Deferred.succeed(release, undefined);
       }

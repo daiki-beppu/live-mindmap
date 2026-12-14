@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
 import { command } from "../bench/speakerAccuracy.ts";
-import { runCommand, runScript, temporaryDirectory } from "./benchRun.ts";
+import { runBenchCommand, runCommand, runScript, temporaryDirectory } from "./benchRun.ts";
 import { logText, offlineMixedRestartLog, type Line } from "./speakerReplayFixtures.ts";
 
 const BODY = ["TIMELINESECRETALPHA", "EVENTSSECRETBETA", "EVENTSSECRETGAMMA", "EVENTSSECRETDELTA", "SELFSECRETOMEGA", "EVENTSSECRETALPHA"];
@@ -138,7 +138,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
   it.effect("規則の効き目は 0 のときも列を出し、旗なしでは「切った」が数えられる（2 人に切る）。DER は枠の確定区間の物差しで、旗に左右されない", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(fillTimeline, fillEvents);
 
-    const { code, stdout, stderr } = yield* runScript("speakerAccuracy.ts", ["--self", "森川", timelinePath, eventsPath]);
+    const { code, stdout, stderr } = yield* runBenchCommand(command, ["--self", "森川", timelinePath, eventsPath]);
 
     expect(code).toBe(0);
     const table = parseTable(stdout);
@@ -151,8 +151,8 @@ describe("speakerAccuracy の CLI（light IT）", () => {
   it.effect("--without-fill は寄せる規則だけを外す: 断片が 3 つになって切った数が 2、途中の断片が話者なしになり、DER は変わらない", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(fillTimeline, fillEvents);
 
-    const plain = yield* runScript("speakerAccuracy.ts", ["--self", "森川", timelinePath, eventsPath]);
-    const flagged = yield* runScript("speakerAccuracy.ts", ["--self", "森川", "--without-fill", timelinePath, eventsPath]);
+    const plain = yield* runBenchCommand(command, ["--self", "森川", timelinePath, eventsPath]);
+    const flagged = yield* runBenchCommand(command, ["--self", "森川", "--without-fill", timelinePath, eventsPath]);
 
     expect(flagged.code).toBe(0);
     const before = parseTable(plain.stdout);
@@ -166,7 +166,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
   it.effect("正解では 2 人にまたがるのに 1 断片のまま出た発言を、切れなかった発言として数える（切った数は 0）", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(unsplitTimeline, unsplitEvents);
 
-    const { code, stdout, stderr } = yield* runScript("speakerAccuracy.ts", ["--self", "森川", timelinePath, eventsPath]);
+    const { code, stdout, stderr } = yield* runBenchCommand(command, ["--self", "森川", timelinePath, eventsPath]);
 
     expect(code).toBe(0);
     const table = parseTable(stdout);
@@ -183,8 +183,8 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     ];
     const { timelinePath, eventsPath } = yield* setup(basicTimeline, events);
 
-    const plain = yield* runScript("speakerAccuracy.ts", ["--self", "森川", timelinePath, eventsPath]);
-    const flagged = yield* runScript("speakerAccuracy.ts", ["--self", "森川", "--without-wait", timelinePath, eventsPath]);
+    const plain = yield* runBenchCommand(command, ["--self", "森川", timelinePath, eventsPath]);
+    const flagged = yield* runBenchCommand(command, ["--self", "森川", "--without-wait", timelinePath, eventsPath]);
 
     expect(plain.code).toBe(0);
     expect(flagged.code).toBe(0);
@@ -197,7 +197,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
   it.effect("--self が台本に無い話者だと非ゼロ終了し、台本の本文を出さない", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(basicTimeline, basicEvents);
 
-    const { code, stdout, stderr } = yield* runScript("speakerAccuracy.ts", ["--self", "いない人", timelinePath, eventsPath]);
+    const { code, stdout, stderr } = yield* runBenchCommand(command, ["--self", "いない人", timelinePath, eventsPath]);
 
     expect(code).not.toBe(0);
     expect(stdout).toBe("");
@@ -220,7 +220,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     const { timelinePath, eventsPath } = yield* setup(basicTimeline, basicEvents);
     const missing = `${eventsPath}.missing`;
 
-    const { code, stdout, stderr } = yield* runScript("speakerAccuracy.ts", ["--self", "森川", timelinePath, missing]);
+    const { code, stdout, stderr } = yield* runBenchCommand(command, ["--self", "森川", timelinePath, missing]);
 
     expect(code).not.toBe(0);
     expect(stdout).toBe("");
