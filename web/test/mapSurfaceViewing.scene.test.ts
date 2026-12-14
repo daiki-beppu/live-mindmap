@@ -1,19 +1,19 @@
+import { MapSurfaceOutMessage as OutMessage } from "../src/app/mapSurface/message.ts";
 import { HashMap, Option } from "effect";
-import { attr, click, expect as expectScene, findAll, given, Mount, scene, selector, tap, textContent } from "foldkit/scene";
+import { attr, click, expect as expectScene, findAll, given, Mount, scene, selector, tap } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import type { Snapshot, SnapshotNode } from "../../server/src/core/index.ts";
-import { init, Model, update, view } from "../src/app/mapSurface/main.ts";
-import { Message } from "../src/app/mapSurface/message.ts";
+import { Component as app, init, MapSurfaceModel as Model } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage as Message } from "../src/app/mapSurface/message.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { initialCamera, edgeDots, nodeFocusViewport, nodeRect } from "../src/camera.ts";
 import { foldView } from "../src/folding.ts";
 import { layout } from "../src/layout.ts";
 import { INITIAL_VIEWING, type ViewingState } from "../src/viewing.ts";
 import { foldingActions } from "./foldingActions.ts";
+import { attrOf, elementsOf, styleOf as parseStyle, type VNode } from "./sceneTree.ts";
 
 type MapSurfaceModel = typeof Model.Type;
-type VNode = Parameters<typeof textContent>[0];
-const app = { update, view: (model: Parameters<typeof view>[0], h: Parameters<typeof view>[2]) => view(model, { notice: () => null }, h) };
 
 const node = (id: string, parent: string | null, kind: Exclude<SnapshotNode["kind"], "補足"> = "議題", extra: Partial<Exclude<SnapshotNode, { kind: "補足" }>> = {}): Exclude<SnapshotNode, { kind: "補足" }> => ({ id, parent, kind, text: id, evidence: parent ? ["r1"] : [], ...extra });
 const snap = (nodes: SnapshotNode[], extra: Partial<Snapshot> = {}): Snapshot => ({ nodes, round: 3, changes: [], remarks: [], ...extra });
@@ -46,8 +46,8 @@ const foldDotOf = (id: string) => selector(`[data-node-id="${id}"] button.map-no
 const EDGE_DOT = selector("button.edge-dot");
 
 const numbers = (s: string): number[] => (s.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g) ?? []).map(Number);
-const styleOf = (vnode: VNode, name: string): string | undefined => (vnode.data?.style as Record<string, string> | undefined)?.[name];
-const descendants = (vnode: VNode): VNode[] => [vnode, ...(vnode.children ?? []).flatMap((c) => (typeof c === "string" ? [] : descendants(c)))];
+const styleOf = (vnode: VNode, name: string): string | undefined => parseStyle(vnode)[name];
+const descendants = (vnode: VNode): VNode[] => [vnode, ...elementsOf(vnode).flatMap(descendants)];
 const viewportTransform = (html: VNode): number[] => {
   const viewports = descendants(html).filter((v) => styleOf(v, "transform")?.includes("scale(") === true);
   expect(viewports).toHaveLength(1);
@@ -55,10 +55,10 @@ const viewportTransform = (html: VNode): number[] => {
 };
 const renderedIds = (html: VNode): string[] =>
   descendants(html).flatMap((v) => {
-    const id = (v.data?.attrs as Record<string, unknown> | undefined)?.["data-node-id"];
+    const id = attrOf(v, "data-node-id");
     return typeof id === "string" ? [id] : [];
   });
-const classOf = (vnode: VNode): string[] => Object.keys((vnode.data?.class as Record<string, boolean> | undefined) ?? {});
+const classOf = (vnode: VNode): string[] => (attrOf(vnode, "class") ?? "").split(/\s+/).filter(Boolean);
 
 describe("mapSurface の Scene: ノード本体の click で選ぶ", () => {
   it("click する前は誰も選ばれていない（aria-pressed=false・map-node--selected なし）", () => {
@@ -76,6 +76,7 @@ describe("mapSurface の Scene: ノード本体の click で選ぶ", () => {
       app,
       given(measuredModel(single())),
       clickedNode("B"),
+      tap(({ steps }) => steps.emitted(OutMessage.SelectedNode({ nodeId: "B" }))),
       expectScene(mapNodeOf("B")).toHaveClass("map-node--selected"),
       expectScene(bodyButtonOf("B")).toHaveAttr("aria-pressed", "true"),
       expectScene(mapNodeOf("root")).not.toHaveClass("map-node--selected"),
@@ -167,8 +168,8 @@ describe("mapSurface の Scene: 隠れた数の丸で開く・小さな丸で畳
       given(measuredModel(single())),
       tap((simulation) => {
         const body = findAll(simulation.html, '[data-node-id="A"] .map-node')[0]!;
-        const kids = (body.children ?? []).flatMap((c) => (typeof c === "string" ? [] : [c]));
-        expect(kids.map((k) => k.sel)).toEqual(["button", "button"]);
+        const kids = elementsOf(body);
+        expect(kids.map((k) => k.tag)).toEqual(["button", "button"]);
         expect(classOf(kids[0]!)).toContain("map-node__button");
         expect(classOf(kids[1]!)).toContain("map-node__count--pressable");
       }),

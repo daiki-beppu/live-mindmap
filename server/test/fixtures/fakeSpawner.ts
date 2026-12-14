@@ -34,6 +34,7 @@ export function fakeSpawner(behavior: FakeProcess) {
       return Effect.succeed(ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(4243),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(behavior.code)),
+        exitStatus: Effect.succeed({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(behavior.code) }),
         isRunning: Effect.succeed(false), kill: () => Effect.void,
         stdin: Sink.drain, stdout: text(behavior.stdout),
         stderr: text(behavior.stderr), all: Stream.empty,

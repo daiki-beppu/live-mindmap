@@ -1,69 +1,53 @@
-import { Menu, Popover, Slider, Tooltip } from "@foldkit/ui";
+import { appHead } from "../appHead.ts";
+import { SessionLayoutMessage as LayoutMessage } from "../sessionLayout/message.ts";
+import type { Command, Component as UiComponent } from "effect/ui";
+import { isMapSurfaceEvent } from "../mapSurface/message.ts";
 import { Option, Schema, Struct } from "effect";
-import { Update } from "foldkit";
-import type { Html, HtmlBuilder } from "foldkit/html";
-import { modifyFields } from "foldkit/struct";
+import { UiStruct, type View } from "effect/ui";
+import { Html } from "effect/ui/html";
 import type { Snapshot } from "../../../../server/src/core/index.ts";
 import { AUDIO_RATE, initialPlayback, PlaybackState, playbackReducer, type PlaybackEvent } from "../../reviewPlayback.ts";
 import { reviewKeyEvent, type ReviewKeyAction } from "../../reviewKeys.ts";
 import { displayBubbles, settledCaptions } from "../../captions.ts";
 import { captionBubblesAt, snapshotAt, topicNameOf } from "../../reviewTimeline.ts";
-import { initKeyList, keyListFolds, keyListView } from "../keys/keyList.ts";
+import { keyListView } from "../keys/keyList.ts";
 import type { KeyId } from "../keys/table.ts";
-import * as MapSurface from "../mapSurface/main.ts";
-import type { Message as MapSurfaceMessage } from "../mapSurface/message.ts";
-import { plainKey, surfaceFolds, type KeyHandler } from "../mapSurface/parentFolds.ts";
-import { startingSurface, WIDE, type Flags } from "../startFlags.ts";
-import * as SessionLayout from "../sessionLayout/main.ts";
-import * as SidePanel from "../sidePanel/main.ts";
+import { MapSurfaceModel, MapSurfaceStored, init as mapSurfaceInit, movedTime as mapSurfaceMovedTime, toStored as mapSurfaceToStored, update as mapSurfaceUpdate, view as mapSurfaceView } from "../mapSurface/main.ts";
+import { MapSurfaceMessage } from "../mapSurface/message.ts";
+import { plainKey, surfaceKeys, type KeyHandler } from "../mapSurface/keys.ts";
+import { Flags, startingSurface, WIDE } from "../startFlags.ts";
+import { SessionLayoutModel, captionsVisible as sessionLayoutCaptionsVisible, init as sessionLayoutInit, update as sessionLayoutUpdate, view as sessionLayoutView, viewingText as sessionLayoutViewingText } from "../sessionLayout/main.ts";
+import { view as sidePanelView } from "../sidePanel/main.ts";
 import { PauseAudio, PlayAudio, ReleaseFocus, ReleaseFocusAfterMenuClose, REVIEW_AUDIO_ID, SeekAudio, WriteAudioSettings } from "./command.ts";
 import { reviewScreenOf, type Context } from "./context.ts";
-import { controlsView, RATE_MENU_ID, RateMenu, SEEK_SLIDER_ID, tooltipId, VOLUME_SLIDER_ID } from "./controls.ts";
-import { Message, type TooltipKey } from "./message.ts";
+import { controlsView } from "./controls.ts";
+import { ReviewMessage, TooltipKey, ReviewControls, isReviewControl } from "./message.ts";
 import { ObserveAudio } from "./mount.ts";
+import { makeSubscriptions } from "./subscription.ts";
 
-export const Model = Schema.Struct({
+export const ReviewModel = Schema.Struct({
   playback: PlaybackState,
-  mapSurface: MapSurface.Stored,
-  seekSlider: Slider.Model,
-  volumeSlider: Slider.Model,
-  rateMenu: Menu.Model,
-  keyList: Popover.Model,
-  tooltips: Schema.Struct({
-    prev: Tooltip.Model,
-    toggle: Tooltip.Model,
-    next: Tooltip.Model,
-    mute: Tooltip.Model,
-    captions: Tooltip.Model,
-    rate: Tooltip.Model,
-    side: Tooltip.Model,
-  }),
+  mapSurface: MapSurfaceStored,
+  rateMenuOpen: Schema.Boolean,
+  keyListOpen: Schema.Boolean,
+  openTooltip: Schema.Option(TooltipKey),
   maybeSeekPointer: Schema.Option(Schema.Finite),
   isPressingSlider: Schema.Boolean,
   captionsHidden: Schema.Boolean,
-  sessionLayout: SessionLayout.Model.mapFields(Struct.omit(["captions", "captionsHidden", "selfPaused", "nameEdit"])),
+  sessionLayout: SessionLayoutModel.mapFields(Struct.omit(["captions", "captionsHidden", "selfPaused", "nameEdit", "viewingNotice"])),
 });
-export type Model = typeof Model.Type;
+export type ReviewModel = typeof ReviewModel.Type;
 
-const SEEK_STEP_SECONDS = 1;
-const VOLUME_STEP = 0.05;
-
-const seekSliderInit = (context: Context): Slider.Model => Slider.init({ id: SEEK_SLIDER_ID, min: 0, max: context.playback.duration, step: SEEK_STEP_SECONDS });
-const volumeSliderInit = (): Slider.Model => Slider.init({ id: VOLUME_SLIDER_ID, min: 0, max: 1, step: VOLUME_STEP });
-
-export const init = (context: Context, flags: Flags = WIDE): Model => {
-  const surface = MapSurface.toStored(MapSurface.init(snapshotAt(context.timeline, context.playback.duration), "review", context.isMac));
+export const init = (context: Context, flags: Flags = WIDE): ReviewModel => {
+  const surface = mapSurfaceToStored(mapSurfaceInit(snapshotAt(context.timeline, context.playback.duration), "review", context.isMac));
   const mapSurface = startingSurface(surface, flags);
-  const tooltip = (key: keyof Model["tooltips"]) => Tooltip.init({ id: tooltipId(key), showDelay: 0 });
-  const { captions: _captions, captionsHidden: _captionsHidden, ...sessionLayout } = SessionLayout.init();
+  const { captions: _captions, captionsHidden: _captionsHidden, viewingNotice: _viewing, nameEdit: _name, selfPaused: _pause, ...sessionLayout } = sessionLayoutInit();
   return {
     playback: initialPlayback(context.playback.duration, Option.isSome(context.maybeAudioUrl) ? AUDIO_RATE : undefined),
     mapSurface,
-    seekSlider: seekSliderInit(context),
-    volumeSlider: volumeSliderInit(),
-    rateMenu: Menu.init({ id: RATE_MENU_ID }),
-    keyList: initKeyList(),
-    tooltips: { prev: tooltip("prev"), toggle: tooltip("toggle"), next: tooltip("next"), mute: tooltip("mute"), captions: tooltip("captions"), rate: tooltip("rate"), side: tooltip("side") },
+    rateMenuOpen: false,
+    keyListOpen: false,
+    openTooltip: Option.none(),
     maybeSeekPointer: Option.none(),
     isPressingSlider: false,
     captionsHidden: flags.startsNarrow,
@@ -71,144 +55,98 @@ export const init = (context: Context, flags: Flags = WIDE): Model => {
   };
 };
 
-export const snapshotOf = (context: Context, model: Model): Snapshot => snapshotAt(context.timeline, model.playback.time);
+export const snapshotOf = (context: Context, model: ReviewModel): Snapshot => snapshotAt(context.timeline, model.playback.time);
 
-export const surfaceOf = (context: Context, model: Model): MapSurface.Model => ({ mode: "review", snapshot: snapshotOf(context, model), speakerNames: context.timeline.speakerNames, ...model.mapSurface });
+export const surfaceOf = (context: Context, model: ReviewModel): MapSurfaceModel => ({ mode: "review", snapshot: snapshotOf(context, model), speakerNames: context.timeline.speakerNames, ...model.mapSurface });
 
-const layoutOf = (context: Context, model: Model): SessionLayout.Model => ({
+export const reviewLayout = (context: Context, model: ReviewModel): SessionLayoutModel => ({
   ...model.sessionLayout,
+  viewingNotice: sessionLayoutViewingText(model.mapSurface.camera.mode),
   captions: { _tag: "Bubbles", bubbles: displayBubbles(settledCaptions(captionBubblesAt(context.timeline, model.playback.time)), model.playback.time, context.timeline.speakerNames).map((b) => ({ ...b, label: Option.none() })) },
   captionsHidden: model.captionsHidden,
   selfPaused: false,
   nameEdit: Option.none(),
 });
 
-type Return = Update.Return<Model, Message>;
+type Return = {
+  readonly model: ReviewModel;
+  readonly commands?: ReadonlyArray<Command.Command<ReviewMessage | UiComponent.Noop, never>>;
+};
 
 export const makeUpdate = (context: Context) => {
-  const storeSurface = (model: Model, surface: MapSurface.Model): Model => {
-    return modifyFields(model, { mapSurface: () => MapSurface.toStored(surface) });
+  const storeSurface = (model: ReviewModel, surface: MapSurfaceModel): ReviewModel =>
+    UiStruct.evolve(model, { mapSurface: mapSurfaceToStored(surface) });
+
+  const applyLayout = (model: ReviewModel, event: LayoutMessage): Return => {
+    const { model: layout, ...effects } = sessionLayoutUpdate(reviewLayout(context, model), event);
+    const { captions: _captions, captionsHidden: _hidden, nameEdit: _name, selfPaused: _pause, viewingNotice: _notice, ...sessionLayout } = layout;
+    return { ...effects, model: UiStruct.evolve(model, { sessionLayout }) };
   };
-  const { foldSessionLayout, foldViewingMode } = SessionLayout.sessionLayoutFolds<Model, Message>({
-    read: (model) => Option.some(layoutOf(context, model)),
-    write: (model, layout) => {
-      const { captions: _captions, captionsHidden: _captionsHidden, ...sessionLayout } = layout;
-      return modifyFields(model, { sessionLayout: () => sessionLayout });
-    },
-    toParentMessage: (message) => Message.GotSessionLayoutMessage({ message }),
-  });
-  const { foldMapSurface, foldSnapshot, withViewingNotice, foldEscapeKey, foldKeyListToggled, foldSideOpen, keyHandlers: surfaceKeyHandlers } = surfaceFolds<Model, Message>({
-    read: (model) => Option.some(surfaceOf(context, model)),
-    write: (model, surface) => storeSurface(model, surface),
-    toParentMessage: (message) => Message.GotMapSurfaceMessage({ message }),
-    onViewingMode: foldViewingMode,
-  });
-  const foldSeekSlider = Update.foldChild({
-    update: Slider.update,
-    read: (model: Model) => Option.some(model.seekSlider),
-    write: (model: Model, seekSlider: Slider.Model) => modifyFields(model, { seekSlider: () => seekSlider }),
-    toParentMessage: (message: Slider.Message) => Message.GotSeekSliderMessage({ message }),
-    foldOutMessage: (outMessage: Slider.OutMessage) =>
-      Slider.OutMessage.match(outMessage, { ChangedValue: ({ value }) => (model: Model) => byHuman(moved(model, { type: "seek", time: value })) }),
-  });
-  const foldVolumeSlider = Update.foldChild({
-    update: Slider.update,
-    read: (model: Model) => Option.some(model.volumeSlider),
-    write: (model: Model, volumeSlider: Slider.Model) => modifyFields(model, { volumeSlider: () => volumeSlider }),
-    toParentMessage: (message: Slider.Message) => Message.GotVolumeSliderMessage({ message }),
-    foldOutMessage: (outMessage: Slider.OutMessage) =>
-      Slider.OutMessage.match(outMessage, { ChangedValue: ({ value }) => (model: Model) => changedSettings(model, { type: "setVolume", volume: value }) }),
-  });
-  const foldRateMenu = Update.foldChild({
-    update: RateMenu.update,
-    read: (model: Model) => Option.some(model.rateMenu),
-    write: (model: Model, rateMenu: Menu.Model) => modifyFields(model, { rateMenu: () => rateMenu }),
-    toParentMessage: (message: Menu.Message) => Message.GotRateMenuMessage({ message }),
-    foldOutMessage: (outMessage: Menu.OutMessage<string>) =>
-      Menu.OutMessage.match(outMessage, {
-        Selected: ({ index }) => (model: Model) => {
-          const rate = context.playback.rates[index];
-          return rate === undefined ? { model } : changedSettings(model, { type: "setRate", rate }, [ReleaseFocusAfterMenuClose()]);
-        },
-      }),
-  });
-  const foldTooltip = Update.foldChildAt({
-    update: Tooltip.update,
-    readAt: (model: Model, key: TooltipKey) => Option.some(model.tooltips[key]),
-    writeAt: (model: Model, key: TooltipKey, tooltip: Tooltip.Model) => modifyFields(model, { tooltips: (tooltips) => ({ ...tooltips, [key]: tooltip }) }),
-    toParentMessage: (key: TooltipKey, message: Tooltip.Message) => Message.GotTooltipMessage({ tooltipId: key, message }),
-    foldOutMessage: () => () => (model: Model) => ({ model }),
-  });
-  const { foldKeyList, foldKeyListOpen, foldKeyListClose } = keyListFolds<Model, Message>({
-    read: (model) => Option.some(model.keyList),
-    write: (model, keyList) => modifyFields(model, { keyList: () => keyList }),
-    toParentMessage: (message) => Message.GotKeyListMessage({ message }),
-  });
-  const foldRateMenuClose = Update.foldChildStep({
-    update: RateMenu.close,
-    read: (model: Model) => Option.some(model.rateMenu),
-    write: (model: Model, rateMenu: Menu.Model) => modifyFields(model, { rateMenu: () => rateMenu }),
-    toParentMessage: (message: Menu.Message) => Message.GotRateMenuMessage({ message }),
-    foldOutMessage: () => (model: Model) => ({ model }),
-  });
-  const reduce = (model: Model, event: PlaybackEvent): Return => {
+  const applySurface = (model: ReviewModel, event: MapSurfaceMessage): Return => {
+    const next = mapSurfaceUpdate(surfaceOf(context, model), event);
+    const updated = storeSurface(model, next.model);
+    return next.commands ? { model: updated, commands: next.commands } : { model: updated };
+  };
+
+  const reduce = (model: ReviewModel, event: PlaybackEvent): Return => {
     const playback = playbackReducer(model.playback, event, context.playback);
     const before = snapshotAt(context.timeline, model.playback.time);
     const after = snapshotAt(context.timeline, playback.time);
-    const result = before === after ? { model } : foldSnapshot(model, after);
-    return { ...result, model: modifyFields(result.model, { playback: () => playback }) };
+    const result = before === after ? { model } : applySurface(model, MapSurfaceMessage.ChangedSnapshot({ snapshot: after }));
+    return { ...result, model: UiStruct.evolve(result.model, { playback }) };
   };
   const hasAudio = Option.isSome(context.maybeAudioUrl);
-  const moved = (model: Model, event: PlaybackEvent): Return => {
+  const moved = (model: ReviewModel, event: PlaybackEvent): Return => {
     const result = reduce(model, event);
     const next = result.model;
-    if (hasAudio && next.playback.time !== model.playback.time) return { ...result, commands: [...(result.commands ?? []), SeekAudio({ time: next.playback.time })] };
+    if (hasAudio && next.playback.time !== model.playback.time) return { ...result, commands: [...(result.commands ?? []), SeekAudio.make({ time: next.playback.time })] };
     return result;
   };
-  const toggled = (model: Model): Return => {
+  const toggled = (model: ReviewModel): Return => {
     const result = reduce(model, { type: "toggle" });
     const next = result.model;
     if (!hasAudio) return result;
-    if (!next.playback.playing) return { ...result, commands: [...(result.commands ?? []), PauseAudio()] };
+    if (!next.playback.playing) return { ...result, commands: [...(result.commands ?? []), PauseAudio.make()] };
     const { rate, muted, volume } = next.playback;
-    const play = [WriteAudioSettings({ rate, muted, volume }), PlayAudio()];
-    if (next.playback.time !== model.playback.time) return { ...result, commands: [...(result.commands ?? []), SeekAudio({ time: next.playback.time }), ...play] };
+    const play = [WriteAudioSettings.make({ rate, muted, volume }), PlayAudio.make()];
+    if (next.playback.time !== model.playback.time) return { ...result, commands: [...(result.commands ?? []), SeekAudio.make({ time: next.playback.time }), ...play] };
     return { ...result, commands: [...(result.commands ?? []), ...play] };
   };
-  const heardTime = (model: Model, time: number): Return => {
+  const heardTime = (model: ReviewModel, time: number): Return => {
     const result = reduce(model, { type: "audioTime", time });
-    if (model.playback.playing && !result.model.playback.playing) return { ...result, commands: [...(result.commands ?? []), PauseAudio()] };
+    if (model.playback.playing && !result.model.playback.playing) return { ...result, commands: [...(result.commands ?? []), PauseAudio.make()] };
     return result;
   };
-  const failedPlay = (model: Model, isAborted: boolean): Return =>
+  const failedPlay = (model: ReviewModel, isAborted: boolean): Return =>
     !isAborted && model.playback.playing ? reduce(model, { type: "toggle" }) : { model };
-  const changedSettings = (model: Model, event: PlaybackEvent, extra: ReadonlyArray<ReturnType<typeof ReleaseFocus> | ReturnType<typeof ReleaseFocusAfterMenuClose>> = []): Return => {
+  const changedSettings = (model: ReviewModel, event: PlaybackEvent, extra: ReadonlyArray<Command.Command<ReviewMessage | UiComponent.Noop, never>> = []): Return => {
     const result = reduce(model, event);
     const { rate, muted, volume } = result.model.playback;
-    const commands = [...(result.commands ?? []), ...(hasAudio ? [WriteAudioSettings({ rate, muted, volume })] : []), ...extra];
+    const commands = [...(result.commands ?? []), ...(hasAudio ? [WriteAudioSettings.make({ rate, muted, volume })] : []), ...extra];
     return commands.length === 0 ? result : { ...result, commands };
   };
-  const released = (model: Model): Return => ({ model, commands: [ReleaseFocus()] });
-  const byHuman = (result: Return): Return => ({ ...result, model: storeSurface(result.model, MapSurface.movedTime(surfaceOf(context, result.model))) });
-  const toggledCaptions = (model: Model): Model => modifyFields(model, { captionsHidden: (hidden) => !hidden });
+  const released = (model: ReviewModel): Return => ({ model, commands: [ReleaseFocus.make()] });
+  const byHuman = (result: Return): Return => ({ ...result, model: storeSurface(result.model, mapSurfaceMovedTime(surfaceOf(context, result.model))) });
+  const toggledCaptions = (model: ReviewModel): ReviewModel => UiStruct.evolve(model, { captionsHidden: (hidden) => !hidden });
+  const withKeyList = (model: ReviewModel, keyListOpen: boolean): ReviewModel => UiStruct.evolve(model, { keyListOpen });
 
-  const escapeKey: KeyHandler<Model, Message> = (model, modifiers) =>
-    model.rateMenu.isOpen
-      ? foldRateMenuClose(model)
-      : model.keyList.isOpen
-        ? Update.combine(model, [foldKeyListClose, foldKeyListToggled])
-        : foldEscapeKey(model, modifiers);
-  const reviewKey = (action: ReviewKeyAction): KeyHandler<Model, Message> => (model, { metaKey, ctrlKey, altKey }) => {
+  const escapeKey: KeyHandler<ReviewModel, Return> = (model, modifiers) =>
+    model.rateMenuOpen
+      ? { model: UiStruct.evolve(model, { rateMenuOpen: false }) }
+      : model.keyListOpen
+        ? applySurface(withKeyList(model, false), MapSurfaceMessage.ToggledKeyList())
+        : applySurface(model, MapSurfaceMessage.PressedEscapeKey(modifiers));
+  const reviewKey = (action: ReviewKeyAction): KeyHandler<ReviewModel, Return> => (model, { metaKey, ctrlKey, altKey }) => {
     const keyEvent = reviewKeyEvent(action, { meta: metaKey, ctrl: ctrlKey, alt: altKey }, model.playback.time, context.playback.duration);
     if (keyEvent === null) return { model };
     if (!keyEvent.movesTime) return changedSettings(model, keyEvent.event);
     return byHuman(keyEvent.event.type === "toggle" ? toggled(model) : moved(model, keyEvent.event));
   };
-  const KEY_HANDLERS: Record<KeyId, KeyHandler<Model, Message>> = {
-    ...surfaceKeyHandlers,
+  const KEY_HANDLERS: Record<KeyId, KeyHandler<ReviewModel, Return>> = {
+    ...surfaceKeys(applySurface),
     Escape: escapeKey,
     C: plainKey((model) => ({ model: toggledCaptions(model) })),
-    "?": plainKey((model) => Update.combine(model, [model.keyList.isOpen ? foldKeyListClose : foldKeyListOpen, foldKeyListToggled])),
+    "?": plainKey((model) => applySurface(withKeyList(model, !model.keyListOpen), MapSurfaceMessage.ToggledKeyList())),
     Space: reviewKey("toggle"),
     K: reviewKey("toggle"),
     J: reviewKey("back"),
@@ -221,12 +159,19 @@ export const makeUpdate = (context: Context) => {
     End: reviewKey("end"),
     M: reviewKey("mute"),
   };
-  const updateOwn = (model: Model, message: Message): Return =>
-    Message.match<Return>(message, {
+  const updateOwn = (model: ReviewModel, message: ReviewMessage): Return => {
+    if (!isReviewControl(message)) return isMapSurfaceEvent(message) ? applySurface(model, message) : applyLayout(model, message);
+    return ReviewControls.match(message, {
       ClickedPrev: () => byHuman(moved(model, { type: "prev" })),
       ClickedNext: () => byHuman(moved(model, { type: "next" })),
       ClickedToggle: () => byHuman(toggled(model)),
-      TickedFrame: ({ ms }) => reduce(model, { type: "elapsed", seconds: ms / 1000 }),
+      TickedFrame: ({ ms }) => {
+        const frame = applySurface(model, MapSurfaceMessage.TickedAnimationFrame({ deltaMs: ms }));
+        if (!frame.model.playback.playing || hasAudio) return frame;
+        const elapsed = reduce(frame.model, { type: "elapsed", seconds: ms / 1000 });
+        if (!frame.commands) return elapsed;
+        return { model: elapsed.model, commands: [...frame.commands, ...(elapsed.commands ?? [])] };
+      },
       UpdatedAudioTime: ({ time }) => heardTime(model, time),
       EndedAudio: () => reduce(model, { type: "ended" }),
       FailedPlayAudio: ({ isAborted }) => failedPlay(model, isAborted),
@@ -234,61 +179,80 @@ export const makeUpdate = (context: Context) => {
       CompletedPauseAudio: () => ({ model }),
       CompletedSeekAudio: () => ({ model }),
       CompletedWriteAudioSettings: () => ({ model }),
-      GotMapSurfaceMessage: ({ message }) => foldMapSurface(model, message),
-      GotSessionLayoutMessage: ({ message }) => foldSessionLayout(model, message),
-      GotSeekSliderMessage: ({ message }) => foldSeekSlider(model, message),
-      GotVolumeSliderMessage: ({ message }) => foldVolumeSlider(model, message),
-      GotRateMenuMessage: ({ message }) => foldRateMenu(model, message),
-      GotKeyListMessage: ({ message }) => foldKeyList(model, message),
+      ChangedSeekValue: ({ value }) => byHuman(moved(model, { type: "seek", time: value })),
+      ChangedVolumeValue: ({ value }) => changedSettings(model, { type: "setVolume", volume: value }),
+      RequestedOpenRateMenu: () => ({ model: UiStruct.evolve(model, { rateMenuOpen: true }) }),
+      RequestedCloseRateMenu: () => ({ model: UiStruct.evolve(model, { rateMenuOpen: false }) }),
+      SelectedRate: ({ rate }) => changedSettings(UiStruct.evolve(model, { rateMenuOpen: false }), { type: "setRate", rate }, [ReleaseFocusAfterMenuClose.make()]),
+      ClosedKeyList: () => ({ model: withKeyList(model, false) }),
       PressedKey: ({ key, metaKey, ctrlKey, altKey }) => KEY_HANDLERS[key](model, { metaKey, ctrlKey, altKey }),
-      GotTooltipMessage: ({ tooltipId, message }) => foldTooltip(model, tooltipId, message),
-      ClickedMute: () => changedSettings(model, { type: "toggleMute" }, [ReleaseFocus()]),
-      ToggledCaptions: ({ isOpen }) => released(modifyFields(model, { captionsHidden: () => !isOpen })),
-      ToggledSide: ({ isOpen }) => Update.combine(model, [(model) => foldSideOpen(model, { isOpen }), released]),
-      MovedSeekPointer: ({ fraction }) => ({ model: modifyFields(model, { maybeSeekPointer: () => Option.some(fraction) }) }),
-      LeftSeekPointer: () => ({ model: modifyFields(model, { maybeSeekPointer: () => Option.none() }) }),
-      PressedSliderPointer: () => ({ model: modifyFields(model, { isPressingSlider: () => true }) }),
-      ReleasedSliderPointer: () => (model.isPressingSlider ? released(modifyFields(model, { isPressingSlider: () => false })) : { model }),
+      RequestedOpenTooltip: ({ tooltipId }) => ({ model: UiStruct.evolve(model, { openTooltip: Option.some(tooltipId) }) }),
+      RequestedCloseTooltip: ({ tooltipId }) => ({
+        model: UiStruct.evolve(model, {
+          openTooltip: Option.contains(model.openTooltip, tooltipId) ? Option.none() : model.openTooltip,
+        }),
+      }),
+      ClickedMute: () => changedSettings(model, { type: "toggleMute" }, [ReleaseFocus.make()]),
+      ToggledCaptions: ({ isOpen }) => released(UiStruct.evolve(model, { captionsHidden: !isOpen })),
+      ToggledSide: ({ isOpen }) => released(applySurface(model, MapSurfaceMessage.ToggledSide({ isOpen })).model),
+      MovedSeekPointer: ({ fraction }) => ({ model: UiStruct.evolve(model, { maybeSeekPointer: Option.some(fraction) }) }),
+      LeftSeekPointer: () => ({ model: UiStruct.evolve(model, { maybeSeekPointer: Option.none() }) }),
+      PressedSliderPointer: () => ({ model: UiStruct.evolve(model, { isPressingSlider: true }) }),
+      ReleasedSliderPointer: () => (model.isPressingSlider ? released(UiStruct.evolve(model, { isPressingSlider: false })) : { model }),
       CancelledSliderPointer: () =>
         model.isPressingSlider
-          ? {
-              model: modifyFields(model, { isPressingSlider: () => false, seekSlider: () => seekSliderInit(context), volumeSlider: () => volumeSliderInit() }),
-              commands: [ReleaseFocus()],
-            }
+          ? { model: UiStruct.evolve(model, { isPressingSlider: false }), commands: [ReleaseFocus.make()] }
           : { model },
       CompletedReleaseFocus: () => ({ model }),
       CompletedReleaseFocusAfterMenuClose: () => ({ model }),
     });
-  return (model: Model, message: Message): Return => withViewingNotice(model, updateOwn(model, message));
+  };
+  return updateOwn;
 };
 
-export const makeView = (context: Context) => (model: Model, h: HtmlBuilder<Message>): Html => {
-  const toMapSurface = (message: MapSurfaceMessage) => Message.GotMapSurfaceMessage({ message });
+export const makeView = (context: Context) => (h: Html.H<ReviewMessage>, model: ReviewModel): View.Content<ReviewMessage, Html.Host> => {
+  const toMapSurface = (message: MapSurfaceMessage) => message;
   const surface = surfaceOf(context, model);
-  return h.div(
-    [h.Class("review")],
-    [
-      h.div(
-        [h.Class("review__session")],
-        [
-          h.submodel({
-            slotId: "session-layout",
-            view: SessionLayout.submodelView,
-            model: layoutOf(context, model),
-            viewInputs: {
-              map: (notice) => h.submodel({ slotId: "map-surface", view: MapSurface.view, model: surface, viewInputs: { notice: () => notice }, toParentMessage: toMapSurface }),
-              keyList: () => keyListView(h, model.keyList, reviewScreenOf(context), (message) => Message.GotKeyListMessage({ message })),
-              side: () => h.submodel({ slotId: "side-panel", view: SidePanel.view, model: surface, toParentMessage: toMapSurface }),
-            },
-            toParentMessage: (message) => Message.GotSessionLayoutMessage({ message }),
-          }),
-        ],
+  const layout = reviewLayout(context, model);
+  return h.div.class("review").children(
+    h.div.class("review__session").children(
+      sessionLayoutView(
+        h,
+        layout,
+        {
+          map: (notice) => mapSurfaceView(h, surface, { notice: () => notice }, toMapSurface),
+          keyList: () => keyListView(h, model.keyListOpen, reviewScreenOf(context), () => ReviewMessage.ClosedKeyList()),
+          side: () => sidePanelView(h, surface, toMapSurface),
+        },
+        (message) => message,
       ),
-      controlsView(context, model, topicNameOf(snapshotOf(context, model)), h),
-      ...Option.match(context.maybeAudioUrl, {
-        onNone: () => [],
-        onSome: (url) => [h.audio([h.Id(REVIEW_AUDIO_ID), h.Src(url), h.Preload("auto"), h.OnMount(ObserveAudio())])],
-      }),
-    ],
+    ),
+    controlsView(context, model, topicNameOf(snapshotOf(context, model)), h, sessionLayoutCaptionsVisible(layout)),
+    Option.match(context.maybeAudioUrl, {
+      onNone: () => null,
+      onSome: (url) => h.audio.id(REVIEW_AUDIO_ID).attrs({ src: url, preload: "auto" }).onMount(ObserveAudio()),
+    }),
   );
+};
+
+export const makeComponent = (context: Context) => {
+  const update = makeUpdate(context);
+  const view = makeView(context);
+  const subscriptions = makeSubscriptions(context);
+  return Html.component({
+    name: "Review",
+    props: Schema.Struct({ startFlags: Schema.optional(Flags), initial: Schema.optional(ReviewModel) }),
+    model: ReviewModel,
+    message: ReviewMessage,
+  }).make({
+    init: ($) => $.props.initial ?? init(context, $.props.startFlags ?? WIDE),
+    update: ($, message) => {
+      const playback = update($.model, message);
+      const step = $.set(playback.model);
+      return playback.commands ? step.run(...playback.commands) : step;
+    },
+    subscriptions: ({ model }) => subscriptions(model),
+    head: appHead,
+    view,
+  });
 };

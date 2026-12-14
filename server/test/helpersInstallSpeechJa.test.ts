@@ -15,6 +15,7 @@ const processLayer = Effect.fnUntraced(function* (stderr: Stream.Stream<Uint8Arr
     return ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(4242),
       exitCode: Effect.andThen(exitGate, Effect.succeed(ChildProcessSpawner.ExitCode(code))),
+      exitStatus: Effect.andThen(exitGate, Effect.succeed({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(code) })),
       isRunning: Effect.succeed(true), kill: () => Effect.void,
       stdin: Sink.drain, stdout: Stream.empty, stderr, all: Stream.empty,
       getInputFd: () => Sink.drain, getOutputFd: () => Stream.empty, unref: Effect.succeed(Effect.void),

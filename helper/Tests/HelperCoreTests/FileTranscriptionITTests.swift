@@ -251,7 +251,7 @@ struct FileTranscriptionITTests {
         defer { Task { await server.stop() } }
         await broadcastFileHeader(header, on: server)
 
-        let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
         return (try await receiveText(task), try await receiveText(task))

@@ -1,9 +1,9 @@
 import { Clock, Effect, Option, Predicate, Queue, Result, Schema, SchemaIssue, Stream } from "effect";
-import { Subscription } from "foldkit";
+import { Subscription } from "effect/ui";
 import type { ServerRoutes } from "../../../../server/src/serverProtocol.ts";
 import { nextCaptionDeadline } from "../../captions.ts";
-import type { Model } from "./main.ts";
-import { LiveFrame, Message } from "./message.ts";
+import type { LiveFeedModel } from "./main.ts";
+import { LiveFrame, LiveFeedMessage } from "./message.ts";
 
 export const RECONNECT_MS = 1000;
 
@@ -49,41 +49,38 @@ const connection: Stream.Stream<SocketEvent> = Stream.callback<SocketEvent>((que
   ),
 );
 
-const toMessage = (event: SocketEvent): Effect.Effect<Message | undefined> => {
-  if (event.kind === "connected") return Effect.succeed(Message.ConnectedLiveFeed());
-  if (event.kind === "disconnected") return Effect.succeed(Message.DisconnectedLiveFeed());
+const toMessage = (event: SocketEvent): Effect.Effect<LiveFeedMessage | undefined> => {
+  if (event.kind === "connected") return Effect.succeed(LiveFeedMessage.ConnectedLiveFeed());
+  if (event.kind === "disconnected") return Effect.succeed(LiveFeedMessage.DisconnectedLiveFeed());
   return Effect.gen(function* () {
     const json = yield* Effect.result(decodeJson(event.data));
     if (Result.isFailure(json)) return yield* warnUnreadableFrame(undefined, json.failure);
     const type = Option.getOrUndefined(decodeType(json.success))?.type;
     return yield* decodeFrame(json.success).pipe(
-      Effect.flatMap((frame) => Effect.map(Clock.currentTimeMillis, (receivedAt) => Message.ReceivedLiveFrame({ frame, receivedAt }))),
+      Effect.flatMap((frame) => Effect.map(Clock.currentTimeMillis, (receivedAt) => LiveFeedMessage.ReceivedLiveFrame({ frame, receivedAt }))),
       Effect.catch((error) => warnUnreadableFrame(type, error)),
     );
   });
 };
 
-export const liveFeedStream: Stream.Stream<Message> = Stream.forever(
+export const liveFeedStream: Stream.Stream<LiveFeedMessage> = Stream.forever(
   Stream.concat(Stream.mapEffect(connection, toMessage).pipe(Stream.filter(Predicate.isNotUndefined)), Stream.drain(Stream.fromEffect(Effect.sleep(RECONNECT_MS)))),
 );
 
-export const captionDeadlineStream = (deadline: number | null): Stream.Stream<Message> =>
+export const captionDeadlineStream = (deadline: number | null): Stream.Stream<LiveFeedMessage> =>
   deadline === null
     ? Stream.empty
     : Stream.fromEffect(
         Effect.gen(function* () {
           yield* Effect.sleep(Math.max(0, deadline - (yield* Clock.currentTimeMillis)));
-          return Message.ReachedCaptionDeadline({ at: yield* Clock.currentTimeMillis });
+          return LiveFeedMessage.ReachedCaptionDeadline({ at: yield* Clock.currentTimeMillis });
         }),
       );
 
-export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
-  liveFeed: Subscription.persistentEntry(liveFeedStream),
-  captionDeadline: entry(
-    { deadline: Schema.NullOr(Schema.Finite) },
-    {
-      modelToDependencies: (model) => ({ deadline: nextCaptionDeadline(model.captions) ?? null }),
-      dependenciesToStream: ({ deadline }) => captionDeadlineStream(deadline),
-    },
-  ),
-}));
+export const subscriptions = <Msg>(model: LiveFeedModel, toMsg: (message: LiveFeedMessage) => Msg) => {
+  const deadline = nextCaptionDeadline(model.captions) ?? null;
+  return [
+    Subscription.make("liveFeed", liveFeedStream.pipe(Stream.map(toMsg))),
+    deadline !== null && Subscription.make("captionDeadline", deadline, (d) => captionDeadlineStream(d).pipe(Stream.map(toMsg))),
+  ];
+};

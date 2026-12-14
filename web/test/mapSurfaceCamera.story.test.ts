@@ -1,14 +1,17 @@
+import { MapSurfaceOutMessage as OutMessage } from "../src/app/mapSurface/message.ts";
+import { expectOutMessage } from "./storyHelper.ts";
+import { surfaceStory } from "./surfaceStory.ts";
 import { INITIAL_VIEWING } from "../src/viewing.ts";
 import { HashMap, Option, Schema } from "effect";
-import { Command, given, message, model, story } from "foldkit/story";
+import { Command, given, message, model, story } from "./storyHelper.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Snapshot, type ChangeEntry, type SnapshotNode } from "../../server/src/core/index.ts";
-import { displayedPositions, init, Model, update } from "../src/app/mapSurface/main.ts";
-import { Message } from "../src/app/mapSurface/message.ts";
+import { displayedPositions, init, MapSurfaceModel as Model, update } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage as Message } from "../src/app/mapSurface/message.ts";
 import { RestartBlink } from "../src/app/mapSurface/command.ts";
-import * as Meeting from "../src/app/meeting/main.ts";
-import { Message as MeetingMessage } from "../src/app/meeting/message.ts";
-import { Message as LiveFeedMessage } from "../src/app/liveFeed/message.ts";
+import { init as meetingInit, update as meetingUpdate } from "../src/app/meeting/main.ts";
+import { MeetingMessage } from "../src/app/meeting/message.ts";
+import { LiveFeedMessage } from "../src/app/liveFeed/message.ts";
 import {
   cameraFocus,
   anchoredViewport,
@@ -70,7 +73,7 @@ const settle = (snapshot: Snapshot, mode: MapSurfaceModel["mode"] = "live", size
 type Msg = typeof Message.Type;
 const run = (start: MapSurfaceModel, ...messages: Array<Msg>): MapSurfaceModel => messages.reduce((m, next) => update(m, next).model, start);
 
-const wheel = (over: Partial<typeof Message.WheeledMapSurface.Type> = {}) =>
+const wheel = (over: Partial<typeof Message.cases.WheeledMapSurface.Type> = {}) =>
   Message.WheeledMapSurface({ deltaX: 0, deltaY: 0, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0, x: 300, y: 200, ...over });
 const scroll = wheel({ deltaX: 40, deltaY: 100 });
 const tick = (deltaMs: number) => Message.TickedAnimationFrame({ deltaMs });
@@ -140,7 +143,7 @@ describe("補足とカメラ", () => {
     const supplement = { id: "s", parent: "B1", kind: "補足", text: "高さのある補足", evidence: ["r1"], origin: "会議の外" } satisfies SnapshotNode;
     const supplemented: Snapshot = { ...normal, nodes: [...normal.nodes, supplement] };
     let viewport: Viewport;
-    story(update, given(settle(tree())),
+    story(surfaceStory, given(settle(tree())),
       message(changed(normal)), Command.resolve(RestartBlink, Message.CompletedRestartBlink()), message(tick(1000)),
       model((m) => { viewport = m.camera.viewport; }),
       message(changed(supplemented)), message(measure(SIZE, { ...HEIGHTS, s: 2000 })), message(tick(1000)),
@@ -276,12 +279,12 @@ describe("入力と前の見方から決まるカメラ", () => {
     cases.push({ input: `空の反映の後の ${modifier}＋Esc`, before: "auto", after: "auto", start: afterQuietReflection, apply: (m) => run(m, Message.PressedEscapeKey({ ...mods, [modifier]: true })), expected: unchanged });
   }
   const parentKey = (surface: MapSurfaceModel, key: "?" | "C"): MapSurfaceModel => {
-    const initial = Meeting.update(Meeting.init(false), MeetingMessage.GotLiveFeedMessage({ message: LiveFeedMessage.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot: surface.snapshot }, receivedAt: 0 }) })).model;
+    const initial = meetingUpdate(meetingInit(false), LiveFeedMessage.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot: surface.snapshot }, receivedAt: 0 })).model;
     const session = Option.getOrThrow(initial.session);
     const parent = { ...initial, session: Option.some({ ...session, mapSurface: surface }) };
-    const result = Meeting.update(parent, MeetingMessage.PressedKey({ key, ...mods })).model;
+    const result = meetingUpdate(parent, MeetingMessage.PressedKey({ key, ...mods })).model;
     const next = Option.getOrThrow(result.session);
-    if (key === "?") expect(next.keyList.isOpen).toBe(true);
+    if (key === "?") expect(next.keyListOpen).toBe(true);
     else expect(next.sessionLayout.captionsHidden).toBe(!session.sessionLayout.captionsHidden);
     return { ...surface, ...next.mapSurface };
   };
@@ -575,7 +578,7 @@ describe("反映で寄せる: 反映（round の変化）を見る状態へ渡�
   it("止めている（manual）間に、今の議題が変わる反映が来ると、自動に戻り、新しい今の議題へ寄る", () => {
     const start = settle(tree());
     story(
-      update,
+      surfaceStory,
       given(start),
       message(scroll),
       model((m) => expect(cameraViewOf(m)).toEqual(manualAt("A"))),
@@ -591,7 +594,7 @@ describe("反映で寄せる: 反映（round の変化）を見る状態へ渡�
 
   it("止めている間に、同じ今の議題のままの反映が来ても、止めたまま（manual のまま）", () => {
     story(
-      update,
+      surfaceStory,
       given(settle(tree())),
       message(scroll),
       message(changed(withSilentNode({ lastChanged: "A3" }))),
@@ -601,7 +604,7 @@ describe("反映で寄せる: 反映（round の変化）を見る状態へ渡�
 
   it("round が変わらない Snapshot の差し替えは反映ではないので、今の議題が変わっても止めたまま", () => {
     story(
-      update,
+      surfaceStory,
       given(settle(tree())),
       message(scroll),
       message(changed(tree({ currentTopic: "B" }))),
@@ -615,9 +618,10 @@ describe("反映で寄せる: 反映（round の変化）を見る状態へ渡�
       { round: 2, currentTopic: "A" },
     );
     story(
-      update,
+      surfaceStory,
       given(settle(tree())),
       message(clickNode("B2")),
+      expectOutMessage(OutMessage.SelectedNode({ nodeId: "B2" })),
       model((m) => expect(m.viewing.selection).toEqual(Option.some({ id: "B2", byKey: false }))),
       message(changed(withoutB2)),
       model((m) => expect(m.viewing.selection).toEqual(Option.some({ id: "B", byKey: false }))),
@@ -630,9 +634,10 @@ describe("反映で寄せる: 反映（round の変化）を見る状態へ渡�
       { round: 2, currentTopic: "A" },
     );
     story(
-      update,
+      surfaceStory,
       given(settle(tree())),
       message(clickNode("B2")),
+      expectOutMessage(OutMessage.SelectedNode({ nodeId: "B2" })),
       message(scroll),
       message(changed(withoutB2)),
       model((m) => {
@@ -649,9 +654,10 @@ describe("反映で寄せる: 反映（round の変化）を見る状態へ渡�
     );
     const start = settle(tree());
     story(
-      update,
+      surfaceStory,
       given(start),
       message(clickNode("B2")),
+      expectOutMessage(OutMessage.SelectedNode({ nodeId: "B2" })),
       message(scroll),
       message(changed(withoutB2)),
       model((m) => {
@@ -675,7 +681,7 @@ describe("反映で寄せる: 自動のとき今の議題へ寄せる・今の�
   it("変化の付いた反映（lastChanged あり）で今の議題が変わると、新しい今の議題へ寄る（目標の位置で測る）", () => {
     const start = settle(tree());
     story(
-      update,
+      surfaceStory,
       given(start),
       message(changed(tree({ round: 2, currentTopic: "B", lastChanged: "B3" }))),
       model((m) => {
@@ -706,7 +712,7 @@ describe("反映で寄せる: 自動のとき今の議題へ寄せる・今の�
     const start = settle(foldable({ lastChanged: "B1" }));
     const quiet = snap([...foldable().nodes, node("B2", "B", "論点")], { round: 2, currentTopic: "B", now: 100 });
     story(
-      update,
+      surfaceStory,
       given(start),
       message(changed(quiet)),
       model((m) => expect(m.camera.viewport).toEqual(start.camera.viewport)),
@@ -741,7 +747,7 @@ describe("反映で寄せる: 自動のとき今の議題へ寄せる・今の�
   it("今の議題が無い反映では、全体を収める（ふだんは下限 0.5）。今の議題が戻った反映は、変化が無くても寄せる", () => {
     const start = settle(tree());
     story(
-      update,
+      surfaceStory,
       given(start),
       message(changed(snap(baseNodes(), { round: 2 }))),
       model((m) => {
@@ -769,7 +775,7 @@ describe("反映で寄せる: 自動のとき今の議題へ寄せる・今の�
   it("今の議題が無いと、補間のフレームごとに、そのときの（補間中の）位置で全体を収め直し、補間が終わると目標の位置で収める", () => {
     const start = settle(snap(baseNodes()));
     story(
-      update,
+      surfaceStory,
       given(start),
       message(changed(snap([...baseNodes(), node("A3", "A", "論点")], { round: 2 }))),
       model((m) => {
@@ -792,7 +798,7 @@ describe("反映で寄せる: 自動のとき今の議題へ寄せる・今の�
   it("今の議題があるときは、補間のフレームでは動かさない（寄せ先は目標の位置で測るので変わらない）", () => {
     const start = settle(tree());
     story(
-      update,
+      surfaceStory,
       given(start),
       message(changed(withSilentNode({ lastChanged: "A3" }))),
       model((m) => expect(Option.isSome(m.motion)).toBe(true)),
@@ -821,7 +827,7 @@ describe("人が動かすと止まる: パン・ズームで見る状態の user
       expect(cameraViewOf(moved), name).toEqual(manualAt("A"));
       expectDifferent(moved.camera.viewport, start.camera.viewport);
       story(
-        update,
+        surfaceStory,
         given(moved),
         message(changed(withSilentNode({ lastChanged: "A3" }))),
         model((m) => {
@@ -838,7 +844,7 @@ describe("人が動かすと止まる: パン・ズームで見る状態の user
 
   it("押しただけ（動かしていない）では、自動のカメラを止めない", () => {
     story(
-      update,
+      surfaceStory,
       given(settle(tree())),
       message(press),
       model((m) => expect(cameraViewOf(m)).toEqual({ mode: "auto" })),
@@ -856,7 +862,7 @@ describe("人が動かすと止まる: パン・ズームで見る状態の user
     const overview = run(settle(tree(), "live", SMALL), key("F"));
     expect(overview.camera.viewport.zoom).toBeLessThan(0.5);
     story(
-      update,
+      surfaceStory,
       given(overview),
       message(scroll),
       model((m) => {
@@ -881,7 +887,7 @@ describe("全体を見て、もう一度で変わったところへ寄る", () =
   it("止めている位置から F を押すと、全体を目標の位置で収めた viewport になり（見る状態は overview）、もう一度 F で、変わったノードへ寄る viewport になって diff になる（止めていた位置へは戻らない）", () => {
     const start = outside();
     story(
-      update,
+      surfaceStory,
       given(start),
       message(scroll),
       model((m) => expect(cameraViewOf(m)).toEqual(manualAt("A"))),
@@ -902,7 +908,7 @@ describe("全体を見て、もう一度で変わったところへ寄る", () =
 
   it("自動から F・F でも同じ。diff になり、変わったノード（議題の外の B1）へ寄る", () => {
     story(
-      update,
+      surfaceStory,
       given(outside()),
       message(key("F")),
       model((m) => expect(m.camera.mode).toBe("overview")),
@@ -969,7 +975,7 @@ describe("全体を見て、もう一度で変わったところへ寄る", () =
 
   it("自動から F・F で戻る前に、変化の無い反映が届いても、自動に戻り、今の議題へ寄せ直す（全体を見ている間の反映を含めた今の寄せ先）", () => {
     story(
-      update,
+      surfaceStory,
       given(settle(tree())),
       message(key("F")),
       model((m) => expect(m.camera.mode).toBe("overview")),
@@ -985,7 +991,7 @@ describe("全体を見て、もう一度で変わったところへ寄る", () =
   it("全体を見ている間は、反映のたびに、全体を目標の位置で収め直す（同じ今の議題の反映でも overview のまま）", () => {
     const start = run(settle(tree()), key("F"));
     story(
-      update,
+      surfaceStory,
       given(start),
       message(changed(withSilentNode({ lastChanged: "A3" }))),
       model((m) => {
@@ -999,7 +1005,7 @@ describe("全体を見て、もう一度で変わったところへ寄る", () =
   it("全体を見ている間は、実測（ノードの高さ・画面の大きさ）が届くたびに収め直す", () => {
     const start = run(settle(tree()), key("F"));
     story(
-      update,
+      surfaceStory,
       given(start),
       message(measure(SIZE, { B: 400 })),
       model((m) => {
@@ -1013,7 +1019,7 @@ describe("全体を見て、もう一度で変わったところへ寄る", () =
 
   it("全体を見ている間に、人が動かすと manual になる（動かすだけで viewport は変わらない）", () => {
     story(
-      update,
+      surfaceStory,
       given(settle(tree())),
       message(scroll),
       message(key("F")),
@@ -1162,7 +1168,7 @@ describe("開閉で位置を保つ: 開閉したノードを同じ画面座標�
     const point = screenPoint(start.camera.viewport, displayedPositions(start)["run:A"]!);
 
     story(
-      update,
+      surfaceStory,
       given(start),
       message(clickFoldDot("run:A")),
       model((m) => {
@@ -1188,7 +1194,7 @@ describe("開閉で位置を保つ: 開閉したノードを同じ画面座標�
     expect(viewOf(afterClick)!.openness["A"]).toEqual({ state: "open", byHuman: true });
     expectDifferent({ ...targetsOf(afterClick)["A"]!, zoom: 1 }, { ...displayedPositions(afterClick)["A"]!, zoom: 1 });
     story(
-      update,
+      surfaceStory,
       given(start),
       message(clickFoldDot("A")),
       model((m) => expectPointAt(m, point)),
@@ -1211,7 +1217,7 @@ describe("開閉で位置を保つ: 開閉したノードを同じ画面座標�
   it("開いて新しく見えたノードの実寸が届いて配置が動いても、開いたノードを同じ画面座標に合わせ直す", () => {
     const { start, point } = opened();
     story(
-      update,
+      surfaceStory,
       given(start),
       message(clickFoldDot("A")),
       message(tick(100)),
@@ -1241,7 +1247,7 @@ describe("開閉で位置を保つ: 開閉したノードを同じ画面座標�
     const start = run(settle(foldable()), key("F"));
     const point = anchorOf(start);
     story(
-      update,
+      surfaceStory,
       given(start),
       message(clickFoldDot("A")),
       model((m) => {
@@ -1263,7 +1269,7 @@ describe("開閉で位置を保つ: 開閉したノードを同じ画面座標�
     const start = settle(foldable());
     expectViewport(start.camera.viewport, focusExpected(start));
     story(
-      update,
+      surfaceStory,
       given(start),
       message(clickFoldDot("A")),
       model((m) => {
@@ -1294,7 +1300,7 @@ describe("列を出してずらす: E で保留を立て、画面の幅が変わ
     const expected = shiftIntoView(start.camera.viewport, focusRects(start), NARROW);
     expectDifferent(expected, start.camera.viewport);
     story(
-      update,
+      surfaceStory,
       given(start),
       message(side()),
       model((m) => {
@@ -1315,7 +1321,7 @@ describe("列を出してずらす: E で保留を立て、画面の幅が変わ
     const expected = shiftIntoView(start.camera.viewport, focusRects(start), { width: 500, height: 300 });
     expectDifferent(expected, start.camera.viewport);
     story(
-      update,
+      surfaceStory,
       given(start),
       message(side()),
       message(measure({ width: WIDE.width, height: 300 }, {})),
@@ -1328,7 +1334,7 @@ describe("列を出してずらす: E で保留を立て、画面の幅が変わ
   it("ずらしは 1 回だけ。保留を使い切った後の幅の変化ではずらさない", () => {
     const start = hiddenColumn();
     story(
-      update,
+      surfaceStory,
       given(start),
       message(side()),
       message(measure(NARROW, {})),
@@ -1342,7 +1348,7 @@ describe("列を出してずらす: E で保留を立て、画面の幅が変わ
   it("列を隠したとき（sideHidden になる E）は、幅が変わってもずらさない。保留も残さない", () => {
     const start = hiddenColumn("manual", false);
     story(
-      update,
+      surfaceStory,
       given(start),
       message(side()),
       model((m) => expect(m.viewing.sideHidden).toBe(true)),
@@ -1362,7 +1368,7 @@ describe("列を出してずらす: E で保留を立て、画面の幅が変わ
     expectDifferent(expected, start.camera.viewport);
     expectDifferent(focusExpected(atWidth(start, NARROW)), start.camera.viewport);
     story(
-      update,
+      surfaceStory,
       given(start),
       message(side()),
       message(measure(NARROW, {})),
@@ -1382,7 +1388,7 @@ describe("列を出してずらす: E で保留を立て、画面の幅が変わ
     expectDifferent(expected, start.camera.viewport);
     expectDifferent(overviewExpected(atWidth(start, NARROW)), start.camera.viewport);
     story(
-      update,
+      surfaceStory,
       given(start),
       message(side()),
       message(measure(NARROW, {})),
@@ -1403,7 +1409,7 @@ describe("列を出してずらす: E で保留を立て、画面の幅が変わ
     expectDifferent(overviewExpected(atWidth(starts[1]!, wide)), starts[1]!.camera.viewport);
     for (const start of starts) {
       story(
-        update,
+        surfaceStory,
         given(start),
         message(side()),
         message(measure(wide, {})),
@@ -1428,7 +1434,7 @@ describe("列を出してずらす: E で保留を立て、画面の幅が変わ
   it("E の後に別の指示（キーでのズーム）があると保留は消え、幅が変わってもずらさない", () => {
     const start = hiddenColumn();
     story(
-      update,
+      surfaceStory,
       given(start),
       message(side()),
       message(key("=")),
@@ -1442,7 +1448,7 @@ describe("列を出してずらす: E で保留を立て、画面の幅が変わ
   it("今の議題が無いときは、幅が変わってもずらさない", () => {
     const start = { ...hiddenColumn(), snapshot: snap(baseNodes()) };
     story(
-      update,
+      surfaceStory,
       given(start),
       message(side()),
       message(measure(NARROW, {})),
@@ -1537,7 +1543,7 @@ describe("縁の点を押したら寄る", () => {
     const zoomed = run(settle(tree()), key("="));
     expect(zoomed.camera.viewport.zoom).not.toBe(1);
     story(
-      update,
+      surfaceStory,
       given(zoomed),
       message(Message.ClickedEdgeDot({ nodeId: "B3" })),
       model((m) => {
@@ -1561,7 +1567,7 @@ describe("見返しで触らずに 10 秒たつと自動に戻る", () => {
     const moved = run(settle(tree(), "review"), scroll);
     expect(cameraViewOf(moved)).toEqual(manualAt("A"));
     story(
-      update,
+      surfaceStory,
       given(moved),
       message(idle()),
       model((m) => {

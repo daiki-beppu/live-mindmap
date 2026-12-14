@@ -9,6 +9,7 @@ import { ReviewBuild } from "../src/review.ts";
 import { Viewers } from "../src/viewers.ts";
 import { TEMPLATE } from "./fixtures/review.ts";
 import { connect } from "./fixtures/wsClient.ts";
+import { requestWithHost, upgradeWithHost } from "./fixtures/hostRequest.ts";
 
 const HOST = "abc-def.trycloudflare.com";
 const ALLOWED = `https://${HOST}`;
@@ -101,6 +102,20 @@ describe("閲覧の口（Issue #832）", () => {
     expect(yield* upgradeStatus(p.viewingPort, "/ws", ALLOWED)).toBe(101);
     expect((yield* Effect.tryPromise(() => get(p.viewingPort, "/", ALLOWED))).status).toBe(200);
     expect(yield* upgradeStatus(p.viewingPort, "/ws", "https://evil.example")).toBe(403);
+  }));
+
+  it.live("Host はローカルのものとトンネルのホスト名だけが通り、ほかの Host は Origin が無くても GET / も /ws の upgrade も 403", () => Effect.gen(function* () {
+    const p = yield* ports(undefined, false);
+    expect((yield* requestWithHost(p.viewingPort, "/", HOST)).status).toBe(403);
+    yield* p.allow(HOST);
+    for (const host of [`127.0.0.1:${p.viewingPort}`, `localhost:${p.viewingPort}`, HOST, HOST.toUpperCase()]) {
+      expect([host, (yield* requestWithHost(p.viewingPort, "/", host)).status]).toEqual([host, 200]);
+    }
+    expect(yield* upgradeWithHost(p.viewingPort, "/ws", HOST, ALLOWED)).toBe(101);
+    for (const host of ["evil.example", `evil.example:${p.viewingPort}`, `${HOST}.evil.example`, `x${HOST}`]) {
+      expect([host, (yield* requestWithHost(p.viewingPort, "/", host)).status]).toEqual([host, 403]);
+      expect([host, yield* upgradeWithHost(p.viewingPort, "/ws", host, ALLOWED)]).toEqual([host, 403]);
+    }
   }));
 
   it.live("つないだら保持している値が先に届き、その後の publish は操作の口と閲覧の口の両方へ届く（同じ Viewers）", () => Effect.gen(function* () {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PauseAudio, PlayAudio, REVIEW_AUDIO_ID, SeekAudio, WriteAudioSettings } from "../src/app/review/command.ts";
 import { makeContext } from "../src/app/review/context.ts";
 import { init } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { ObserveAudio } from "../src/app/review/mount.ts";
 import { makeSubscriptions } from "../src/app/review/subscription.ts";
 import { initialPlayback } from "../src/reviewPlayback.ts";
@@ -29,39 +29,39 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const run = <A>(command: { effect: Effect.Effect<A, never, never> }) => Effect.runPromise(command.effect);
+const run = (command: unknown) => Effect.runPromise((command as { effect: Effect.Effect<unknown> }).effect);
 
 describe("Command が <audio> に書く中身", () => {
   it("PlayAudio は play() を呼び、成功なら SucceededPlayAudio", async () => {
     const play = vi.fn(() => Promise.resolve());
     audio!.playImpl = play;
-    expect(await run(PlayAudio())).toEqual(Message.SucceededPlayAudio());
+    expect(await run(PlayAudio.make())).toEqual(Message.SucceededPlayAudio());
     expect(play).toHaveBeenCalledOnce();
   });
   it("PlayAudio の AbortError は isAborted:true、それ以外の失敗は false", async () => {
     audio!.playImpl = () => Promise.reject(new DOMException("interrupted", "AbortError"));
-    expect(await run(PlayAudio())).toEqual(Message.FailedPlayAudio({ isAborted: true }));
+    expect(await run(PlayAudio.make())).toEqual(Message.FailedPlayAudio({ isAborted: true }));
     audio!.playImpl = () => Promise.reject(new DOMException("blocked", "NotAllowedError"));
-    expect(await run(PlayAudio())).toEqual(Message.FailedPlayAudio({ isAborted: false }));
+    expect(await run(PlayAudio.make())).toEqual(Message.FailedPlayAudio({ isAborted: false }));
   });
   it("PlayAudio は <audio> が無いとき isAborted:false の失敗を返す", async () => {
     audio = null;
-    expect(await run(PlayAudio())).toEqual(Message.FailedPlayAudio({ isAborted: false }));
+    expect(await run(PlayAudio.make())).toEqual(Message.FailedPlayAudio({ isAborted: false }));
   });
   it("PauseAudio は pause() を呼ぶ。<audio> が無くても完了する", async () => {
-    expect(await run(PauseAudio())).toEqual(Message.CompletedPauseAudio());
+    expect(await run(PauseAudio.make())).toEqual(Message.CompletedPauseAudio());
     expect(audio!.pauseCalls).toBe(1);
     audio = null;
-    expect(await run(PauseAudio())).toEqual(Message.CompletedPauseAudio());
+    expect(await run(PauseAudio.make())).toEqual(Message.CompletedPauseAudio());
   });
   it("SeekAudio は currentTime に書く。<audio> が無くても完了する", async () => {
-    expect(await run(SeekAudio({ time: 12.5 }))).toEqual(Message.CompletedSeekAudio());
+    expect(await run(SeekAudio.make({ time: 12.5 }))).toEqual(Message.CompletedSeekAudio());
     expect(audio!.currentTime).toBe(12.5);
     audio = null;
-    expect(await run(SeekAudio({ time: 1 }))).toEqual(Message.CompletedSeekAudio());
+    expect(await run(SeekAudio.make({ time: 1 }))).toEqual(Message.CompletedSeekAudio());
   });
   it("WriteAudioSettings は preservesPitch・defaultPlaybackRate・playbackRate・muted・volume を書く", async () => {
-    expect(await run(WriteAudioSettings({ rate: 1.5, muted: true, volume: 0.25 }))).toEqual(Message.CompletedWriteAudioSettings());
+    expect(await run(WriteAudioSettings.make({ rate: 1.5, muted: true, volume: 0.25 }))).toEqual(Message.CompletedWriteAudioSettings());
     expect(audio).toMatchObject({ preservesPitch: true, defaultPlaybackRate: 1.5, playbackRate: 1.5, muted: true, volume: 0.25 });
   });
 });
@@ -80,8 +80,8 @@ describe("ObserveAudio（Mount）の中身", () => {
 
   const observe = async () => {
     const got: Array<{ _tag: string; time?: number }> = [];
-    const stream = (ObserveAudio() as unknown as { f: (element: unknown, viewStateChanges: unknown) => Stream.Stream<{ _tag: string; time?: number }> }).f(audio, Stream.empty);
-    const fiber = Effect.runFork(Stream.runForEach(stream, (m) => Effect.sync(() => { got.push(m); })));
+    const runMount = (ObserveAudio() as unknown as { run: (node: unknown, args: unknown, changes: unknown, send: (m: { _tag: string; time?: number }) => Effect.Effect<void>) => Effect.Effect<void> }).run;
+    const fiber = Effect.runFork(runMount(audio, {}, Stream.empty, (m) => Effect.sync(() => { got.push(m); })));
     await new Promise((r) => setTimeout(r, 0));
     return { got, close: () => Effect.runPromise(Fiber.interrupt(fiber)) };
   };
@@ -139,7 +139,8 @@ describe("makeSubscriptions の時計は再生中かつ録音なしのときだ�
   };
   const isActive = (context: ReturnType<typeof makeContext>, playing: boolean) => {
     const plain = makeContext(events);
-    return makeSubscriptions(context).frame.modelToDependencies(model(plain, playing)).isActive;
+    const subs = makeSubscriptions(context)(model(plain, playing)).filter((s): s is Exclude<typeof s, false> => Boolean(s));
+    return subs.some((s) => s.name === "effect/ui/html/animationFrame");
   };
   it("録音なしで再生中なら開く", () => expect(isActive(makeContext(events), true)).toBe(true));
   it("録音なしでも止まっていれば閉じる", () => expect(isActive(makeContext(events), false)).toBe(false));

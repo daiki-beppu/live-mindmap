@@ -64,6 +64,7 @@ const program = Command.make("serve", {
 }, ({ webPort, eventCount }) => Effect.gen(function* () {
   const discussion = (yield* Config.String("LIVE_MINDMAP_VERIFY_DISCUSSION").pipe(Config.withDefault(""))) === "1";
   const realHelper = (yield* Config.String("LIVE_MINDMAP_VERIFY_REAL_HELPER").pipe(Config.withDefault(""))) === "1";
+  const claudeMissing = (yield* Config.String("LIVE_MINDMAP_VERIFY_CLAUDE_MISSING").pipe(Config.withDefault(""))) === "1";
   const webPortClaim = yield* Effect.acquireRelease(Effect.sync(() => createHttpServer()), closeServer);
   yield* listenOn(webPortClaim, webPort);
   const runInfoPath = join(e2eDir, ".run", `${webPort}.json`);
@@ -94,7 +95,7 @@ const program = Command.make("serve", {
   );
   yield* Effect.sync(() => mkdirSync(sessionsDir, { recursive: true }));
   const layers = realLayers(options, exportServices);
-  const port = yield* startup(options, { ...layers, managedDeps: withFakeClaude(layers.managedDeps) });
+  const port = yield* startup(options, claudeMissing ? layers : { ...layers, managedDeps: withFakeClaude(layers.managedDeps) });
 
   const serveFile = (urlPath: string, res: ServerResponse) => Effect.try(() => {
     const path = normalize(join(sessionsDir, decodeURIComponent(urlPath)));

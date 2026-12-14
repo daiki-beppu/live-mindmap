@@ -2,11 +2,12 @@
 
 ## Stack
 - `server`: Effect 4 (see `server/node_modules/effect/AGENTS.md`).
-- `web`: Foldkit + Effect 4 (`web/node_modules/foldkit/`) with plain BEM CSS in `web/src/styles.css` (no Tailwind, no CSS reset).
+- `web`: Effect UI + Effect 4 (`web/node_modules/effect/dist/ui/`) with plain BEM CSS in `web/src/styles.css` (no Tailwind, no CSS reset).
 
 ## Checks
 - Local macOS pre-PR: `pnpm typecheck`, `pnpm test`, `pnpm test:it`.
 - Linux / cloud: `bash scripts/setup-deps.sh`, `pnpm typecheck:linux`, `pnpm test:linux`, `pnpm test:it:linux` (skip helper/heavy IT/e2e; leave to CI).
+- After creating or pushing to a PR, run `pnpm ci:wait` (pass PR number if needed) and confirm `check` passes before reporting done.
 - Merge locally with `gh pr merge --squash --auto`; in cloud leave merge to a human.
 
 ## README & Privacy
@@ -26,3 +27,6 @@ PR が次のどれかに当たるときは、takt の PR でも、同じ PR で 
 - skill に回り道を書いた元の不足を直す変更（回り道を消す）
 
 ほかの変更（上に当たらないフラグ・既定値・上限・文面）では skill を直さない。skill の同期に CI の検査やテストを足さない。
+
+## Evals
+- `skillEval`: `.agents/skills/live-mindmap/` の判断（聞くかどうか、終了コードごとの動き、流れ）を変えたら、当たる場面を前後で比べる（手順: `server/bench/README.md`）。

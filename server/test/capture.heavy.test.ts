@@ -61,7 +61,7 @@ describe("map.png の撮影", () => {
             draft: await page.locator(".draft-node").count(),
             side: await page.locator(".side").count(),
             waiting: await page.locator(".waiting").count(),
-            foldkitSurface: await page.locator(".map-surface").count(),
+            mapSurface: await page.locator(".map-surface").count(),
             reactFlow: await page.locator(".react-flow").count(),
             nodeSlots: await page.locator(".map-node-slot").count(),
             texts: await page.locator(".map-node__text").allTextContents(),
@@ -80,7 +80,7 @@ describe("map.png の撮影", () => {
       expect(seen.draft).toBe(0);
       expect(seen.side).toBe(0);
       expect(seen.waiting).toBe(0);
-      expect(seen.foldkitSurface).toBe(1);
+      expect(seen.mapSurface).toBe(1);
       expect(seen.reactFlow).toBe(0);
       expect(seen.nodeSlots).toBe(snapshot.nodes.length);
       expect([...seen.texts].sort()).toEqual(snapshot.nodes.map((n) => n.text).sort());

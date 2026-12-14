@@ -1,11 +1,13 @@
+import { Story } from "effect/ui/testing";
+import { makeComponent } from "../src/app/review/main.ts";
 import { Option } from "effect";
-import { Command, given, message, model, story } from "foldkit/story";
+import { Command, given, message, model, story } from "./storyHelper.ts";
 import { describe, expect, it } from "vitest";
 import { PauseAudio, PlayAudio, SeekAudio, WriteAudioSettings } from "../src/app/review/command.ts";
 import { makeContext } from "../src/app/review/context.ts";
-import { init, Model, makeUpdate } from "../src/app/review/main.ts";
-import { Message } from "../src/app/review/message.ts";
-import { Message as SurfaceMessage } from "../src/app/mapSurface/message.ts";
+import { init, ReviewModel as Model, makeUpdate } from "../src/app/review/main.ts";
+import { ReviewMessage as Message } from "../src/app/review/message.ts";
+import { MapSurfaceMessage as SurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { AUDIO_RATE, AUDIO_RATES, initialPlayback, PLAYBACK_RATE, PLAYBACK_RATES } from "../src/reviewPlayback.ts";
 
 const remark = (id: string, end: number, text: string) => ({ at: "x", type: "remark", remark: { id, track: "相手", start: end - 5, end, text } });
@@ -32,7 +34,7 @@ const summary = (commands: ReadonlyArray<{ name: string; args?: unknown }> | und
 const SETTINGS = { name: "WriteAudioSettings", args: { rate: AUDIO_RATE, muted: false, volume: 1 } };
 
 describe("反映をまたぐ録音の時刻移動", () => {
-  const measuredAt = (time: number, playing: boolean) => audioUpdate(stateAt(audioContext, time, playing), Message.GotMapSurfaceMessage({ message: SurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: {} }) })).model;
+  const measuredAt = (time: number, playing: boolean) => audioUpdate(stateAt(audioContext, time, playing), SurfaceMessage.MeasuredMapSurface({ width: 800, height: 600, cssNodeHeights: {} })).model;
 
   it("測定済みで前へ戻ると、点滅の再生し直しと音声のシークを両方返す", () => {
     const result = audioUpdate(measuredAt(30, false), Message.ClickedPrev());
@@ -44,7 +46,7 @@ describe("反映をまたぐ録音の時刻移動", () => {
   it("音声の通知が最後の反映をまたいで終端へ届くと、点滅の再生し直しと停止を両方返す", () => {
     const result = audioUpdate(measuredAt(10, true), Message.UpdatedAudioTime({ time: 30 }));
     expect(result.model.playback).toMatchObject({ time: 30, playing: false });
-    expect(summary(result.commands).map((c) => c.name).sort()).toEqual(["PauseAudio", "RestartBlink"]);
+    expect(summary(result.commands).map((c) => c.name)).toEqual(["RestartBlink", "PauseAudio"]);
   });
 });
 
@@ -68,19 +70,19 @@ describe("再生", () => {
     const result = audioUpdate(stateAt(audioContext, 10, false), Message.ClickedToggle());
     expect(result.model.playback.playing).toBe(true);
     expect(result.model.playback.time).toBe(10);
-    expect(summary(result.commands)).toEqual([SETTINGS, { name: "PlayAudio", args: undefined }]);
+    expect(summary(result.commands)).toEqual([SETTINGS, { name: "PlayAudio", args: {} }]);
   });
 
   it("会議の終わり（30）から再生すると、0 へ戻して設定を書き、鳴らす（この順）", () => {
     const result = audioUpdate(stateAt(audioContext, 30, false), Message.ClickedToggle());
     expect(result.model.playback.playing).toBe(true);
     expect(result.model.playback.time).toBe(0);
-    expect(summary(result.commands)).toEqual([{ name: "SeekAudio", args: { time: 0 } }, SETTINGS, { name: "PlayAudio", args: undefined }]);
+    expect(summary(result.commands)).toEqual([{ name: "SeekAudio", args: { time: 0 } }, SETTINGS, { name: "PlayAudio", args: {} }]);
   });
 
   it("続いた Model の上で、再生 → 結果の Message を解く、と進んでも再生中のまま", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 10, false)),
       message(Message.ClickedToggle()),
       Command.resolveAll([WriteAudioSettings, Message.CompletedWriteAudioSettings()], [PlayAudio, Message.SucceededPlayAudio()]),
@@ -93,7 +95,7 @@ describe("再生", () => {
 
   it("終わりからの再生も、Seek の結果を解いたあと 0 から再生中", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 30, false)),
       message(Message.ClickedToggle()),
       Command.resolveAll(
@@ -112,12 +114,12 @@ describe("一時停止", () => {
   it("再生中に切り替えると止まり、PauseAudio が出る。時刻は変わらない", () => {
     const result = audioUpdate(stateAt(audioContext, 10, true), Message.ClickedToggle());
     expect(result.model.playback).toMatchObject({ time: 10, playing: false });
-    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: undefined }]);
+    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: {} }]);
   });
 
   it("再生 → 一時停止と続けて進める", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 10, false)),
       message(Message.ClickedToggle()),
       Command.resolveAll([WriteAudioSettings, Message.CompletedWriteAudioSettings()], [PlayAudio, Message.SucceededPlayAudio()]),
@@ -153,7 +155,7 @@ describe("play() の失敗", () => {
 
   it("再生 → 失敗の続きで止まり、再び再生できる", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 10, false)),
       message(Message.ClickedToggle()),
       Command.resolveAll([WriteAudioSettings, Message.CompletedWriteAudioSettings()], [PlayAudio, Message.FailedPlayAudio({ isAborted: false })]),
@@ -175,18 +177,18 @@ describe("終わり", () => {
   it("録音が会議より長いとき、会議の長さを超えた時刻の通知では、30 で止めて PauseAudio を出す", () => {
     const result = audioUpdate(stateAt(audioContext, 20, true), Message.UpdatedAudioTime({ time: 35 }));
     expect(result.model.playback).toMatchObject({ time: 30, playing: false });
-    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: undefined }]);
+    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: {} }]);
   });
 
   it("ちょうど会議の長さ（30）の通知も止める", () => {
     const result = audioUpdate(stateAt(audioContext, 20, true), Message.UpdatedAudioTime({ time: 30 }));
     expect(result.model.playback).toMatchObject({ time: 30, playing: false });
-    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: undefined }]);
+    expect(summary(result.commands)).toEqual([{ name: "PauseAudio", args: {} }]);
   });
 
   it("終わりで止まったあと、もう一度再生すると 0 から鳴る", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 12, true)),
       message(Message.EndedAudio()),
       model((m) => expect(m.playback).toMatchObject({ time: 30, playing: false })),
@@ -243,7 +245,7 @@ describe("時刻の同期（人が動かして <audio> へ書く側）", () => {
 
   it("Seek の結果の Message は Model を変えない", () => {
     story(
-      audioUpdate,
+      (initial) => Story.make(makeComponent(audioContext), { initial }),
       given(stateAt(audioContext, 30, false)),
       message(Message.ClickedPrev()),
       Command.resolve(SeekAudio, Message.CompletedSeekAudio()),
@@ -287,7 +289,7 @@ describe("録音なしの時計（今と同じ）", () => {
 
   it("再生 → フレーム → 終わりまで、続いた Model で進む", () => {
     story(
-      plainUpdate,
+      (initial) => Story.make(makeComponent(plainContext), { initial }),
       given(stateAt(plainContext, 0, false)),
       message(Message.ClickedToggle()),
       message(Message.TickedFrame({ ms: 500 })),

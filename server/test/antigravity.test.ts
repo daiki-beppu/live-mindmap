@@ -143,6 +143,7 @@ const scriptedSpawner = (scripts: readonly SpawnScript[]) => {
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(5000 + proc.index),
         exitCode: Deferred.await(exited),
+        exitStatus: Effect.map(Deferred.await(exited), (code) => ({ _tag: "Exited" as const, code })),
         isRunning: Effect.map(Deferred.isDone(exited), (done) => !done),
         kill: () => proc.finish(0),
         stdin,

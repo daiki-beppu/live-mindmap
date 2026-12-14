@@ -6,7 +6,7 @@ import type { Remark } from "./remark.ts";
 import { InvalidLogEvent, type LogEvent, type SupplementEvent } from "./session.ts";
 
 export type EvaluationLogEvent = LogEvent & { readonly loggedAt?: DateTime.Utc };
-type Metadata = { category: typeof SupplementEvent.Type.category; term?: string };
+type Metadata = { category: typeof SupplementEvent.Type.category; term: string | undefined };
 
 function addedTimes(before: ReflectionState, after: ReflectionState, at: DateTime.Utc | undefined, added: Map<string, number>) {
   if (at === undefined) return;

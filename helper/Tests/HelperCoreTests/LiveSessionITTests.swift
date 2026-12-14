@@ -156,7 +156,7 @@ private final class Client {
     private let receiveError = Cell<Error?>(nil)
     private let reader: Task<Void, Never>
     init(port: UInt16, observe: (@Sendable (String?) -> Void)? = nil) {
-        task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        task = helperSocketTask(port: port)
         task.maximumMessageSize = 8 * 1024 * 1024
         task.resume()
         let task = task
@@ -222,7 +222,7 @@ private final class Fixture {
             bundleID: "test.meeting", ownPID: 1, port: 0, closeDeadline: closeDeadline, origin: explicitOrigin ? origin : nil,
             recording: recording.map { .init(directory: $0, attempt: 2) }, marksDuplicates: false,
             selfPauseCarryOver: SelfPauseCarryOver(manual: .pause, basis: .idle, lastKnown: .idle, idleFor: 3),
-            controlToken: "test-control", log: { _ in }
+            controlToken: testSocketToken, log: { _ in }
         )
         if let sendEvent {
             return LiveSession(devices: devices, settings: settings, recording: makeRecording, sendEvent: sendEvent)

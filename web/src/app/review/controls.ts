@@ -1,52 +1,69 @@
-import { Disclosure, Menu, Slider, Tooltip } from "@foldkit/ui";
 import { Option } from "effect";
-import { childAttributes, type ChildAttribute, type Html, type HtmlBuilder } from "foldkit/html";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+import { Menu, Slider, Tooltip } from "effect/ui/kit";
 import { KIND_COLOR } from "../../kinds.ts";
 import { rateItemLabel } from "../../reviewPlayback.ts";
 import { chapterNameAt, formatHms, type Chapter } from "../../reviewTimeline.ts";
 import type { Context } from "./context.ts";
 import { CaptionsOffIcon, CaptionsOnIcon, CheckIcon, PauseIcon, PlayIcon, SideIcon, SpeedIcon, StepIcon, VolumeHighIcon, VolumeLowIcon, VolumeOffIcon } from "./icons.ts";
-import type { Model } from "./main.ts";
-import { Message, type TooltipKey } from "./message.ts";
+import type { ReviewModel } from "./main.ts";
+import { ReviewMessage, type TooltipKey } from "./message.ts";
 import { ObserveSeekPointer } from "./mount.ts";
 
-type H = HtmlBuilder<Message>;
+type H = Html.H<ReviewMessage>;
 
 export const SEEK_SLIDER_ID = "review-seek";
 export const VOLUME_SLIDER_ID = "review-volume";
 export const RATE_MENU_ID = "review-rate-menu";
-const CAPTIONS_DISCLOSURE_ID = "captions";
+export const SEEK_STEP_SECONDS = 1;
+export const VOLUME_STEP = 0.05;
 
 export const tooltipId = (key: TooltipKey): string => `review-tip-${key}`;
 
-export const RateMenu = Menu.create<string>();
-
 const pct = (fraction: number): string => `${fraction * 100}%`;
 
-const volumeIcon = (h: H, muted: boolean, volume: number): Html => (muted || volume === 0 ? VolumeOffIcon(h) : volume < 0.5 ? VolumeLowIcon(h) : VolumeHighIcon(h));
+const volumeIcon = (h: H, muted: boolean, volume: number): View.Content<ReviewMessage> => (muted || volume === 0 ? VolumeOffIcon(h) : volume < 0.5 ? VolumeLowIcon(h) : VolumeHighIcon(h));
 
-type Placement = "top-start" | "top-end";
-type Trigger = ReadonlyArray<ChildAttribute>;
+type Align = "start" | "end";
 
-// 吹き出し（review-tip）と速さのメニュー（review-rate__menu）の位置は anchor だけで決める（Tooltip・Menu が position: absolute と left・top をインラインで書く）。
-// クラスに bottom・right などを書くと left・top と上下・左右で重なり、高さが潰れたり幅が広がったりする（Issue #1225・#1226）。重なり順の z-index だけをクラスに置く
-const tip = (h: H, panel: Trigger, text: string): Html => h.span([...panel, h.Class("review-tip")], [text]);
-
-const withTooltip = (h: H, model: Model, key: TooltipKey, placement: Placement, toView: (render: { trigger: Trigger; panel: Trigger }) => Html): Html =>
-  h.submodel({
-    slotId: tooltipId(key),
-    model: model.tooltips[key],
-    view: Tooltip.view,
-    viewInputs: { anchor: { placement }, toView: ({ trigger, panel }) => toView({ trigger, panel }) },
-    toParentMessage: (message) => Message.GotTooltipMessage({ tooltipId: key, message }),
+const barButton = (
+  h: H,
+  model: ReviewModel,
+  key: TooltipKey,
+  align: Align,
+  label: string,
+  message: ReviewMessage,
+  icon: View.Content<ReviewMessage>,
+  text: string,
+  extra?: { readonly pressed?: boolean; readonly id?: string; readonly expanded?: boolean; readonly controls?: string },
+): View.Content<ReviewMessage, Html.Host> =>
+  Tooltip(h, {
+    key: tooltipId(key),
+    props: { open: Option.contains(model.openTooltip, key), delay: 0, side: "top", align, describesTrigger: true },
+    onEmit: (event) =>
+      event._tag === "RequestedOpen"
+        ? ReviewMessage.RequestedOpenTooltip({ tooltipId: key })
+        : ReviewMessage.RequestedCloseTooltip({ tooltipId: key }),
+    view: (parts) =>
+      h.span.class("review-bar__anchor").children(
+        parts.trigger(
+          h.button
+            .attr("type", "button")
+            .attr("id", extra?.id)
+            .class("review-bar__button")
+            .attr("aria-label", label)
+            .attr("aria-pressed", extra?.pressed === undefined ? undefined : `${extra.pressed}`)
+            .attr("aria-expanded", extra?.expanded === undefined ? undefined : `${extra.expanded}`)
+            .attr("aria-controls", extra?.controls)
+            .on("click", message)
+            .children(icon),
+        ),
+        parts.open ? parts.positioner(h.div.class("ui-positioner review-tip-positioner").children(parts.popup(h.div.class("review-tip").children(text)))) : null,
+      ),
   });
 
-const barButton = (h: H, model: Model, key: TooltipKey, placement: Placement, label: string, message: Message, icon: Html, text: string): Html =>
-  withTooltip(h, model, key, placement, ({ trigger, panel }) =>
-    h.button([...trigger, h.Class("review-bar__button"), h.AriaLabel(label), h.OnClick(message)], [icon, tip(h, panel, text)]),
-  );
-
-const seekBar = (context: Context, model: Model, h: H): Html => {
+const seekBar = (context: Context, model: ReviewModel, h: H): View.Content<ReviewMessage, Html.Host> => {
   const duration = context.playback.duration;
   const time = model.playback.time;
   const chapters = context.chapters;
@@ -54,205 +71,219 @@ const seekBar = (context: Context, model: Model, h: H): Html => {
   const segments: readonly Chapter[] = whole ? [{ topic: "", name: "", start: 0, end: duration }] : chapters;
   const maybePointer = model.maybeSeekPointer;
   const previewTime = Option.match(maybePointer, { onNone: () => time, onSome: (fraction) => fraction * duration });
-  return h.submodel({
-    slotId: SEEK_SLIDER_ID,
-    model: model.seekSlider,
-    view: Slider.view,
-    viewInputs: {
-      value: time,
-      ariaLabel: "時刻",
-      toView: (a) =>
-        h.div(
-          [
-            ...a.root,
-            h.Class("review-seek"),
-            ...(Option.isSome(maybePointer) ? [h.DataAttribute("pointing", "")] : []),
-            h.OnPointerDown(() => Option.some(Message.PressedSliderPointer())),
-            h.OnMount(ObserveSeekPointer()),
-          ],
-          [
-            // Slider の track の束は、押せる範囲用の包み要素に付ける（見た目の track は絶対配置で 3px。束の inline の relative で崩れるため）
-            h.div(
-              [...a.track, h.Class("review-slider-hit")],
-              [
-                h.div(
-                  [h.Class("review-seek__track")],
-                  [
-                    ...segments.map((c) => {
+  return Slider(h, {
+    key: SEEK_SLIDER_ID,
+    props: { value: time, min: 0, max: duration, step: SEEK_STEP_SECONDS },
+    onEmit: (event) =>
+      event._tag === "Moved"
+        ? ReviewMessage.ChangedSeekValue({ value: typeof event.value === "number" ? event.value : (event.value[0] ?? 0) })
+        : undefined,
+    view: (parts) =>
+      parts.root(
+        h.div
+          .id(SEEK_SLIDER_ID)
+          .class("review-seek")
+          .attr("data-pointing", Option.isSome(maybePointer) ? "" : undefined)
+          .on("pointerdown", ReviewMessage.PressedSliderPointer())
+          .onMount(ObserveSeekPointer())
+          .children(
+            parts.control(
+              h.div.class("review-slider-hit").children(
+                parts.track(
+                  h.div.class("review-seek__track").children(
+                    segments.map((c) => {
                       const len = c.end - c.start;
                       const filled = whole ? (duration > 0 ? Math.min(1, time / duration) : 0) : len > 0 ? Math.min(1, Math.max(0, (time - c.start) / len)) : 0;
-                      return h.keyed("div")(
-                        String(c.start),
-                        [h.Class("review-seek__chapter"), h.Style(whole ? { left: "0", width: "100%" } : { left: pct(c.start / duration), width: `calc(${pct(len / duration)} - 2px)` })],
-                        [h.div([h.Class("review-seek__progress"), h.Style({ width: pct(filled) })])],
-                      );
+                      return h.div
+                        .key(String(c.start))
+                        .class("review-seek__chapter")
+                        .style(whole ? { left: "0", width: "100%" } : { left: pct(c.start / duration), width: `calc(${pct(len / duration)} - 2px)` })
+                        .children(h.div.class("review-seek__progress").style({ width: pct(filled) }));
                     }),
-                    ...(duration > 0
-                      ? context.marks.map((mark, index) => h.keyed("span")(String(index), [h.Class("review-seek__mark"), h.Style({ left: pct(mark.at / duration), background: KIND_COLOR[mark.kind] })]))
-                      : []),
-                  ],
+                    duration > 0
+                      ? context.marks.map((mark, index) =>
+                          h.span.key(String(index)).class("review-seek__mark").style({ left: pct(mark.at / duration), background: KIND_COLOR[mark.kind] }),
+                        )
+                      : null,
+                  ),
                 ),
-              ],
+                parts.thumb({
+                  element: h.div.class("review-seek__thumb"),
+                  input: h.input.attr("aria-label", "時刻"),
+                }),
+              ),
             ),
-            h.div([...a.thumb, h.Class("review-seek__thumb")]),
-            h.div(
-              [h.Class("review-seek__preview"), h.Style({ left: pct(duration > 0 ? previewTime / duration : 0) })],
-              [h.span([h.Class("review-seek__preview-chapter")], [chapterNameAt(chapters, previewTime)]), h.span([h.Class("review-seek__preview-time")], [formatHms(previewTime)])],
-            ),
-          ],
-        ),
-    },
-    toParentMessage: (message) => Message.GotSeekSliderMessage({ message }),
+            h.div
+              .class("review-seek__preview")
+              .style({ left: pct(duration > 0 ? previewTime / duration : 0) })
+              .children(
+                h.span.class("review-seek__preview-chapter").children(chapterNameAt(chapters, previewTime)),
+                h.span.class("review-seek__preview-time").children(formatHms(previewTime)),
+              ),
+          ),
+      ),
   });
 };
 
-const volumeControl = (model: Model, h: H): Html => {
+const volumeControl = (model: ReviewModel, h: H): View.Content<ReviewMessage, Html.Host> => {
   const { muted, volume } = model.playback;
   const label = muted ? "ミュートを戻す" : "ミュート";
   const value = muted ? 0 : volume;
-  return h.div(
-    [h.Class("review-volume")],
-    [
-      barButton(h, model, "mute", "top-start", label, Message.ClickedMute(), volumeIcon(h, muted, volume), `${label}（M）`),
-      h.submodel({
-        slotId: VOLUME_SLIDER_ID,
-        model: model.volumeSlider,
-        view: Slider.view,
-        viewInputs: {
-          value,
-          ariaLabel: "音量",
-          toView: (a) =>
-            h.div(
-              [...a.root, h.Class("review-volume__slider"), h.OnPointerDown(() => Option.some(Message.PressedSliderPointer()))],
-              [
-                h.div([...a.track, h.Class("review-slider-hit")], [h.div([h.Class("review-volume__track")], [h.div([...a.filledTrack, h.Class("review-volume__fill")])])]),
-                h.div([...a.thumb, h.Class("review-volume__thumb")]),
-              ],
+  return h.div.class("review-volume").children(
+    barButton(h, model, "mute", "start", label, ReviewMessage.ClickedMute(), volumeIcon(h, muted, volume), `${label}（M）`),
+    Slider(h, {
+      key: VOLUME_SLIDER_ID,
+      props: { value, min: 0, max: 1, step: VOLUME_STEP },
+      onEmit: (event) =>
+        event._tag === "Moved"
+          ? ReviewMessage.ChangedVolumeValue({ value: typeof event.value === "number" ? event.value : (event.value[0] ?? 0) })
+          : undefined,
+      view: (parts) =>
+        parts.root(
+          h.div
+            .id(VOLUME_SLIDER_ID)
+            .class("review-volume__slider")
+            .on("pointerdown", ReviewMessage.PressedSliderPointer())
+            .children(
+              parts.control(
+                h.div.class("review-slider-hit").children(
+                  parts.track(h.div.class("review-volume__track").children(parts.indicator(h.div.class("review-volume__fill")))),
+                  parts.thumb({
+                    element: h.div.class("review-volume__thumb"),
+                    input: h.input.attr("aria-label", "音量"),
+                  }),
+                ),
+              ),
             ),
-        },
-        toParentMessage: (message) => Message.GotVolumeSliderMessage({ message }),
-      }),
-    ],
+        ),
+    }),
   );
 };
 
-// ツールチップの束の id はボタンでなく包み要素に付け、吹き出しの位置はその包み要素を基準にする（ボタンの id は Disclosure のものにするため）
-const captionsButton = (model: Model, h: H): Html => {
+// 操作バーはパネルの外にあり、字幕が空でも次の発言を表示するかを選べる。
+// pressed は表示設定、expanded と controls は現在表示しているパネルに合わせる。
+const captionsButton = (model: ReviewModel, h: H, visible: boolean): View.Content<ReviewMessage, Html.Host> => {
   const isOpen = !model.captionsHidden;
-  return withTooltip(h, model, "captions", "top-end", ({ trigger, panel }) =>
-    h.span(
-      [h.Class("review-bar__anchor"), h.Id(Tooltip.triggerId(tooltipId("captions")))],
-      [
-        Disclosure.view(
-          {
-            id: CAPTIONS_DISCLOSURE_ID,
-            isOpen,
-            onToggle: (next) => Message.ToggledCaptions({ isOpen: next }),
-            toView: ({ button }) =>
-              h.button(
-                [...trigger, ...button, h.Class("review-bar__button"), h.AriaLabel("字幕"), h.AriaPressed(String(isOpen))],
-                [isOpen ? CaptionsOnIcon(h) : CaptionsOffIcon(h), tip(h, panel, "字幕（C）")],
-              ),
-          },
-          h,
-        ),
-      ],
-    ),
+  return barButton(
+    h,
+    model,
+    "captions",
+    "end",
+    "字幕",
+    ReviewMessage.ToggledCaptions({ isOpen: !isOpen }),
+    isOpen ? CaptionsOnIcon(h) : CaptionsOffIcon(h),
+    "字幕（C）",
+    { pressed: isOpen, id: "captions-button", expanded: visible, ...(visible ? { controls: "captions-panel" } : {}) },
   );
 };
 
-const sideButton = (model: Model, h: H): Html => {
+const sideButton = (model: ReviewModel, h: H): View.Content<ReviewMessage, Html.Host> => {
   const isOpen = !model.mapSurface.viewing.sideHidden;
-  return withTooltip(h, model, "side", "top-end", ({ trigger, panel }) =>
-    h.span(
-      [h.Class("review-bar__anchor"), h.Id(Tooltip.triggerId(tooltipId("side")))],
-      [
-        Disclosure.view(
-          {
-            id: "side",
-            isOpen,
-            onToggle: (next) => Message.ToggledSide({ isOpen: next }),
-            toView: ({ button }) =>
-              h.button(
-                [...trigger, ...button, h.Class("review-bar__button"), h.AriaLabel("右の列"), h.AriaPressed(String(isOpen))],
-                [SideIcon(h, !isOpen), tip(h, panel, "右の列（E）")],
-              ),
-          },
-          h,
-        ),
-      ],
-    ),
+  return barButton(
+    h,
+    model,
+    "side",
+    "end",
+    "右の列",
+    ReviewMessage.ToggledSide({ isOpen: !isOpen }),
+    SideIcon(h, !isOpen),
+    "右の列（E）",
+    { pressed: isOpen, id: "side-button", expanded: isOpen, ...(isOpen ? { controls: "side-panel" } : {}) },
   );
 };
 
-// ボタンは Menu の button。ツールチップの束の後に Menu 自身の id を戻す（Menu の吹き出し・メニューの位置が、この id でボタンを探すため）。
-// 吹き出し（OnMount を持つ）は h.submodel の viewInputs に入れられないので、Menu の隣に置く。ツールチップの位置の基準は、両方を包む要素に付けた束の id。
-const rateControl = (context: Context, model: Model, h: H): Html => {
+const rateControl = (context: Context, model: ReviewModel, h: H): View.Content<ReviewMessage, Html.Host> => {
   const { rate } = model.playback;
   const duration = context.playback.duration;
   const timesOnly = Option.isSome(context.maybeAudioUrl);
-  return withTooltip(h, model, "rate", "top-end", ({ trigger, panel }) =>
-    h.span(
-      [h.Class("review-bar__anchor"), h.Id(Tooltip.triggerId(tooltipId("rate")))],
-      [
-        h.submodel({
-          slotId: RATE_MENU_ID,
-          model: model.rateMenu,
-          view: RateMenu.view,
-          viewInputs: {
-            items: context.playback.rates.map(String),
-            itemToConfig: (item) => {
-              const itemRate = Number(item);
-              return {
-                className: "review-rate__item",
-                content: h.span([h.Class("review-contents")], [h.span([h.Class("review-rate__check")], itemRate === rate ? [CheckIcon(h)] : []), rateItemLabel(itemRate, duration, timesOnly)]),
-              };
-            },
-            ariaLabel: "再生の速さ",
-            className: "review-rate",
-            buttonClassName: "review-bar__button review-rate__button",
-            buttonAttributes: [...trigger, ...childAttributes([h.Id(Menu.buttonId(RATE_MENU_ID))])],
-            buttonContent: h.span([h.Class("review-contents")], [SpeedIcon(h), h.span([], [`${rate}×`])]),
-            itemsClassName: "review-rate__menu",
-            backdropClassName: "review-rate__backdrop",
-            anchor: { placement: "top-end" },
+  const items = context.playback.rates.map((r) => ({ value: String(r), label: rateItemLabel(r, duration, timesOnly) }));
+  return Tooltip(h, {
+    key: tooltipId("rate"),
+    props: { open: Option.contains(model.openTooltip, "rate") && !model.rateMenuOpen, delay: 0, side: "top", align: "end", describesTrigger: true },
+    onEmit: (event) =>
+      event._tag === "RequestedOpen"
+        ? ReviewMessage.RequestedOpenTooltip({ tooltipId: "rate" })
+        : ReviewMessage.RequestedCloseTooltip({ tooltipId: "rate" }),
+    view: (tipParts) =>
+      h.span.class("review-bar__anchor").children(
+        Menu(h, {
+          key: RATE_MENU_ID,
+          props: { open: model.rateMenuOpen, items, side: "top", align: "end" },
+          onEmit: (event) => {
+            if (event._tag === "RequestedOpen") return ReviewMessage.RequestedOpenRateMenu();
+            if (event._tag === "RequestedClose") return ReviewMessage.RequestedCloseRateMenu();
+            if (event._tag === "Picked") return ReviewMessage.SelectedRate({ rate: Number(event.value) });
+            return undefined;
           },
-          toParentMessage: (message) => Message.GotRateMenuMessage({ message }),
+          view: (parts) =>
+            h.div.class("review-rate").children(
+              parts.trigger({
+                element: tipParts.trigger(
+                  h.button
+                    .attr("type", "button")
+                    .class("review-bar__button review-rate__button")
+                    .attr("aria-label", "再生の速さ")
+                    .children(h.span.class("review-contents").children(SpeedIcon(h), h.span(`${rate}×`))),
+                ),
+              }),
+              parts.mounted ? parts.backdrop(h.div.class("review-rate__backdrop")) : null,
+              parts.mounted
+                ? parts.positioner(
+                    h.div.class("ui-positioner").children(
+                      parts.popup(
+                        h.div.class("review-rate__menu").children(
+                          parts.list(
+                            h.div.children(
+                              items.map((item) => {
+                                const itemRate = Number(item.value);
+                                return parts.item({
+                                  element: h.div
+                                    .key(item.value)
+                                    .class("review-rate__item")
+                                    .children(
+                                      h.span
+                                        .class("review-contents")
+                                        .children(
+                                          h.span.class("review-rate__check").children(itemRate === rate ? CheckIcon(h) : null),
+                                          item.label,
+                                        ),
+                                    ),
+                                  value: item.value,
+                                });
+                              }),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : null,
+            ),
         }),
-        tip(h, panel, "速さ（< >）"),
-      ],
-    ),
-  );
+        tipParts.open ? tipParts.positioner(h.div.class("ui-positioner review-tip-positioner").children(tipParts.popup(h.div.class("review-tip").children("速さ（< >）")))) : null,
+      ),
+  });
 };
 
-export const controlsView = (context: Context, model: Model, topicName: string, h: H): Html => {
+export const controlsView = (context: Context, model: ReviewModel, topicName: string, h: H, captionsVisible: boolean): View.Content<ReviewMessage, Html.Host> => {
   const { time, playing } = model.playback;
   const duration = context.playback.duration;
   const rates = context.playback.rates;
   const playLabel = playing ? "止める" : "再生";
-  return h.div(
-    [h.Class("review-controls")],
-    [
-      seekBar(context, model, h),
-      h.div(
-        [h.Class("review-bar")],
-        [
-          barButton(h, model, "prev", "top-start", "反映 1 つ戻る", Message.ClickedPrev(), StepIcon(h, "prev"), "反映 1 つ戻る（,）"),
-          barButton(h, model, "toggle", "top-start", playLabel, Message.ClickedToggle(), playing ? PauseIcon(h) : PlayIcon(h), `${playLabel}（Space・K）`),
-          barButton(h, model, "next", "top-start", "反映 1 つ進む", Message.ClickedNext(), StepIcon(h, "next"), "反映 1 つ進む（.）"),
-          ...(Option.isSome(context.maybeAudioUrl) ? [volumeControl(model, h)] : []),
-          h.span([h.Class("review-bar__time")], [formatHms(time), h.span([h.Class("review-bar__duration")], [` / ${formatHms(duration)}`])]),
-          h.span([h.Class("review-bar__topic")], [topicName]),
-          h.div(
-            [h.Class("review-bar__end")],
-            [
-              captionsButton(model, h),
-              ...(rates.length > 1 ? [rateControl(context, model, h)] : []),
-              sideButton(model, h),
-            ],
-          ),
-        ],
+  return h.div.class("review-controls").children(
+    seekBar(context, model, h),
+    h.div.class("review-bar").children(
+      barButton(h, model, "prev", "start", "反映 1 つ戻る", ReviewMessage.ClickedPrev(), StepIcon(h, "prev"), "反映 1 つ戻る（,）"),
+      barButton(h, model, "toggle", "start", playLabel, ReviewMessage.ClickedToggle(), playing ? PauseIcon(h) : PlayIcon(h), `${playLabel}（Space・K）`),
+      barButton(h, model, "next", "start", "反映 1 つ進む", ReviewMessage.ClickedNext(), StepIcon(h, "next"), "反映 1 つ進む（.）"),
+      Option.isSome(context.maybeAudioUrl) ? volumeControl(model, h) : null,
+      h.span.class("review-bar__time").children(formatHms(time), h.span.class("review-bar__duration").children(` / ${formatHms(duration)}`)),
+      h.span.class("review-bar__topic").children(topicName),
+      h.div.class("review-bar__end").children(
+        captionsButton(model, h, captionsVisible),
+        rates.length > 1 ? rateControl(context, model, h) : null,
+        sideButton(model, h),
       ),
-    ],
+    ),
   );
 };

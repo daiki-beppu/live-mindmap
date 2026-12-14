@@ -238,7 +238,7 @@ private struct Rig {
         }
         server = WebSocketServer(port: 0)
         let port = try await server.start()
-        socket = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        socket = helperSocketTask(port: port)
         socket.resume()
         let deadline = ContinuousClock.now + busyRunnerWaitLimit
         while await server.clientCount != 1 {
@@ -797,7 +797,7 @@ enum FileScreenTestSupport {
     static func collect(_ url: URL) async throws -> [ReceivedEvent] {
         let server = WebSocketServer(port: 0)
         let port = try await server.start()
-        let socket = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!)
+        let socket = helperSocketTask(port: port)
         socket.resume()
         do {
             let deadline = ContinuousClock.now + busyRunnerWaitLimit

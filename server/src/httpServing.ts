@@ -22,10 +22,37 @@ export class UnsupportedRequest extends Schema.TaggedError<UnsupportedRequest>()
 
 export type StatusTable<F extends { readonly _tag: string }> = { readonly [Tag in F["_tag"]]: number };
 
-export type BaseFailure = ForbiddenOrigin | UnsupportedRequest | HttpServerError.HttpServerError;
+export const LOCAL_HOSTNAMES: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+// Host ヘッダーのホスト名（小文字、ポート無し）。ホストとポート以外を含むなら undefined。
+function hostnameOfHost(host: string): string | undefined {
+  const url = `http://${host}/`;
+  if (!URL.canParse(url)) return undefined;
+  const parsed = new URL(url);
+  return parsed.username === "" && parsed.password === "" && parsed.pathname === "/" && parsed.search === "" && parsed.hash === ""
+    ? parsed.hostname
+    : undefined;
+}
+
+// DNS リバインディングで攻撃者のドメインを 127.0.0.1 に向けると、ブラウザは同じオリジンの GET に Origin を付けない。
+// Host ヘッダーは攻撃者のドメインのままなので、Host が付いていれば許可したホスト名だけを通す（Host の無い要求は通す）。
+export const hostAllowed = (host: string | undefined, allowed: (hostname: string) => boolean): boolean => {
+  if (host === undefined) return true;
+  const hostname = hostnameOfHost(host);
+  return hostname !== undefined && allowed(hostname);
+};
+
+export class ForbiddenHost extends Schema.TaggedError<ForbiddenHost>()("ForbiddenHost", {}) {
+  override get message(): string {
+    return "許可されていない Host です";
+  }
+}
+
+export type BaseFailure = ForbiddenOrigin | ForbiddenHost | UnsupportedRequest | HttpServerError.HttpServerError;
 
 export const BASE_STATUS: StatusTable<BaseFailure> = {
   ForbiddenOrigin: 403,
+  ForbiddenHost: 403,
   UnsupportedRequest: 404,
   HttpServerError: 500,
 };

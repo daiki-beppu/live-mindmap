@@ -1,10 +1,12 @@
+import { mapFixture } from "./mapFixture.ts";
+import { parentInput } from "./parentInput.ts";
 import { getBezierPath, getViewportForBounds, Position } from "./fixtures/xyflowReference.ts";
 import { HashMap, Option } from "effect";
-import { attr, Command, expect as expectScene, findAll, given, Mount, scene, selector, Subscription, tap, textContent } from "foldkit/scene";
+import { attr, Command, expect as expectScene, findAll, given, Mount, scene, selector, interact, Subscription, tap } from "./sceneHelper.ts";
 import { describe, expect, it } from "vitest";
 import { reviewSnapshot, type Op, type Snapshot, type SnapshotNode } from "../../server/src/core/index.ts";
-import { init, Model, update, view } from "../src/app/mapSurface/main.ts";
-import { Message } from "../src/app/mapSurface/message.ts";
+import { Component as app, init, MapSurfaceModel as Model, update } from "../src/app/mapSurface/main.ts";
+import { MapSurfaceMessage as Message } from "../src/app/mapSurface/message.ts";
 import { RestartBlink } from "../src/app/mapSurface/command.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { CLICK_ZOOM_FACTOR, focusViewport, nodeRect, pinchZoomFactor, zoomAtPoint } from "../src/camera.ts";
@@ -12,10 +14,9 @@ import { foldView } from "../src/folding.ts";
 import { KIND_COLOR } from "../src/kinds.ts";
 import { layout, NODE_WIDTH } from "../src/layout.ts";
 import { interpolate, startPositions } from "../src/motion.ts";
+import { attrOf, elementsOf, styleOf as parseStyle, type VNode } from "./sceneTree.ts";
 
 type MapSurfaceModel = typeof Model.Type;
-type VNode = Parameters<typeof textContent>[0];
-const app = { update, view: (model: Parameters<typeof view>[0], h: Parameters<typeof view>[2]) => view(model, { notice: () => null }, h) };
 
 const node = (id: string, parent: string | null, kind: Exclude<SnapshotNode["kind"], "補足">, text_: string, extra: Partial<Exclude<SnapshotNode, { kind: "補足" }>> = {}): Exclude<SnapshotNode, { kind: "補足" }> => ({
   id,
@@ -55,11 +56,11 @@ const edgePath = (positions: ReturnType<typeof layout>, heights: Record<string, 
     targetPosition: Position.Left,
   })[0];
 
-const descendants = (vnode: VNode): VNode[] => [vnode, ...(vnode.children ?? []).flatMap((c) => (typeof c === "string" ? [] : descendants(c)))];
-const styleOf = (vnode: VNode, name: string): string | undefined => (vnode.data?.style as Record<string, string> | undefined)?.[name];
+const descendants = (vnode: VNode): VNode[] => [vnode, ...elementsOf(vnode).flatMap(descendants)];
+const styleOf = (vnode: VNode, name: string): string | undefined => parseStyle(vnode)[name];
 
 const nodeTranslate = (html: VNode, id: string): number[] => {
-  const wrapper = descendants(html).find((v) => (v.data?.attrs as Record<string, unknown> | undefined)?.["data-node-id"] === id);
+  const wrapper = descendants(html).find((v) => attrOf(v, "data-node-id") === id);
   expect(wrapper, `node ${id}`).toBeDefined();
   return numbers(styleOf(wrapper!, "transform") ?? "");
 };
@@ -70,7 +71,7 @@ const viewportTransform = (html: VNode): number[] => {
 };
 const edges = (html: VNode) =>
   descendants(html)
-    .filter((v) => v.sel?.startsWith("path") === true)
+    .filter((v) => v.tag === "path")
     .map((v) => ({ d: Option.getOrElse(attr(v, "d"), () => ""), stroke: Option.getOrUndefined(attr(v, "stroke")), strokeWidth: Option.getOrUndefined(attr(v, "stroke-width")) }));
 
 const fitBounds = (rects: Array<{ x: number; y: number; width: number; height: number }>) => {
@@ -341,9 +342,9 @@ describe("mapSurface の Scene: 畳み（foldView）は live だけ", () => {
   it("close済み議題でも本文変更を伴う関係づけ更新なら通常の表示へ戻る", () => {
     const { before, reflect } = criteriaSession(true, []);
     const after = reflect((id) => [{ op: "update", node: "n2", criteria: ["採用のしやすさ"], evidence: [id], text: "議論で更新した案" }]);
-    scene(app, given(modelOf(before, "live")), measured(criteriaHeights),
+    scene(mapFixture, given(modelOf(before, "live")), measured(criteriaHeights),
       expectScene(wrapperOf("n2")).toBeAbsent(),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: after })),
+      parentInput(Message.ChangedSnapshot({ snapshot: after })),
       Command.resolveAll([RestartBlink, Message.CompletedRestartBlink()]),
       expectScene(wrapperOf("n2")).toExist(),
       expectScene(selector('[data-node-id="n2"] .map-node__text')).toHaveText("議論で更新した案"));
@@ -352,8 +353,8 @@ describe("mapSurface の Scene: 畳み（foldView）は live だけ", () => {
   it.each(["still", "review"] as const)("%sでは関係づけ更新の前の表示文脈を保持しない", (mode) => {
     const { before, reflect } = criteriaSession(true, []);
     const after = reflect((id) => [{ op: "update", node: "n2", criteria: ["採用のしやすさ"], evidence: [id] }]);
-    scene(app, given(modelOf(before, mode)), measured(criteriaHeights),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: after })),
+    scene(mapFixture, given(modelOf(before, mode)), measured(criteriaHeights),
+      parentInput(Message.ChangedSnapshot({ snapshot: after })),
       Command.resolveAll([RestartBlink, Message.CompletedRestartBlink()]),
       expectScene(wrapperOf("n2")).toExist(),
       expectScene(selector('[data-node-id="n2"] .map-node__criteria-value')).toHaveText("採用のしやすさ"));
@@ -366,12 +367,12 @@ describe("mapSurface の Scene: 畳み（foldView）は live だけ", () => {
     expect(linked.nodes.find((n) => n.id === "n1")?.talkStatus).toBeUndefined();
     expect(linked.nodes.find((n) => n.id === "n2")?.criteria ?? []).toEqual(to);
     const noop = reflect(() => [{ op: "noop", reason: "相づち" }]);
-    scene(app, given(modelOf(before, "live")), measured(criteriaHeights),
+    scene(mapFixture, given(modelOf(before, "live")), measured(criteriaHeights),
       expectScene(wrapperOf("n2")).toBeAbsent(), expectScene(wrapperOf("n4")).toExist(),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: linked })),
+      parentInput(Message.ChangedSnapshot({ snapshot: linked })),
       Command.resolveAll([RestartBlink, Message.CompletedRestartBlink()]),
       expectScene(wrapperOf("n2")).toBeAbsent(), expectScene(wrapperOf("n4")).toExist(),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: noop })),
+      parentInput(Message.ChangedSnapshot({ snapshot: noop })),
       Command.resolveAll([RestartBlink, Message.CompletedRestartBlink()]),
       expectScene(wrapperOf("n2")).toBeAbsent(), expectScene(wrapperOf("n4")).toExist());
   });
@@ -384,13 +385,13 @@ describe("mapSurface の Scene: 畳み（foldView）は live だけ", () => {
     expect(resumed.nodes.find((n) => n.id === "n2")?.evidence.length).toBe(3);
     const normal = update(modelOf(noop, "live"), Message.MeasuredMapSurface({ ...SIZE, cssNodeHeights: criteriaHeights })).model;
     const expected = update(normal, Message.ChangedSnapshot({ snapshot: resumed })).model;
-    scene(app, given(modelOf(before, "live")), measured(criteriaHeights),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: linked })),
+    scene(mapFixture, given(modelOf(before, "live")), measured(criteriaHeights),
+      parentInput(Message.ChangedSnapshot({ snapshot: linked })),
       Command.resolveAll([RestartBlink, Message.CompletedRestartBlink()]),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: noop })),
+      parentInput(Message.ChangedSnapshot({ snapshot: noop })),
       Command.resolveAll([RestartBlink, Message.CompletedRestartBlink()]),
       expectScene(wrapperOf("n2")).toBeAbsent(),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: resumed })),
+      parentInput(Message.ChangedSnapshot({ snapshot: resumed })),
       Command.resolveAll([RestartBlink, Message.CompletedRestartBlink()]),
       expectScene(wrapperOf("n2")).toExist(),
       tap(({ html }) => expectNumbers(viewportTransform(html), [expected.camera.viewport.x, expected.camera.viewport.y, expected.camera.viewport.zoom])));
@@ -404,8 +405,8 @@ describe("mapSurface の Scene: 畳み（foldView）は live だけ", () => {
       { op: "close", node: "n3" },
     ]);
     expect(after.nodes.find((n) => n.id === "n3")?.talkStatus).toBe("済み");
-    scene(app, given(modelOf(before, "live")), measured(criteriaHeights),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: after })),
+    scene(mapFixture, given(modelOf(before, "live")), measured(criteriaHeights),
+      parentInput(Message.ChangedSnapshot({ snapshot: after })),
       Command.resolveAll([RestartBlink, Message.CompletedRestartBlink()]),
       expectScene(wrapperOf("n2")).toExist(), expectScene(wrapperOf("n4")).toBeAbsent());
   });
@@ -420,18 +421,18 @@ describe("mapSurface の Scene: 畳み（foldView）は live だけ", () => {
     ], { criteria: ["採用のしやすさ"], currentTopic: "B", now: 1000 });
     const heights = { root: 40, A: 64, A1: 90, B: 64, B1: 90 };
     const after = { ...before, round: 4, currentTopic: "A", now: 1001, nodes: before.nodes.map((n) => n.id === "A1" ? { ...n, criteria: ["採用のしやすさ"], touchedAt: 1001 } : n.id === "A" ? { ...n, touchedAt: 1001 } : n) };
-    scene(app, given(modelOf(before, "live")), measured(heights),
+    scene(mapFixture, given(modelOf(before, "live")), measured(heights),
       expectScene(wrapperOf("A1")).toBeAbsent(), expectScene(wrapperOf("B1")).toExist(),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: after })),
+      parentInput(Message.ChangedSnapshot({ snapshot: after })),
       Command.resolveAll([RestartBlink, Message.CompletedRestartBlink()]),
       expectScene(wrapperOf("A1")).toBeAbsent(), expectScene(wrapperOf("B1")).toExist(),
       tap(({ html }) => {
         const positions = layout(foldView(before, undefined, null).nodes, heights);
         for (const id of ["root", "A", "B", "B1"]) expectNumbers(nodeTranslate(html, id), [positions[id]!.x, positions[id]!.y]);
       }),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: { ...after, round: 5, now: 1002 } })),
+      parentInput(Message.ChangedSnapshot({ snapshot: { ...after, round: 5, now: 1002 } })),
       expectScene(wrapperOf("A1")).toBeAbsent(), expectScene(wrapperOf("B1")).toExist(),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: { ...after, round: 6, nodes: after.nodes.map((n) => n.id === "A1" ? { ...n, text: "議論で更新した案" } : n) } })),
+      parentInput(Message.ChangedSnapshot({ snapshot: { ...after, round: 6, nodes: after.nodes.map((n) => n.id === "A1" ? { ...n, text: "議論で更新した案" } : n) } })),
       expectScene(wrapperOf("A1")).toExist(), expectScene(wrapperOf("B1")).toBeAbsent(),
       expectScene(selector('[data-node-id="A1"] .map-node__text')).toHaveText("議論で更新した案"),
     );
@@ -516,7 +517,7 @@ describe("mapSurface の Scene: ノードの DOM は MapNode.tsx と同じ形・
     const heights = { root: 40, A: 64, P: 88, D1: 52, D2: 52, D3: 52, D4: 52, T1: 52, T2: 52, T3: 52, K: 52 };
     const person = (id: string) => selector(`[data-node-id="${id}"] .map-node__person`);
     const order = (html: VNode, id: string): string[] => {
-      const wrapper = descendants(html).find((v) => (v.data?.attrs as Record<string, unknown> | undefined)?.["data-node-id"] === id)!;
+      const wrapper = descendants(html).find((v) => attrOf(v, "data-node-id") === id)!;
       return descendants(wrapper).flatMap((v) => (Option.getOrElse(attr(v, "class"), () => "").match(/map-node__(?:text|person)\b/g) ?? []));
     };
 
@@ -581,15 +582,15 @@ describe("mapSurface の Scene: ノードの DOM は MapNode.tsx と同じ形・
     const marked = { ...original, nodes: original.nodes.map((n) => n.id === "A" ? { ...n, digression: true } : n) };
     const description = (html: VNode) => Option.getOrUndefined(attr(findAll(html, '[data-node-id="A"] button.map-node__button')[0]!, "aria-description"));
     scene(
-      app,
+      mapFixture,
       given(modelOf(original, "still")),
       measured(HEIGHTS),
       expectScene(mapNodeOf("A")).not.toHaveClass("map-node--digression"),
       tap((simulation) => expect(description(simulation.html)).toBeUndefined()),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: marked })),
+      parentInput(Message.ChangedSnapshot({ snapshot: marked })),
       expectScene(mapNodeOf("A")).toHaveClass("map-node--digression"),
       tap((simulation) => expect(description(simulation.html)).toContain("脱線")),
-      Subscription.emit(Message.ChangedSnapshot({ snapshot: original })),
+      parentInput(Message.ChangedSnapshot({ snapshot: original })),
       expectScene(mapNodeOf("A")).not.toHaveClass("map-node--digression"),
       tap((simulation) => expect(description(simulation.html)).toBeUndefined()),
     );
@@ -631,9 +632,9 @@ describe("mapSurface の Scene: パン（ビューポートの transform が、�
     const fit = fitOf(mode);
     return [fit.x + dx, fit.y + dy, fit.zoom];
   };
-  const wheel = (over: Partial<typeof Message.WheeledMapSurface.Type> = {}) =>
+  const wheel = (over: Partial<typeof Message.cases.WheeledMapSurface.Type> = {}) =>
     Message.WheeledMapSurface({ deltaX: 0, deltaY: 0, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0, x: 0, y: 0, ...over });
-  const press = (over: Partial<typeof Message.PressedMapSurface.Type> = {}) => Message.PressedMapSurface({ clientX: 100, clientY: 100, button: 0, ctrlKey: false, insideNoPan: false, ...over });
+  const press = (over: Partial<typeof Message.cases.PressedMapSurface.Type> = {}) => Message.PressedMapSurface({ clientX: 100, clientY: 100, button: 0, ctrlKey: false, insideNoPan: false, ...over });
   const moved = (clientX: number, clientY: number) => Message.MovedPointer({ clientX, clientY, buttons: 1 });
 
   it("全体を収める倍率は 1 でない（パンが倍率に左右されないことを、この倍率で見る）", () => {
@@ -664,12 +665,12 @@ describe("mapSurface の Scene: パン（ビューポートの transform が、�
       app,
       given(measuredModel("live")),
       Mount.resolve(ObserveMapSurface, press({ clientX: 100, clientY: 100 })),
-      Subscription.emit(moved(130, 90)),
+      Subscription.emit("mapSurfacePointer", moved(130, 90)),
       tap((simulation) => expectNumbers(viewportTransform(simulation.html), at("live", 30, -10))),
-      Subscription.emit(moved(140, 95)),
+      Subscription.emit("mapSurfacePointer", moved(140, 95)),
       tap((simulation) => expectNumbers(viewportTransform(simulation.html), at("live", 40, -5))),
-      Subscription.emit(Message.ReleasedPointer()),
-      Subscription.emit(moved(300, 300)),
+      Subscription.emit("mapSurfacePointer", Message.ReleasedPointer()),
+      tap(({ steps }) => expect(steps.subscriptions).not.toContain("mapSurfacePointer")),
       tap((simulation) => expectNumbers(viewportTransform(simulation.html), at("live", 40, -5))),
     );
   });
@@ -679,7 +680,7 @@ describe("mapSurface の Scene: パン（ビューポートの transform が、�
       app,
       given(measuredModel("live")),
       Mount.resolve(ObserveMapSurface, press({ insideNoPan: true })),
-      Subscription.emit(moved(130, 90)),
+      tap(({ steps }) => expect(steps.subscriptions).not.toContain("mapSurfacePointer")),
       tap((simulation) => expectNumbers(viewportTransform(simulation.html), at("live", 0, 0))),
     );
   });
@@ -689,7 +690,7 @@ describe("mapSurface の Scene: パン（ビューポートの transform が、�
       app,
       given(measuredModel("still")),
       Mount.resolve(ObserveMapSurface, press()),
-      Subscription.emit(moved(130, 90)),
+      tap(({ steps }) => expect(steps.subscriptions).not.toContain("mapSurfacePointer")),
       tap((simulation) => expectNumbers(viewportTransform(simulation.html), at("still", 0, 0))),
     );
   });
@@ -720,9 +721,9 @@ describe("mapSurface の Scene: ズーム（ビューポートの transform が�
   const POINT = { x: 300, y: 200 };
   const transformOf = (v: { x: number; y: number; zoom: number }) => [v.x, v.y, v.zoom];
   const zoomedLive = (factor: number) => transformOf(zoomAtPoint(fitOf(0.5), POINT, factor));
-  const wheel = (over: Partial<typeof Message.WheeledMapSurface.Type> = {}) =>
+  const wheel = (over: Partial<typeof Message.cases.WheeledMapSurface.Type> = {}) =>
     Message.WheeledMapSurface({ deltaX: 0, deltaY: 0, deltaMode: 0, shiftKey: false, ctrlKey: false, metaKey: false, timeStamp: 0, ...POINT, ...over });
-  const click = (over: Partial<typeof Message.ClickedMapSurfaceWithModifier.Type> = {}) =>
+  const click = (over: Partial<typeof Message.cases.ClickedMapSurfaceWithModifier.Type> = {}) =>
     Message.ClickedMapSurfaceWithModifier({ ...POINT, ctrlKey: false, metaKey: false, altKey: false, ...over });
 
   it("live: Ctrl＋ホイールで、ポインタの位置を中心に pinchZoomFactor の倍率だけ transform が変わる", () => {
@@ -808,7 +809,6 @@ describe("mapSurface の Scene: 動き（補間中の位置でノードとエッ
   const shownOf = (snapshot: Snapshot) => foldView(snapshot, undefined, null).nodes;
   const measuredLive: MapSurfaceModel = { ...modelOf(before, "live"), size: Option.some(SIZE), cssNodeHeights: HashMap.make(...Object.entries(HEIGHTS)) };
   const changedModel = (): MapSurfaceModel => update(measuredLive, Message.ChangedSnapshot({ snapshot: after })).model;
-  const tick = (deltaMs: number) => Message.TickedAnimationFrame({ deltaMs });
   const mounted = Mount.resolve(ObserveMapSurface, Message.MeasuredMapSurface({ ...SIZE, cssNodeHeights: {} }));
 
   it("反映の直後は今までの位置、フレームを進めると途中の位置、終わると目標の位置の transform とエッジになる", () => {
@@ -829,9 +829,9 @@ describe("mapSurface の Scene: 動き（補間中の位置でノードとエッ
       given(changedModel()),
       mounted,
       tap((simulation) => expectAt(simulation.html, start)),
-      Subscription.emit(tick(250)),
+      interact((s) => s.frame(250)),
       tap((simulation) => expectAt(simulation.html, mid)),
-      Subscription.emit(tick(250)),
+      interact((s) => s.frame(250)),
       tap((simulation) => expectAt(simulation.html, to)),
     );
   });
