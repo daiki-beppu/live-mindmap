@@ -1,6 +1,7 @@
-import { Effect } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import type { ScreenEvent, ScreenOffEvent, Session } from "./session.ts";
 import type { SessionWriteFailed } from "./sessionWriteFailed.ts";
+import { DiffUpdateReason } from "./diffUpdate.ts";
 import { createPacer } from "./pacing.ts";
 import type { Remark } from "./remark.ts";
 import type { Word } from "./words.ts";
@@ -16,36 +17,84 @@ export type PlaybackScreen<E> =
 
 export type PlaybackRemark = Remark & { readonly raw?: string; readonly words?: readonly Word[] };
 
+export class PlaybackPaused extends Schema.TaggedError<PlaybackPaused>()("PlaybackPaused", {
+  reason: DiffUpdateReason,
+}) {}
+
 export type PlaybackOptions<E> = {
   sleep?: (ms: number) => Effect.Effect<void>;
   screens?: Iterable<PlaybackScreen<E>>;
+  pause?: "wait" | "fail";
 };
+
+const PAUSE_POLL_MS = 100;
 
 export const playback = Effect.fnUntraced(function* <E = never>(
   session: Session,
   remarks: Iterable<PlaybackRemark>,
-  { sleep, screens }: PlaybackOptions<E> = {},
-): Effect.fn.Return<void, E | SessionWriteFailed> {
-  const { waitUntil } = createPacer(sleep);
-  const waiting = [...(screens ?? [])].sort((a, b) => a.start - b.start);
-  let next = 0;
-  const pushNext = Effect.gen(function* () {
-    const change = waiting[next++]!;
-    yield* waitUntil(change.start);
-    if ("reason" in change) {
-      yield* session.pushScreenOff({ start: change.start, reason: change.reason });
-      return;
+  { sleep, screens, pause }: PlaybackOptions<E> = {},
+): Effect.fn.Return<void, E | SessionWriteFailed | PlaybackPaused> {
+  const input = Effect.gen(function* () {
+    const { waitUntil } = createPacer(sleep);
+    const waiting = [...(screens ?? [])].sort((a, b) => a.start - b.start);
+    let next = 0;
+
+    const ensureUnpaused: Effect.Effect<void, PlaybackPaused> = Effect.gen(function* () {
+      const state = yield* session.diffUpdate;
+      if (state.status !== "paused") return;
+      if (pause === "fail") return yield* new PlaybackPaused({ reason: state.reason });
+      if (pause !== "wait") return;
+      for (;;) {
+        const now = yield* Clock.currentTimeMillis;
+        const retryAt = yield* session.nextRetryAt;
+        yield* Effect.sleep(Math.max(PAUSE_POLL_MS, (retryAt ?? now + PAUSE_POLL_MS) - now));
+        if ((yield* session.diffUpdate).status !== "paused") return;
+      }
+    });
+
+    // flush は再試行を止めるので、wait/fail では入る前に一時停止を処理する
+    const settleReflected = Effect.gen(function* () {
+      for (;;) {
+        yield* session.idle;
+        if ((yield* session.diffUpdate).status !== "paused") return;
+        if (pause === undefined) return;
+        yield* ensureUnpaused;
+      }
+    });
+
+    const pushNext = Effect.gen(function* () {
+      yield* ensureUnpaused;
+      const change = waiting[next++]!;
+      yield* waitUntil(change.start);
+      yield* ensureUnpaused;
+      if ("reason" in change) {
+        yield* session.pushScreenOff({ start: change.start, reason: change.reason });
+        return;
+      }
+      const { start, image, lines, ocrFailed } = change;
+      yield* session.pushScreen({ start, image: image === null ? null : { id: image.id, bytes: yield* image.load }, ...(ocrFailed === true ? { ocrFailed } : {}) }, lines);
+    });
+
+    for (const item of remarks) {
+      yield* ensureUnpaused;
+      const { raw, words, ...r } = item;
+      while (next < waiting.length && waiting[next]!.start <= r.start) yield* pushNext;
+      yield* waitUntil(r.end);
+      yield* ensureUnpaused;
+      yield* (raw !== undefined && words !== undefined ? session.push(r, { raw, words }) : session.push(r));
+      if (!sleep) {
+        yield* session.idle;
+        yield* ensureUnpaused;
+      }
     }
-    const { start, image, lines, ocrFailed } = change;
-    yield* session.pushScreen({ start, image: image === null ? null : { id: image.id, bytes: yield* image.load }, ...(ocrFailed === true ? { ocrFailed } : {}) }, lines);
+    while (next < waiting.length) yield* pushNext;
+    yield* settleReflected;
+    yield* session.flush;
   });
-  for (const item of remarks) {
-    const { raw, words, ...r } = item;
-    while (next < waiting.length && waiting[next]!.start <= r.start) yield* pushNext;
-    yield* waitUntil(r.end);
-    yield* (raw !== undefined && words !== undefined ? session.push(r, { raw, words }) : session.push(r));
-    if (!sleep) yield* session.idle;
-  }
-  while (next < waiting.length) yield* pushNext;
-  yield* session.flush;
+
+  return yield* input.pipe(Effect.onInterrupt(() =>
+    Effect.gen(function* () {
+      if (pause === "wait" && (yield* session.diffUpdate).status === "paused") yield* session.flush;
+    }),
+  ));
 });

@@ -356,7 +356,7 @@ const modelFlag = Flag.String("model").pipe(Flag.withDescription("設定した�
 const localFlag = Flag.Boolean("local").pipe(Flag.withDescription("ローカルモードを求める（Apple Intelligence の子プロセスだけを使い、会議の中身を Mac の外に出さない。--model は apple だけ組み合わせられる）"), Flag.withDefault(false));
 
 const recordPlayback = Effect.fn("recordPlayback")(function* (
-  input: { title: string; criteria?: readonly string[]; remarks: Iterable<PlaybackRemark>; screens: Iterable<PlaybackScreen<CommandFailed>>; realtime: boolean; vocabulary?: ReadonlyArray<(typeof VocabEvent)["Type"]> },
+  input: { title: string; criteria?: readonly string[]; remarks: Iterable<PlaybackRemark>; screens: Iterable<PlaybackScreen<CommandFailed>>; realtime: boolean; vocabulary?: ReadonlyArray<(typeof VocabEvent)["Type"]>; pause?: "wait" | "fail"; writePaths?: boolean },
   model: ExecutableModel,
   send?: SendFrame,
 ) {
@@ -371,12 +371,21 @@ const recordPlayback = Effect.fn("recordPlayback")(function* (
         commonWords: yield* loadCommonWords(COMMON_WORDS_PATH).pipe(Effect.orDie),
         appendLog,
       });
-  yield* playback(replaying, input.remarks, { ...(input.realtime ? { sleep: (ms: number) => Effect.sleep(ms) } : {}), screens: input.screens });
-  const json = yield* session.exportJson;
-  const { paths } = yield* writeExportsAndCapture(dir, yield* session.snapshot, describe, new Map(Object.entries(json.speakerNames ?? {}))).pipe(
-    Effect.mapError((e) => new CommandFailed({ message: e.message })),
+  return yield* Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const played = yield* Effect.exit(restore(playback(replaying, input.remarks, { ...(input.realtime ? { sleep: (ms: number) => Effect.sleep(ms) } : {}), screens: input.screens, ...(input.pause === undefined ? {} : { pause: input.pause }) })));
+      if (Exit.isFailure(played)) {
+        const interruptedWhilePaused = input.pause === "wait" && Cause.hasInterruptsOnly(played.cause) && (yield* session.diffUpdate).status === "paused";
+        if (!interruptedWhilePaused) return yield* Effect.failCause(played.cause);
+      }
+      const json = yield* session.exportJson;
+      const { paths } = yield* writeExportsAndCapture(dir, yield* session.snapshot, describe, new Map(Object.entries(json.speakerNames ?? {}))).pipe(
+        Effect.mapError((e) => new CommandFailed({ message: e.message })),
+      );
+      if (input.writePaths === true) yield* write(paths.map((path) => `${path}\n`).join(""));
+      return { dir, paths };
+    }),
   );
-  return { dir, paths };
 });
 
 const play = Command.make(
@@ -432,11 +441,10 @@ const play = Command.make(
         }).pipe(Effect.provide(listener));
         const remarks = recorded ? recorded.remarks : yield* readTranscriptRemarks(transcript);
         yield* send({ type: "session-mode", local: selected.local });
-        const { paths } = yield* recordPlayback({
+        yield* recordPlayback({
           title: recorded ? recorded.title : basename(transcript).replace(/\.transcript\.json$/, ""),
-          remarks, screens, realtime, ...(recorded ? { vocabulary: recorded.vocabulary, criteria: recorded.criteria } : {}),
+          remarks, screens, realtime, pause: "wait", writePaths: true, ...(recorded ? { vocabulary: recorded.vocabulary, criteria: recorded.criteria } : {}),
         }, selected, send);
-        yield* write(paths.map((path) => `${path}\n`).join(""));
       }).pipe(Effect.provide(updaterLayer));
     },
     Effect.scoped,
@@ -938,7 +946,8 @@ const replayedRunDir = Effect.fnUntraced(function* (source: string, plan: Update
   const recorded = yield* loadSessionLog(resolve(source));
   const { updaterLayer, warnings } = yield* (yield* StartupChecks).prepare({ entry: "play", route: planModel(plan).route, plan });
   yield* writeWarnings(warnings);
-  return (yield* recordPlayback({ ...recorded, realtime: false }, planModel(plan)).pipe(
+  return (yield* recordPlayback({ ...recorded, realtime: false, pause: "fail" }, planModel(plan)).pipe(
+    Effect.catchTag("PlaybackPaused", (paused) => Effect.fail(new CommandFailed({ message: `差分更新が${paused.reason}で一時停止したため、欠けたマップを採点せず終了します` }))),
     Effect.provide(updaterLayer),
   )).dir;
 }, Effect.provide(StartupChecks.layer({ prepareUpdater: planLayer })));

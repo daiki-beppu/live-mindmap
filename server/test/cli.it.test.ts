@@ -27,6 +27,7 @@ import type { ViewerFrame } from "../src/viewers.ts";
 import { MODEL_TRANSFER_HEADER, modelTransferTokenPath } from "../src/modelTransferToken.ts";
 import { vocabularyPoolPath } from "../src/vocabularyPool.ts";
 import { startedServer } from "./fixtures/startedServer.ts";
+import { runToEnd } from "./fixtures/virtualTime.ts";
 import { ManagedDeps } from "../src/managedDeps.ts";
 import claudeManifest from "../managed-deps/claude/package.json" with { type: "json" };
 import chromiumManifest from "../managed-deps/chromium/package.json" with { type: "json" };
@@ -139,21 +140,26 @@ describe("ChatGPT の CLI（Issue #669）", () => {
     const path = chatgptAuthPath(join(root, "home"));
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, JSON.stringify(chatgptCredentials(3_600_000)));
-    const http = fakeChatgptHttp((_request, call) => call === 1
-      ? new Response(completedSse(classification([{ 種類: "なし" }])))
-      : new Response(JSON.stringify({ error: { code: "subscription_sharing_usage_limit_exceeded" } }), { status: 429 }));
+    const http = fakeChatgptHttp((_request, call) => call === 2
+      ? new Response(JSON.stringify({ error: { code: "subscription_sharing_usage_limit_exceeded" } }), { status: 429 })
+      : new Response(completedSse(classification([{ 種類: "なし" }]))));
     const listener = fakeListener();
     external.openListener.mockImplementation(listener.open);
-    yield* runCli(["play", fixture]).pipe(
+    yield* runToEnd(runCli(["play", fixture]).pipe(
       Effect.provideService(HttpClient.HttpClient, http.client), Effect.provide(deps.layer),
-    );
-    expect(listener.diffUpdates.map((f) => f.state)).toEqual([{ status: "running" }, { status: "paused", reason: "ChatGPT の利用上限" }, null]);
-    expect(http.requests).toHaveLength(2);
-    expect(http.requests.map((r) => jsonRequestBody(r).model)).toEqual([CHATGPT_MODEL.model, CHATGPT_MODEL.model]);
+    ));
+    const states = listener.diffUpdates.map((f) => f.state);
+    expect(states[0]).toEqual({ status: "running" });
+    const paused = states.findIndex((state) => state?.status === "paused");
+    expect(states[paused]).toEqual({ status: "paused", reason: "ChatGPT の利用上限" });
+    expect(states.slice(paused)).toContainEqual({ status: "running" });
+    expect(states.at(-1)).toBeNull();
+    expect(http.requests).toHaveLength(5);
+    expect(http.requests.map((r) => jsonRequestBody(r).model)).toEqual(http.requests.map(() => CHATGPT_MODEL.model));
     expect(external.openClaudeUpdater).not.toHaveBeenCalled();
     const log = readFileSync(join(dirname(deps.stdout.join("").trim().split("\n")[0]!), "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { type: string });
     expect(log.filter((e) => e.type === "remark")).toHaveLength(3);
-    expect(log.filter((e) => e.type === "diff")).toEqual([]);
+    expect(log.filter((e) => e.type === "diff").length).toBeGreaterThan(0);
   }));
   it.live("C01: login は動的登録・PKCE・署名付き ID トークンで保存し、logout はトークンを削除する", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;

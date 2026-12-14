@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Effect, Layer } from "effect";
-import { makeSession, playback, type DiffInput, type DiffOutput, type PlaybackScreen, type Remark } from "../src/core/index.ts";
-import { logLayer, updaterLayer, type UpdateFailure } from "./fixtures/sessionLayers.ts";
+import { Deferred, Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { DiffUpdatePaused, makeSession, playback, type DiffInput, type DiffOutput, type LogEvent, type PlaybackScreen, type Remark } from "../src/core/index.ts";
+import { collectLog, logLayer, settleUntil, updaterLayer, type UpdateFailure } from "./fixtures/sessionLayers.ts";
 
 const remarks: Remark[] = [
   { id: "r1", track: "相手", start: 0.5, end: 9.8, text: "a" },
@@ -77,6 +78,56 @@ describe("再生", () => {
       yield* playback(yield* setup(order), remarks);
       expect(order).toEqual(["push:r1", "diff:r1", "push:r2", "diff:r2", "push:r3", "diff:r3"]);
     }));
+
+  describe("差分更新の一時停止", () => {
+    const paused = new DiffUpdatePaused({ reason: "Claude の利用上限", message: "上限", retryAt: 1000 });
+    const limitedSession = Effect.fnUntraced(function* (calls: string[][], events: LogEvent[], pauseAt = 1) {
+      const update = (input: DiffInput): Effect.Effect<DiffOutput, UpdateFailure> =>
+        Effect.suspend(() => {
+          calls.push(input.fresh.map((u) => u.id));
+          return calls.length === pauseAt ? Effect.fail(paused) : Effect.succeed({ ops: [] });
+        });
+      return yield* makeSession({ title: "定例" }).pipe(Effect.provide(Layer.merge(updaterLayer(update), collectLog(events))));
+    });
+
+    it.effect("wait: 再開まで次の発言を入れず、再開後は残りを反映して終える", () =>
+      Effect.gen(function* () {
+        const calls: string[][] = [];
+        const events: LogEvent[] = [];
+        const session = yield* limitedSession(calls, events);
+        const playing = yield* playback(session, remarks, { pause: "wait" }).pipe(Effect.forkChild);
+        yield* settleUntil(() => events.some((e) => e.type === "diff-update-paused"));
+        expect(calls).toEqual([["r1"]]);
+        expect(events.filter((e) => e.type === "remark")).toHaveLength(1);
+        yield* TestClock.adjust(1200);
+        yield* Fiber.join(playing);
+        expect(calls).toEqual([["r1"], ["r1"], ["r2"], ["r3"]]);
+        expect(events.filter((e) => e.type === "diff-update-resumed")).toHaveLength(1);
+      }));
+
+    it.effect("wait: 最後の呼び出しが一時停止しても、書き出し前に再開を待つ", () =>
+      Effect.gen(function* () {
+        const calls: string[][] = [];
+        const events: LogEvent[] = [];
+        const session = yield* limitedSession(calls, events, 3);
+        const playing = yield* playback(session, remarks, { pause: "wait" }).pipe(Effect.forkChild);
+        yield* settleUntil(() => events.some((e) => e.type === "diff-update-paused"));
+        expect(calls).toEqual([["r1"], ["r2"], ["r3"]]);
+        yield* TestClock.adjust(1200);
+        yield* Fiber.join(playing);
+        expect(calls).toEqual([["r1"], ["r2"], ["r3"], ["r3"]]);
+      }));
+
+    it.effect("fail: 再試行を待たず PlaybackPaused で止め、次の発言を入れない", () =>
+      Effect.gen(function* () {
+        const calls: string[][] = [];
+        const events: LogEvent[] = [];
+        const failure = yield* playback(yield* limitedSession(calls, events), remarks, { pause: "fail" }).pipe(Effect.flip);
+        expect(failure._tag).toBe("PlaybackPaused");
+        expect(calls).toEqual([["r1"]]);
+        expect(events.filter((e) => e.type === "remark")).toHaveLength(1);
+      }));
+  });
 
   describe("共有画面の変化（screens）", () => {
     const shot = (start: number, onLoad: () => void = () => {}): PlaybackScreen<never> => ({
