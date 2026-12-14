@@ -1,11 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Effect, Result, Scope } from "effect";
+import { Deferred, Effect, Fiber, Result, Scope } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import { vi } from "vitest";
 import { INITIAL_SELF_PAUSE_STATE } from "../src/core/selfPause.ts";
 import { MAX_CONFIGURATION_CHANGES, MAX_CONSECUTIVE_FAILURES, RESTART_WINDOW_MS, SessionWriteFailed } from "../src/core/index.ts";
 import { Helpers } from "../src/helpers.ts";
-import { openIntake } from "../src/intakeAttempts.ts";
+import { HELPER_RELAUNCH_CONNECT_TIMEOUT_MS, openIntake } from "../src/intakeAttempts.ts";
 import { makeFakeHelpers, type AttemptScript } from "./fixtures/intakeHelpers.ts";
 
 type Intake = Effect.Success<ReturnType<typeof openIntake>>;
@@ -77,6 +77,46 @@ describe("取り込みの試行", () => {
     if (Result.isFailure(result)) expect(result.failure).toMatchObject({ _tag: "HelperExited", code, signal: null, stderrTail: ["初回の失敗"] });
     expect(fake.calls).toEqual([{ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }]);
     expect(fake.lifecycle).toContain("closed:0");
+  }));
+
+  it.effect("最初の起動は接続待ちが期限を過ぎても失敗にしない", () => Effect.gen(function* () {
+    const gate = yield* Deferred.make<void>();
+    const fake = yield* makeFakeHelpers([{ connectGate: gate }]);
+    const scope = yield* Scope.fork(yield* Effect.scope, "sequential");
+    let opened: "success" | "failure" | undefined;
+    const opener = yield* Effect.forkChild(Effect.map(
+      Effect.result(openIntake({
+        scope,
+        launchOptions: () => Effect.succeed({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }),
+      }).pipe(Effect.provideService(Helpers, fake.helpers))),
+      (result) => {
+        opened = Result.isSuccess(result) ? "success" : "failure";
+        return opened;
+      },
+    ));
+    yield* TestClock.adjust(HELPER_RELAUNCH_CONNECT_TIMEOUT_MS + 1);
+    expect(opened).toBeUndefined();
+    yield* Deferred.succeed(gate, undefined);
+    expect(yield* Fiber.join(opener)).toBe("success");
+    expect(fake.calls).toHaveLength(1);
+  }));
+
+  it.effect("起動し直した回がソケットを開かないまま生き続けると期限で失敗に数え、resumeが返る", () => Effect.gen(function* () {
+    const gate = yield* Deferred.make<void>();
+    const hanging: AttemptScript = { connectGate: gate };
+    const r = yield* setup([crashed(1), { connect: false }, { connect: false }, hanging, hanging, hanging]);
+    yield* TestClock.adjust(10);
+    yield* r.running.end;
+    const resumed = yield* r.run("resume");
+    for (let launched = 1; launched <= MAX_CONSECUTIVE_FAILURES; launched++) {
+      yield* waitFor(() => r.fake.calls.length === 3 + launched, `再開の ${launched} 回目の起動`);
+      yield* TestClock.adjust(HELPER_RELAUNCH_CONNECT_TIMEOUT_MS);
+    }
+    yield* waitFor(() => r.logs.filter((line) => line.type === "intake-gave-up").length === 2, "再開の後に諦めた");
+    expect(yield* resumed.reached).toMatchObject({ kind: "gaveUp" });
+    expect(yield* resumed.end).toMatchObject({ kind: "gaveUp" });
+    expect(r.fake.calls).toHaveLength(3 + MAX_CONSECUTIVE_FAILURES);
+    for (let index = 0; index < r.fake.calls.length; index++) expect(r.fake.lifecycle).toContain(`closed:${index}`);
   }));
 
   it.effect.each([false, true])("録画の接続前コード0は失敗に数え、接続後コード0だけ正常完了する（接続成功=%s）", (connected) => Effect.gen(function* () {

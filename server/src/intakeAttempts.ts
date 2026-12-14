@@ -1,8 +1,12 @@
 import { Clock, Console, Deferred, Effect, Exit, Fiber, Ref, Result, Scope, Stream, SynchronizedRef } from "effect";
 import { type SessionWriteFailed, CONFIGURATION_CHANGE_WINDOW_MS, MAX_CONFIGURATION_CHANGES, SelfPauseSeq, decideIntakeRestart, decodeHelperEvent, type HelperEvent, type IntakeLogEvent } from "./core/index.ts";
-import { Helpers, type HelperAttempt, type HelperExitInfo, type HelperInstruction, type HelperLaunchOptions, type HelperMessage } from "./helpers.ts";
+import { HelperLaunchFailure, Helpers, type HelperAttempt, type HelperExitInfo, type HelperInstruction, type HelperLaunchOptions, type HelperMessage } from "./helpers.ts";
 import { HelperExited } from "./sessionFailure.ts";
 import { withoutFinalNewline } from "./consoleText.ts";
+
+// 起動し直しではマイクの権限と認識資産は初回の接続で決まっている。話者分離のモデルを読む時間の余裕を残しつつ、
+// 接続待ちを含む長時間稼働の判定（60 秒）より後ろに期限を置く。
+export const HELPER_RELAUNCH_CONNECT_TIMEOUT_MS = 90_000;
 
 type AttemptEnd = { exit: HelperExitInfo; stderrTail: ReadonlyArray<string> };
 type IntakeEnd = { kind: "stopped"; exit: HelperExitInfo | undefined } | { kind: "finished" } | { kind: "gaveUp"; last: AttemptEnd };
@@ -70,15 +74,20 @@ export const openIntake = Effect.fnUntraced(function* (options: {
   const stopRequested = yield* Deferred.make<void>();
   const stats = yield* Ref.make({ attempt: 0, restarts: 0 });
   const link = yield* SynchronizedRef.make<Link>({ target: undefined, selfPause: undefined, readingPaused: false });
-  const launch = Effect.gen(function* () {
+  const launch = (connectTimeoutMs?: number) => Effect.gen(function* () {
     const { attempt: attemptNo } = yield* Ref.updateAndGet(stats, (s) => ({ ...s, attempt: s.attempt + 1 }));
     const startedAt = yield* Clock.currentTimeMillis;
     const scope = yield* Scope.fork(options.scope, "sequential");
-    const result = yield* helpers.launch(yield* options.launchOptions(attemptNo), stopRequested).pipe(Scope.provide(scope), Effect.result);
-    if (Result.isFailure(result)) yield* Scope.close(scope, Exit.void);
+    const launching = helpers.launch(yield* options.launchOptions(attemptNo), stopRequested).pipe(Scope.provide(scope));
+    const bounded = connectTimeoutMs === undefined ? launching : Effect.raceFirst(launching, Effect.gen(function* () {
+      yield* Effect.sleep(connectTimeoutMs);
+      return yield* new HelperLaunchFailure({ stderrTail: [] });
+    }));
+    const result = yield* bounded.pipe(Effect.result);
+    if (Result.isFailure(result)) yield* Effect.uninterruptible(Scope.close(scope, Exit.void));
     return { result, scope, startedAt };
   });
-  const first = yield* launch;
+  const first = yield* launch();
   if (Result.isFailure(first.result)) {
     const failure = first.result.failure;
     return yield* new HelperExited({ code: failure.exit?.code ?? null, signal: failure.exit?.signal ?? null, stderrTail: failure.stderrTail });
@@ -142,7 +151,7 @@ export const openIntake = Effect.fnUntraced(function* (options: {
     const readNext = Effect.fnUntraced(function* (current: Launched | undefined) {
       if (current !== undefined) return { kind: "served" as const, last: yield* readConnected(current, false), startedAt: current.startedAt };
       if (yield* Deferred.isDone(stopRequested)) return { kind: "stopped" as const, exit: undefined };
-      const next = yield* launch;
+      const next = yield* launch(HELPER_RELAUNCH_CONNECT_TIMEOUT_MS);
       if (Result.isFailure(next.result)) {
         if (yield* Deferred.isDone(stopRequested)) return { kind: "stopped" as const, exit: next.result.failure.exit };
         return { kind: "connectionFailed" as const, last: { exit: next.result.failure.exit ?? { code: null, signal: null }, stderrTail: next.result.failure.stderrTail } };

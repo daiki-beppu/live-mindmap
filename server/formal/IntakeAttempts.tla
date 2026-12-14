@@ -160,6 +160,14 @@ LaunchFailed ==
   /\ pc' = "FailCheck" /\ served' = FALSE
   /\ UNCHANGED <<cur, reconnecting, helper, stopRequested, reached, endKind, failures, cfgN, shown, target, pending, userWant, carried, sends, runs, countedAfterStop, outbox, pendingSeq, confirmed, revived>>
 
+\* 起動し直しの接続待ちには期限がある（intakeAttempts.ts:83）。期限では HelperLaunchFailure とし、
+\* launch が返る前に試行の scope を閉じてヘルパーを止める。最初の起動はこのモデルに入れない。
+LaunchConnectTimeout ==
+  /\ pc = "Launching" /\ helper[cur].alive /\ ~helper[cur].sock
+  /\ helper' = [helper EXCEPT ![cur].alive = FALSE, ![cur].exit = "other", ![cur].ranLong = FALSE]
+  /\ pc' = "FailCheck" /\ served' = FALSE
+  /\ UNCHANGED <<cur, reconnecting, stopRequested, reached, endKind, failures, cfgN, shown, target, pending, userWant, carried, sends, runs, countedAfterStop, outbox, pendingSeq, confirmed, revived>>
+
 FailCheckStopped ==
   /\ pc = "FailCheck" /\ stopRequested               \* intakeAttempts.ts:149
   /\ Return("stopped")
@@ -368,14 +376,14 @@ Resume ==
   /\ failures' = 0 /\ cfgN' = 0                        \* history は run ごと（:111）
   /\ UNCHANGED <<reconnecting, served, helper, stopRequested, target, pending, userWant, carried, sends, countedAfterStop, outbox, pendingSeq, confirmed, revived>>
 
-Body == ReadNextCurrent \/ ReadNextStopped \/ ReadNextLaunch \/ Launch \/ LaunchConnected \/ LaunchFailed
+Body == ReadNextCurrent \/ ReadNextStopped \/ ReadNextLaunch \/ Launch \/ LaunchConnected \/ LaunchFailed \/ LaunchConnectTimeout
         \/ FailCheckStopped \/ FailCheckFailed \/ Connect \/ Check \/ Restarted \/ ObsRunning \/ ReachCheck \/ ReachSet
         \/ ReadEcho \/ ServeEnd \/ AwaitExit \/ AfterReadStopped \/ AfterReadFinished \/ AfterReadCrashed \/ Finish \/ GaveUpReached
 
 Next == Body \/ HelperExit \/ HelperKilled \/ SockClose \/ Echo \/ AutoFlip \/ LoseUnread \/ ReadEcho \/ Stop \/ Send \/ Resume
 
 \* body の Fiber は進む。stop の後の kill は効く。終わった子プロセスのソケットはいずれ閉じる。
-\* 起動中の子プロセスは、いずれソケットを開くか終わる（LaunchConnected・LaunchFailed・HelperExit のどれか）
+\* 起動し直しの接続待ちは期限で body が進むので、子プロセスがいずれソケットを開くとは仮定しない。
 Spec ==
   /\ Init /\ [][Next]_vars
   /\ WF_vars(Body)
