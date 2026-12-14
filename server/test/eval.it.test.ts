@@ -1,22 +1,24 @@
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
 import { evalManagedDeps } from "./fixtures/evalManagedDeps.ts";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { appendFile, copyFile, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { NodeHttpClient, NodeServices } from "@effect/platform-node";
-import { Cause, ConfigProvider, Console, Effect, Exit, Layer, Predicate, Result, Schema } from "effect";
+import { Cause, Clock, ConfigProvider, Console, Deferred, Effect, Exit, Fiber, Layer, Predicate, Result, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { describe, expect, it } from "@effect/vitest";
+import { TestClock } from "effect/testing";
 import { beforeEach, vi } from "vitest";
 import { MapCapture } from "../src/capture.ts";
 import { ReviewBuild } from "../src/review.ts";
 import { runCli } from "../src/cli.ts";
 import * as cliEntry from "../src/cli.ts";
-import { type DiffInput, type DiffResult, type DiffUsage, type LogEvent, type Op, type Snapshot, SpeakerNameLogEvent, REVIEW_LOG_ELEMENT_ID, Truth, reviewSnapshot, toJsonExport } from "../src/core/index.ts";
+import { DiffUpdatePaused, type DiffInput, type DiffResult, type DiffUsage, type LogEvent, type Op, type Snapshot, SpeakerNameLogEvent, REVIEW_LOG_ELEMENT_ID, Truth, reviewSnapshot, toJsonExport } from "../src/core/index.ts";
 import { fakeListener } from "./fakeListener.ts";
 import { fakeAudioMix } from "./fixtures/audioMix.ts";
 import { fakeScreenJpeg } from "./fixtures/screenJpeg.ts";
+import { eventually, runToEnd } from "./fixtures/virtualTime.ts";
 
 const external = vi.hoisted(() => ({ openClaudeUpdater: vi.fn(), openListener: vi.fn() }));
 vi.mock("../src/claude.ts", async (importOriginal) => ({
@@ -157,6 +159,147 @@ const writeTruth = (truth: unknown) =>
     yield* Effect.promise(() => writeFile(path, typeof truth === "string" ? truth : JSON.stringify(truth)));
     return path;
   });
+
+describe("play・eval --model の差分更新の一時停止", () => {
+  it.effect("play は再開まで待ち、再試行後に残りの発言を反映して終える", () => Effect.gen(function* () {
+    const sessionsDir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "live-mindmap-play-pause-")));
+    const deps = dependencies(sessionsDir);
+    const calls: string[][] = [];
+    external.openClaudeUpdater.mockReturnValue({
+      update: (input: DiffInput) => Effect.gen(function* () {
+        calls.push(input.fresh.map((remark) => remark.id));
+        if (calls.length > 1) return { ops: [] };
+        const now = yield* Clock.currentTimeMillis;
+        return yield* Effect.fail(new DiffUpdatePaused({ reason: "Claude の利用上限", message: "上限", retryAt: now + 1000 }));
+      }),
+      close: () => {},
+    });
+    yield* runToEnd(runCli(["play", fixture]).pipe(Effect.provide(deps.layer)));
+    expect(calls).toEqual([["r1"], ["r1"], ["r2"], ["r3"]]);
+    expect(deps.stdout.join("")).toContain("map.md");
+  }));
+
+  it.effect("play --realtime も再開まで待ち、再試行後に残りの発言を反映して終える", () => Effect.gen(function* () {
+    const sessionsDir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "live-mindmap-play-realtime-pause-")));
+    const deps = dependencies(sessionsDir);
+    const calls: string[][] = [];
+    external.openClaudeUpdater.mockReturnValue({
+      update: (input: DiffInput) => Effect.gen(function* () {
+        calls.push(input.fresh.map((remark) => remark.id));
+        if (calls.length > 1) return { ops: [] };
+        const now = yield* Clock.currentTimeMillis;
+        return yield* Effect.fail(new DiffUpdatePaused({ reason: "Claude の利用上限", message: "上限", retryAt: now + 15000 }));
+      }),
+      close: () => {},
+    });
+    yield* runToEnd(runCli(["play", fixture, "--realtime"]).pipe(Effect.provide(deps.layer)));
+    expect(calls).toEqual([["r1"], ["r1"], ["r2"], ["r3"]]);
+    expect(deps.stdout.join("")).toContain("map.md");
+  }));
+
+  it.effect("play は再開待ちの中断でも、そこまでの分の書き出しを終える", () => Effect.gen(function* () {
+    const sessionsDir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "live-mindmap-play-pause-interrupt-")));
+    const deps = dependencies(sessionsDir);
+    let calls = 0;
+    external.openClaudeUpdater.mockReturnValue({
+      update: (_input: DiffInput) => Effect.suspend(() => {
+        calls++;
+        return Effect.fail(new DiffUpdatePaused({ reason: "Claude の利用上限", message: "上限", retryAt: 1000 }));
+      }),
+      close: () => {},
+    });
+    const pausedWritten = () => readdirSync(sessionsDir).some((run) => {
+      try {
+        return readFileSync(join(sessionsDir, run, "log.jsonl"), "utf8").includes("diff-update-paused");
+      } catch {
+        return false;
+      }
+    });
+    const running = yield* runCli(["play", fixture]).pipe(Effect.provide(deps.layer), Effect.forkChild);
+    yield* eventually(pausedWritten, "一時停止がログに書かれる");
+    yield* Fiber.interrupt(running);
+    const exit = yield* Fiber.await(running);
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(calls).toBe(1);
+    expect(deps.stdout.join("")).toContain("map.md");
+  }));
+
+  it.effect("play は再試行中の中断でも、再試行の完了を待ってそこまでの分を書き出す", () => Effect.gen(function* () {
+    const sessionsDir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "live-mindmap-play-retry-interrupt-")));
+    const deps = dependencies(sessionsDir);
+    const retryGate = yield* Deferred.make<void>();
+    let calls = 0;
+    external.openClaudeUpdater.mockReturnValue({
+      update: (_input: DiffInput) => Effect.gen(function* () {
+        calls++;
+        if (calls === 1) {
+          const now = yield* Clock.currentTimeMillis;
+          return yield* Effect.fail(new DiffUpdatePaused({ reason: "Claude の利用上限", message: "上限", retryAt: now + 1000 }));
+        }
+        yield* Deferred.await(retryGate);
+        return { ops: [] };
+      }),
+      close: () => {},
+    });
+    const pausedWritten = () => readdirSync(sessionsDir).some((run) => {
+      try {
+        return readFileSync(join(sessionsDir, run, "log.jsonl"), "utf8").includes("diff-update-paused");
+      } catch {
+        return false;
+      }
+    });
+    const running = yield* runCli(["play", fixture]).pipe(Effect.provide(deps.layer), Effect.forkChild);
+    yield* eventually(pausedWritten, "一時停止がログに書かれる");
+    yield* TestClock.adjust(1000);
+    yield* eventually(() => calls === 2, "再試行が始まる");
+    const interrupting = yield* Fiber.interrupt(running).pipe(Effect.forkChild({ startImmediately: true }));
+    yield* Deferred.succeed(retryGate, undefined);
+    yield* Fiber.join(interrupting);
+    const exit = yield* Fiber.await(running);
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(calls).toBe(2);
+    expect(deps.stdout.join("")).toContain("map.md");
+  }));
+
+  it.effect("eval --model は再試行を待たず失敗し、欠けたマップを採点しない", () => Effect.gen(function* () {
+    const source = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "live-mindmap-eval-pause-source-")));
+    const events = [
+      { type: "start", title: "上限の再生" },
+      { type: "remark", remark: { id: "r1", track: "相手", start: 0, end: 1, text: "一つ目" } },
+      { type: "remark", remark: { id: "r2", track: "相手", start: 1, end: 2, text: "二つ目" } },
+    ];
+    writeFileSync(join(source, "log.jsonl"), events.map((event, i) => JSON.stringify({ at: `2026-10-01T00:00:0${i}.000Z`, ...event })).join("\n") + "\n");
+    const sessionsDir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "live-mindmap-eval-pause-")));
+    const deps = dependencies(sessionsDir);
+    let calls = 0;
+    external.openClaudeUpdater.mockReturnValue({
+      update: (_input: DiffInput) => Effect.suspend(() => {
+        calls++;
+        return Effect.fail(new DiffUpdatePaused({ reason: "Claude の利用上限", message: "上限", retryAt: 1000 }));
+      }),
+      close: () => {},
+    });
+    const exit = yield* Effect.exit(runCli(["eval", source, "--model", "claude"]).pipe(Effect.provide(deps.layer)));
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isSuccess(exit)) throw new Error("一時停止した評価が成功しました");
+    expect(Cause.findError(exit.cause)).toMatchObject({ _tag: "Success", success: { _tag: "CommandFailed", message: expect.stringContaining("欠けたマップを採点せず") } });
+    yield* cliEntry.reportFailure(exit.cause).pipe(Effect.provide(deps.layer));
+    const saved = process.exitCode;
+    try {
+      cliEntry.teardown(exit, () => { throw new Error("自然終了する必要があります"); });
+      expect(process.exitCode).toBe(1);
+    } finally {
+      process.exitCode = saved;
+    }
+    expect(deps.stderr.join("")).toContain("欠けたマップを採点せず");
+    expect(calls).toBe(1);
+    expect(deps.stdout.join("")).toBe("");
+    const runs = yield* Effect.promise(() => readdir(sessionsDir));
+    expect(runs).toHaveLength(1);
+    const lines = readFileSync(join(sessionsDir, runs[0]!, "log.jsonl"), "utf8").trim().split("\n").map((line): { type: string } => JSON.parse(line));
+    expect(lines.filter((line) => line.type === "diff")).toEqual([]);
+  }));
+});
 
 describe("再生で推定した名前", () => {
   for (const command of ["play", "eval"] as const) {
