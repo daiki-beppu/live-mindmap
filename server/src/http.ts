@@ -50,6 +50,7 @@ const STATUS: StatusTable<HandledFailure> = {
   SessionBusy: 409,
   SessionTransition: 409,
   NoSession: 409,
+  ServerStopping: 409,
   IntakeNotStopped: 409,
   NotForRecordedSession: 409,
   Aborted: 503,
@@ -191,8 +192,16 @@ const SessionRoutes = HttpRouter.addAll([
   })),
 ]);
 
-const ServerIdentityRoutes = HttpRouter.addAll([
+const serverIdentityRoutes = (shutdown: Effect.Effect<void>) => HttpRouter.addAll([
   HttpRouter.route(ServerRoutes.server.method, ServerRoutes.server.path, Effect.suspend(() => jsonOf(ServerRoutes.server.response)({ pid: process.pid }))),
+  HttpRouter.route(ServerRoutes.serverStop.method, ServerRoutes.serverStop.path, Effect.gen(function* () {
+    const sessions = yield* Sessions;
+    // 受付と終了通知の登録を不可分にする。応答の送信後も、途中で切断された場合もリクエストのスコープは閉じる。
+    const outcome = yield* Effect.uninterruptible(sessions.acceptServerStop.pipe(
+      Effect.tap((result) => result === "accepted" ? Effect.addFinalizer(() => shutdown) : Effect.void),
+    ));
+    return yield* jsonOf(ServerRoutes.serverStop.response)(outcome === "accepted" ? { outcome, pid: process.pid } : { outcome });
+  })),
 ]);
 
 const FeedRoutes = HttpRouter.addAll([
@@ -266,7 +275,7 @@ export const serveFeed: Effect.Effect<void, never, HttpServer.HttpServer | Viewe
   (handler) => HttpServer.serveEffect(respond(handler)),
 );
 
-export const serveSessions = (token: string): Effect.Effect<void, never, HttpServer.HttpServer | Sessions | ViewingShare | StartupChecks | Helpers | ManagedDeps | InstallDeps | Viewers | Scope.Scope> => Effect.flatMap(
-  HttpRouter.toHttpEffect(Layer.mergeAll(SessionRoutes, ServerIdentityRoutes, DepRoutes, FeedRoutes, UnsupportedRoute, OriginRestriction)),
+export const serveSessions = (token: string, shutdown: Effect.Effect<void>): Effect.Effect<void, never, HttpServer.HttpServer | Sessions | ViewingShare | StartupChecks | Helpers | ManagedDeps | InstallDeps | Viewers | Scope.Scope> => Effect.flatMap(
+  HttpRouter.toHttpEffect(Layer.mergeAll(SessionRoutes, serverIdentityRoutes(shutdown), DepRoutes, FeedRoutes, UnsupportedRoute, OriginRestriction)),
   (handler) => HttpServer.serveEffect(respond(handler)),
 ).pipe(Effect.provideService(ModelTransferToken, token));

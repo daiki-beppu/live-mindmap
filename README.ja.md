@@ -90,7 +90,7 @@ AIは毎回マップを作り直さず、既存の構造に次の操作を加え
 pnpm dev   # ヘルパーをビルドし、サーバー（127.0.0.1:4319、LIVE_MINDMAP_PORT で変更）とブラウザの表示を並行して起動する
 ```
 
-止めるときは、起動した端末で Ctrl-C を押す。端末が手元に無いとき（エージェントが裏で起動したときなど）は `pnpm cli server stop` で止める。同じ `LIVE_MINDMAP_PORT` のサーバーだけを、そのサーバーが名乗った PID で止める（ブラウザの表示の Vite は止めない）。セッションが進行中なら断るので、先に `pnpm cli stop` で書き出す。開始・終了の処理中も断る。`pkill` などのパターンでは止めない（別の作業のプロセスまで止まる）。
+止めるときは、起動した端末で Ctrl-C を押す。端末が手元に無いとき（エージェントが裏で起動したときなど）は `pnpm cli server stop` で止める。同じ `LIVE_MINDMAP_PORT` のサーバーだけに終了を依頼し、その PID が消えるまで待つ（ブラウザの表示の Vite は止めない）。セッションが進行中なら断るので、先に `pnpm cli stop` で書き出す。開始・終了の処理中も断る。`pkill` などのパターンでは止めない（別の作業のプロセスまで止まる）。
 
 別のターミナルから、CLI でセッションを操作する（`pnpm --filter @live-mindmap/server cli ...`）。同時に扱うセッションは 1 つ。
 
@@ -118,7 +118,7 @@ cli vocab forget <表記>                   # 語を語彙の溜まりから消�
 cli models                                # 差分更新のモデルの名前・経路・ローカル可否・現在の利用可否を一覧する
 cli login chatgpt / cli logout chatgpt    # ChatGPT のサブスク認証の資格情報を保存する／消す
 cli eval                                  # play で作ったランの指標を表で出す（手順は server/bench/README.md）
-cli server stop                           # 常駐サーバーを、そのサーバーが名乗った PID で止める（上記）
+cli server stop                           # 常駐サーバーに終了を依頼して待つ（上記）
 cli skill install                         # ~/.agents/skills/live-mindmap・~/.claude/skills/live-mindmap と ~/.local/bin/live-mindmap に symlink を作り、skill の実パスを出す（サーバーは要らない）
 cli skill uninstall                       # ~/.agents/skills/live-mindmap・~/.claude/skills/live-mindmap の symlink だけを外す（~/.local/bin/live-mindmap は残す。サーバーは要らない）
 cli review [/Users/<名前>/.live-mindmap/sessions/<開始時刻>] [--self-only]  # 見返し用の map.html（フォルダに録音があれば、その後に音声つきの map-audio.html も）を、そのセッションの log.jsonl から作り直してパスを出す（省略すると log.jsonl を持つ最新のセッション。サーバーは要らない。進行中でもその時点までのログで作る。`--self-only` を付けると、`自分*.m4a` があるときだけ、`自分` の声だけを埋め込んだ `map-audio-自分.html` だけを作る）

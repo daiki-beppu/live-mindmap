@@ -1,6 +1,6 @@
 ------------------------------ MODULE SessionLifecycle ------------------------------
 (* セッションの受け付け（server/src/sessions.ts の Sessions.layer）のモデル。
-   start・startRecorded（openSession）・stop・resume・reserveDeps と、会議のセッションで live.intake を
+   start・startRecorded（openSession）・stop・server stop の受け付け・resume・reserveDeps と、会議のセッションで live.intake を
    書き換える者（runLive の observe、書き込みの失敗を待つ fork、resume）と、その変化を画面に送る showIntake が、
    どの順で割り込み合っても約束が成り立つかを見る。
    1 つの遷移は、コードで割り込まれない 1 歩（Ref.modify・Ref.set・Ref.get・SubscriptionRef.set・
@@ -30,7 +30,7 @@ MaxRuns == 1 + MaxResumes
 Gens == 1..MaxSessions
 RunIds == 1..MaxRuns
 NoRun == 0
-Kinds == {"idle", "starting", "live", "recorded", "stopping"}
+Kinds == {"idle", "starting", "live", "recorded", "stopping", "shuttingDown"}
 Ends == {"none", "stopped", "finished", "gaveUp", "aborted"}
 Reaches == {"none", "running", "gaveUp", "aborted"}
 IntakeKinds == {"running", "interrupted", "stopped", "halted"}   \* sessions.ts の IntakeState。halted は書き込みの失敗で止めた
@@ -132,6 +132,15 @@ ReserveRelease ==
   /\ state' = IF state.kind = "idle" THEN [state EXCEPT !.inst = @ - 1] ELSE state  \* sessions.ts:166
   /\ reserver' = "out"
   /\ UNCHANGED <<reserveN, starter, sessions, stopper, resumer, resumes, scopeOpen, stopReq, intake, changes, folded, shown, sent, runs, runningRef, nextRun, crashes, writeErr, writeFails, watcher, concluder>>
+
+------------------------------------------------------------------------------
+\* server stop の受け付け（sessions.ts の acceptServerStop）。断った要求は状態を変えないので、モデルの歩には入れない。
+\* ここでの 1 歩は、実装ではセッション開始の claimStart と同じ Ref の更新として割り込まずに決まる
+
+ServerStopAccept ==
+  /\ state.kind = "idle"
+  /\ state' = [kind |-> "shuttingDown", gen |-> state.gen, inst |-> state.inst]
+  /\ UNCHANGED <<reserver, reserveN, starter, sessions, stopper, resumer, resumes, scopeOpen, stopReq, intake, changes, folded, shown, sent, runs, runningRef, nextRun, crashes, writeErr, writeFails, watcher, concluder>>
 
 ------------------------------------------------------------------------------
 \* openSession（sessions.ts:266）
@@ -455,7 +464,7 @@ System ==
   \/ WatcherStep \/ ConcluderStep \/ StopperStep \/ ResumerStep
 
 Next ==
-  \/ ReserveAcquire \/ ReserveRelease \/ StartClaim \/ StopClaim \/ ResCurrent \/ WriteFail
+  \/ ReserveAcquire \/ ReserveRelease \/ ServerStopAccept \/ StartClaim \/ StopClaim \/ ResCurrent \/ WriteFail
   \/ \E k \in Gens \X RunIds : RunCrash(k)
   \/ System
 
@@ -467,11 +476,15 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(System)
 Settled == ~ENABLED System
 Notice(v) == IF v \in {"interrupted", "stopped"} THEN v ELSE "quiet"   \* web/src/intake.ts intakeNoticeText
 
-\* 依存の導入中はセッションを始めない（導入中の依存を、始めたセッションが使わない）
-InvNoSessionWhileReserved == reserver = "held" => state.kind = "idle"
+\* 依存の導入中はセッションを始めない（導入中の依存を、始めたセッションが使わない）。
+\* server stop はセッションを始めずに終了へ入るので、導入中に受け付けてもよい
+InvNoSessionWhileReserved == reserver = "held" => state.kind \in {"idle", "shuttingDown"}
 
 \* idle の installations は、持たれている予約の数と同じ（予約が返ったのに start が断られ続けない）
 InvInstallationsCount == state.kind = "idle" => state.inst = IF reserver = "held" THEN 1 ELSE 0
+
+\* server stop を受け付けた後は、セッションの開始を受け付けない
+InvNoStartAfterServerStop == state.kind = "shuttingDown" => starter = "idle"
 
 \* セッションを閉じる者は 1 人だけ（stop と録画の自然な終わりが、同じセッションを二重に書き出し・閉じない）
 InvOneCloser == ~(stopper.pc \in {"stopIntake", "readRunning", "awaitEnd", "close", "setIdle"} /\ concluder.pc \in {"closing", "setIdle"})

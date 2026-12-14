@@ -82,6 +82,24 @@ describe("server main の終了（要件6・7）", () => {
       }), TIMEOUT);
   }
 
+  it.live("終了受付後にクライアントが切断しても、シグナルなしで終了して PID の記録を消す", () =>
+    Effect.gen(function* () {
+      const p = yield* processResource(0);
+      const started = yield* Effect.tryPromise(() => p.started);
+      if ("error" in started) throw started.error;
+      const record = serverPidPath(p.sessionsDir, started.port);
+      expect(existsSync(record)).toBe(true);
+      const controller = new AbortController();
+      const response = yield* Effect.tryPromise(() => fetch(`http://127.0.0.1:${started.port}/server/stop`, {
+        method: "POST",
+        signal: controller.signal,
+      }));
+      expect(response.status).toBe(200);
+      controller.abort();
+      expect(yield* Effect.tryPromise(() => p.exited)).toEqual({ code: 0, signal: null });
+      expect(existsSync(record)).toBe(false);
+    }), TIMEOUT);
+
   it.live("cli server stop で止まり、終了コード 0 で終わり、PID の記録を消す", () =>
     Effect.gen(function* () {
       const p = yield* processResource(0);

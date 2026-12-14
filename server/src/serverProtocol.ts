@@ -51,6 +51,10 @@ const TitleBody = Schema.Struct({ title: Schema.String });
 const StartedSession = Schema.Struct({ dir: Schema.String, ...StartupWarnings.fields });
 const StoppedSession = Schema.Struct({ paths: Schema.Array(Schema.String), ocrSummary: OcrSummary, kind: Schema.Literals(["live", "recorded"]), ...StartupWarnings.fields });
 const ServerIdentity = Schema.Struct({ pid: Schema.Int.check(Schema.isGreaterThan(0)) });
+const ServerStopResult = Schema.Union([
+  Schema.Struct({ outcome: Schema.Literal("accepted"), pid: Schema.Int.check(Schema.isGreaterThan(0)) }),
+  Schema.Struct({ outcome: Schema.Literals(["session", "transition"]) }),
+]);
 
 export type ServerRoute = {
   readonly method: "GET" | "POST";
@@ -73,6 +77,7 @@ export const ServerRoutes = {
   shareClose: { method: "POST", path: "/share/close", response: ShareStatus },
   shareStatus: { method: "GET", path: "/share/status", response: ShareStatus },
   server: { method: "GET", path: "/server", response: ServerIdentity },
+  serverStop: { method: "POST", path: "/server/stop", response: ServerStopResult },
   check: { method: "GET", path: "/check", response: CheckReport },
   depsCheck: { method: "GET", path: "/deps/check", response: Schema.Array(Item) },
   depsInstall: { method: "POST", path: "/deps/install", body: InstallBody, response: InstallEvent },
