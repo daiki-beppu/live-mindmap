@@ -269,10 +269,11 @@ export class Sessions extends Context.Service<Sessions, {
 
       const claimStart = claimIdle((idle) => idle.installations === 0 ? { kind: "starting" } : undefined);
 
-      const openSession = <A>(body: (scope: Scope.Closeable, send: SendFrame) => Effect.Effect<{
+      const openSession = <A>(body: (scope: Scope.Closeable, send: SendFrame<NotIntakeFrame>) => Effect.Effect<{
         active: Active;
         local: boolean;
         result: A;
+        beforePublish?: Effect.Effect<void, SessionFailure>;
         afterPublish?: Effect.Effect<void>;
       }, SessionFailure>): Effect.Effect<A, SessionFailure> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
         yield* claimStart;
@@ -281,6 +282,8 @@ export class Sessions extends Context.Service<Sessions, {
           const send = yield* viewers.forSession.pipe(Scope.provide(scope));
           return yield* restore(Effect.gen(function* () {
             const opened = yield* body(scope, send);
+            if (opened.active.kind === "live") yield* Effect.forkIn(showIntake(opened.active.live.intake, send), scope);
+            if (opened.beforePublish !== undefined) yield* opened.beforePublish;
             yield* Ref.set(state, opened.active);
             if (opened.afterPublish !== undefined) yield* opened.afterPublish;
             yield* send({ type: "session-mode", local: opened.local });
@@ -341,16 +344,21 @@ export class Sessions extends Context.Service<Sessions, {
           selfPauseFrame: yield* Ref.make<SelfPauseFrame>({ type: "self-pause", paused: false }),
           selfPauseState,
         };
-        yield* Effect.forkIn(showIntake(live.intake, send), scope);
-        yield* Ref.set(live.running, yield* runLive(live, "auto"));
-        yield* Effect.forkIn(Effect.gen(function* () {
-          yield* sink.writeFailure;
-          yield* SubscriptionRef.set(live.intake, "halted");
-          yield* live.meetingTabNotice.stop;
-          yield* controller.stop;
-          yield* sink.stopRelays;
-        }), scope);
-        return { active: { kind: "live", live } satisfies Active, local: model.local, result: { dir, warnings } };
+        return {
+          active: { kind: "live", live } satisfies Active,
+          local: model.local,
+          result: { dir, warnings },
+          beforePublish: Effect.gen(function* () {
+            yield* Ref.set(live.running, yield* runLive(live, "auto"));
+            yield* Effect.forkIn(Effect.gen(function* () {
+              yield* sink.writeFailure;
+              yield* SubscriptionRef.set(live.intake, "halted");
+              yield* live.meetingTabNotice.stop;
+              yield* controller.stop;
+              yield* sink.stopRelays;
+            }), scope);
+          }),
+        };
       }));
 
       const closeSession = (sink: Pick<LiveSink, "stopRelays">, scope: Scope.Closeable) =>
