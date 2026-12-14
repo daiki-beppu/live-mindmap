@@ -55,9 +55,7 @@ async function stage(name, body) {
 if (command === "corepack") {
   if (args.join(" ") !== "enable") unexpected();
 } else if (command === "npm") {
-  if (args.join(" ") === "prefix -g") {
-    console.log(join(dir, "npm-prefix"));
-  } else if (args.length === 3 && args[0] === "i" && args[1] === "-g" && args[2].startsWith("pnpm@")) {
+  if (args.length === 4 && args[0] === "i" && args[1] === "-g" && args[2] === "--force" && args[3].startsWith("pnpm@")) {
     destination(process.env.npm_config_cache);
   } else unexpected();
 } else if (command === "vp") {

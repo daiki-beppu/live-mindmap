@@ -77,7 +77,7 @@ setup_node() {
 }
 
 setup_pnpm() {
-  local manager npm_prefix tool link
+  local manager
   manager=$(node -p 'require("./package.json").packageManager')
   case "$manager" in
     pnpm@*) ;;
@@ -85,12 +85,7 @@ setup_pnpm() {
   esac
   # Linux cloud builders can expose a runner-local corepack whose shims do not persist.
   if [ "$(uname -s)" = "Linux" ] && command -v npm >/dev/null 2>&1; then
-    npm_prefix=$(npm prefix -g)
-    for tool in pnpm pnpx pn pnx; do
-      link="$npm_prefix/bin/$tool"
-      if [ -L "$link" ] && [[ $(readlink "$link") != *node_modules/pnpm/* ]]; then rm -f "$link"; fi
-    done
-    npm i -g "$manager"
+    npm i -g --force "$manager"
   elif command -v corepack >/dev/null 2>&1; then
     corepack enable
   else
