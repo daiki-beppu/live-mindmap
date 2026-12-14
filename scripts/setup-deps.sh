@@ -84,7 +84,7 @@ setup_pnpm() {
     *) printf 'Expected pnpm in packageManager; found %s\n' "$manager" >&2; exit 1 ;;
   esac
   # Linux cloud builders can expose a runner-local corepack whose shims do not persist.
-  if [ "$(uname -s)" = "Linux" ]; then
+  if [ "$(uname -s)" = "Linux" ] && command -v npm >/dev/null 2>&1; then
     npm i -g "$manager"
   elif command -v corepack >/dev/null 2>&1; then
     corepack enable

@@ -54,6 +54,12 @@ async function stage(name, body) {
 }
 if (command === "corepack") {
   if (args.join(" ") !== "enable") unexpected();
+} else if (command === "npm") {
+  if (args.join(" ") === "prefix -g") {
+    console.log(join(dir, "npm-prefix"));
+  } else if (args.length === 3 && args[0] === "i" && args[1] === "-g" && args[2].startsWith("pnpm@")) {
+    destination(process.env.npm_config_cache);
+  } else unexpected();
 } else if (command === "vp") {
   if (args.join(" ") !== "env which pnpm") unexpected();
   console.log(process.env.MEASURE_TEST_NATIVE_PNPM + "\n  Package: pnpm fixture");
@@ -198,7 +204,7 @@ async function withMeasurement(options: RunOptions, verify: (result: {
     writeFileSync(join(dir, "commands.mjs"), commands);
     writeFileSync(join(dir, "host.cjs"), host);
     writeFileSync(join(dir, "aec3.sh"), "#!/bin/bash\nset -euo pipefail\nuvx --from meson --with ninja meson setup build src\nuvx --from meson --with ninja meson compile -C build\n");
-    for (const command of ["git", "vp", "corepack", "swift", "uvx", "uv", "ps"]) {
+    for (const command of ["git", "vp", "corepack", "npm", "swift", "uvx", "uv", "ps"]) {
       writeFileSync(join(bin, command), `#!/bin/bash\nexec "$MEASURE_TEST_NODE" "$MEASURE_TEST_ROOT/commands.mjs" ${command} "$@"\n`, { mode: 0o755 });
     }
     writeFileSync(join(native, "pnpm"), '#!/bin/bash\nexec "$MEASURE_TEST_NODE" "$MEASURE_TEST_ROOT/commands.mjs" pnpm "$@"\n', { mode: 0o755 });
@@ -304,7 +310,7 @@ describe("bootstrap measurement", () => {
     await withMeasurement({}, (result) => {
       expect(result.code, result.output).toBe(0);
       const destinations = result.events.filter(([kind]) => kind === "destination");
-      for (const tool of ["pnpm", "swift", "uvx", "models"]) expect(destinations.some(([, command]) => command === tool)).toBe(true);
+      for (const tool of ["pnpm", "npm", "swift", "uvx", "models"]) expect(destinations.some(([, command]) => command === tool)).toBe(true);
       expect(destinations.filter(([, command]) => command === "swift")).toHaveLength(6);
       for (const [, , path] of destinations) {
         expect(path).toBeDefined();

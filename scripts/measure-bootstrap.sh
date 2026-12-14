@@ -32,7 +32,7 @@ function checked(command, args) {
 
 function preflight() {
   if (extra.length) throw new Error('Usage: bash scripts/measure-bootstrap.sh [commit]');
-  for (const tool of ['git', 'pnpm', 'swift', 'uv', 'uvx', 'bash', 'ps']) {
+  for (const tool of ['git', 'pnpm', 'npm', 'swift', 'uv', 'uvx', 'bash', 'ps']) {
     tools[tool] = checked('/usr/bin/which', [tool]);
   }
   const manager = realpathSync(tools.pnpm);
@@ -127,7 +127,7 @@ function prepare() {
   mkdirSync(join(work, 'home'));
   mkdirSync(join(work, 'config'));
   writeFileSync(join(work, 'wrapper.mjs'), wrapper);
-  for (const tool of ['pnpm', 'swift', 'uvx', 'bash']) {
+  for (const tool of ['pnpm', 'npm', 'swift', 'uvx', 'bash']) {
     writeFileSync(join(bin, tool), '#!/bin/bash\nexec "$LIVE_MINDMAP_MEASURE_NODE" "$LIVE_MINDMAP_MEASURE_WRAPPER" ' + tool + ' "$@"\n', { mode: 0o755 });
   }
   env = {
