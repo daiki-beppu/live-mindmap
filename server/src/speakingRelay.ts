@@ -1,4 +1,4 @@
-import { Clock, Effect, Fiber, Ref } from "effect";
+import { Clock, Effect, Fiber, Ref, Semaphore } from "effect";
 import { createCaptionBoard, type CaptionBoardInput, type CaptionsFrame, type HelperPartial, type SpeakerLogEvent, type Track } from "./core/index.ts";
 import { createStopGate } from "./stopGate.ts";
 
@@ -17,6 +17,7 @@ export const createSpeakingRelay = Effect.fnUntraced(function* ({ context, send 
   const scope = yield* Effect.scope;
   const board = createCaptionBoard();
   const state = yield* Ref.make<State>({ partials: { 相手: undefined, 自分: undefined }, lastSent: undefined, lastFrame: "", timer: undefined });
+  const sending = yield* Semaphore.make(1);
   const gate = yield* createStopGate;
   const { unlessStopped } = gate;
 
@@ -38,7 +39,9 @@ export const createSpeakingRelay = Effect.fnUntraced(function* ({ context, send 
   });
   const flush = Effect.fnUntraced(function* () {
     yield* cancel();
-    yield* emit({ type: "captions", bubbles: board.build(yield* inputNow()) });
+    yield* sending.withPermit(Effect.gen(function* () {
+      yield* emit({ type: "captions", bubbles: board.build(yield* inputNow()) });
+    }));
   });
 
   const reserve = Effect.fnUntraced(function* (wait: number) {
@@ -64,9 +67,12 @@ export const createSpeakingRelay = Effect.fnUntraced(function* ({ context, send 
 
   const emptyFrame = Effect.fnUntraced(function* () {
     yield* cancel();
+    // 送信待ちの間に届く新しい途中結果を消さないよう、待つ前にリセットする。
     yield* Ref.update(state, (s) => ({ ...s, partials: { 相手: undefined, 自分: undefined } }));
-    board.reset();
-    yield* emit({ type: "captions", bubbles: [] });
+    yield* sending.withPermit(Effect.gen(function* () {
+      board.reset();
+      yield* emit({ type: "captions", bubbles: [] });
+    }));
   });
 
   return {
