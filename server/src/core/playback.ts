@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema } from "effect";
+import { Cause, Clock, Effect, Exit, Schema } from "effect";
 import type { ScreenEvent, ScreenOffEvent, Session } from "./session.ts";
 import type { SessionWriteFailed } from "./sessionWriteFailed.ts";
 import { DiffUpdateReason } from "./diffUpdate.ts";
@@ -21,6 +21,8 @@ export class PlaybackPaused extends Schema.TaggedError<PlaybackPaused>()("Playba
   reason: DiffUpdateReason,
 }) {}
 
+export class PlaybackInterruptedWhilePaused extends Schema.TaggedError<PlaybackInterruptedWhilePaused>()("PlaybackInterruptedWhilePaused", {}) {}
+
 export type PlaybackOptions<E> = {
   sleep?: (ms: number) => Effect.Effect<void>;
   screens?: Iterable<PlaybackScreen<E>>;
@@ -33,7 +35,8 @@ export const playback = Effect.fnUntraced(function* <E = never>(
   session: Session,
   remarks: Iterable<PlaybackRemark>,
   { sleep, screens, pause }: PlaybackOptions<E> = {},
-): Effect.fn.Return<void, E | SessionWriteFailed | PlaybackPaused> {
+): Effect.fn.Return<void, E | SessionWriteFailed | PlaybackPaused | PlaybackInterruptedWhilePaused> {
+  let waitingForPause = false;
   const input = Effect.gen(function* () {
     const { waitUntil } = createPacer(sleep);
     const waiting = [...(screens ?? [])].sort((a, b) => a.start - b.start);
@@ -44,11 +47,15 @@ export const playback = Effect.fnUntraced(function* <E = never>(
       if (state.status !== "paused") return;
       if (pause === "fail") return yield* new PlaybackPaused({ reason: state.reason });
       if (pause !== "wait") return;
+      waitingForPause = true;
       for (;;) {
         const now = yield* Clock.currentTimeMillis;
         const retryAt = yield* session.nextRetryAt;
         yield* Effect.sleep(Math.max(PAUSE_POLL_MS, (retryAt ?? now + PAUSE_POLL_MS) - now));
-        if ((yield* session.diffUpdate).status !== "paused") return;
+        if ((yield* session.diffUpdate).status !== "paused") {
+          waitingForPause = false;
+          return;
+        }
       }
     });
 
@@ -92,9 +99,16 @@ export const playback = Effect.fnUntraced(function* <E = never>(
     yield* session.flush;
   });
 
-  return yield* input.pipe(Effect.onInterrupt(() =>
+  return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      if (pause === "wait" && (yield* session.diffUpdate).status === "paused") yield* session.flush;
+      const finished = yield* Effect.exit(restore(input));
+      if (Exit.isSuccess(finished)) return;
+      const interruptedWhilePaused = waitingForPause || (yield* session.diffUpdate).status === "paused";
+      if (pause === "wait" && Cause.hasInterruptsOnly(finished.cause) && interruptedWhilePaused) {
+        yield* session.flush;
+        return yield* new PlaybackInterruptedWhilePaused({});
+      }
+      return yield* Effect.failCause(finished.cause);
     }),
-  ));
+  );
 });

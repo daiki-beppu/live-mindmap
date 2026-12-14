@@ -64,6 +64,7 @@ import {
   VocabEvent,
   SessionLog,
   playback,
+  PlaybackInterruptedWhilePaused,
   type PlaybackRemark,
   type PlaybackScreen,
   restoreSession,
@@ -375,7 +376,8 @@ const recordPlayback = Effect.fn("recordPlayback")(function* (
     Effect.gen(function* () {
       const played = yield* Effect.exit(restore(playback(replaying, input.remarks, { ...(input.realtime ? { sleep: (ms: number) => Effect.sleep(ms) } : {}), screens: input.screens, ...(input.pause === undefined ? {} : { pause: input.pause }) })));
       if (Exit.isFailure(played)) {
-        const interruptedWhilePaused = input.pause === "wait" && Cause.hasInterruptsOnly(played.cause) && (yield* session.diffUpdate).status === "paused";
+        const failure = Cause.findError(played.cause);
+        const interruptedWhilePaused = input.pause === "wait" && Result.isSuccess(failure) && Schema.is(PlaybackInterruptedWhilePaused)(failure.success);
         if (!interruptedWhilePaused) return yield* Effect.failCause(played.cause);
       }
       const json = yield* session.exportJson;
