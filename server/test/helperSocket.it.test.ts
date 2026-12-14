@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { createServer, type AddressInfo, type Server } from "node:net";
+import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { openHelperSocket } from "../src/helperSocket.ts";
 
 const TOKEN = "a".repeat(64);
+const realDelay = (ms: number) => Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
 function coalescingServer(messages: string[], requests: string[] = []): Promise<Server> {
   const frame = (text: string) => {
@@ -57,6 +58,27 @@ describe("openHelperSocket（ヘルパーへの WebSocket。Queue.offerUnsafe + 
       expect(requests).toHaveLength(1);
       expect(requests[0]).toMatch(new RegExp(`\\r\\nSec-WebSocket-Protocol: ${TOKEN}\\r\\n`, "i"));
       expect(requests[0]).not.toMatch(/\r\nOrigin:/i);
+    }));
+
+  it.effect("ハンドシェイクの応答が無くても中断できる", () =>
+    Effect.gen(function* () {
+      const sockets: Socket[] = [];
+      const server = yield* Effect.acquireRelease(
+        Effect.promise(() => new Promise<Server>((resolve) => {
+          const s = createServer((socket) => sockets.push(socket));
+          s.listen(0, "127.0.0.1", () => resolve(s));
+        })),
+        (s) => Effect.sync(() => {
+          for (const socket of sockets) socket.destroy();
+          s.close();
+        }),
+      );
+      const port = (server.address() as AddressInfo).port;
+      const opening = yield* Effect.forkChild(Effect.scoped(openHelperSocket(`ws://127.0.0.1:${port}`, TOKEN)));
+      for (let i = 0; i < 100 && sockets.length === 0; i++) yield* realDelay(5);
+      expect(sockets).toHaveLength(1);
+
+      yield* Fiber.interrupt(opening);
     }));
 
   it.effect("つなげなければ失敗になる（呼び出し側が再試行できる）", () =>

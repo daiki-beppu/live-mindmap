@@ -42,6 +42,7 @@ export const openHelperSocket = Effect.fnUntraced(function* (
         ws.terminate();
         Queue.endUnsafe(queue);
       }),
+    { interruptible: true },
   );
   const send = (text: string) =>
     Effect.sync(() => {
