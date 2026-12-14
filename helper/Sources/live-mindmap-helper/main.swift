@@ -54,14 +54,6 @@ private struct SystemInputUsage: LiveInputUsage {
     }
 }
 
-/// solo はプロセスタップを開かない。相手の音声を始める経路は solo の RunAudio が通らないので、呼ばれたら不具合
-private struct NoTap: LiveTap {
-    func start() throws -> AsyncThrowingStream<CapturedAudio, Error> { preconditionFailure("solo はプロセスタップを開かない") }
-    func stop() {}
-    var hasReceivedFrames: Bool { false }
-    func currentLine() -> String { "" }
-}
-
 private struct SystemClock: LiveClock {
     func now() -> UInt64 { AudioGetCurrentHostTime() }
     func sleep(for duration: Duration) async throws { try await Task.sleep(for: duration) }
@@ -69,7 +61,6 @@ private struct SystemClock: LiveClock {
 
 extension ScreenCapture: LiveScreenSource {}
 
-/// WebSocket はこのトークンを載せた接続だけを受け付けるので、無ければ誰もつなげない。待ち続けずに始める前に止める
 private func requireControlToken() -> Bool {
     if !(ProcessInfo.processInfo.environment[helperControlTokenEnvironmentKey] ?? "").isEmpty { return true }
     printError("error: \(helperControlTokenEnvironmentKey) が無い（WebSocket の接続を認証できない）")
@@ -96,7 +87,6 @@ private func printLiveDiagnostic(_ diagnostic: LiveSessionDiagnostic, output: St
     }
 }
 
-/// セッションを始めて、シグナルで止まるまで動かす。run と solo が共有する
 private func serve(devices: LiveDevices, settings: LiveSettings, description: String) async throws {
     let session = LiveSession(devices: devices, settings: settings)
     let actualPort = try await session.start()
@@ -123,15 +113,18 @@ private func run(app bundleID: String, port: UInt16, closeDeadline: Duration, au
     case .denied: screen = .denied
     case .capture: screen = .capture { ScreenCapture(bundleID: bundleID, origin: $0) }
     }
+    let meeting = LiveMeeting(
+        app: bundleID, tap: SystemTap(tap: ProcessTap(targets: targets), targets: targets), screen: screen,
+        makeDiarizer: { Nemotron3SpeakerDiarizer() }
+    )
     let devices = LiveDevices(
-        tap: SystemTap(tap: ProcessTap(targets: targets), targets: targets),
+        source: .meeting(meeting),
         microphone: SystemMicrophone(),
         makeTranscriber: { _ in SilenceFilteringTranscriber(wrapping: SpeechAnalyzerTranscriber()) },
-        makeDiarizer: { Nemotron3SpeakerDiarizer() },
-        inputUsage: SystemInputUsage(), screen: screen, clock: SystemClock()
+        inputUsage: SystemInputUsage(), clock: SystemClock()
     )
     let settings = LiveSettings(
-        bundleID: bundleID, ownPID: getpid(), port: port, closeDeadline: closeDeadline, origin: explicitOrigin,
+        ownPID: getpid(), port: port, closeDeadline: closeDeadline, origin: explicitOrigin,
         recording: liveRecording(audioDir: audioDir, audioIndex: audioIndex),
         marksDuplicates: outputRoute.marksDuplicates, selfPauseCarryOver: selfPauseCarryOver,
         controlToken: liveControlToken(),
@@ -140,17 +133,15 @@ private func run(app bundleID: String, port: UInt16, closeDeadline: Duration, au
     try await serve(devices: devices, settings: settings, description: "app: \(bundleID), \(targets.count) processes, output: \(outputRoute)")
 }
 
-/// 会議アプリを指定しない壁打ち。タップ・出力経路・共有画面は使わず、自分のマイクだけを開始する
 private func solo(port: UInt16, closeDeadline: Duration, audioDir: String?, origin explicitOrigin: UInt64?, audioIndex: Int, selfPauseCarryOver: SelfPauseCarryOver) async throws {
     let devices = LiveDevices(
-        tap: NoTap(),
+        source: .solo,
         microphone: SystemMicrophone(),
         makeTranscriber: { _ in SilenceFilteringTranscriber(wrapping: SpeechAnalyzerTranscriber()) },
-        makeDiarizer: { nil },
-        inputUsage: SystemInputUsage(), screen: .off, clock: SystemClock()
+        inputUsage: SystemInputUsage(), clock: SystemClock()
     )
     let settings = LiveSettings(
-        bundleID: nil, ownPID: getpid(), port: port, closeDeadline: closeDeadline, origin: explicitOrigin,
+        ownPID: getpid(), port: port, closeDeadline: closeDeadline, origin: explicitOrigin,
         recording: liveRecording(audioDir: audioDir, audioIndex: audioIndex),
         marksDuplicates: false, selfPauseCarryOver: selfPauseCarryOver,
         controlToken: liveControlToken(),
