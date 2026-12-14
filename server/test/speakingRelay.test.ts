@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import type { CaptionsFrame, SettledRemark } from "../src/core/index.ts";
 import { createSpeakingRelay, SPEAKING_INTERVAL_MS } from "../src/speakingRelay.ts";
@@ -111,6 +111,37 @@ describe("途中結果の間引き（フレーム全体で SPEAKING_INTERVAL_MS 
       yield* relay.partial(partialOf("相手", "え"));
       yield* relay.flushAll;
       expect(frames).toEqual([]);
+    }));
+
+  it.effect("送る途中で譲って送信が重なっても、最後に送る字幕は最新の発言と途中結果から作る", () =>
+    Effect.gen(function* () {
+      const frames: CaptionsFrame[] = [];
+      let unreflected: { id: string; remark: SettledRemark }[] = [spoken(1, "相手", "古い確定")];
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let first = true;
+      const relay = yield* createSpeakingRelay({
+        context: Effect.sync(() => ({ unreflected, held: [], intervals: [], previewLabel: () => "相手 A" })),
+        send: (frame) => Effect.gen(function* () {
+          if (first) {
+            first = false;
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(release);
+          }
+          frames.push(frame);
+        }),
+      });
+
+      const sending = yield* Effect.forkChild(relay.remark("相手"), { startImmediately: true });
+      yield* Deferred.await(entered);
+      unreflected = [spoken(5, "相手", "新しい確定")];
+      yield* relay.partial(partialOf("相手", "新しい途中", 70));
+      const flushing = yield* Effect.forkChild(relay.flushAll, { startImmediately: true });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(sending);
+      yield* Fiber.join(flushing);
+
+      expect(lastTexts(frames)).toEqual(["新しい確定", "新しい途中"]);
     }));
 });
 
