@@ -26,6 +26,7 @@ import {
   NoSession,
   NotForRecordedSession,
   RestartGaveUp,
+  ServerStopping,
   SessionBusy,
   SessionTransition,
   type SessionFailure,
@@ -104,9 +105,11 @@ type State =
   | { kind: "starting" }
   | { kind: "live"; live: Live }
   | { kind: "recorded"; recorded: Recorded }
-  | { kind: "stopping" };
+  | { kind: "stopping" }
+  | { kind: "shuttingDown" };
 
 export type RecordedRun = { dir: string; warnings: ReadonlyArray<string>; events: Stream.Stream<RecordedEvent> };
+export type ServerStopAdmission = "accepted" | "session" | "transition";
 
 export class Sessions extends Context.Service<Sessions, {
   apps: Effect.Effect<unknown>;
@@ -117,6 +120,7 @@ export class Sessions extends Context.Service<Sessions, {
   resume: Effect.Effect<{ warnings: ReadonlyArray<string> }, SessionFailure>;
   checkResume: Effect.Effect<typeof CheckReport.Type, SessionFailure>;
   reserveDeps: Effect.Effect<void, SessionFailure, Scope.Scope>;
+  acceptServerStop: Effect.Effect<ServerStopAdmission>;
   liveSession: Effect.Effect<{ readonly scope: Scope.Scope; readonly local: boolean }, SessionFailure>;
   setSelfPause: (paused: boolean) => Effect.Effect<void, SessionFailure>;
   setSpeakerName: (speaker: { label: string; name: string }) => Effect.Effect<void, SessionFailure | SpeakerNameRejected>;
@@ -133,17 +137,19 @@ export class Sessions extends Context.Service<Sessions, {
       const stopTimeoutMs = yield* HELPER_STOP_TIMEOUT_MS;
       const state = yield* Ref.make<State>({ kind: "idle", installations: 0 });
       type Active = Extract<State, { kind: "live" | "recorded" }>;
-      function current(need: "live", claim?: "stopping"): Effect.Effect<Live, NoSession | SessionTransition | NotForRecordedSession>;
-      function current(need: "any", claim?: "stopping"): Effect.Effect<Active, NoSession | SessionTransition>;
-      function current(need: "live" | "any", claim?: "stopping"): Effect.Effect<Live | Active, NoSession | SessionTransition | NotForRecordedSession> {
+      function current(need: "live", claim?: "stopping"): Effect.Effect<Live, NoSession | ServerStopping | SessionTransition | NotForRecordedSession>;
+      function current(need: "any", claim?: "stopping"): Effect.Effect<Active, NoSession | ServerStopping | SessionTransition>;
+      function current(need: "live" | "any", claim?: "stopping"): Effect.Effect<Live | Active, NoSession | ServerStopping | SessionTransition | NotForRecordedSession> {
         return Effect.gen(function* () {
-          const claimed = yield* Ref.modify(state, (value): [Result.Result<Active, NoSession | SessionTransition | NotForRecordedSession>, State] => {
+          const claimed = yield* Ref.modify(state, (value): [Result.Result<Active, NoSession | ServerStopping | SessionTransition | NotForRecordedSession>, State] => {
             switch (value.kind) {
               case "idle":
                 return [Result.fail(new NoSession()), value];
               case "starting":
               case "stopping":
                 return [Result.fail(new SessionTransition()), value];
+              case "shuttingDown":
+                return [Result.fail(new ServerStopping()), value];
               case "recorded":
                 if (need === "live") return [Result.fail(new NotForRecordedSession()), value];
                 break;
@@ -164,13 +170,27 @@ export class Sessions extends Context.Service<Sessions, {
           const next = value.kind === "idle" ? admit(value) : undefined;
           return next !== undefined
             ? [Effect.void, next]
-            : [Effect.fail(value.kind === "live" || value.kind === "recorded" ? new SessionBusy() : new SessionTransition()), value];
+            : [Effect.fail(value.kind === "live" || value.kind === "recorded" ? new SessionBusy() : value.kind === "shuttingDown" ? new ServerStopping() : new SessionTransition()), value];
         }));
 
       const reserveDeps = Effect.acquireRelease(
         claimIdle((idle) => ({ kind: "idle", installations: idle.installations + 1 })),
         () => Ref.update(state, (value): State => value.kind === "idle" ? { kind: "idle", installations: value.installations - 1 } : value),
       );
+
+      const acceptServerStop = Ref.modify(state, (value): [ServerStopAdmission, State] => {
+        switch (value.kind) {
+          case "idle":
+          case "shuttingDown":
+            return ["accepted", { kind: "shuttingDown" }];
+          case "starting":
+          case "stopping":
+            return ["transition", value];
+          case "live":
+          case "recorded":
+            return ["session", value];
+        }
+      });
 
       const note = (text: string) => Console.error(withoutFinalNewline(text));
 
@@ -639,7 +659,7 @@ export class Sessions extends Context.Service<Sessions, {
           yield* sink.retitle(title);
         });
 
-      return Sessions.of({ apps: helpers.apps, start, startRecorded, stop, status, resume, checkResume, reserveDeps, liveSession, setSelfPause, setSpeakerName, setTitle });
+      return Sessions.of({ apps: helpers.apps, start, startRecorded, stop, status, resume, checkResume, reserveDeps, acceptServerStop, liveSession, setSelfPause, setSpeakerName, setTitle });
     }),
   );
 }

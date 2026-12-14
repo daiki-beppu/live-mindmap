@@ -116,7 +116,7 @@ import { formatSkillInstall, formatSkillUninstall, installSkill, SkillLinkError,
 const VERSION = "0.1.0";
 
 class ServerUnreachable extends Schema.TaggedError<ServerUnreachable>()("ServerUnreachable", {}) {}
-class ServerFailed extends Schema.TaggedError<ServerFailed>()("ServerFailed", { message: Schema.String }) {}
+class ServerFailed extends Schema.TaggedError<ServerFailed>()("ServerFailed", { message: Schema.String, status: Schema.optionalKey(Schema.Finite) }) {}
 class ServerStreamClosed extends Schema.TaggedError<ServerStreamClosed>()("ServerStreamClosed", { reason: Schema.String }) {}
 class RequiredDepsMissing extends Schema.TaggedError<RequiredDepsMissing>()("RequiredDepsMissing", {}) {}
 class MissingRunExport extends Schema.TaggedError<MissingRunExport>()("MissingRunExport", { path: Schema.String }) {}
@@ -235,7 +235,7 @@ const executeServerRequest = Effect.fnUntraced(function* <R extends ServerRoute>
     const reported = yield* Schema.decodeUnknownEffect(ServerErrorBody)(raw).pipe(
       Effect.orElseSucceed((): { readonly error?: string } => ({})),
     );
-    return yield* new ServerFailed({ message: reported.error ?? `サーバーがエラーを返しました: ${response.status}` });
+    return yield* new ServerFailed({ message: reported.error ?? `サーバーがエラーを返しました: ${response.status}`, status: response.status });
   }
   return response;
 });
@@ -1088,7 +1088,7 @@ const updateCommand = Command.make(
 const SERVER_EXIT_TIMEOUT_MS = 15_000;
 const SERVER_EXIT_POLL_MS = 100;
 
-const predatesServerRoute = (port: number) =>
+const predatesServerStopRoute = (port: number) =>
   new CommandFailed({ message: `ポート ${port} のサーバーは server stop に対応していない版です。起動した端末で Ctrl-C で止めてください` });
 
 const serverStop = Command.make(
@@ -1101,14 +1101,13 @@ const serverStop = Command.make(
     const recorded = yield* orFileFailed(readServerPid(sessionsDir, port)).pipe(
       Effect.catchTag("BrokenServerPid", (e) => Effect.fail(new CommandFailed({ message: e.message }))),
     );
-    const reported = yield* requestServer(port, ServerRoutes.server).pipe(
-      Effect.map((identity): number | undefined => identity.pid),
+    const stopResponse = yield* requestServer(port, ServerRoutes.serverStop).pipe(
       Effect.catchTags({
         ServerUnreachable: () => Effect.succeed(undefined),
-        ServerFailed: () => Effect.fail(predatesServerRoute(port)),
+        ServerFailed: (failure) => failure.status === 404 ? Effect.fail(predatesServerStopRoute(port)) : Effect.fail(failure),
       }),
     );
-    const plan = planServerStop({ reported, recorded, recordedAlive: recorded === undefined ? false : yield* processes.alive(recorded) });
+    const plan = planServerStop({ stop: stopResponse, recorded, recordedAlive: recorded === undefined ? false : yield* processes.alive(recorded) });
     switch (plan.action) {
       case "not-running":
         if (plan.stale !== undefined) yield* orFileFailed(removeServerPid(sessionsDir, port));
@@ -1118,10 +1117,13 @@ const serverStop = Command.make(
         return yield* new CommandFailed({
           message: `ポート ${port} のサーバーが応答しません。記録の pid ${plan.pid} が live-mindmap のサーバーか確かめてから止めてください（ps -p ${plan.pid} -o command=）`,
         });
+      case "refuse":
+        return yield* new CommandFailed({
+          message: plan.reason === "transition"
+            ? "セッションの開始・終了の処理中です。終わってから、もう一度 server stop を打ってください"
+            : "セッションが進行中です。先に cli stop で書き出してから、もう一度 server stop を打ってください",
+        });
       case "terminate": {
-        const { status } = yield* requestServer(port, ServerRoutes.sessionStatus);
-        if (status === "transition") return yield* new CommandFailed({ message: "セッションの開始・終了の処理中です。終わってから、もう一度 server stop を打ってください" });
-        if (status !== "none") return yield* new CommandFailed({ message: "セッションが進行中です。先に cli stop で書き出してから、もう一度 server stop を打ってください" });
         yield* processes.terminate(plan.pid);
         const exited = yield* processes.alive(plan.pid).pipe(
           Effect.repeat({ until: (alive) => !alive, schedule: Schedule.spaced(SERVER_EXIT_POLL_MS) }),

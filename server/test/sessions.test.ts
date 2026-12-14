@@ -10,7 +10,7 @@ import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { DiffUpdater, SessionWriteFailed, TAP_NOTICE_TEXT, type HelperPartial, type SettledRemark, type Track } from "../src/core/index.ts";
 import { Helpers, HelperCreationDateFailure } from "../src/helpers.ts";
-import { HelperExited, NoSession, SessionBusy } from "../src/sessionFailure.ts";
+import { HelperExited, NoSession, ServerStopping, SessionBusy } from "../src/sessionFailure.ts";
 import { ExportFilesFailed } from "../src/sessionFiles.ts";
 import { SessionSinks, type OpenSessionSink, type LiveSink, type RecordedSink } from "../src/sessionSinks.ts";
 import { Sessions, SessionsDir, type SessionStart, type RecordedStart } from "../src/sessions.ts";
@@ -244,6 +244,57 @@ describe("現在のセッションの状態による操作の許可", () => {
     expect(fakeHelpers.sentPauses).toEqual([]);
     expect(named).toEqual(state === "recorded" && operation === "setSpeakerName" ? [{ label: "相手 A", name: "山田" }] : []);
     expect(titled).toEqual(state === "recorded" && operation === "setTitle" ? ["朝会"] : []);
+  }).pipe(Effect.scoped));
+
+  it.effect("終了を受け付けると、その後の start・recorded・依存の予約を ServerStopping で断る", () => Effect.gen(function* () {
+    const helper = yield* makeFakeHelpers([{}]);
+    const fake = yield* makeFakeSessionSinks();
+    const { sessions } = yield* bootSessions(Layer.succeed(Helpers, helper.helpers), Layer.succeed(SessionSinks, fake.sinks));
+
+    expect(yield* sessions.acceptServerStop).toBe("accepted");
+    expect(yield* sessions.acceptServerStop).toBe("accepted");
+
+    const live = yield* Effect.exit(sessions.start(start({ audio: false, screen: false })));
+    const recorded = yield* Effect.exit(sessions.startRecorded({ file: "/meeting.m4a", title: undefined, vocab: [], realtime: false, plan: { kind: "single", model: defaultClaude } }));
+    const reserved = yield* Effect.exit(Effect.scoped(sessions.reserveDeps));
+
+    expect(Exit.isFailure(live) && Cause.squash(live.cause)).toBeInstanceOf(ServerStopping);
+    expect(Exit.isFailure(recorded) && Cause.squash(recorded.cause)).toBeInstanceOf(ServerStopping);
+    expect(Exit.isFailure(reserved) && Cause.squash(reserved.cause)).toBeInstanceOf(ServerStopping);
+    expect(helper.calls).toEqual([]);
+    expect(fake.opened.count).toBe(0);
+    expect(yield* sessions.status).toEqual({ status: "none" });
+  }).pipe(Effect.scoped));
+
+  it.effect.each(["live", "recorded"] as const)("%s の進行中は server stop を session と断り、終わった後は受け付ける", (kind) => Effect.gen(function* () {
+    const helper = yield* makeFakeHelpers([{}]);
+    const fake = yield* makeFakeSessionSinks();
+    const { sessions } = yield* bootSessions(Layer.succeed(Helpers, helper.helpers), Layer.succeed(SessionSinks, fake.sinks));
+    if (kind === "live") yield* sessions.start(start({ audio: false, screen: false }));
+    else yield* sessions.startRecorded({ file: "/meeting.m4a", title: undefined, vocab: [], realtime: false, plan: { kind: "single", model: defaultClaude } });
+
+    expect(yield* sessions.acceptServerStop).toBe("session");
+    yield* sessions.stop;
+    expect(yield* sessions.acceptServerStop).toBe("accepted");
+  }).pipe(Effect.scoped));
+
+  it.effect("開始中は server stop を transition と断り、開始は続く", () => Effect.gen(function* () {
+    const launchEntered = yield* Deferred.make<void>();
+    const releaseLaunch = yield* Deferred.make<void>();
+    const fakeHelpers = yield* makeFakeHelpers([{ connectGate: releaseLaunch }]);
+    const helpers = Helpers.of({ ...fakeHelpers.helpers, launch: (args, stopRequested) => Effect.andThen(
+      Deferred.succeed(launchEntered, undefined), fakeHelpers.helpers.launch(args, stopRequested),
+    ) });
+    const fake = yield* makeFakeSessionSinks();
+    const { sessions } = yield* bootSessions(Layer.succeed(Helpers, helpers), Layer.succeed(SessionSinks, fake.sinks));
+
+    const starting = yield* sessions.start(start()).pipe(Effect.forkChild);
+    yield* Deferred.await(launchEntered);
+    expect(yield* sessions.acceptServerStop).toBe("transition");
+    yield* Deferred.succeed(releaseLaunch, undefined);
+    yield* Fiber.join(starting);
+    expect((yield* sessions.status).status).toBe("running");
+    yield* sessions.stop;
   }).pipe(Effect.scoped));
 
   it.effect("開始中と書き出しの間の status は処理中を返し、終わるとセッションなしに戻る", () => Effect.gen(function* () {

@@ -36,10 +36,10 @@ describe("サーバーの PID の記録", () => {
   }).pipe(Effect.scoped));
 });
 
-const fakeServerPort = (respond: (url: string) => { readonly status: number; readonly body: unknown }) => Effect.gen(function* () {
+const fakeServerPort = (respond: (url: string, method: string) => { readonly status: number; readonly body: unknown }) => Effect.gen(function* () {
   const server = yield* Effect.acquireRelease(Effect.tryPromise(() => new Promise<Server>((resolve, reject) => {
     const server = createServer((request, response) => {
-      const { status, body } = respond(request.url ?? "");
+      const { status, body } = respond(request.url ?? "", request.method ?? "");
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
     });
@@ -60,10 +60,51 @@ const stopWithoutSignal = (sessionsDir: string, port: number) => Effect.gen(func
   return { ...result, signalled };
 });
 
+describe("POST /server/stop", () => {
+  it.live("セッションが無ければ終了を受け付け、以後の session/start を断る", () => Effect.gen(function* () {
+    const sessionsDir = join(yield* directory, "sessions");
+    const server = yield* startedServer({ port: 0, sessionsDir }, serverLayers);
+
+    const stopped = yield* Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/server/stop`, { method: "POST" }));
+    expect(stopped.status).toBe(200);
+    expect(yield* Effect.tryPromise(() => stopped.json())).toEqual({ outcome: "accepted", pid: process.pid });
+
+    const started = yield* Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/session/start`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ solo: true }),
+    }));
+    expect(started.status).toBe(409);
+    expect(yield* Effect.tryPromise(() => started.json())).toEqual({ error: "サーバーは終了を受け付けています" });
+  }).pipe(Effect.scoped));
+});
+
 describe("cli server stop", () => {
+  it.live("サーバーが終了を受け付けたら、session/status を読まずにシグナルを送って終わるのを待つ", () => Effect.gen(function* () {
+    const sessionsDir = join(yield* directory, "sessions");
+    const requests: string[] = [];
+    const port = yield* fakeServerPort((url, method) => {
+      requests.push(`${method} ${url}`);
+      return { status: 200, body: { outcome: "accepted", pid: 424242 } };
+    });
+    let alive = true;
+    const signalled: number[] = [];
+    const result = yield* serverStop(sessionsDir, port).pipe(Effect.provideService(ServerProcess, {
+      alive: () => Effect.sync(() => alive),
+      terminate: (pid) => Effect.sync(() => {
+        signalled.push(pid);
+        alive = false;
+      }),
+    }));
+    expect(result.failed).toBe(false);
+    expect(result.out).toBe(`サーバーを止めました（ポート ${port}、pid 424242）\n`);
+    expect(signalled).toEqual([424242]);
+    expect(requests).toEqual(["POST /server/stop"]);
+  }).pipe(Effect.scoped));
+
   it.live("セッションが進行中なら断り、シグナルを送らない", () => Effect.gen(function* () {
     const sessionsDir = join(yield* directory, "sessions");
-    const port = yield* fakeServerPort((url) => ({ status: 200, body: url === "/server" ? { pid: 424242 } : { status: "running", dir: "/tmp/x" } }));
+    const port = yield* fakeServerPort((url) => ({ status: 200, body: url === "/server/stop" ? { outcome: "session" } : { status: "running", dir: "/tmp/x" } }));
     const result = yield* stopWithoutSignal(sessionsDir, port);
     expect(result.failed).toBe(true);
     expect(result.message).toContain("セッションが進行中です。先に cli stop で書き出してから");
@@ -72,7 +113,7 @@ describe("cli server stop", () => {
 
   it.live("セッションの開始・終了の処理中なら断り、シグナルを送らない", () => Effect.gen(function* () {
     const sessionsDir = join(yield* directory, "sessions");
-    const port = yield* fakeServerPort((url) => ({ status: 200, body: url === "/server" ? { pid: 424242 } : { status: "transition" } }));
+    const port = yield* fakeServerPort((url) => ({ status: 200, body: url === "/server/stop" ? { outcome: "transition" } : { status: "transition" } }));
     const result = yield* stopWithoutSignal(sessionsDir, port);
     expect(result.failed).toBe(true);
     expect(result.message).toBe("セッションの開始・終了の処理中です。終わってから、もう一度 server stop を打ってください");

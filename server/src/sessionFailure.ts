@@ -23,6 +23,12 @@ export class NoSession extends Schema.TaggedError<NoSession>()("NoSession", {}) 
   }
 }
 
+export class ServerStopping extends Schema.TaggedError<ServerStopping>()("ServerStopping", {}) {
+  override get message(): string {
+    return "サーバーは終了を受け付けています";
+  }
+}
+
 export class IntakeNotStopped extends Schema.TaggedError<IntakeNotStopped>()("IntakeNotStopped", {}) {
   override get message(): string {
     return "取り込みは止まっていません（動いているか、起動し直しの最中です）";
@@ -67,4 +73,4 @@ export class HelperExited extends Schema.TaggedError<HelperExited>()("HelperExit
   }
 }
 
-export type SessionFailure = SessionBusy | SessionTransition | NoSession | IntakeNotStopped | NotForRecordedSession | Aborted | RestartGaveUp | HelperExited | UpdaterUnavailable | StartupDepsMissing | ManagedDepsFailed | ExportFilesFailed | SessionWriteFailed;
+export type SessionFailure = SessionBusy | SessionTransition | NoSession | ServerStopping | IntakeNotStopped | NotForRecordedSession | Aborted | RestartGaveUp | HelperExited | UpdaterUnavailable | StartupDepsMissing | ManagedDepsFailed | ExportFilesFailed | SessionWriteFailed;

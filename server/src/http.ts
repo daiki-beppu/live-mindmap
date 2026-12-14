@@ -50,6 +50,7 @@ const STATUS: StatusTable<HandledFailure> = {
   SessionBusy: 409,
   SessionTransition: 409,
   NoSession: 409,
+  ServerStopping: 409,
   IntakeNotStopped: 409,
   NotForRecordedSession: 409,
   Aborted: 503,
@@ -193,6 +194,11 @@ const SessionRoutes = HttpRouter.addAll([
 
 const ServerIdentityRoutes = HttpRouter.addAll([
   HttpRouter.route(ServerRoutes.server.method, ServerRoutes.server.path, Effect.suspend(() => jsonOf(ServerRoutes.server.response)({ pid: process.pid }))),
+  HttpRouter.route(ServerRoutes.serverStop.method, ServerRoutes.serverStop.path, Effect.gen(function* () {
+    const sessions = yield* Sessions;
+    const outcome = yield* sessions.acceptServerStop;
+    return yield* jsonOf(ServerRoutes.serverStop.response)(outcome === "accepted" ? { outcome, pid: process.pid } : { outcome });
+  })),
 ]);
 
 const FeedRoutes = HttpRouter.addAll([

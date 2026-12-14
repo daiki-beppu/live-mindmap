@@ -1,5 +1,6 @@
 InvNoSessionWhileReserved session-live session-recorded
 InvInstallationsCount session-live session-recorded
+InvNoStartAfterServerStop session-live session-recorded
 InvOneCloser session-recorded
 InvScreenMatchesStatus session-live
 InvStatusTruthful session-live
