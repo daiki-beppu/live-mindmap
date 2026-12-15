@@ -169,6 +169,7 @@ private struct NativeSettingsView: View {
                         }
                         .labelsHidden()
                         .pickerStyle(.menu)
+                        .accessibilityLabel("差分更新のモデル")
                         .frame(width: 190)
                         .disabled(model.saving || !status.valid)
                     }
@@ -188,6 +189,7 @@ private struct NativeSettingsView: View {
                         }
                         .labelsHidden()
                         .pickerStyle(.menu)
+                        .accessibilityLabel("判定のモデル")
                         .frame(width: 190)
                         .disabled(model.saving || !status.valid)
                     }
