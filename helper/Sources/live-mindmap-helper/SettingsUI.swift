@@ -76,80 +76,130 @@ private struct NativeSettingsView: View {
     @ObservedObject var model: SettingsViewModel
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("設定")
-                    .font(.title2)
-                    .fontWeight(.semibold)
+        ZStack {
+            Rectangle().fill(.regularMaterial)
+            Color(nsColor: .systemGray).opacity(0.16)
 
-                if let errorMessage = model.errorMessage {
-                    message(errorMessage, color: .red)
-                }
-                if let noticeMessage = model.noticeMessage {
-                    message(noticeMessage, color: .secondary)
-                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    header
 
-                if model.isLoading && model.status == nil {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("設定を読んでいます…")
+                    if let errorMessage = model.errorMessage {
+                        message(errorMessage, color: .red, systemImage: "exclamationmark.triangle.fill")
                     }
-                } else if let status = model.status {
-                    settingsContent(status)
-                } else {
-                    Button("もう一度読む") { model.reload() }
+                    if let noticeMessage = model.noticeMessage {
+                        message(noticeMessage, color: .green, systemImage: "checkmark.circle.fill")
+                    }
+
+                    if model.isLoading && model.status == nil {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("設定を読んでいます…")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 40)
+                    } else if let status = model.status {
+                        settingsContent(status)
+                    } else {
+                        HStack {
+                            Spacer()
+                            Button("もう一度読む") { model.reload() }
+                                .buttonStyle(.bordered)
+                            Spacer()
+                        }
+                        .padding(.vertical, 32)
+                    }
                 }
+                .padding(EdgeInsets(top: 44, leading: 24, bottom: 24, trailing: 24))
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollContentBackground(.hidden)
         }
-        .frame(width: 600, height: 430)
+        .frame(width: 620, height: 480)
         .onAppear { model.start() }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("設定")
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+                Text("会議で使う既定のモデル")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName: "slider.horizontal.3")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+                .frame(width: 38, height: 38)
+                .background(.ultraThinMaterial, in: Circle())
+        }
     }
 
     @ViewBuilder
     private func settingsContent(_ status: SettingsStatus) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("設定ファイル")
-                    .font(.headline)
-                Text(status.path)
-                    .textSelection(.enabled)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !status.exists {
-                    Text("まだありません。保存すると作ります")
+            card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("設定ファイル", systemImage: "doc")
+                        .font(.headline)
+                    Text(status.path)
+                        .font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !status.exists {
+                        Label("まだありません。保存すると作ります", systemImage: "plus.circle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
-            Picker("差分更新のモデル", selection: $model.selectedDefault) {
-                ForEach(status.models) { choice in
-                    Text(modelLabel(choice)).tag(choice.name)
-                }
-            }
-            .disabled(model.saving || !status.valid)
-            if let envModel = status.envModel {
-                Text("LIVE_MINDMAP_MODEL=\(envModel) が設定ファイルより優先されます")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
+            card {
+                VStack(alignment: .leading, spacing: 0) {
+                    pickerRow(title: "差分更新のモデル", detail: "次の会議から使う既定") {
+                        Picker("", selection: $model.selectedDefault) {
+                            ForEach(status.models) { choice in
+                                Text(modelLabel(choice)).tag(choice.name)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 190)
+                        .disabled(model.saving || !status.valid)
+                    }
+                    if let envModel = status.envModel {
+                        envNote("LIVE_MINDMAP_MODEL=\(envModel) が設定ファイルより優先されます")
+                            .padding(.top, 10)
+                    }
 
-            Picker("判定のモデル", selection: $model.selectedJudge) {
-                ForEach(status.judges) { choice in
-                    Text(judgeLabel(choice)).tag(choice.name)
+                    Divider()
+                        .padding(.vertical, 12)
+
+                    pickerRow(title: "判定のモデル", detail: "重さに応じた振り分け") {
+                        Picker("", selection: $model.selectedJudge) {
+                            ForEach(status.judges) { choice in
+                                Text(judgeLabel(choice)).tag(choice.name)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 190)
+                        .disabled(model.saving || !status.valid)
+                    }
+                    if let envJudge = status.envJudge {
+                        envNote("LIVE_MINDMAP_JUDGE=\(envJudge) が設定ファイルより優先されます")
+                            .padding(.top, 10)
+                    }
                 }
-            }
-            .disabled(model.saving || !status.valid)
-            if let envJudge = status.envJudge {
-                Text("LIVE_MINDMAP_JUDGE=\(envJudge) が設定ファイルより優先されます")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
             }
 
             if !status.valid {
-                message(status.error ?? "設定ファイルが不正です", color: .red)
+                message(status.error ?? "設定ファイルが不正です", color: .red, systemImage: "exclamationmark.triangle.fill")
             }
 
             HStack {
@@ -157,9 +207,53 @@ private struct NativeSettingsView: View {
                 Button(model.saving ? "保存しています…" : "保存する") { model.saveTapped() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
                     .disabled(model.saving || !status.valid)
             }
         }
+    }
+
+    private func pickerRow<Content: View>(title: String, detail: String, @ViewBuilder picker: () -> Content) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            picker()
+        }
+    }
+
+    private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.thinMaterial)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .controlBackgroundColor).opacity(0.46))
+                }
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(0.05), radius: 8, y: 2)
+    }
+
+    private func envNote(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "terminal")
+            Text(text)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color.primary.opacity(0.06), in: Capsule())
     }
 
     private func modelLabel(_ choice: SettingsModelChoice) -> String {
@@ -170,10 +264,21 @@ private struct NativeSettingsView: View {
         choice.name == "off" ? "off（判定なし）" : choice.name
     }
 
-    private func message(_ text: String, color: Color) -> some View {
-        Text(text)
-            .foregroundStyle(color)
-            .fixedSize(horizontal: false, vertical: true)
+    private func message(_ text: String, color: Color, systemImage: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: systemImage)
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
+        .foregroundStyle(color)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(color.opacity(0.16), lineWidth: 1)
+        )
     }
 }
 
@@ -192,8 +297,14 @@ func runSettingsUI(client: SettingsClient) {
     let hosting = NSHostingController(rootView: NativeSettingsView(model: model))
     let window = NSWindow(contentViewController: hosting)
     window.title = "live-mindmap 設定"
-    window.styleMask = [.titled, .closable, .miniaturizable]
-    window.setContentSize(NSSize(width: 600, height: 430))
+    window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+    window.titlebarAppearsTransparent = true
+    window.titleVisibility = .hidden
+    window.titlebarSeparatorStyle = .none
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.isMovableByWindowBackground = true
+    window.setContentSize(NSSize(width: 620, height: 480))
     window.center()
     window.makeKeyAndOrderFront(nil)
     application.activate(ignoringOtherApps: true)
