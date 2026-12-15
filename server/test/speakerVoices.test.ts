@@ -39,6 +39,22 @@ describe("話者の声の特徴の表", () => {
     expect(added.speakers[1]).toMatchObject({ id: "c", name: "鈴木" });
   });
 
+  it("近い別名があっても、同じ名前の登録は重ねずに更新する", () => {
+    const store = {
+      version: 1 as const,
+      speakers: [
+        entry("alice", "Alice", [0.9659258262890683, 0.25881904510252074]),
+        entry("bob", "Bob", [0.9659258262890683, -0.25881904510252074]),
+        entry("carol", "Carol", [1, 0]),
+      ],
+    };
+
+    const updated = upsertSpeakerVoice(store, entry("new", "Carol", [0.995, 0.005]));
+
+    expect(updated.speakers).toHaveLength(3);
+    expect(updated.speakers[2]).toMatchObject({ id: "carol", name: "Carol", centroid: [0.995, 0.005] });
+  });
+
   it("引き継ぎに使った id を指定した更新は、centroid が照合範囲から外れていても同じ登録を直す", () => {
     const first = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("a", "田中", [1, 0]));
     const corrected = upsertSpeakerVoice(first, entry("b", "鈴木", [0, 1]), "a");

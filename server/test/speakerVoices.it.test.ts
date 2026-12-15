@@ -136,4 +136,27 @@ describe("話者の声の特徴のファイル", () => {
       Effect.provide(NodeServices.layer),
     );
   });
+
+  it.effect("近い別名があっても、同じ名前で付け直した声は既存の登録を更新する", () => {
+    const root = mkdtempSync(join(tmpdir(), "speaker-voices-test-"));
+    return Effect.gen(function* () {
+      const path = join(root, "speakers.json");
+      yield* writeSpeakerVoices(path, {
+        version: 1,
+        speakers: [
+          entry("alice", "Alice", [0.9659258262890683, 0.25881904510252074]),
+          entry("bob", "Bob", [0.9659258262890683, -0.25881904510252074]),
+          entry("carol", "Carol", [1, 0]),
+        ],
+      });
+      yield* rememberSpeakerVoices(path, [{ name: "Carol", centroid: [0.995, 0.005] }]);
+
+      const stored = yield* readSpeakerVoices(path);
+      expect(stored.speakers).toHaveLength(3);
+      expect(stored.speakers).toContainEqual(expect.objectContaining({ id: "carol", name: "Carol", centroid: [0.995, 0.005] }));
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
+      Effect.provide(NodeServices.layer),
+    );
+  });
 });
