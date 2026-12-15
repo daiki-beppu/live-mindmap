@@ -1171,6 +1171,26 @@ describe("新しい入口（偽の Helpers・SessionSinks を受け取れるサ�
         const { dir } = (yield* Effect.tryPromise(() => started.json())) as { dir: string };
         expect((yield* logLines(dir)).filter((l) => l.type === "speaker-name")).toEqual([]);
       }));
+
+    it.live("セッションを終えて新しく start すると、つないだままの画面へ別の session id が届く", () =>
+      Effect.gen(function* () {
+        const r = yield* resourceWithFakeHelpers([{}, {}]);
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/start", START, undefined))).status).toBe(200);
+        const viewer = yield* connect(r.server.port, "/ws", undefined);
+        const sessions = () => viewer.frames.flatMap((frame) => typeof frame === "object" && frame !== null && "type" in frame && frame.type === "session-mode" && "session" in frame ? [frame.session] : []);
+        yield* Effect.tryPromise(() => vi.waitFor(() => expect(sessions().at(-1)).toEqual(expect.any(String))));
+        const first = sessions().at(-1);
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/stop", undefined, undefined))).status).toBe(200);
+        yield* Effect.tryPromise(() => vi.waitFor(() => expect(sessions().at(-1)).toBe(null)));
+
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/start", START, undefined))).status).toBe(200);
+
+        yield* Effect.tryPromise(() => vi.waitFor(() => {
+          const next = sessions().at(-1);
+          expect(next).toEqual(expect.any(String));
+          expect(next).not.toBe(first);
+        }));
+      }));
   });
 
   describe("題名（POST /session/title）", () => {

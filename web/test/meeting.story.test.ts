@@ -334,16 +334,16 @@ describe("会議中の update: 観点でまとめ直す", () => {
     expect(repeated.model).toBe(running);
   });
 
-  it("セッションが none を挟んで次の会議に入ると、前の会議の下書きと結果を残さない", () => {
-    const shown = run([snapshotMessage(FIRST)]).model;
+  it("次のセッションに入ると、前の会議の下書きと結果を残さない", () => {
+    const shown = run([frameMessage({ type: "session-mode", local: false, session: "first" }), snapshotMessage(FIRST)]).model;
     const typed = update(shown, MeetingMessage.ChangedReframeDraft({ draft: "派ごとに" })).model;
     const running = update(typed, MeetingMessage.SubmittedReframe()).model;
     const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
     const withResult = update(running, MeetingMessage.ReceivedReframeResult({ result })).model;
 
-    const ended = update(withResult, frameMessage({ type: "intake", status: "none" })).model;
+    const ended = update(withResult, frameMessage({ type: "session-mode", local: false, session: null })).model;
     expect(Option.getOrThrow(ended.session).reframe.result).toEqual(Option.some(result));
-    const restarted = update(ended, frameMessage({ type: "intake", status: "running" })).model;
+    const restarted = update(ended, frameMessage({ type: "session-mode", local: false, session: "next" })).model;
     expect(Option.getOrThrow(restarted.session).reframe).toEqual({
       draft: "",
       instruction: Option.none(),

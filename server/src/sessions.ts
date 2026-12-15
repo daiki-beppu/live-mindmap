@@ -1,5 +1,5 @@
 import { Cause, Clock, Console, Context, DateTime, Effect, Exit, Fiber, Layer, Option, Queue, Ref, Result, Scope, Stream, SubscriptionRef } from "effect";
-import { parse } from "node:path";
+import { basename, parse } from "node:path";
 import {
   type EmptyTitle,
   type SessionWriteFailed,
@@ -297,6 +297,7 @@ export class Sessions extends Context.Service<Sessions, {
         active: Active;
         local: boolean;
         result: A;
+        sessionId: string;
         beforePublish?: Effect.Effect<void, SessionFailure>;
         afterPublish?: Effect.Effect<void>;
       }, SessionFailure>): Effect.Effect<A, SessionFailure> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
@@ -310,7 +311,7 @@ export class Sessions extends Context.Service<Sessions, {
             if (opened.beforePublish !== undefined) yield* opened.beforePublish;
             yield* Ref.set(state, opened.active);
             if (opened.afterPublish !== undefined) yield* opened.afterPublish;
-            yield* send({ type: "session-mode", local: opened.local });
+            yield* send({ type: "session-mode", local: opened.local, session: opened.sessionId });
             return opened.result;
           })).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
         }).pipe(Effect.onExit((exit) => Exit.isFailure(exit) ? Ref.set(state, { kind: "idle", installations: 0 }) : Effect.void));
@@ -372,6 +373,7 @@ export class Sessions extends Context.Service<Sessions, {
           active: { kind: "live", live } satisfies Active,
           local: model.local,
           result: { dir, warnings },
+          sessionId: basename(dir),
           beforePublish: Effect.gen(function* () {
             yield* Ref.set(live.running, yield* runLive(live, "auto"));
             yield* Effect.forkIn(Effect.gen(function* () {
@@ -530,6 +532,7 @@ export class Sessions extends Context.Service<Sessions, {
           active: { kind: "recorded", recorded } satisfies Active,
           local: recorded.local,
           result: { dir, warnings, events: Stream.fromQueue(events) },
+          sessionId: basename(dir),
           afterPublish: Effect.asVoid(Effect.forkIn(Effect.flatMap(running.end, (end) => {
             if (end.kind === "stopped") return Effect.void;
             return end.kind === "finished"

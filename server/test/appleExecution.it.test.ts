@@ -122,7 +122,7 @@ describe("apple を使う開始・再生の配線", () => {
     expect(process.state).toMatchObject({ opened: 1, closed: 1 });
     expect(process.requests.length).toBeGreaterThan(1);
     expect(process.requests.every((request) => request.url === "/v1/chat/completions" && request.alive)).toBe(true);
-    expect(listener.modes).toEqual([{ type: "session-mode", local: true }, { type: "session-mode", local: false }]);
+    expect(listener.modes).toEqual([{ type: "session-mode", local: true, session: expect.any(String) }, { type: "session-mode", local: false, session: null }]);
   }));
 
   it.live("HTTP の Apple 開始は現在の利用可否を確かめ、拒否後の正常開始では終了の更新まで子を保つ", () => Effect.gen(function* () {
