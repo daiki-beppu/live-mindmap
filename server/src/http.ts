@@ -2,7 +2,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { Cause, Context, Effect, Layer, Schema, Stream, type Scope } from "effect";
 import { HttpRouter, HttpServer, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SHARE_OPEN_OUTCOME_HEADER, type EmptyTitle, type RecordedEvent } from "./core/index.ts";
-import type { SessionFailure, SpeakerNameRejected } from "./sessionFailure.ts";
+import type { ReframeFailed, ReframeUnsupported, SessionFailure, SpeakerNameRejected } from "./sessionFailure.ts";
 import { Sessions, type RecordedStart, type SessionStart } from "./sessions.ts";
 import { Viewers } from "./viewers.ts";
 import type { CloudflaredMissing } from "./tunnel.ts";
@@ -41,7 +41,7 @@ class InvalidBody extends Schema.TaggedError<InvalidBody>()("InvalidBody", {
   }
 }
 
-type HandledFailure = SessionFailure | SpeakerNameRejected | EmptyTitle | ShareOpenFailed | ShareRefusedLocalMode | ShareScopeEmpty | CloudflaredMissing | ForbiddenModelTransfer | InvalidBody | SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed | BaseFailure;
+type HandledFailure = SessionFailure | SpeakerNameRejected | ReframeUnsupported | ReframeFailed | EmptyTitle | ShareOpenFailed | ShareRefusedLocalMode | ShareScopeEmpty | CloudflaredMissing | ForbiddenModelTransfer | InvalidBody | SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed | BaseFailure;
 
 const STATUS: StatusTable<HandledFailure> = {
   ...BASE_STATUS,
@@ -50,6 +50,8 @@ const STATUS: StatusTable<HandledFailure> = {
   SettingsRefused: 409,
   SettingsWriteFailed: 500,
   SpeakerNameRejected: 400,
+  ReframeUnsupported: 409,
+  ReframeFailed: 503,
   EmptyTitle: 400,
   ForbiddenModelTransfer: 403,
   SessionBusy: 409,
@@ -178,6 +180,19 @@ const SessionRoutes = HttpRouter.addAll([
     const body = yield* bodyOf(ServerRoutes.sessionTitle.body, { onExcessProperty: "error" });
     const sessions = yield* Sessions;
     yield* sessions.setTitle(body.title);
+    return HttpServerResponse.empty({ status: 204 });
+  })),
+  HttpRouter.route(ServerRoutes.sessionReframe.method, ServerRoutes.sessionReframe.path, Effect.gen(function* () {
+    const body = yield* bodyOf(ServerRoutes.sessionReframe.body, { onExcessProperty: "error" });
+    const instruction = body.instruction.trim();
+    if (instruction === "") return yield* new InvalidBody({ detail: "観点の指示が空です" });
+    const sessions = yield* Sessions;
+    return yield* jsonOf(ServerRoutes.sessionReframe.response)(yield* sessions.reframe(instruction));
+  })),
+  HttpRouter.route(ServerRoutes.sessionReframeVoice.method, ServerRoutes.sessionReframeVoice.path, Effect.gen(function* () {
+    const body = yield* bodyOf(ServerRoutes.sessionReframeVoice.body, { onExcessProperty: "error" });
+    const sessions = yield* Sessions;
+    yield* sessions.setReframeVoice(body);
     return HttpServerResponse.empty({ status: 204 });
   })),
   HttpRouter.route(ServerRoutes.shareOpen.method, ServerRoutes.shareOpen.path, Effect.gen(function* () {

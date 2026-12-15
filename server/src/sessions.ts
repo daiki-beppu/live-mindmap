@@ -1,5 +1,5 @@
 import { Cause, Clock, Console, Context, DateTime, Effect, Exit, Fiber, Layer, Option, Queue, Ref, Result, Scope, Stream, SubscriptionRef } from "effect";
-import { parse } from "node:path";
+import { basename, parse } from "node:path";
 import {
   type EmptyTitle,
   type SessionWriteFailed,
@@ -16,6 +16,7 @@ import {
   type SelfPauseFrame,
   type SelfPauseState,
   type Track,
+  type ReframeResult,
 } from "./core/index.ts";
 import { openIntake } from "./intakeAttempts.ts";
 import { withoutFinalNewline } from "./consoleText.ts";
@@ -25,6 +26,8 @@ import {
   IntakeNotStopped,
   NoSession,
   NotForRecordedSession,
+  ReframeFailed,
+  ReframeUnsupported,
   RestartGaveUp,
   ServerStopping,
   SessionBusy,
@@ -80,6 +83,8 @@ type Live = {
   lastInterruptedAt: Ref.Ref<string | undefined>;
   selfPauseFrame: Ref.Ref<SelfPauseFrame>;
   selfPauseState: Ref.Ref<SelfPauseState>;
+  reframeVoiceAt: Ref.Ref<number>;
+  reframeVoiceSeq: Ref.Ref<number>;
 };
 
 type RecordedProgressState = { position: number; duration: number | null; rounds: number; paused?: RecordedPause };
@@ -123,8 +128,10 @@ export class Sessions extends Context.Service<Sessions, {
   acceptServerStop: Effect.Effect<ServerStopAdmission>;
   liveSession: Effect.Effect<{ readonly scope: Scope.Scope; readonly local: boolean }, SessionFailure>;
   setSelfPause: (paused: boolean) => Effect.Effect<void, SessionFailure>;
+  setReframeVoice: (input: { readonly active: boolean; readonly at: number }) => Effect.Effect<void, SessionFailure>;
   setSpeakerName: (speaker: { label: string; name: string }) => Effect.Effect<void, SessionFailure | SpeakerNameRejected>;
   setTitle: (title: string) => Effect.Effect<void, SessionFailure | EmptyTitle>;
+  reframe: (instruction: string) => Effect.Effect<ReframeResult, SessionFailure | ReframeUnsupported | ReframeFailed>;
 }>()("live-mindmap/server/Sessions") {
   static readonly layer: Layer.Layer<Sessions, never, Helpers | SessionSinks | SessionsDir | Viewers | StartupChecks> = Layer.effect(Sessions)(
     Effect.gen(function* () {
@@ -194,6 +201,27 @@ export class Sessions extends Context.Service<Sessions, {
 
       const note = (text: string) => Console.error(withoutFinalNewline(text));
 
+      const runReframeVoice = (live: Live, instruction: string, seq: number) => Effect.gen(function* () {
+        if ((yield* Ref.get(live.reframeVoiceSeq)) !== seq) return;
+        yield* live.send({ type: "reframe", status: "running", instruction });
+        const result = yield* Effect.result(live.sink.reframe(instruction));
+        if ((yield* Ref.get(live.reframeVoiceSeq)) !== seq) return;
+        if (Result.isFailure(result)) {
+          yield* live.send({ type: "reframe", status: "failed", instruction, error: result.failure.message });
+          return;
+        }
+        yield* live.send({ type: "reframe", status: "done", instruction, result: result.success });
+      });
+
+      const applyInstructionRemark = (live: Live, event: Extract<HelperEvent, { type: "instruction-remark" }>): Effect.Effect<void, SessionWriteFailed> => {
+        const instruction = event.text.trim();
+        if (instruction === "") return Effect.void;
+        return Effect.flatMap(Ref.updateAndGet(live.reframeVoiceSeq, (seq) => seq + 1), (seq) => {
+          if (instruction.length > 500) return live.send({ type: "reframe", status: "failed", instruction: instruction.slice(0, 500), error: "声の指示が長すぎます" });
+          return Effect.asVoid(Effect.forkIn(runReframeVoice(live, instruction, seq), live.scope));
+        });
+      };
+
       const applyEvent = (live: Live, event: HelperEvent): Effect.Effect<void, SessionWriteFailed> => {
         switch (event.type) {
           case "origin":
@@ -201,6 +229,10 @@ export class Sessions extends Context.Service<Sessions, {
               Ref.update(live.origin, (origin) => origin ?? event.hostTime),
               live.send({ type: "tap-notice", text: null }),
             );
+          case "instruction-partial":
+            return Effect.void;
+          case "instruction-remark":
+            return applyInstructionRemark(live, event);
           case "remark": {
             const { type: _type, ...settled } = event;
             return live.sink.final(settled);
@@ -293,6 +325,7 @@ export class Sessions extends Context.Service<Sessions, {
         active: Active;
         local: boolean;
         result: A;
+        sessionId: string;
         beforePublish?: Effect.Effect<void, SessionFailure>;
         afterPublish?: Effect.Effect<void>;
       }, SessionFailure>): Effect.Effect<A, SessionFailure> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
@@ -306,7 +339,7 @@ export class Sessions extends Context.Service<Sessions, {
             if (opened.beforePublish !== undefined) yield* opened.beforePublish;
             yield* Ref.set(state, opened.active);
             if (opened.afterPublish !== undefined) yield* opened.afterPublish;
-            yield* send({ type: "session-mode", local: opened.local });
+            yield* send({ type: "session-mode", local: opened.local, session: opened.sessionId });
             return opened.result;
           })).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
         }).pipe(Effect.onExit((exit) => Exit.isFailure(exit) ? Ref.set(state, { kind: "idle", installations: 0 }) : Effect.void));
@@ -363,11 +396,14 @@ export class Sessions extends Context.Service<Sessions, {
           lastInterruptedAt: yield* Ref.make<string | undefined>(undefined),
           selfPauseFrame: yield* Ref.make<SelfPauseFrame>({ type: "self-pause", paused: false }),
           selfPauseState,
+          reframeVoiceAt: yield* Ref.make(0),
+          reframeVoiceSeq: yield* Ref.make(0),
         };
         return {
           active: { kind: "live", live } satisfies Active,
           local: model.local,
           result: { dir, warnings },
+          sessionId: basename(dir),
           beforePublish: Effect.gen(function* () {
             yield* Ref.set(live.running, yield* runLive(live, "auto"));
             yield* Effect.forkIn(Effect.gen(function* () {
@@ -395,6 +431,9 @@ export class Sessions extends Context.Service<Sessions, {
 
       const applyRecordedEvent = (recorded: Recorded, event: HelperEvent): Effect.Effect<void, SessionWriteFailed> => {
         switch (event.type) {
+          case "instruction-remark":
+          case "instruction-partial":
+            return Effect.void;
           case "remark": {
             const { type: _type, ...settled } = event;
             return recorded.sink.final(settled);
@@ -526,6 +565,7 @@ export class Sessions extends Context.Service<Sessions, {
           active: { kind: "recorded", recorded } satisfies Active,
           local: recorded.local,
           result: { dir, warnings, events: Stream.fromQueue(events) },
+          sessionId: basename(dir),
           afterPublish: Effect.asVoid(Effect.forkIn(Effect.flatMap(running.end, (end) => {
             if (end.kind === "stopped") return Effect.void;
             return end.kind === "finished"
@@ -645,6 +685,13 @@ export class Sessions extends Context.Service<Sessions, {
           yield* live.controller.send({ type: "self-pause", paused });
         });
 
+      const setReframeVoice = ({ active, at }: { readonly active: boolean; readonly at: number }): Effect.Effect<void, SessionFailure> =>
+        Effect.gen(function* () {
+          const live = yield* current("live");
+          const accepted = yield* Ref.modify(live.reframeVoiceAt, (current): [boolean, number] => at <= current ? [false, current] : [true, at]);
+          if (accepted) yield* live.controller.send({ type: "reframe-voice", active });
+        });
+
       const setSpeakerName = (speaker: { label: string; name: string }): Effect.Effect<void, SessionFailure | SpeakerNameRejected> =>
         Effect.gen(function* () {
           const target = yield* current("any");
@@ -659,7 +706,14 @@ export class Sessions extends Context.Service<Sessions, {
           yield* sink.retitle(title);
         });
 
-      return Sessions.of({ apps: helpers.apps, start, startRecorded, stop, status, resume, checkResume, reserveDeps, acceptServerStop, liveSession, setSelfPause, setSpeakerName, setTitle });
+      const reframe = (instruction: string): Effect.Effect<ReframeResult, SessionFailure | ReframeUnsupported | ReframeFailed> =>
+        Effect.gen(function* () {
+          const target = yield* current("any");
+          const sink = target.kind === "live" ? target.live.sink : target.recorded.sink;
+          return yield* sink.reframe(instruction);
+        });
+
+      return Sessions.of({ apps: helpers.apps, start, startRecorded, stop, status, resume, checkResume, reserveDeps, acceptServerStop, liveSession, setSelfPause, setReframeVoice, setSpeakerName, setTitle, reframe });
     }),
   );
 }

@@ -24,7 +24,7 @@ export function fakeListener(onPublish: (snapshot: Snapshot) => void = () => {})
           let sentDiff = false;
           yield* Effect.addFinalizer(() => Effect.sync(() => {
             if (sentDiff) diffUpdates.push({ type: "diff-update", state: null });
-            if (sentMode) modes.push({ type: "session-mode", local: false });
+            if (sentMode) modes.push({ type: "session-mode", local: false, session: null });
           }));
           return (frame: ViewerFrame) => Effect.sync(() => {
             if (frame.type === "snapshot") {

@@ -14,6 +14,7 @@ const KEY_LIST = [
   { group: "キー", keys: "E", action: "右の列（変わったこと・根拠）を出す・隠す" },
   { group: "キー", keys: "C", action: "字幕を出す・隠す" },
   { group: "キー", keys: "?", action: "このキー一覧を開閉する" },
+  { group: "キー", keys: "R を押している間", action: "声で観点を指示する" },
   { group: "キー", keys: "M", action: "自分を休止・再開" },
   { group: "マウス・トラックパッド", keys: "スクロール", action: "縦横に移動する" },
   { group: "マウス・トラックパッド", keys: "何もないところをドラッグ", action: "移動する" },
@@ -39,7 +40,7 @@ const AUDIO_KEY_LIST = [{ group: "キー", keys: "M", action: "ミュート・�
 const SCREENS: readonly Screen[] = ["live", "review", "reviewAudio"];
 const keyRows = KEY_LIST.filter((row) => row.group === "キー");
 const liveOnlyRows = keyRows.filter((row) => row.keys === "M");
-const sharedKeyRows = keyRows.filter((row) => row.keys !== "M");
+const sharedKeyRows = keyRows.filter((row) => row.keys !== "M" && row.keys !== "R を押している間");
 const mouseRows = KEY_LIST.filter((row) => row.group !== "キー");
 const pair = (rows: ReadonlyArray<{ keys: string; action: string }>) => rows.map(({ keys, action }) => ({ keys, action }));
 
@@ -108,6 +109,10 @@ describe("キーの表: 一覧の 1 行が受けるバインディング", () =>
       expect(row, label).toBeDefined();
       expect(row!.bindings.map((b) => b.keys).sort(), label).toEqual([...keys].sort());
     }
+  });
+
+  it("会議中の R の行は R のバインディングを持つ", () => {
+    expect(keyListRows("live").find((row) => row.keys === "R を押している間")?.bindings.map((binding) => binding.keys)).toEqual(["R"]);
   });
 
   it("キーの行は必ずバインディングを持ち、全てのバインディングの key は KeyId に入る", () => {

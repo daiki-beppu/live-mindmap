@@ -9,12 +9,16 @@
 {"count":2,"type":"file-audio-tracks"}
 {"duplicate":false,"end":3,"start":1.5,"text":"こんにちは𠮷","track":"自分","type":"remark","wordTimes":[{"end":2.25,"length":5,"location":0,"start":1.5}],"words":[{"length":5,"location":0,"romaji":"konnichiwa","surface":"こんにちは"},{"length":2,"location":5,"romaji":"","surface":"𠮷"}]}
 {"duplicate":true,"end":4.5,"start":4,"text":"はい","track":"自分","type":"partial","wordTimes":[],"words":[]}
+{"duplicate":false,"end":3,"start":1.5,"text":"こんにちは𠮷","track":"自分","type":"instruction-remark","wordTimes":[{"end":2.25,"length":5,"location":0,"start":1.5}],"words":[{"length":5,"location":0,"romaji":"konnichiwa","surface":"こんにちは"},{"length":2,"location":5,"romaji":"","surface":"𠮷"}]}
+{"duplicate":true,"end":4.5,"start":4,"text":"はい","track":"自分","type":"instruction-partial","wordTimes":[],"words":[]}
 {"end":2.75,"final":true,"slot":2,"start":1.5,"track":"自分","type":"speaker"}
 {"to":14.5,"track":"自分","type":"speaker-settled"}
 {"slot":2,"start":95.5,"track":"自分","type":"speaker-mixed"}
 {"centroid":[0.25,-0.5,1],"slot":2,"track":"自分","type":"speaker-centroid"}
 {"duplicate":false,"end":3,"start":1.5,"text":"こんにちは𠮷","track":"相手","type":"remark","wordTimes":[{"end":2.25,"length":5,"location":0,"start":1.5}],"words":[{"length":5,"location":0,"romaji":"konnichiwa","surface":"こんにちは"},{"length":2,"location":5,"romaji":"","surface":"𠮷"}]}
 {"duplicate":true,"end":4.5,"start":4,"text":"はい","track":"相手","type":"partial","wordTimes":[],"words":[]}
+{"duplicate":false,"end":3,"start":1.5,"text":"こんにちは𠮷","track":"相手","type":"instruction-remark","wordTimes":[{"end":2.25,"length":5,"location":0,"start":1.5}],"words":[{"length":5,"location":0,"romaji":"konnichiwa","surface":"こんにちは"},{"length":2,"location":5,"romaji":"","surface":"𠮷"}]}
+{"duplicate":true,"end":4.5,"start":4,"text":"はい","track":"相手","type":"instruction-partial","wordTimes":[],"words":[]}
 {"end":2.75,"final":true,"slot":2,"start":1.5,"track":"相手","type":"speaker"}
 {"to":14.5,"track":"相手","type":"speaker-settled"}
 {"slot":2,"start":95.5,"track":"相手","type":"speaker-mixed"}

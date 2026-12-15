@@ -1,4 +1,4 @@
-import type { MeetingMessage } from "../src/app/meeting/message.ts";
+import { MeetingMessage, type MeetingMessage as MeetingMessageType } from "../src/app/meeting/message.ts";
 import { meetingLayout } from "../src/app/meeting/main.ts";
 import { Story } from "effect/ui/testing";
 import { Component } from "../src/app/meeting/main.ts";
@@ -34,7 +34,7 @@ import {
 const names = (result: { commands?: ReadonlyArray<{ name: string }> }): string[] => (result.commands ?? []).map((c) => c.name).sort();
 const measured = surfaceMessage(MapSurfaceMessage.MeasuredMapSurface({ ...SIZE, cssNodeHeights: HEIGHTS }));
 
-const run = (messages: ReadonlyArray<MeetingMessage>, from: Model = init(false)): { model: Model; commands?: ReadonlyArray<{ name: string }> } =>
+const run = (messages: ReadonlyArray<MeetingMessageType>, from: Model = init(false)): { model: Model; commands?: ReadonlyArray<{ name: string }> } =>
   messages.reduce<{ model: Model; commands?: ReadonlyArray<{ name: string }> }>((acc, next) => update(acc.model, next), { model: from });
 
 describe("会議中の update: 見る mode の知らせ", () => {
@@ -286,5 +286,117 @@ describe("会議中の update: 受信の事実の順に依らず、画面が出�
     expect(Schema.is(MeetingModel)(result.model)).toBe(true);
     expect(result.model).not.toEqual(init(false));
     expect(names(result).filter((n) => n === "RestartBlink")).toEqual([]);
+  });
+});
+
+describe("会議中の update: 観点でまとめ直す", () => {
+  it("観点を入れて送ると生成の Command を出し、結果を置いても元のマップの表示 Model を変えない", () => {
+    const shown = run([snapshotMessage(FIRST)]).model;
+    const beforeSurface = Option.getOrThrow(shown.session).mapSurface;
+    const typed = update(shown, MeetingMessage.ChangedReframeDraft({ draft: "派ごとに、利点と欠点を並べて" }));
+    const submitted = update(typed.model, MeetingMessage.SubmittedReframe());
+    const submittedState = Option.getOrThrow(submitted.model.session).reframe;
+
+    expect(names(submitted)).toEqual(["RequestReframe"]);
+    expect((submitted.commands?.[0] as { args: unknown }).args).toEqual({ requestId: 1, instruction: "派ごとに、利点と欠点を並べて" });
+    expect(submittedState.running).toBe(true);
+    expect(submittedState.instruction).toEqual(Option.some("派ごとに、利点と欠点を並べて"));
+
+    const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
+    const received = update(submitted.model, MeetingMessage.ReceivedReframeResult({ requestId: 1, result }));
+    const receivedSession = Option.getOrThrow(received.model.session);
+    expect(receivedSession.reframe.running).toBe(false);
+    expect(receivedSession.reframe.result).toEqual(Option.some(result));
+    expect(receivedSession.reframe.error).toEqual(Option.none());
+    expect(receivedSession.mapSurface).toBe(beforeSurface);
+  });
+
+  it("閉じた後に届いた結果は画面に戻さない", () => {
+    const shown = run([snapshotMessage(FIRST)]).model;
+    const typed = update(shown, MeetingMessage.ChangedReframeDraft({ draft: "派ごとに" })).model;
+    const running = update(typed, MeetingMessage.SubmittedReframe()).model;
+    const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
+    const withResult = update(running, MeetingMessage.ReceivedReframeResult({ requestId: 1, result })).model;
+    const second = update(withResult, MeetingMessage.SubmittedReframe()).model;
+    const closed = update(second, MeetingMessage.ClosedReframe()).model;
+    expect(Option.getOrThrow(closed.session).reframe.running).toBe(false);
+    const retry = update(closed, MeetingMessage.SubmittedReframe());
+    expect(names(retry)).toEqual(["RequestReframe"]);
+    const stale = update(retry.model, MeetingMessage.ReceivedReframeResult({ requestId: 2, result })).model;
+    const failed = update(stale, MeetingMessage.FailedReframe({ requestId: 2, message: "古い失敗" })).model;
+    expect(Option.getOrThrow(failed.session).reframe).toMatchObject({ running: true, result: Option.none(), error: Option.none() });
+    const late = update(closed, MeetingMessage.ReceivedReframeResult({ requestId: 1, result })).model;
+    expect(Option.getOrThrow(late.session).reframe.result).toEqual(Option.none());
+  });
+
+  it("空や実行中の送信は Command を出さず、実行中の状態を保つ", () => {
+    const shown = run([snapshotMessage(FIRST)]).model;
+    const empty = update(update(shown, MeetingMessage.ChangedReframeDraft({ draft: "  " })).model, MeetingMessage.SubmittedReframe());
+    expect(empty.commands ?? []).toEqual([]);
+
+    const typed = update(shown, MeetingMessage.ChangedReframeDraft({ draft: "派ごとに" })).model;
+    const running = update(typed, MeetingMessage.SubmittedReframe()).model;
+    const repeated = update(running, MeetingMessage.SubmittedReframe());
+    expect(repeated.commands ?? []).toEqual([]);
+    expect(repeated.model).toBe(running);
+  });
+
+  it("音声キーの押下・解放で server への Command を出し、重複した押下では出さない", () => {
+    const shown = run([snapshotMessage(FIRST)]).model;
+    const started = update(shown, MeetingMessage.StartedReframeVoice({ at: 10 }));
+    expect(names(started)).toEqual(["RequestReframeVoice"]);
+    expect((started.commands?.[0] as { args: unknown }).args).toEqual({ active: true, at: 10 });
+    expect(Option.getOrThrow(started.model.session).reframe.voice).toBe(true);
+
+    const repeated = update(started.model, MeetingMessage.StartedReframeVoice({ at: 10 }));
+    expect(repeated.commands ?? []).toEqual([]);
+    const ended = update(started.model, MeetingMessage.EndedReframeVoice({ at: 20 }));
+    expect(names(ended)).toEqual(["RequestReframeVoice"]);
+    expect((ended.commands?.[0] as { args: unknown }).args).toEqual({ active: false, at: 20 });
+    expect(Option.getOrThrow(ended.model.session).reframe.voice).toBe(false);
+  });
+
+  it("server から届いた音声指示の状態を、まとめ直しの表示状態にする", () => {
+    const shown = run([snapshotMessage(FIRST)]).model;
+    const running = update(shown, frameMessage({ type: "reframe", status: "running", instruction: "派ごとに" })).model;
+    expect(Option.getOrThrow(running.session).reframe).toMatchObject({
+      draft: "派ごとに",
+      running: true,
+      instruction: Option.some("派ごとに"),
+    });
+
+    const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
+    const done = update(running, frameMessage({ type: "reframe", status: "done", instruction: "派ごとに", result })).model;
+    const again = update(done, frameMessage({ type: "reframe", status: "running", instruction: "派ごとに" })).model;
+    const closed = update(again, MeetingMessage.ClosedReframe()).model;
+    const late = update(closed, frameMessage({ type: "reframe", status: "done", instruction: "派ごとに", result })).model;
+    expect(Option.getOrThrow(late.session).reframe.result).toEqual(Option.none());
+    const state = Option.getOrThrow(done.session).reframe;
+    expect(state.running).toBe(false);
+    expect(state.result).toEqual(Option.some(result));
+    expect(Option.isSome(state.surface)).toBe(true);
+  });
+
+  it("次のセッションに入ると、前の会議の下書きと結果を残さない", () => {
+    const shown = run([frameMessage({ type: "session-mode", local: false, session: "first" }), snapshotMessage(FIRST)]).model;
+    const typed = update(shown, MeetingMessage.ChangedReframeDraft({ draft: "派ごとに" })).model;
+    const running = update(typed, MeetingMessage.SubmittedReframe()).model;
+    const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
+    const withResult = update(running, MeetingMessage.ReceivedReframeResult({ requestId: 1, result })).model;
+
+    const ended = update(withResult, frameMessage({ type: "session-mode", local: false, session: null })).model;
+    expect(Option.getOrThrow(ended.session).reframe.result).toEqual(Option.some(result));
+    const restarted = update(ended, frameMessage({ type: "session-mode", local: false, session: "next" })).model;
+    expect(Option.getOrThrow(restarted.session).reframe).toEqual({
+      revision: 2,
+      dismissedVoice: Option.none(),
+      draft: "",
+      instruction: Option.none(),
+      running: false,
+      voice: false,
+      result: Option.none(),
+      surface: Option.none(),
+      error: Option.none(),
+    });
   });
 });

@@ -11,6 +11,7 @@ extension RunAudio {
         splitAudio: @escaping (AudioStream) -> (AudioStream, AudioStream),
         echoCancelled: @escaping (AudioStream, AudioStream) throws -> AudioStream,
         selfPause: SelfPause,
+        reframeVoice: ReframeVoice = ReframeVoice(),
         makeDiarizer: @escaping () -> SpeakerDiarizer?,
         emitSpeaker: @escaping (HelperEvent) -> Void
     ) {
@@ -28,6 +29,7 @@ extension RunAudio {
             splitAudio: splitAudio,
             echoCancelled: echoCancelled,
             selfPause: selfPause,
+            reframeVoice: reframeVoice,
             emitSpeaker: emitSpeaker
         )
     }

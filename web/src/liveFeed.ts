@@ -5,10 +5,10 @@ import type { IntakeStatus } from "./intake.ts";
 
 const DEFAULT_INTAKE: IntakeStatus = "running";
 
-export type FeedState = { snapshot: Snapshot | null; captions: CaptionState; intake: IntakeStatus; screenNotice: string | null; tapNotice: string | null; discussionNotice: string | null; diffUpdate: DiffUpdateState | null; selfPaused: SelfPaused; local: boolean; speakerNames: SpeakerNames };
+export type FeedState = { snapshot: Snapshot | null; captions: CaptionState; intake: IntakeStatus; screenNotice: string | null; tapNotice: string | null; discussionNotice: string | null; diffUpdate: DiffUpdateState | null; selfPaused: SelfPaused; local: boolean; session?: string | null; speakerNames: SpeakerNames };
 
 export function createFeedState(): FeedState {
-  return { snapshot: null, captions: createCaptionState(), intake: DEFAULT_INTAKE, screenNotice: null, tapNotice: null, discussionNotice: null, diffUpdate: null, selfPaused: false, local: false, speakerNames: {} };
+  return { snapshot: null, captions: createCaptionState(), intake: DEFAULT_INTAKE, screenNotice: null, tapNotice: null, discussionNotice: null, diffUpdate: null, selfPaused: false, local: false, session: null, speakerNames: {} };
 }
 
 export function applyFrame(state: FeedState, frame: ViewerFrame, now: number): FeedState {
@@ -23,8 +23,9 @@ export function applyFrame(state: FeedState, frame: ViewerFrame, now: number): F
       "tap-notice": (frame) => ({ ...state, tapNotice: frame.text }),
       "self-pause": (frame) => ({ ...state, selfPaused: frame.paused ? frame.reason : false }),
       "diff-update": (frame) => ({ ...state, diffUpdate: frame.state }),
-      "session-mode": (frame) => ({ ...state, local: frame.local }),
+      "session-mode": (frame) => ({ ...state, local: frame.local, session: frame.session === undefined ? (state.session ?? null) : frame.session }),
       "speaker-names": (frame) => ({ ...state, speakerNames: Object.fromEntries(frame.names.map(({ label, name }) => [label, name])) }),
+      reframe: () => state,
     }),
   )(frame);
 }

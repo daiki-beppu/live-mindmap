@@ -20,8 +20,9 @@ const END_FRAMES: {
   "tap-notice": { type: "tap-notice", text: null },
   "self-pause": { type: "self-pause", paused: false },
   "diff-update": { type: "diff-update", state: null },
-  "session-mode": { type: "session-mode", local: false },
+  "session-mode": { type: "session-mode", local: false, session: null },
   "speaker-names": "keep",
+  reframe: { type: "reframe", status: "none" },
 };
 
 const retainedFrames = (retained: ReadonlyMap<string, string>): string[] => Object.keys(END_FRAMES).flatMap((kind) => {

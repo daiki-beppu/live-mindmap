@@ -5,7 +5,7 @@ import { COMMON_WORDS_PATH, loadCommonWords } from "./commonWords.ts";
 import type { UpdaterUnavailable } from "./updaterUnavailable.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { createSessionDir, ExportFilesFailed, openLoggedSession, openLoggedTranscriptSession, writeExportsAndCapture } from "./sessionFiles.ts";
-import { type EmptyTitle, type SessionWriteFailed, DiffUpdater, DiffUpdateReason, emptySpeakerVoiceStore, type HelperPartial, type IntakeLogEvent, type SelfPauseLogEvent, type SettledRemark, type SpeakerLogEvent, type SpeakerNameLogEvent, uniqueSpeakerVoiceMatch, wordsForKatakana, type Track } from "./core/index.ts";
+import { type EmptyTitle, type ReframeResult, type SessionWriteFailed, DiffUpdater, DiffUpdateReason, emptySpeakerVoiceStore, type HelperPartial, type IntakeLogEvent, type SelfPauseLogEvent, type SettledRemark, type SpeakerLogEvent, type SpeakerNameLogEvent, uniqueSpeakerVoiceMatch, wordsForKatakana, type Track } from "./core/index.ts";
 import { startPoolSession, updatePoolFromSession } from "./vocabularyPool.ts";
 import { AudioMix } from "./audioMix.ts";
 import { Readings } from "./readings.ts";
@@ -15,7 +15,7 @@ import { directFeed, makeRemarkFlow, type Ending, type Feed, type Inlet } from "
 import type { Session } from "./core/index.ts";
 import type { DiffUpdateStatusReport } from "./core/diffUpdate.ts";
 import { ReviewBuild } from "./review.ts";
-import { SpeakerNameRejected } from "./sessionFailure.ts";
+import { ReframeFailed, ReframeUnsupported, SpeakerNameRejected } from "./sessionFailure.ts";
 import { errorMessage, fileReason } from "./truthFile.ts";
 import { readSpeakerVoices, rememberSpeakerVoices, speakerVoicesPath, speakerVoicesUnavailableMessage } from "./speakerVoices.ts";
 import type { NotIntakeFrame, SendFrame } from "./viewers.ts";
@@ -41,6 +41,7 @@ type SinkBase = {
   speakersRenumbered: Effect.Effect<void, SessionWriteFailed>;
   nameSpeaker: (speaker: { label: string; name: string }) => Effect.Effect<void, SpeakerNameRejected | SessionWriteFailed>;
   retitle: (title: string) => Effect.Effect<void, EmptyTitle | SessionWriteFailed>;
+  reframe: (instruction: string) => Effect.Effect<ReframeResult, ReframeUnsupported | ReframeFailed>;
   appendLog: (event: Exclude<IntakeLogEvent, SpeakerLogEvent> | SelfPauseLogEvent) => Effect.Effect<void, SessionWriteFailed>;
 };
 
@@ -249,6 +250,15 @@ export class SessionSinks extends Context.Service<SessionSinks, {
                 yield* session.nameSpeaker({ label, name, source: "手入力" });
               }),
             retitle: session.retitle,
+            reframe: (instruction) => Effect.gen(function* () {
+              const ask = baseUpdater?.reframe;
+              if (ask === undefined) return yield* new ReframeUnsupported();
+              const snapshot = yield* session.snapshot;
+              return yield* ask({ instruction, snapshot }).pipe(
+                Effect.mapError((error) => new ReframeFailed({ detail: `${error._tag}: ${error.message}` })),
+                Effect.catchDefect((defect) => Effect.fail(new ReframeFailed({ detail: defect instanceof Error ? defect.message : String(defect) }))),
+              );
+            }),
             screen: (change) => captions === "途中結果から"
               ? Effect.andThen(flow.screen(change), vocabulary.addScreen(change.lines)).pipe(Effect.asVoid)
               : Effect.andThen(vocabulary.addScreen(change.lines, change.start), flow.screen(change)),

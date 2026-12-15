@@ -113,7 +113,7 @@ describe("applyClose（接続が閉じたときの扱い。Issue #280）", () =>
 
 describe("createFeedState（初期値）", () => {
   it("スナップショットなし・字幕は空・取り込みは running・共有画面の知らせなし（まだフレームを受け取っていないときの既定値）", () => {
-    expect(createFeedState()).toEqual({ snapshot: null, captions: spoken("", ""), intake: "running", screenNotice: null, tapNotice: null, discussionNotice: null, diffUpdate: null, local: false, selfPaused: false, speakerNames: {} });
+    expect(createFeedState()).toEqual({ snapshot: null, captions: spoken("", ""), intake: "running", screenNotice: null, tapNotice: null, discussionNotice: null, diffUpdate: null, local: false, session: null, selfPaused: false, speakerNames: {} });
   });
 });
 
@@ -121,8 +121,9 @@ describe("ローカルモードの通知", () => {
   it("開始・切断・再接続の再送・終了へ追従し、他の配信状態を変えない", () => {
     let state: FeedState = { ...createFeedState(), snapshot, captions: spoken("字幕", ""), intake: "interrupted" };
     expect(state.local).toBe(false);
-    state = applyFrame(state, { type: "session-mode", local: true }, 0);
+    state = applyFrame(state, { type: "session-mode", local: true, session: "first" }, 0);
     expect(state.local).toBe(true);
+    expect(state.session).toBe("first");
     expect(state.snapshot).toEqual(snapshot);
     expect(state.captions).toEqual(spoken("字幕", ""));
     expect(state.intake).toBe("interrupted");
@@ -131,8 +132,12 @@ describe("ローカルモードの通知", () => {
     state = applyOpen(state);
     state = applyFrame(state, { type: "session-mode", local: true }, 0);
     expect(state.local).toBe(true);
+    expect(state.session).toBe("first");
     state = applyFrame(state, { type: "session-mode", local: false }, 0);
     expect(state.local).toBe(false);
+    expect(state.session).toBe("first");
+    state = applyFrame(state, { type: "session-mode", local: false, session: null }, 0);
+    expect(state.session).toBe(null);
     expect(state.snapshot).toEqual(snapshot);
   });
 });

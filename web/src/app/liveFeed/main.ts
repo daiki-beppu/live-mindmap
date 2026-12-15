@@ -14,6 +14,7 @@ export const LiveFeedModel = Schema.Struct({
   discussionNotice: Schema.Option(Schema.String),
   diffUpdate: Schema.Option(DiffUpdateState),
   local: Schema.Boolean,
+  session: Schema.Option(Schema.String),
   selfPaused: SelfPaused,
   speakerNames: Schema.Record(Schema.String, Schema.String),
 });
@@ -28,6 +29,7 @@ const toModel = (feed: FeedState): LiveFeedModel => ({
   discussionNotice: Option.fromNullishOr(feed.discussionNotice),
   diffUpdate: Option.fromNullishOr(feed.diffUpdate),
   local: feed.local,
+  session: Option.fromNullishOr(feed.session),
   selfPaused: feed.selfPaused,
   speakerNames: feed.speakerNames,
 });
@@ -41,6 +43,7 @@ const toFeed = (model: LiveFeedModel): FeedState => ({
   discussionNotice: Option.getOrNull(model.discussionNotice),
   diffUpdate: Option.getOrNull(model.diffUpdate),
   local: model.local,
+  session: Option.getOrNull(model.session),
   selfPaused: model.selfPaused,
   speakerNames: model.speakerNames,
 });
@@ -61,6 +64,7 @@ const apply = (model: LiveFeedModel, step: (feed: FeedState) => FeedState): Retu
       discussionNotice: next.discussionNotice,
       diffUpdate: next.diffUpdate,
       local: next.local,
+      session: next.session,
       selfPaused: next.selfPaused,
       speakerNames: next.speakerNames,
     }),

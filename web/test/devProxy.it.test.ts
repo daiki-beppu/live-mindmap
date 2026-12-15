@@ -9,6 +9,8 @@ const root = join(import.meta.dirname, "..");
 const proxied = [
   { path: "/session/self-pause", body: { paused: true } },
   { path: "/session/speaker-name", body: { label: "相手 B", name: "田中" } },
+  { path: "/session/reframe", body: { instruction: "派ごとに" } },
+  { path: "/session/reframe-voice", body: { active: true, at: 10 } },
 ] as const;
 
 describe("開発用サーバーの proxy", () => {

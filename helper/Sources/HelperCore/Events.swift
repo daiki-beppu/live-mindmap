@@ -11,13 +11,15 @@ public struct TranscriptionResult: Sendable, Equatable {
     public var start: Double
     public var end: Double
     public var wordTimes: [WordTime]
+    public var instruction: Bool
 
-    public init(text: String, isFinal: Bool, start: Double, end: Double, wordTimes: [WordTime] = []) {
+    public init(text: String, isFinal: Bool, start: Double, end: Double, wordTimes: [WordTime] = [], instruction: Bool = false) {
         self.text = text
         self.isFinal = isFinal
         self.start = start
         self.end = end
         self.wordTimes = wordTimes
+        self.instruction = instruction
     }
 }
 
@@ -44,6 +46,8 @@ enum HelperEventDelivery: Equatable, Sendable {
 public enum HelperEvent: Sendable, Equatable {
     case remark(track: Track, start: Double, end: Double, text: String, duplicate: Bool, words: [Word], wordTimes: [WordTime])
     case partial(track: Track, start: Double, end: Double, text: String, duplicate: Bool, words: [Word], wordTimes: [WordTime])
+    case instructionRemark(track: Track, start: Double, end: Double, text: String, duplicate: Bool, words: [Word], wordTimes: [WordTime])
+    case instructionPartial(track: Track, start: Double, end: Double, text: String, duplicate: Bool, words: [Word], wordTimes: [WordTime])
     case origin(hostTime: UInt64)
     case screen(start: Double, image: String?, lines: [String]?, ocrFailed: Bool = false, meetingTabTitle: String? = nil)
     case screenOff(start: Double, reason: ScreenOffReason)
@@ -74,7 +78,7 @@ public enum HelperEvent: Sendable, Equatable {
         case .speakerOff: return .retain(.speakerOff)
         case .fileDuration: return .retain(.fileDuration)
         case .fileAudioTracks: return .retain(.fileAudioTracks)
-        case .remark, .partial, .speaker, .speakerSettled, .speakerMixed, .speakerCentroid:
+        case .remark, .partial, .instructionRemark, .instructionPartial, .speaker, .speakerSettled, .speakerMixed, .speakerCentroid:
             return .bufferUntilFirstClient
         }
     }
@@ -95,6 +99,8 @@ extension HelperEvent {
         switch self {
         case .remark: return "remark"
         case .partial: return "partial"
+        case .instructionRemark: return "instruction-remark"
+        case .instructionPartial: return "instruction-partial"
         case .origin: return "origin"
         case .screen: return "screen"
         case .screenOff: return "screen-off"
@@ -132,6 +138,22 @@ extension HelperEvent: Encodable {
             try container.encode(words, forKey: .words)
             try container.encode(wordTimes, forKey: .wordTimes)
         case let .partial(track, start, end, text, duplicate, words, wordTimes):
+            try container.encode(track.rawValue, forKey: .track)
+            try container.encode(start, forKey: .start)
+            try container.encode(end, forKey: .end)
+            try container.encode(text, forKey: .text)
+            try container.encode(duplicate, forKey: .duplicate)
+            try container.encode(words, forKey: .words)
+            try container.encode(wordTimes, forKey: .wordTimes)
+        case let .instructionRemark(track, start, end, text, duplicate, words, wordTimes):
+            try container.encode(track.rawValue, forKey: .track)
+            try container.encode(start, forKey: .start)
+            try container.encode(end, forKey: .end)
+            try container.encode(text, forKey: .text)
+            try container.encode(duplicate, forKey: .duplicate)
+            try container.encode(words, forKey: .words)
+            try container.encode(wordTimes, forKey: .wordTimes)
+        case let .instructionPartial(track, start, end, text, duplicate, words, wordTimes):
             try container.encode(track.rawValue, forKey: .track)
             try container.encode(start, forKey: .start)
             try container.encode(end, forKey: .end)
@@ -203,6 +225,16 @@ extension HelperEvent: Encodable {
 public func event(
     from result: TranscriptionResult, track: Track, duplicate: Bool = false, words: (String) -> [Word] = transcriptWords
 ) -> HelperEvent {
+    if result.instruction {
+        if result.isFinal {
+            return .instructionRemark(
+                track: track, start: result.start, end: result.end, text: result.text, duplicate: duplicate,
+                words: words(result.text), wordTimes: result.wordTimes)
+        }
+        return .instructionPartial(
+            track: track, start: result.start, end: result.end, text: result.text, duplicate: duplicate,
+            words: words(result.text), wordTimes: result.wordTimes)
+    }
     if result.isFinal {
         return .remark(
             track: track, start: result.start, end: result.end, text: result.text, duplicate: duplicate,

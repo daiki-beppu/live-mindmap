@@ -1,13 +1,15 @@
 import { Console, Effect, Exit, Layer, Queue, Ref, Result, Schema, Scope, Stream, type Cause } from "effect";
 import { AppleIntelligence } from "./appleIntelligence.ts";
-import { DiffUpdater, DiffUpdateStopped, type DiffUpdateLifecycle } from "./core/index.ts";
+import { DiffUpdater, DiffUpdateStopped, type DiffUpdateLifecycle, type ReframeAsk } from "./core/index.ts";
 import { localExtractUpdaterLayer, type ExtractModel } from "./localRemarkExtract.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { prepareCompatible } from "./openaiCompatible.ts";
+import { REFRAME_APPLE_JSON_SCHEMA } from "./reframePrompt.ts";
 
 const MAX_RESTARTS = 3;
 class AppleRestarting extends Schema.TaggedError<AppleRestarting>()("AppleRestarting", { message: Schema.String }) {}
-type Availability = { readonly status: "running"; readonly model: ExtractModel } |
+type AppleModel = ExtractModel & { readonly reframe: ReframeAsk };
+type Availability = { readonly status: "running"; readonly model: AppleModel } |
   { readonly status: "restarting" } | DiffUpdateStopped;
 
 export const prepareAppleUpdater = Effect.fnUntraced(function* (model: Extract<ExecutableModel, { route: "apple" }>) {
@@ -19,7 +21,7 @@ export const prepareAppleUpdater = Effect.fnUntraced(function* (model: Extract<E
     const scope = yield* Scope.fork(meetingScope, "sequential");
     return yield* Effect.gen(function* () {
       const child = yield* apple.launch;
-      const local = yield* prepareCompatible({ name: model.name, route: "openai-compatible", model: "apple", local: false, url: child.url });
+      const local = yield* prepareCompatible({ name: model.name, route: "openai-compatible", model: "apple", local: false, url: child.url }, { reframeJsonSchema: REFRAME_APPLE_JSON_SCHEMA });
       return { child, local, scope };
     }).pipe(Scope.provide(scope), Effect.onExit((exit) => Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void));
   });
@@ -61,6 +63,7 @@ export const prepareAppleUpdater = Effect.fnUntraced(function* (model: Extract<E
   const extract: ExtractModel["extract"] = (request) => Effect.flatMap(running(), (m) => m.extract(request));
   const verify: NonNullable<ExtractModel["verify"]> = (request) => Effect.flatMap(running(), (m) => m.verify!(request));
   const katakana: ExtractModel["katakana"] = (words) => Effect.flatMap(running(), (m) => m.katakana(words));
+  const reframe: ReframeAsk = (input) => Effect.flatMap(running(), (m) => m.reframe(input));
   const updater = yield* DiffUpdater.pipe(Effect.provide(localExtractUpdaterLayer({ extract, verify, katakana })));
-  return Layer.succeed(DiffUpdater, DiffUpdater.of({ ...updater, lifecycle: Stream.fromQueue(notifications) }));
+  return Layer.succeed(DiffUpdater, DiffUpdater.of({ ...updater, reframe, lifecycle: Stream.fromQueue(notifications) }));
 });

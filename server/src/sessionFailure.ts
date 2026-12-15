@@ -49,6 +49,20 @@ export class SpeakerNameRejected extends Schema.TaggedError<SpeakerNameRejected>
   }
 }
 
+export class ReframeUnsupported extends Schema.TaggedError<ReframeUnsupported>()("ReframeUnsupported", {}) {
+  override get message(): string {
+    return "このセッションのモデルでは、マップのまとめ直しを使えません";
+  }
+}
+
+export class ReframeFailed extends Schema.TaggedError<ReframeFailed>()("ReframeFailed", {
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return `マップのまとめ直しに失敗しました: ${this.detail}`;
+  }
+}
+
 export class Aborted extends Schema.TaggedError<Aborted>()("Aborted", {}) {
   override get message(): string {
     return "中断されました";

@@ -1,12 +1,66 @@
 import { Option } from "effect";
 import type { View } from "effect/ui";
-import { Collapsible } from "effect/ui/kit";
+import { Collapsible, Input } from "effect/ui/kit";
 import type { Html } from "effect/ui/html";
 import { formatClock } from "../../changes.ts";
 import { evidenceOf, type Evidence } from "../../evidence.ts";
-import { todoAssignee } from "../../../../server/src/core/index.ts";
+import { todoAssignee, type ReframeResult } from "../../../../server/src/core/index.ts";
 import type { MapSurfaceModel } from "../mapSurface/main.ts";
 import { MapSurfaceMessage } from "../mapSurface/message.ts";
+
+export type ReframePanelState = {
+  readonly draft: string;
+  readonly instruction: Option.Option<string>;
+  readonly running: boolean;
+  readonly voice: boolean;
+  readonly result: Option.Option<ReframeResult>;
+  readonly error: Option.Option<string>;
+};
+
+export type ReframePanelInput<Msg> = {
+  readonly model: ReframePanelState;
+  readonly onDraft: (draft: string) => Msg;
+  readonly onSubmit: Msg;
+  readonly onClose: Msg;
+};
+
+function reframePanel<Msg>(h: Html.H<Msg>, input: ReframePanelInput<Msg>): View.Content<Msg> {
+  const { model } = input;
+  const result = Option.getOrNull(model.result);
+  const error = Option.getOrNull(model.error);
+  const instruction = Option.getOrNull(model.instruction);
+  return h.section
+    .class("reframe")
+    .attr("aria-labelledby", "reframe-heading")
+    .children(
+      h.h2.id("reframe-heading").children("観点でまとめ直す"),
+      h.form
+        .class("reframe__form")
+        .on("submit", input.onSubmit, { preventDefault: true })
+        .children(
+          Input(h, {
+            props: { value: model.draft },
+            onUpdate: ({ value }) => input.onDraft(value),
+          })
+            .class("reframe__input")
+            .attr("aria-label", "まとめ直す観点")
+            .attr("maxlength", "500")
+            .attr("placeholder", "例: 派ごとに、利点と欠点を並べて"),
+          h.button.attr("type", "submit").class("reframe__submit").children(model.running ? "作成中" : "作成"),
+        ),
+      model.voice ? h.p.class("reframe__status").attr("role", "status").children("声の指示を聞いています") : null,
+      model.running ? h.p.class("reframe__status").attr("role", "status").children("まとめ直しています") : null,
+      error === null ? null : h.p.class("reframe__error").attr("role", "alert").children(error),
+      instruction === null ? null : h.p.class("reframe__instruction").children(`観点: ${instruction}`),
+      result === null
+        ? h.p.class("reframe__empty").children("観点を入れると、元のマップを変えずに別の見え方を作ります。R を押している間は声でも指示できます")
+        : h.div.class("reframe__result").children(
+            h.h3.class("reframe__title").children(result.title),
+            h.p.class("reframe__point").children("作成時点のマップを中央に表示しています"),
+            h.button.attr("type", "button").class("reframe__close").on("click", input.onClose).children("元のマップに戻る"),
+          ),
+    );
+}
 
 function evidenceBody<Msg>(h: Html.H<Msg>, { node, remarks }: Evidence): View.Input<Msg> {
   const status = node.kind === "論点" ? node.pointStatus : node.kind === "案" ? node.planStatus : undefined;
@@ -108,9 +162,9 @@ function changeList<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (m: MapS
     );
 }
 
-export const view = <Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (message: MapSurfaceMessage) => Msg): View.Input<Msg, Html.Host> => {
+export const view = <Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (message: MapSurfaceMessage) => Msg, reframe?: ReframePanelInput<Msg>): View.Input<Msg, Html.Host> => {
   const selected = Option.isSome(model.viewing.selection);
-  const children = () => [evidencePanel(h, model, toMsg), todoList(h, model, toMsg), changeList(h, model, toMsg)];
+  const children = () => [...(reframe === undefined ? [] : [reframePanel(h, reframe)]), evidencePanel(h, model, toMsg), todoList(h, model, toMsg), changeList(h, model, toMsg)];
   if (model.viewing.sideHidden) {
     return selected ? h.div.id("side-panel").class("side side--selected side--hidden").children(children()) : null;
   }

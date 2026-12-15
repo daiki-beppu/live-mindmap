@@ -1,6 +1,6 @@
 import type { Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Cause, Context, Effect, Exit, Layer, Option, Queue, Ref, Schema, Scope, Stream } from "effect";
-import { DiffOperations, DiffUpdatePaused, DiffUpdater, type DiffInput, type KatakanaAnswer, type DiffResult, type DiffUsage, type MeetingMap, type ScreenChange } from "./core/index.ts";
+import { DiffOperations, DiffUpdatePaused, DiffUpdater, ReframeResult, type DiffInput, type KatakanaAnswer, type DiffResult, type DiffUsage, type MeetingMap, type ReframeInput, type ScreenChange } from "./core/index.ts";
 
 import { buildPrompt, CRITERIA_OUTPUT_SCHEMA, OUTPUT_SCHEMA, DIFF_SYSTEM as SYSTEM } from "./claudePrompt.ts";
 import { fmtTime } from "./remarkLine.ts";
@@ -8,6 +8,7 @@ import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, 
 import { ManagedDeps } from "./managedDeps.ts";
 import { SupplementOutput, type SupplementInput } from "./core/supplement.ts";
 import { SUPPLEMENT_JSON_SCHEMA, SUPPLEMENT_SYSTEM, supplementPrompt } from "./supplementPrompt.ts";
+import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
 import { QUERY_RENEW_CALLS } from "./queryRenew.ts";
 
 export { buildPrompt, NOOP_SCOPE } from "./claudePrompt.ts";
@@ -229,6 +230,18 @@ export const layerClaude = (model: string) => Layer.effect(
       }));
     });
 
-    return DiffUpdater.of({ update, katakana, supplement });
+    const reframe = Effect.fn("DiffUpdater.reframe")(function* (input: ReframeInput) {
+      if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
+      return yield* Effect.scoped(Effect.gen(function* () {
+        const o = yield* acquireQuery(REFRAME_SYSTEM, REFRAME_JSON_SCHEMA);
+        yield* Queue.offer(o.input, { type: "user", message: { role: "user", content: reframePrompt(input) }, parent_tool_use_id: null });
+        const { structured } = yield* awaitStructured(o, "マップのまとめ直し");
+        return yield* Schema.decodeUnknownEffect(ReframeResult)(structured).pipe(
+          Effect.mapError((e) => new DiffOutputInvalid({ message: `まとめ直しの出力が不正: ${e.message}`, issue: e.issue })),
+        );
+      }));
+    });
+
+    return DiffUpdater.of({ update, katakana, supplement, reframe });
   }),
 );

@@ -88,6 +88,8 @@ describe("経路の記述", () => {
         "POST /session/self-pause",
         "POST /session/speaker-name",
         "POST /session/title",
+        "POST /session/reframe",
+        "POST /session/reframe-voice",
         "POST /share/open",
         "POST /share/close",
         "GET /share/status",

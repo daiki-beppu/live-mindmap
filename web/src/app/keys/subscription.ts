@@ -1,5 +1,6 @@
 import { Subscription } from "effect/ui";
-import { Effect, Queue, Stream } from "effect";
+import type { Stream } from "effect";
+import { listenerStream } from "../listenerStream.ts";
 import { enterFoldsSelection, type Focused } from "../../enterFold.ts";
 import { halfWidthKeyOf } from "../../imeKey.ts";
 import { reviewHotkeyYieldsToFocus } from "../../reviewKeys.ts";
@@ -18,7 +19,7 @@ const focusedOf = (event: KeyboardEvent): Focused => {
   return target !== null && "closest" in target && typeof target.closest === "function" ? (target as Focused) : null;
 };
 
-const isFromEditable = (event: KeyboardEvent): boolean =>
+export const isFromEditable = (event: KeyboardEvent): boolean =>
   event.composedPath().some((node) => {
     if (!("tagName" in node) || typeof node.tagName !== "string") return false;
     const tag = node.tagName.toLowerCase();
@@ -32,26 +33,21 @@ export const keyPressStream = ({ screen, hasSelection, target }: KeyPressConfig)
   // onDocument の KeyPayload には target と composedPath がないため、
   // Enter・Space の委譲と IME を含む全キーを一つのリスナーで判定する。
   const match = shortcutsFor(bindingsOf(screen));
-  return Stream.callback<KeysMessage>((queue) =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        const resolved = target ?? document;
-        const onKeyDown = (raw: Event) => {
-          const event = raw as KeyboardEvent;
-          if (event.defaultPrevented || isFromEditable(event)) return;
-          const direct = event.isComposing ? undefined : match(event, event.repeat);
-          const half = direct === undefined ? halfWidthKeyOf(event) : null;
-          const binding = half === null ? direct : match(half, event.repeat);
-          if (binding === undefined || yields(binding, focusedOf(event), hasSelection())) return;
-          event.preventDefault();
-          Queue.offerUnsafe(queue, pressedKey(binding.key, event));
-        };
-        resolved.addEventListener("keydown", onKeyDown);
-        return () => resolved.removeEventListener("keydown", onKeyDown);
-      }),
-      (release) => Effect.sync(release),
-    ).pipe(Effect.andThen(Effect.never)),
-  );
+  return listenerStream<KeysMessage>((offer) => {
+    const resolved = target ?? document;
+    const onKeyDown = (raw: Event) => {
+      const event = raw as KeyboardEvent;
+      if (event.defaultPrevented || isFromEditable(event)) return;
+      const direct = event.isComposing ? undefined : match(event, event.repeat);
+      const half = direct === undefined ? halfWidthKeyOf(event) : null;
+      const binding = half === null ? direct : match(half, event.repeat);
+      if (binding === undefined || yields(binding, focusedOf(event), hasSelection())) return;
+      event.preventDefault();
+      offer(pressedKey(binding.key, event));
+    };
+    resolved.addEventListener("keydown", onKeyDown);
+    return () => resolved.removeEventListener("keydown", onKeyDown);
+  });
 };
 
 export const keySubscription = (screen: Screen, hasSelection: boolean) =>

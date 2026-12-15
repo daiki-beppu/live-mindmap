@@ -2022,7 +2022,7 @@ describe("CLI", () => {
       expect(diffs[0]?.state).toEqual({ status: "running" });
       expect(diffs.at(-1)?.state).toBe(null);
       expect(frames.filter((f) => "type" in f && f.type === "session-mode")).toEqual([
-        { type: "session-mode", local: false }, { type: "session-mode", local: false },
+        { type: "session-mode", local: false, session: expect.any(String) }, { type: "session-mode", local: false, session: null },
       ]);
 
       expect(received.map((s) => s.nodes.length)).toEqual([1, 3, 4]);
