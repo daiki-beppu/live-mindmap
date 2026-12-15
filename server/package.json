@@ -18,21 +18,21 @@
     "typecheck": "node scripts/check-repo-invariants.ts && tsc --noEmit && tsc --noEmit -p tsconfig.core.json && effect-tsgo diagnostics --project tsconfig.json && node scripts/check-entrypoints.ts && node scripts/check-ignored-failures.ts && node scripts/check-test-layers.ts && node scripts/check-managed-lock.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "4.2.0",
-    "effect": "4.2.0",
-    "jose": "^6.2.15",
-    "ws": "^8.22.1"
+    "@effect/platform-node": "4.2.1",
+    "effect": "4.2.1",
+    "jose": "^6.3.1",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.318",
-    "@effect/tsgo": "0.67.1",
-    "@effect/vitest": "4.2.0",
-    "@types/node": "^26.6.6",
+    "@anthropic-ai/claude-agent-sdk": "0.3.347",
+    "@effect/tsgo": "0.78.0",
+    "@effect/vitest": "4.2.1",
+    "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
-    "playwright-core": "1.64.1",
+    "playwright-core": "1.66.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5",
+    "vite": "^8.4.4",
     "vite-plugin-singlefile": "^2.3.4",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }

@@ -17,6 +17,8 @@
     "plugins": [
       {
         "name": "@effect/language-service",
+        // web は Effect UI を表示面として採用している。effect/ui 配下の experimental 表示は個別の修正対象にしない。
+        "allowedExperimentalApis": ["effect/ui"],
         "diagnosticSeverity": {
           "outdatedApi": "error",
           "unknownInEffectCatch": "error",
