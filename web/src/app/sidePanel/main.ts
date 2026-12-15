@@ -23,14 +23,6 @@ export type ReframePanelInput<Msg> = {
   readonly onClose: Msg;
 };
 
-const lineKey = (line: ReframeResult["lines"][number], index: number) => `${index}-${line.indent}-${line.text}`;
-const lineClass = (indent: number): string => {
-  if (indent === 0) return "reframe__line reframe__line--0";
-  if (indent === 1) return "reframe__line reframe__line--1";
-  if (indent === 2) return "reframe__line reframe__line--2";
-  return "reframe__line reframe__line--3";
-};
-
 function reframePanel<Msg>(h: Html.H<Msg>, input: ReframePanelInput<Msg>): View.Content<Msg> {
   const { model } = input;
   const result = Option.getOrNull(model.result);
@@ -62,16 +54,8 @@ function reframePanel<Msg>(h: Html.H<Msg>, input: ReframePanelInput<Msg>): View.
         ? h.p.class("reframe__empty").children("観点を入れると、元のマップを変えずに別の見え方を作ります")
         : h.div.class("reframe__result").children(
             h.h3.class("reframe__title").children(result.title),
-            h.p.class("reframe__point").children("作成時点のマップ"),
-            h.ul.class("reframe__lines").children(
-              result.lines.map((line, index) =>
-                h.li
-                  .key(lineKey(line, index))
-                  .class(lineClass(line.indent))
-                  .children(line.text),
-              ),
-            ),
-            h.button.attr("type", "button").class("reframe__close").attr("aria-label", "まとめ直しを閉じる").on("click", input.onClose).children("閉じる"),
+            h.p.class("reframe__point").children("作成時点のマップを中央に表示しています"),
+            h.button.attr("type", "button").class("reframe__close").on("click", input.onClose).children("元のマップに戻る"),
           ),
     );
 }

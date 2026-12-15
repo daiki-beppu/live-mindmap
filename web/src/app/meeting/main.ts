@@ -7,6 +7,7 @@ import { ReframeResult } from "../../../../server/src/core/index.ts";
 import { UiStruct, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { displayBubbles } from "../../captions.ts";
+import type { Camera } from "../../camera.ts";
 import { keyListView } from "../keys/keyList.ts";
 import type { KeyId } from "../keys/table.ts";
 import { LiveFeedModel, init as liveFeedInit, update as liveFeedUpdate } from "../liveFeed/main.ts";
@@ -17,6 +18,7 @@ import { Flags, startingSurface, WIDE } from "../startFlags.ts";
 import { SessionLayoutModel, init as sessionLayoutInit, update as sessionLayoutUpdate, view as sessionLayoutView, viewingText as sessionLayoutViewingText } from "../sessionLayout/main.ts";
 import { view as sidePanelView } from "../sidePanel/main.ts";
 import { RequestReframe, RequestSelfPause } from "./command.ts";
+import { reframeSnapshot } from "./reframeMap.ts";
 import { MeetingMessage, Controls, isControl, isSessionLayoutEvent } from "./message.ts";
 import { subscriptions } from "./subscription.ts";
 
@@ -25,6 +27,7 @@ export const ReframeState = Schema.Struct({
   instruction: Schema.Option(Schema.String),
   running: Schema.Boolean,
   result: Schema.Option(ReframeResult),
+  surface: Schema.Option(MapSurfaceStored),
   error: Schema.Option(Schema.String),
 });
 export type ReframeState = typeof ReframeState.Type;
@@ -34,6 +37,7 @@ const initialReframe = (): ReframeState => ({
   instruction: Option.none(),
   running: false,
   result: Option.none(),
+  surface: Option.none(),
   error: Option.none(),
 });
 
@@ -54,11 +58,31 @@ type Return = {
 
 export const init = (isMac: boolean, { startsNarrow }: Flags = WIDE): MeetingModel => ({ feed: liveFeedInit(), isMac, startsNarrow, session: Option.none() });
 
-const surfaceOf = (feed: LiveFeedModel, session: SessionModel): Option.Option<MapSurfaceModel> =>
+const originalSurfaceOf = (feed: LiveFeedModel, session: SessionModel): Option.Option<MapSurfaceModel> =>
   Option.map(feed.snapshot, (snapshot) => ({ mode: "live" as const, snapshot, speakerNames: feed.speakerNames, ...session.mapSurface }));
+
+const initialReframeSurface = (result: ReframeResult, isMac: boolean): typeof MapSurfaceStored.Type =>
+  mapSurfaceToStored(mapSurfaceInit(reframeSnapshot(result), "live", isMac));
+
+const reframeSurfaceOf = (session: SessionModel, isMac: boolean): Option.Option<MapSurfaceModel> =>
+  Option.map(session.reframe.result, (result) => ({
+    mode: "live" as const,
+    snapshot: reframeSnapshot(result),
+    speakerNames: {},
+    ...Option.getOrElse(session.reframe.surface, () => initialReframeSurface(result, isMac)),
+  }));
+
+const surfaceOf = (feed: LiveFeedModel, session: SessionModel, isMac: boolean): Option.Option<MapSurfaceModel> => {
+  const reframed = reframeSurfaceOf(session, isMac);
+  return Option.isSome(reframed) ? reframed : originalSurfaceOf(feed, session);
+};
+
+const activeCamera = (session: SessionModel): Camera =>
+  Option.isSome(session.reframe.result) && Option.isSome(session.reframe.surface) ? session.reframe.surface.value.camera : session.mapSurface.camera;
+
 export const meetingLayout = (feed: LiveFeedModel, session: SessionModel): SessionLayoutModel => ({
   ...session.sessionLayout,
-  viewingNotice: sessionLayoutViewingText(session.mapSurface.camera.mode),
+  viewingNotice: sessionLayoutViewingText(activeCamera(session).mode),
   local: feed.local,
   diffUpdate: feed.diffUpdate,
   selfPaused: feed.selfPaused,
@@ -80,13 +104,18 @@ const applyLayout = (model: MeetingModel, event: LayoutMessage): Return => {
   return { ...effects, model: { ...model, session: Option.some({ ...session, sessionLayout: stripLayout(layout) }) } };
 };
 
-const applySurface = (model: MeetingModel, event: MapSurfaceMessage): Return => {
+const applySurface = (model: MeetingModel, event: MapSurfaceMessage, target: "active" | "original" = "active"): Return => {
   if (Option.isNone(model.session)) return { model };
   const session = model.session.value;
-  const surface = surfaceOf(model.feed, session);
+  const useReframe = target === "active" && Option.isSome(session.reframe.result);
+  const surface = useReframe ? reframeSurfaceOf(session, model.isMac) : originalSurfaceOf(model.feed, session);
   if (Option.isNone(surface)) return { model };
   const next = mapSurfaceUpdate(surface.value, event);
-  const updated = { ...model, session: Option.some({ ...session, mapSurface: mapSurfaceToStored(next.model) }) };
+  const stored = mapSurfaceToStored(next.model);
+  const nextSession = useReframe
+    ? { ...session, reframe: { ...session.reframe, surface: Option.some(stored) } }
+    : { ...session, mapSurface: stored };
+  const updated = { ...model, session: Option.some(nextSession) };
   return next.commands ? { model: updated, commands: next.commands } : { model: updated };
 };
 
@@ -107,7 +136,7 @@ const received = (model: MeetingModel, feed: LiveFeedModel): Return => {
   const sessionRestarted = Option.isSome(feed.session) && (!Option.isSome(before.session) || before.session.value !== feed.session.value);
   const base = sessionRestarted ? withReframe(model, () => initialReframe()) : model;
   const reflected = Option.isSome(before.snapshot) && Option.isSome(feed.snapshot) && before.snapshot.value !== feed.snapshot.value
-    ? applySurface(base, MapSurfaceMessage.ChangedSnapshot({ snapshot: feed.snapshot.value }))
+    ? applySurface(base, MapSurfaceMessage.ChangedSnapshot({ snapshot: feed.snapshot.value }), "original")
     : { model: base };
   const next = { ...reflected.model, feed };
   if (before.intake === feed.intake) return { ...reflected, model: next };
@@ -154,8 +183,8 @@ export const update = (model: MeetingModel, message: MeetingMessage): Return => 
     CompletedRequestSelfPause: () => ({ model }),
     ChangedReframeDraft: ({ draft }) => ({ model: withReframe(model, (state) => ({ ...state, draft })) }),
     SubmittedReframe: () => submitReframe(model),
-    ClosedReframe: () => ({ model: withReframe(model, (state) => ({ ...state, instruction: Option.none(), result: Option.none(), error: Option.none() })) }),
-    ReceivedReframeResult: ({ result }) => ({ model: withReframe(model, (state) => Option.isNone(state.instruction) ? state : ({ ...state, running: false, result: Option.some(result), error: Option.none() })) }),
+    ClosedReframe: () => ({ model: withReframe(model, (state) => ({ ...state, instruction: Option.none(), result: Option.none(), surface: Option.none(), error: Option.none() })) }),
+    ReceivedReframeResult: ({ result }) => ({ model: withReframe(model, (state) => Option.isNone(state.instruction) ? state : ({ ...state, running: false, result: Option.some(result), surface: Option.some(initialReframeSurface(result, model.isMac)), error: Option.none() })) }),
     FailedReframe: ({ message }) => ({ model: withReframe(model, (state) => Option.isNone(state.instruction) ? state : ({ ...state, running: false, error: Option.some(message) })) }),
     PressedKey: ({ key, metaKey, ctrlKey, altKey }) => (Option.isNone(model.session) ? { model } : KEY_HANDLERS[key](model, { metaKey, ctrlKey, altKey })),
   });
@@ -166,10 +195,16 @@ export const view = (h: Html.H<MeetingMessage>, model: MeetingModel): View.Conte
   Option.match(model.session, {
     onNone: () => h.p.class("waiting").children("サーバーを待っています"),
     onSome: (session) => {
-      const surface = Option.getOrThrow(surfaceOf(model.feed, session));
+      const surface = Option.getOrThrow(surfaceOf(model.feed, session, model.isMac));
       const toMapSurface = (message: MapSurfaceMessage) => message;
+      const reframeNotice = Option.isNone(session.reframe.result)
+        ? null
+        : h.div.class("reframe-map-notice").attr("role", "status").children(
+            h.span.children("観点で並べ替えたマップを表示中"),
+            h.button.attr("type", "button").class("reframe-map-notice__close").on("click", MeetingMessage.ClosedReframe()).children("元のマップに戻る"),
+          );
       const slots = {
-        map: (notice: View.Input<MeetingMessage, Html.Host>) => mapSurfaceView(h, surface, { notice: () => notice }, toMapSurface),
+        map: (notice: View.Input<MeetingMessage, Html.Host>) => mapSurfaceView(h, surface, { notice: () => reframeNotice === null ? notice : h.div.class("map-overlay-stack").children(notice, reframeNotice) }, toMapSurface),
         keyList: () => keyListView(h, session.keyListOpen, "live", () => MeetingMessage.ClosedKeyList()),
         side: () => sidePanelView(h, surface, toMapSurface, {
           model: session.reframe,

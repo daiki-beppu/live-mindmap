@@ -349,6 +349,7 @@ describe("会議中の update: 観点でまとめ直す", () => {
       instruction: Option.none(),
       running: false,
       result: Option.none(),
+      surface: Option.none(),
       error: Option.none(),
     });
   });
