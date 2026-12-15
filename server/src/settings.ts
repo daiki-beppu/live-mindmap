@@ -101,7 +101,11 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
     if (!current.judges.some((judge) => judge.name === body.judge)) {
       return yield* new SettingsSelectionInvalid({ message: `判定のモデル ${body.judge} は設定にありません` });
     }
-    const next = { ...(loaded.config as Record<string, unknown>), default: body.default, judge: body.judge };
+    const next: Record<string, unknown> = { ...(loaded.config as Record<string, unknown>) };
+    if (body.default === "claude") delete next.default;
+    else next.default = body.default;
+    if (body.judge === "jev") delete next.judge;
+    else next.judge = body.judge;
     yield* writeFileAtomically(location.configPath, `${JSON.stringify(next, null, 2)}\n`);
   })).pipe(
     Effect.mapError((error) => isSettingsError(error) ? error : new SettingsWriteFailed({

@@ -55,6 +55,20 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "apple", judge: "off" });
   })));
 
+  it.live("組み込みの初期値は設定ファイルへ書かず、判定の振り分けとローカル開始を妨げない", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const layer = layerFor(configPath);
+
+    yield* saveSettings({ default: "claude", judge: "clef" }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ judge: "clef" });
+
+    yield* saveSettings({ default: "apple", judge: "jev" }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "apple" });
+
+    yield* saveSettings({ default: "claude", judge: "jev" }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
+  })));
+
   it.live("編集対象外の models・judges を保持し、環境変数の上書きを返す", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     const models = {
