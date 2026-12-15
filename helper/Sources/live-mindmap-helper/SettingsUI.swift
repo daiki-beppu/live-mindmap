@@ -480,11 +480,12 @@ private struct NativeSettingsView: View {
     private func message(_ text: String, color: Color, systemImage: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: systemImage)
+                .foregroundStyle(color)
             Text(text)
+                .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(.callout)
-        .foregroundStyle(color)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
