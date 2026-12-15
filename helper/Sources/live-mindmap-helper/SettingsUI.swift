@@ -87,6 +87,10 @@ private final class SettingsViewModel: ObservableObject {
         return patch.hasChanges ? patch : nil
     }
 
+    var hasChanges: Bool {
+        selectedDefault != loadedDefault || selectedJudge != loadedJudge || startPatch() != nil
+    }
+
     private func apply(_ status: SettingsStatus) {
         self.status = status
         selectedDefault = status.`default`
@@ -118,7 +122,7 @@ private final class SettingsViewModel: ObservableObject {
     }
 
     private func save() async {
-        guard let status, status.valid, !saving else { return }
+        guard let status, status.valid, !saving, hasChanges else { return }
         saving = true
         errorMessage = nil
         noticeMessage = nil
@@ -228,7 +232,7 @@ private struct NativeSettingsView: View {
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .disabled(model.saving || model.status?.valid != true)
+                    .disabled(model.saving || model.status?.valid != true || !model.hasChanges)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
