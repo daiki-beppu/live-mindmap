@@ -117,6 +117,18 @@ describe("設定ファイルの読み書き", () => {
     });
   })));
 
+  it.live("default・judge は送った項目だけを変える", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ default: "apple", judge: "off" })));
+    const layer = layerFor(configPath);
+
+    yield* saveSettings({ default: "claude" }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ judge: "off" });
+
+    yield* saveSettings({ default: "apple", judge: "jev" }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "apple" });
+  })));
+
   it.live("読めない語彙・判断軸ファイルは書かずに断る", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ default: "claude", judge: "jev" })));

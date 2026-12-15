@@ -20,6 +20,8 @@ private final class SettingsViewModel: ObservableObject {
 
     private let client: SettingsClient
     private var started = false
+    private var loadedDefault: String?
+    private var loadedJudge: String?
     private var loadedStart: SettingsStart?
 
     init(client: SettingsClient) {
@@ -112,6 +114,8 @@ private final class SettingsViewModel: ObservableObject {
         selectedCriteria = status.start.criteria ?? ""
         selectedAudio = status.start.audio
         selectedScreen = status.start.screen
+        loadedDefault = status.`default`
+        loadedJudge = status.judge
         loadedStart = status.start
     }
 
@@ -137,7 +141,11 @@ private final class SettingsViewModel: ObservableObject {
         errorMessage = nil
         noticeMessage = nil
         do {
-            apply(try await client.save(defaultName: selectedDefault, judge: selectedJudge, start: startPatch()))
+            apply(try await client.save(
+                defaultName: selectedDefault == loadedDefault ? nil : selectedDefault,
+                judge: selectedJudge == loadedJudge ? nil : selectedJudge,
+                start: startPatch()
+            ))
             noticeMessage = "保存しました"
         } catch let error as SettingsClientError {
             errorMessage = error.message

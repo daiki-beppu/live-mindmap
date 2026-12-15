@@ -105,6 +105,34 @@ const validateStartFiles = Effect.fnUntraced(function* (start: SettingsSaveBody[
   if (start?.criteria !== undefined && start.criteria !== "") yield* validateReadableFile("判断軸のファイル", start.criteria, configPath);
 });
 
+const invalidSelection = (current: SettingsStatus, body: SettingsSaveBody): SettingsSelectionInvalid | undefined => {
+  if (body.default !== undefined && !current.models.some((model) => model.name === body.default)) {
+    return new SettingsSelectionInvalid({ message: `差分更新のモデル ${body.default} は設定にありません` });
+  }
+  if (body.judge !== undefined && !current.judges.some((judge) => judge.name === body.judge)) {
+    return new SettingsSelectionInvalid({ message: `判定のモデル ${body.judge} は設定にありません` });
+  }
+  return undefined;
+};
+
+const mergedConfig = (config: unknown, body: SettingsSaveBody): Record<string, unknown> => {
+  const next: Record<string, unknown> = { ...(config as Record<string, unknown>) };
+  if (body.default !== undefined) {
+    if (body.default === "claude") delete next.default;
+    else next.default = body.default;
+  }
+  if (body.judge !== undefined) {
+    if (body.judge === "jev") delete next.judge;
+    else next.judge = body.judge;
+  }
+  if (body.start !== undefined) {
+    const nextStart = sparseStartConfig(mergeStartPatch(startDefaultsFrom(config), body.start));
+    if (Object.keys(nextStart).length > 0) next.start = nextStart;
+    else delete next.start;
+  }
+  return next;
+};
+
 const writePathFor = Effect.fnUntraced(function* (configPath: string) {
   const fs = yield* FileSystem.FileSystem;
   const real = yield* Effect.result(fs.realPath(configPath));
@@ -124,24 +152,10 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
     );
     const current = inspectSettings({ ...location, config: loaded.config, exists: true });
     if (!current.valid) return yield* new SettingsRefused({ message: current.error ?? "設定ファイルが不正です" });
-    if (!current.models.some((model) => model.name === body.default)) {
-      return yield* new SettingsSelectionInvalid({ message: `差分更新のモデル ${body.default} は設定にありません` });
-    }
-    if (!current.judges.some((judge) => judge.name === body.judge)) {
-      return yield* new SettingsSelectionInvalid({ message: `判定のモデル ${body.judge} は設定にありません` });
-    }
+    const invalid = invalidSelection(current, body);
+    if (invalid !== undefined) return yield* invalid;
     yield* validateStartFiles(body.start, writePath);
-    const next: Record<string, unknown> = { ...(loaded.config as Record<string, unknown>) };
-    if (body.default === "claude") delete next.default;
-    else next.default = body.default;
-    if (body.judge === "jev") delete next.judge;
-    else next.judge = body.judge;
-    if (body.start !== undefined) {
-      const nextStart = sparseStartConfig(mergeStartPatch(startDefaultsFrom(loaded.config), body.start));
-      if (Object.keys(nextStart).length > 0) next.start = nextStart;
-      else delete next.start;
-    }
-    yield* writeFileAtomically(writePath, `${JSON.stringify(next, null, 2)}\n`);
+    yield* writeFileAtomically(writePath, `${JSON.stringify(mergedConfig(loaded.config, body), null, 2)}\n`);
   })).pipe(
     Effect.mapError((error) => isSettingsError(error) ? error : new SettingsWriteFailed({
       message: `設定ファイルを保存できませんでした: ${location.configPath}\n${describe(error)}`,
