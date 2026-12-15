@@ -197,11 +197,19 @@ export class SessionSinks extends Context.Service<SessionSinks, {
           });
           // 仮の推定や訂正の往復で保存済みの声を書き換えないよう、声の登録は閉じるときの名前と centroid だけにする。
           const persistVoices = Effect.suspend(() => {
+            const claimantNames = new Map<string, Set<string>>();
+            for (const [label, state] of voiceStates) {
+              const name = voiceNames.get(label);
+              if (state.matchedVoiceId === undefined || name === undefined) continue;
+              claimantNames.set(state.matchedVoiceId, new Set([...claimantNames.get(state.matchedVoiceId) ?? [], name]));
+            }
             const entries = [...voiceStates].flatMap(([label, state]) => {
               const name = voiceNames.get(label);
               if (name === undefined) return [];
               if (state.matchedVoiceId !== undefined && name === state.matchedVoiceName) return [];
-              return [{ name, centroid: state.latest, updateId: state.matchedVoiceId }];
+              // 同じ引き継ぎ元に複数の最終名が残ったときは、どれが元の人か分からないので登録を書き換えない。
+              const updateId = state.matchedVoiceId !== undefined && (claimantNames.get(state.matchedVoiceId)?.size ?? 0) > 1 ? undefined : state.matchedVoiceId;
+              return [{ name, centroid: state.latest, updateId }];
             });
             if (entries.length === 0) return Effect.void;
             return rememberSpeakerVoices(voicePath, entries).pipe(
