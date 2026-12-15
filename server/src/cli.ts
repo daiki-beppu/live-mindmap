@@ -535,8 +535,11 @@ const configuredPath = (flag: Option.Option<string>, configured: string | undefi
   Option.isSome(flag) ? flag : configured === undefined ? Option.none() : Option.some(resolve(dirname(configPath), configured));
 
 const configPathForRelativeFiles = Effect.fnUntraced(function* (configPath: string) {
-  const real = yield* Effect.result((yield* FileSystem.FileSystem).realPath(configPath));
-  return Result.isSuccess(real) ? real.success : configPath;
+  const fs = yield* FileSystem.FileSystem;
+  const real = yield* Effect.result(fs.realPath(configPath));
+  if (Result.isFailure(real)) return configPath;
+  const stat = yield* Effect.result(fs.stat(real.success));
+  return Result.isSuccess(stat) && stat.success.type === "File" ? real.success : configPath;
 });
 
 const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, target: LiveStartTarget) {
