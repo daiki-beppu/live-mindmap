@@ -6,10 +6,36 @@ import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { ChildProcessSpawner, type ChildProcess } from "effect/process";
 import { TestClock } from "effect/testing";
 import { WebSocketServer } from "ws";
-import { HELPER_CONTROL_TOKEN_ENV, HELPER_STOP_TIMEOUT_MS, Helpers } from "../src/helpers.ts";
+import { CreatePortProbe, HELPER_CONTROL_TOKEN_ENV, HELPER_STOP_TIMEOUT_MS, Helpers } from "../src/helpers.ts";
 import { plainArgs, plainEnv } from "./fixtures/fakeSpawner.ts";
 
 const realDelay = (ms: number) => Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+const listenLatch = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+};
+
+const createObservedProbe = () => {
+  const listening = listenLatch();
+  let deliverListening: (() => void) | undefined;
+  const create = () => {
+    const server = createServer();
+    return {
+      once: (event: "error", listener: (error: Error) => void) => server.once(event, listener),
+      listen: (port: number, host: string, onListening: () => void) => {
+        server.listen(port, host, () => {
+          deliverListening = onListening;
+          listening.resolve();
+        });
+      },
+      address: () => server.address(),
+      close: (callback?: () => void) => server.close(() => callback?.()),
+    };
+  };
+  return { create, listening, deliverListening: () => deliverListening?.() };
+};
 
 const countingSpawner = (counter: { connections: number; spawned?: ChildProcess.StandardCommand[]; kills?: unknown[] }) =>
   Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(
@@ -144,13 +170,15 @@ describe("Helpers の起動の引数・停止・中断（base server.heavy.test.
       yield* Fiber.interrupt(fiber);
     }));
 
-  it.effect("空きポートを選んでいる間に中断されたら、ヘルパーを起動しない（base:699）", () =>
+  it.effect("空きポートの待受けを始めた後に中断されたら、ヘルパーを起動しない（base:699）", () =>
     Effect.gen(function* () {
       const counter = { connections: 0, spawned: [] as ChildProcess.StandardCommand[], kills: [] as unknown[] };
-      const helpers = yield* boot(counter);
+      const probe = createObservedProbe();
+      const helpers = yield* boot(counter).pipe(Effect.provideService(CreatePortProbe, probe.create));
       const fiber = yield* Effect.forkChild(Effect.scoped(helpers.launch({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }, yield* Deferred.make<void>())));
+      yield* Effect.promise(() => probe.listening.promise);
       yield* Fiber.interrupt(fiber);
-      yield* realDelay(100);
+      probe.deliverListening();
 
       expect(counter.spawned).toHaveLength(0);
     }));
