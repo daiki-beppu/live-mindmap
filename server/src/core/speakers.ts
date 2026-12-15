@@ -155,7 +155,7 @@ export const NEW_LABEL_MAX_SIMILARITY = 0.6;
 
 const norm = (v: readonly number[]) => Math.hypot(...v);
 
-const cosine = (a: readonly number[], b: readonly number[]): number | undefined => {
+export const speakerCosine = (a: readonly number[], b: readonly number[]): number | undefined => {
   const denominator = norm(a) * norm(b);
   if (a.length !== b.length || !(denominator > 0)) return undefined;
   return a.reduce((sum, x, i) => sum + x * b[i]!, 0) / denominator;
@@ -166,7 +166,7 @@ export type SpeakerRecord =
   | { type: "link"; slot: number; result: "linked" | "new" | "reverted"; label?: string }
   | { type: "cut"; pieces: number }
   | { type: "timeout" };
-export type SpeakerAttributionOptions = { rules?: SpeakerRules; observe?: (record: SpeakerRecord) => void };
+export type SpeakerAttributionOptions = { rules?: SpeakerRules; observe?: (record: SpeakerRecord) => void; onVoice?: (label: string, centroid: readonly number[]) => void };
 
 type Held = { remark: SettledRemark; heldAt: number };
 type SlotState = "linked" | "new";
@@ -185,13 +185,14 @@ const appendFinalSegment = (segments: Segment[], slot: number, start: number, en
 };
 
 // ヘルパーを起動し直すと Nemotron 3 の枠は振り直される。
-export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe }: SpeakerAttributionOptions = {}) {
+export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoice }: SpeakerAttributionOptions = {}) {
   let off = false;
   let clock = 0;
   const held: Held[] = [];
 
   let labelCount = 0;
   const labelCentroids = new Map<string, readonly number[]>();
+  const voicedLabels = new Set<string>();
   const revertedLabels = new Set<string>();
   let renumbered = false;
 
@@ -217,11 +218,20 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe }: Spe
     return label !== undefined && revertedLabels.has(label);
   };
 
+  const notifyVoice = (label: string, centroid: readonly number[] | undefined): void => {
+    if (centroid === undefined || voicedLabels.has(label)) return;
+    voicedLabels.add(label);
+    onVoice?.(label, centroid);
+  };
+
   const assignLabel = (slot: number): string => {
     const label = `相手 ${letters(labelCount++)}`;
     slotLabels.set(slot, label);
     const centroid = slotCentroids.get(slot);
-    if (centroid !== undefined) labelCentroids.set(label, centroid);
+    if (centroid !== undefined) {
+      labelCentroids.set(label, centroid);
+      notifyVoice(label, centroid);
+    }
     return label;
   };
 
@@ -231,7 +241,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe }: Spe
     const similar: string[] = [];
     let farFromAll = true;
     for (const [label, other] of labelCentroids) {
-      const value = cosine(centroid, other);
+      const value = speakerCosine(centroid, other);
       if (value === undefined) continue;
       if (value >= LINK_MIN_SIMILARITY) similar.push(label);
       if (value >= NEW_LABEL_MAX_SIMILARITY) farFromAll = false;
@@ -259,7 +269,10 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe }: Spe
     if (revertedSlots.has(slot)) return;
     if (isPending(slot)) match(slot, centroid);
     const label = slotLabels.get(slot);
-    if (label !== undefined && slotStates.get(slot) !== "linked") labelCentroids.set(label, centroid);
+    if (label !== undefined && slotStates.get(slot) !== "linked") {
+      labelCentroids.set(label, centroid);
+      notifyVoice(label, centroid);
+    }
   };
 
   const isSettled = (r: SettledRemark) => settledTo >= r.end - EPSILON;
@@ -366,6 +379,8 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe }: Spe
     },
 
     labels: (): string[] => Array.from({ length: labelCount }, (_, n) => `相手 ${letters(n)}`),
+
+    centroidOfLabel: (label: string): readonly number[] | undefined => labelCentroids.get(label),
 
     drain: flush,
   };

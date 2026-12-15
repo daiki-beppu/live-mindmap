@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Layer } from "effect";
+import { Cause, ConfigProvider, Effect, Exit, Layer } from "effect";
 import { DiffUpdater, type InferredSpeakerName, type SpeakerNamesFrame } from "../src/core/index.ts";
 import { localUpdaterLayer, type LocalModel } from "../src/localDiffUpdater.ts";
 import { defaultClaude } from "../src/modelSelection.ts";
@@ -18,6 +18,7 @@ const sinksLayer = (updaterLayer: Layer.Layer<DiffUpdater>) =>
   Layer.merge(SessionSinks.layer, Layer.succeed(TestUpdaterLayer, updaterLayer)).pipe(Layer.provide(fakeExportServices({ fileSystem: fileIo.layer })));
 
 const segment = (slot: number, start: number, end: number) => ({ type: "speaker", track: "相手", start, end, slot, final: true }) as const;
+const centroidAt = (slot: number, centroid: readonly number[]) => ({ type: "speaker-centroid", track: "相手", slot, centroid: [...centroid] }) as const;
 const settledAt = (to: number) => ({ type: "speaker-settled", track: "相手", to }) as const;
 const mixed = (slot: number, start: number) => ({ type: "speaker-mixed", track: "相手", slot, start }) as const;
 const SPEAKER_OFF = { type: "speaker-off", start: 0, reason: "モデルなし" } as const;
@@ -170,6 +171,39 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       yield* settle;
 
       expect(nameLines(second.dir)).toEqual([]);
+    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+  });
+
+  it.effect("前のセッションで名前を付けた声が次のセッションに近く届くと、出どころ「引き継ぎ」で同じ名前を付け、表へ出す", () => {
+    const { updaterLayer } = recordingAi();
+    return Effect.scoped(Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-it-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      );
+      const voicePath = join(root, "speakers.json");
+      const voiceConfig = ConfigProvider.fromEnvRecord({ LIVE_MINDMAP_SPEAKER_VOICES: voicePath });
+      const openWithVoices = openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
+      yield* Effect.scoped(Effect.gen(function* () {
+        const first = yield* openWithVoices;
+        yield* first.sink.speaker(centroidAt(5, [1, 0]));
+        yield* first.say(1, 5, 10);
+        yield* first.sink.nameSpeaker({ label: "相手 A", name: "田中" });
+      }));
+      expect(JSON.parse(readFileSync(voicePath, "utf8")).speakers).toHaveLength(1);
+
+      const second = yield* openWithVoices;
+      yield* second.sink.speaker(centroidAt(5, [0.99, 0.01]));
+      yield* second.say(1, 5, 10);
+      yield* settleUntil(() => nameLines(second.dir).some((line) => line.source === "引き継ぎ"));
+
+      expect(nameLines(second.dir).map(({ at: _at, ...rest }) => rest)).toEqual([
+        { type: "speaker-name", label: "相手 A", name: "田中", source: "引き継ぎ" },
+      ]);
+      const types = logEvents(second.dir).map((event) => event.type);
+      expect(types.indexOf("speaker-name")).toBeLessThan(types.indexOf("remark"));
+      expect(types.indexOf("speaker-name")).toBeLessThan(types.indexOf("diff"));
+      expect(second.frames.at(-1)).toEqual({ type: "speaker-names", names: [{ label: "相手 A", name: "田中" }] });
     })).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 });

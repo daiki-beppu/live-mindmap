@@ -31,7 +31,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 - **Think alone with your own voice** (`cli solo`). Start a session without a meeting app. It transcribes only your microphone and does not capture a shared screen. It does not start without microphone permission.
 - **Rename a running session** (`cli title`). The map root, open views and the files written by `cli stop` use the new title.
 - **Tell speakers apart.** Your microphone is a separate track with echo cancellation; others are split into 相手 A–D on the Mac.
-- **Name speakers.** Type a name on the caption, or let the AI infer it from self-introductions and replies to direct address.
+- **Name speakers.** Type a name on the caption, let the AI infer it, and carry named voices into the next session; list or forget them with `cli speaker`.
 - **Pause your microphone.** Capture pauses when the meeting app is not using the microphone; you can also toggle it with M.
 - **Use the shared screen as context.** Slides are sent to the AI and their words help fix proper nouns.
 - **Fix proper nouns with a vocabulary** (`--vocab`, `cli vocab`). Use words from a file, the shared screen and past sessions.
