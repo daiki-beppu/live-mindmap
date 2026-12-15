@@ -15,7 +15,7 @@ export type IntakeLogEvent =
   | { type: "tap-silent"; start: number }
   | SpeakerLogEvent;
 
-export type IntakeGiveUpReason = "failures" | "configuration-changes";
+export type IntakeGiveUpReason = "failures" | "connection-failures" | "configuration-changes" | "configuration-changes-before-connect";
 
 export const RESTART_WINDOW_MS = 60_000;
 export const MAX_CONSECUTIVE_FAILURES = 3;
@@ -51,13 +51,13 @@ export function decideIntakeRestart(input: IntakeRestartInput): IntakeRestartDec
     const changes = [...remembered, now];
     const kept = ranLong ? 0 : failures;
     return changes.length > MAX_CONFIGURATION_CHANGES
-      ? { failures: kept, configurationChanges: changes, action: "giveup", reason: "configuration-changes" }
+      ? { failures: kept, configurationChanges: changes, action: "giveup", reason: input.connected ? "configuration-changes" : "configuration-changes-before-connect" }
       : { failures: kept, configurationChanges: changes, action: "restart" };
   }
   if (ranLong) return { failures: 0, configurationChanges: remembered, action: "restart" };
   const next = failures + 1;
   return next >= MAX_CONSECUTIVE_FAILURES
-    ? { failures: next, configurationChanges: remembered, action: "giveup", reason: "failures" }
+    ? { failures: next, configurationChanges: remembered, action: "giveup", reason: input.connected ? "failures" : "connection-failures" }
     : { failures: next, configurationChanges: remembered, action: "restart" };
 }
 
