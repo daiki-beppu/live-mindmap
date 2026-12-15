@@ -225,7 +225,7 @@ pnpm cli play <文字起こし.transcript.json> --model apple --realtime
 }
 ```
 
-`app`・`vocab`・`criteria` は書かなければ既定なし、`audio`・`screen` は書かなければ true です。`start.app` は `start` だけに使い、`solo` では `app`・`screen` を無視します。`LIVE_MINDMAP_CONFIG` で変えた保存先も同じように使い、`models`・`judges` の定義は消さずに残します。`LIVE_MINDMAP_MODEL`・`LIVE_MINDMAP_JUDGE` で上書きされているときは画面に表示します。`models`・`judges` の定義そのものは今までどおり JSON で書きます。
+`app`・`vocab`・`criteria` は書かなければ既定なし、`audio`・`screen` は書かなければ true です。`vocab`・`criteria` の相対パスは、実行した場所ではなく設定ファイルのあるフォルダから読みます。`start.app` は `start` だけに使い、`solo` では `app`・`screen` を無視します。`LIVE_MINDMAP_CONFIG` で変えた保存先も同じように使い、`models`・`judges` の定義は消さずに残します。`LIVE_MINDMAP_MODEL`・`LIVE_MINDMAP_JUDGE` で上書きされているときは画面に表示します。`models`・`judges` の定義そのものは今までどおり JSON で書きます。
 
 `eval` は別の入口です。`--model <名前>` を明示したときだけ元ログをそのモデルで再生し、新しいランを評価します。再生中に差分更新が利用上限で一時停止したときは再試行を待たず、欠けたマップを採点せず exit 1 で終わります。再生前には `play` と同じく Chromium の不足・版違いを警告し、claude 経路で Claude SDK がなければ差分更新を始めず exit 3 で止まります。helper・日本語の音声認識モデル・マイク・画面収録の許可は確認しません。開始せず確認するには `cli check --for play` を使います。モデル指定なしなら、環境変数や `default` に関係なく依存を確認せず保存済み結果を集計します。`eval` に `--local` はありません。評価の手順は [bench README](server/bench/README.md) を参照してください。
 

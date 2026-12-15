@@ -142,7 +142,7 @@ describe("CLI の Effect 境界", () => {
     const criteria = join(dir, "criteria.txt");
     writeFileSync(vocab, "港南店\n");
     writeFileSync(criteria, "運用負荷\n");
-    writeFileSync(join(dir, "absent.config.json"), JSON.stringify({ start: { app: "config.app", vocab, criteria, audio: false, screen: false } }));
+    writeFileSync(join(dir, "absent.config.json"), JSON.stringify({ start: { app: "config.app", vocab: "vocab.txt", criteria: "criteria.txt", audio: false, screen: false } }));
     const deps = dependencies(dir, String(server.port));
     yield* runCli(["start"]).pipe(Effect.provide(deps.layer));
 

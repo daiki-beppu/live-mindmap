@@ -531,15 +531,15 @@ type LiveStartTarget =
   | { readonly kind: "meeting"; readonly app: Option.Option<string>; readonly noScreen: boolean }
   | { readonly kind: "solo" };
 
-const configuredPath = (flag: Option.Option<string>, configured: string | undefined): Option.Option<string> =>
-  Option.isSome(flag) ? flag : configured === undefined ? Option.none() : Option.some(configured);
+const configuredPath = (flag: Option.Option<string>, configured: string | undefined, configPath: string): Option.Option<string> =>
+  Option.isSome(flag) ? flag : configured === undefined ? Option.none() : Option.some(resolve(dirname(configPath), configured));
 
 const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, target: LiveStartTarget) {
   const loaded = yield* loadModelConfig();
   const plan = yield* resolvePlanFrom(loaded, { model: Option.getOrUndefined(flags.model), judge: Option.getOrUndefined(flags.judge), local: flags.local });
   const defaults = startDefaultsFrom(loaded.config);
-  const vocabulary = yield* readLineFile(configuredPath(flags.vocab, defaults.vocab));
-  const axes = yield* readLineFile(configuredPath(flags.criteria, defaults.criteria));
+  const vocabulary = yield* readLineFile(configuredPath(flags.vocab, defaults.vocab, loaded.configPath));
+  const axes = yield* readLineFile(configuredPath(flags.criteria, defaults.criteria, loaded.configPath));
   const targetBody: { readonly solo: true } | { readonly app: string; readonly screen: boolean } = yield* Effect.gen(function* () {
     if (target.kind === "solo") return { solo: true as const };
     const app = Option.getOrUndefined(target.app) ?? defaults.app;
