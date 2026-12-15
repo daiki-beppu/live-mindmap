@@ -46,7 +46,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 - **Export and review** (`cli stop`, `cli review`). Export Markdown, JSON, Drawnix, PNG, and a seekable `map.html` (with audio: `map-audio.html`).
 - **Build from a recording** (`cli recorded`). Turn a recorded meeting into a session, or save corrected, speaker-labelled remarks without a model using `--no-map` and build the map later with `cli play`.
 - **Replay** (`cli play`, `cli restore`). Replay transcripts or past sessions, or restore the map from its log.
-- **Choose the model.** Use Claude (your Anthropic API key), a ChatGPT subscription, Antigravity (`agy` CLI), or Apple Intelligence in local mode; judges (Jev or Clef) route updates by complexity. While `pnpm dev` is running, `/settings` saves the default diff-update and judge models, including no judge.
+- **Choose the model.** Use Claude (your Anthropic API key), a ChatGPT subscription, Antigravity (`agy` CLI), or Apple Intelligence in local mode; judges (Jev or Clef) route updates by complexity. While `pnpm dev` is running, `helper/.build/release/live-mindmap-helper settings` opens a native settings window for the default diff-update and judge models, including no judge.
 - **Use through an AI agent** (`.agents/skills/live-mindmap/`, `cli skill install` / `cli skill uninstall`). Link the skill and `live-mindmap` command without a server, or remove only the skill links; the skill guides your agent on when to proceed and when to stop and ask.
 - **Evaluate** (`cli eval` and bench tools). Measure map shape, recognition accuracy and latency, score proposers, assignees and inferred speaker names, and compare AEC3 settings on recorded audio. See [評価](README.ja.md#できること).
 
@@ -67,12 +67,12 @@ cd live-mindmap
 pnpm bootstrap      # once: installs packages, builds the WebRTC audio-processing library, fetches Swift packages, enables the pre-push hook
 pnpm cli skill install  # once (no server needed): links the agent skill and ~/.local/bin/live-mindmap so you can run live-mindmap from any directory
 pnpm dev            # builds the helper, starts the server and the view
-# settings: open http://localhost:5173/settings
 ```
 
 In another terminal, from the same repository directory:
 
 ```sh
+helper/.build/release/live-mindmap-helper settings   # optional: native settings window
 bash helper/scripts/fetch-speaker-models.sh    # once: speaker-diarization models
 pnpm cli install claude
 pnpm cli install speech-ja       # Japanese speech recognition

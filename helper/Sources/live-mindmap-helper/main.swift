@@ -20,6 +20,7 @@ usage:
   live-mindmap-helper creation-date --file <path>
   live-mindmap-helper mix --session <dir> --out <path> [--track 自分]
   live-mindmap-helper readings <語>...
+  live-mindmap-helper settings [--port <n>]
 """
 
 private func listApps() throws {
@@ -290,6 +291,14 @@ private func main() async -> Int32 {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys]
                 print(String(decoding: try encoder.encode(readings(of: surfaces)), as: UTF8.self))
+            }
+        case "settings":
+            switch parseSettingsArguments(Array(arguments.dropFirst()), environment: ProcessInfo.processInfo.environment) {
+            case .failure(let error):
+                printError("\(error.message)\n\(usage)")
+                return 2
+            case .success(let args):
+                await runSettingsUI(client: SettingsClient.live(port: args.port))
             }
         default:
             printError(usage)
