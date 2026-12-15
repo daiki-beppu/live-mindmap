@@ -222,6 +222,25 @@ final class RunAudio {
             wordTimes: wordTimes, instruction: true)
     }
 
+
+    private func pieces(of item: CapturedAudio) throws -> [CapturedAudio] {
+        var pieces: [CapturedAudio] = []
+        var current = item
+        while true {
+            let end = current.hostTime &+ hostTicks(frames: Int(current.buffer.frameLength), sampleRate: current.buffer.format.sampleRate)
+            let boundaries = [
+                selfPause.nextBoundary(after: current.hostTime, before: end),
+                reframeVoice.nextBoundary(after: current.hostTime, before: end),
+            ].compactMap { $0 }
+            guard let boundary = boundaries.min(), let (before, after) = try splitCapturedAudio(current, at: boundary) else {
+                pieces.append(current)
+                return pieces
+            }
+            pieces.append(before)
+            current = after
+        }
+    }
+
     private func mySegmentedResults(
         microphone: AudioStream, first: Transcriber, recording: AudioStream.Continuation?, recordingOutput: AudioStream?, origin: UInt64
     ) -> ResultStream {
@@ -275,28 +294,30 @@ final class RunAudio {
             }
             do {
                 for try await item in microphone {
-                    let state = selfPause.resolve(at: item.hostTime)
-                    let voice = reframeVoice.resolve(at: item.hostTime)
-                    let paused = state.paused && !voice.active
-                    if (state.enteredPause && paused) || voice.changed {
-                        segment?.finish()
-                        segment = nil
-                    }
-                    if paused {
-                        if let recording {
-                            if case .dropped = recording.yield(try Self.silence(like: item)) {
-                                throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
-                            }
+                    for piece in try pieces(of: item) {
+                        let state = selfPause.resolve(at: piece.hostTime)
+                        let voice = reframeVoice.resolve(at: piece.hostTime)
+                        let paused = state.paused && !voice.active
+                        if (state.enteredPause && paused) || voice.changed {
+                            segment?.finish()
+                            segment = nil
                         }
-                        continue
-                    }
-                    if segment == nil { segment = try await open(instruction: voice.active) }
-                    let recorded = voice.active ? try Self.silence(like: item) : item
-                    if case .dropped = recording?.yield(recorded) {
-                        throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
-                    }
-                    if case .dropped = segment?.yield(item) {
-                        throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
+                        if paused {
+                            if let recording {
+                                if case .dropped = recording.yield(try Self.silence(like: piece)) {
+                                    throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
+                                }
+                            }
+                            continue
+                        }
+                        if segment == nil { segment = try await open(instruction: voice.active) }
+                        let recorded = voice.active ? try Self.silence(like: piece) : piece
+                        if case .dropped = recording?.yield(recorded) {
+                            throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
+                        }
+                        if case .dropped = segment?.yield(piece) {
+                            throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
+                        }
                     }
                 }
                 segment?.finish()

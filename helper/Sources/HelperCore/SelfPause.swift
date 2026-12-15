@@ -47,6 +47,10 @@ public final class SelfPause: @unchecked Sendable {
         }
     }
 
+    func nextBoundary(after start: UInt64, before end: UInt64) -> UInt64? {
+        lock.withLock { boundaries.first(where: { $0.hostTime > start && $0.hostTime < end })?.hostTime }
+    }
+
     func resolve(at hostTime: UInt64) -> (paused: Bool, enteredPause: Bool) {
         lock.withLock {
             var entered = false
@@ -111,6 +115,10 @@ public final class ReframeVoice: @unchecked Sendable {
             boundaries.append((hostTime, active))
             return true
         }
+    }
+
+    func nextBoundary(after start: UInt64, before end: UInt64) -> UInt64? {
+        lock.withLock { boundaries.first(where: { $0.hostTime > start && $0.hostTime < end })?.hostTime }
     }
 
     func resolve(at hostTime: UInt64) -> (active: Bool, changed: Bool) {

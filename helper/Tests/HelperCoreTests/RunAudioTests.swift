@@ -742,6 +742,32 @@ struct RunAudioTests {
         #expect(recordedMine(events) == [4, 0, 6])
     }
 
+    @Test("R を離した位置がバッファの途中なら、そこで音声指示と通常の発言を分ける")
+    func reframeVoiceEndsInsideAudioBuffer() async throws {
+        let fixture = RunAudioFixture()
+        let half = hostTicks(frames: 240, sampleRate: 48_000)
+        fixture.microphoneScript = MicrophoneScript([
+            .requestVoice(true, at: 0),
+            .requestVoice(false, at: 100 + half),
+            .sizedAudio(5, frames: 480, at: 100),
+        ])
+        let audio = fixture.makeAudio()
+        try await audio.prepare()
+        try await audio.run(origin: 123, marksDuplicates: false, relay: fixture.relay)
+        audio.stop()
+        try await audio.finish()
+        let events = fixture.observations.values
+        let mine = forwardedMine(events)
+        let recorded = recordedBuffersMine(events)
+
+        #expect(mine.map(\.text) == ["自分", "自分1"])
+        #expect(mine.map(\.instruction) == [true, false])
+        #expect(events.contains(.segmentHeard(.自分, 0, 5)))
+        #expect(events.contains(.segmentHeard(.自分, 1, 5)))
+        #expect(recorded.map { $0.frames } == [240, 240])
+        #expect(recorded.map { $0.silent } == [true, false])
+    }
+
     @Test("休止中でも R を押している間は音声指示を認識し、離すと休止へ戻る")
     func reframeVoiceOverridesSelfPause() async throws {
         let fixture = RunAudioFixture()
@@ -826,9 +852,9 @@ struct RunAudioTests {
         let events = fixture.observations.values
 
         let recorded = recordedBuffersMine(events)
-        #expect(recorded.map(\.frames) == [480, 960, 240, 100])
+        #expect(recorded.map { $0.frames } == [480, 960, 240, 100])
         #expect(recorded.map(\.hostTime) == [100, 200, 210, 300])
-        #expect(recorded.map(\.silent) == [false, true, true, false])
+        #expect(recorded.map { $0.silent } == [false, true, true, false])
         #expect(heardMine(events) == [4, 6])
         #expect(events.filter { $0 == .recordingOrigin(.自分, 123) }.count == 1)
         #expect(events.filter { $0 == .finished(.自分) }.count == 1)
@@ -849,9 +875,9 @@ struct RunAudioTests {
         try await audio.finish()
 
         let recorded = recordedBuffersMine(fixture.observations.values)
-        #expect(recorded.map(\.frames) == [480, 100])
+        #expect(recorded.map { $0.frames } == [480, 100])
         #expect(recorded.map(\.hostTime) == [100, 200])
-        #expect(recorded.map(\.silent) == [true, false])
+        #expect(recorded.map { $0.silent } == [true, false])
     }
 
     @Test("C10: 休止のあとの発言の時刻と、録音のその位置が秒単位で一致する")

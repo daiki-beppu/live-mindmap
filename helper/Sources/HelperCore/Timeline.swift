@@ -85,8 +85,41 @@ func silentBuffer(frames: Int, format: AVAudioFormat) throws -> AVAudioPCMBuffer
     return buffer
 }
 
-private func hostTicks(frames: Int, sampleRate: Double) -> UInt64 {
+func hostTicks(frames: Int, sampleRate: Double) -> UInt64 {
     AudioConvertNanosToHostTime(UInt64((Double(frames) / sampleRate * 1_000_000_000).rounded()))
+}
+
+
+func sliceBuffer(_ source: AVAudioPCMBuffer, from start: Int, count: Int) throws -> AVAudioPCMBuffer {
+    guard start >= 0, count > 0, start + count <= Int(source.frameLength), source.frameCapacity > 0 else {
+        throw TranscriberError.conversionFailed("音声バッファの切り出し範囲が不正")
+    }
+    guard let output = AVAudioPCMBuffer(pcmFormat: source.format, frameCapacity: AVAudioFrameCount(count)) else {
+        throw TranscriberError.conversionFailed("音声バッファを切り出せない")
+    }
+    output.frameLength = AVAudioFrameCount(count)
+    let from = UnsafeMutableAudioBufferListPointer(source.mutableAudioBufferList)
+    let to = UnsafeMutableAudioBufferListPointer(output.mutableAudioBufferList)
+    for index in 0..<min(from.count, to.count) {
+        guard let fromData = from[index].mData, let toData = to[index].mData else { continue }
+        let bytesPerFrame = Int(from[index].mBytesPerFrame) / Int(source.frameCapacity)
+        memcpy(toData, fromData.advanced(by: start * bytesPerFrame), count * bytesPerFrame)
+    }
+    return output
+}
+
+func splitCapturedAudio(_ audio: CapturedAudio, at boundary: UInt64) throws -> (before: CapturedAudio, after: CapturedAudio)? {
+    let frames = Int(audio.buffer.frameLength)
+    guard frames > 1 else { return nil }
+    let end = audio.hostTime &+ hostTicks(frames: frames, sampleRate: audio.buffer.format.sampleRate)
+    guard boundary > audio.hostTime, boundary < end else { return nil }
+    let beforeFrames = Int((offsetSeconds(from: audio.hostTime, to: boundary) * audio.buffer.format.sampleRate).rounded())
+    guard beforeFrames > 0, beforeFrames < frames else { return nil }
+    let before = CapturedAudio(buffer: try sliceBuffer(audio.buffer, from: 0, count: beforeFrames), hostTime: audio.hostTime)
+    let after = CapturedAudio(
+        buffer: try sliceBuffer(audio.buffer, from: beforeFrames, count: frames - beforeFrames),
+        hostTime: audio.hostTime &+ hostTicks(frames: beforeFrames, sampleRate: audio.buffer.format.sampleRate))
+    return (before, after)
 }
 
 final class TrackTimeline: @unchecked Sendable {
