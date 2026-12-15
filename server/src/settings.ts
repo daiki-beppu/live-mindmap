@@ -25,7 +25,7 @@ const choicesOf = (config: unknown, configPath: string) => {
   if (!judges.ok) return judges;
   return {
     ok: true as const,
-    models: models.models.map(({ name, route, local }) => ({ name, route, local })),
+    models: models.models.filter((model) => model.name !== "local").map(({ name, route, local }) => ({ name, route, local })),
     judges: [...judges.judges.map(({ name, timeoutMs }) => ({ name, timeoutMs })), { name: "off" }],
   };
 };

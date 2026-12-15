@@ -84,6 +84,18 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "careful", models, judge: "off", judges });
   })));
 
+  it.live("local という名前のカスタムモデルは default への保存を断る", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const original = { models: { local: { route: "chatgpt", model: "gpt-test" } } };
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify(original)));
+    const layer = layerFor(configPath);
+
+    const saved = yield* Effect.result(saveSettings({ default: "local", judge: "off" }).pipe(Effect.provide(layer)));
+    expect(Result.isFailure(saved)).toBe(true);
+    if (Result.isFailure(saved)) expect(saved.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual(original);
+  })));
+
   it.live("不正な JSON を上書きせず、理由を返して元のファイルを残す", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     const broken = "{ broken\n";

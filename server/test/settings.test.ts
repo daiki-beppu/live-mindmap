@@ -42,6 +42,16 @@ describe("設定画面の状態", () => {
     expect(status.models.map((model) => model.name)).toEqual(["claude", "apple"]);
   });
 
+  it("local という名前のカスタムモデルは default に保存できない選択肢から外す", () => {
+    const status = inspectSettings({
+      ...location,
+      config: { models: { local: { route: "chatgpt", model: "gpt-test" }, fast: { route: "claude", model: "claude-haiku-5-5" } } },
+      exists: true,
+    });
+    expect(status.valid).toBe(true);
+    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple", "fast"]);
+  });
+
   it("default や judge が選べない名前なら不正として理由を返す", () => {
     const missingModel = inspectSettings({ ...location, config: { default: "missing" }, exists: true });
     expect(missingModel.valid).toBe(false);
