@@ -102,7 +102,7 @@ func sliceBuffer(_ source: AVAudioPCMBuffer, from start: Int, count: Int) throws
     let to = UnsafeMutableAudioBufferListPointer(output.mutableAudioBufferList)
     for index in 0..<min(from.count, to.count) {
         guard let fromData = from[index].mData, let toData = to[index].mData else { continue }
-        let bytesPerFrame = Int(from[index].mBytesPerFrame) / Int(source.frameCapacity)
+        let bytesPerFrame = Int(from[index].mDataByteSize) / Int(source.frameLength)
         memcpy(toData, fromData.advanced(by: start * bytesPerFrame), count * bytesPerFrame)
     }
     return output
