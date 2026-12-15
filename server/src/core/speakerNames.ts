@@ -54,7 +54,8 @@ export const nameSpeaker = (current: SpeakerNameTable, change: SpeakerNameChange
   const name = change.name.trim();
   if (name === "") return undefined;
   const existing = current.get(change.label);
-  if (existing?.name === name && existing.source === change.source) return undefined;
+  const strongerEvidence = change.source === "推定" && change.basis === "名乗り" && existing?.basis === "呼びかけへの応答";
+  if (existing?.name === name && existing.source === change.source && !strongerEvidence) return undefined;
   if (existing !== undefined && !replacesSpeakerName(existing, change)) return undefined;
   const entry = change.source === "推定" ? { name, source: change.source, basis: change.basis } : { name, source: change.source };
   return new Map(current).set(change.label, entry);

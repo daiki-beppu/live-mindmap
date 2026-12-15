@@ -40,18 +40,20 @@ export const rememberSpeakerVoices = Effect.fnUntraced(function* (path: string, 
   if (entries.length === 0) return;
   yield* withFileLock(path, Effect.gen(function* () {
     let store = yield* readSpeakerVoices(path);
-    const added: Array<{ readonly id: string; readonly name: string }> = [];
-    for (const voice of entries) {
+    // 先に引き継ぎ元を訂正し、同じ会議で別名を付けた登録は類似照合で上書きしない。
+    const claimed = new Map<string, string>();
+    for (const voice of entries.toSorted((a, b) => Number(b.updateId !== undefined) - Number(a.updateId !== undefined))) {
       const id = randomUUID();
-      const before = store.speakers.length;
-      const excludedIds = new Set(added.filter((other) => other.name !== voice.name).map((other) => other.id));
+      const before = store.speakers;
+      const excludedIds = new Set([...claimed].filter(([, name]) => name !== voice.name).map(([id]) => id));
       store = upsertSpeakerVoice(store, {
         id,
         name: voice.name,
         centroid: voice.centroid,
         updatedAt: DateTime.formatIso(DateTime.nowUnsafe()),
       }, voice.updateId, excludedIds);
-      if (store.speakers.length > before) added.push({ id, name: voice.name });
+      const written = store.speakers.find((speaker, index) => speaker !== before[index]);
+      if (written !== undefined) claimed.set(written.id, written.name);
     }
     yield* writeSpeakerVoices(path, store);
   }));

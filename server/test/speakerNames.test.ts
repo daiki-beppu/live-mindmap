@@ -145,6 +145,13 @@ describe("nameSpeaker: 推定の付け替え（aiRenameOnlyBySelfIntro）", () =
     expect(nameSpeaker(current, { label: "相手 B", name: "鈴木", source: "手入力" })!.get("相手 B")).toEqual({ name: "鈴木", source: "手入力" });
   });
 
+  it("応答で推定した名前を本人が名乗った後は、遅れた引き継ぎで替えない", () => {
+    const current = table(["相手 B", "田中", "推定", "呼びかけへの応答"]);
+    const next = nameSpeaker(current, { label: "相手 B", name: "田中", source: "推定", basis: "名乗り" });
+    expect(next?.get("相手 B")?.basis).toBe("名乗り");
+    expect(nameSpeaker(next!, { label: "相手 B", name: "鈴木", source: "引き継ぎ" })).toBeUndefined();
+  });
+
   it("推定どうしで同じ名前の入れ直しは、名乗りでも変わらない", () => {
     const current = table(["相手 B", "田中", "推定"]);
 

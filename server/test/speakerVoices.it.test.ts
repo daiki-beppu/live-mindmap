@@ -46,6 +46,24 @@ describe("話者の声の特徴のファイル", () => {
     );
   });
 
+  it.effect("同じ登録に近い別名の声は、訂正の順序や照合先の重複によらず両方残す", () => {
+    const root = mkdtempSync(join(tmpdir(), "speaker-voices-test-"));
+    return Effect.gen(function* () {
+      const path = join(root, "speakers.json");
+      const a = { name: "田中", centroid: [1, 0], updateId: "a" };
+      const b = { name: "鈴木", centroid: [0.99, 0.01] };
+      for (const entries of [[a, b], [b, a], [a, { ...b, updateId: "a" }], [{ ...a, updateId: undefined }, b]]) {
+        yield* writeSpeakerVoices(path, { version: 1, speakers: [entry("a", "旧名", [1, 0])] });
+        yield* rememberSpeakerVoices(path, entries);
+        const stored = yield* readSpeakerVoices(path);
+        expect(stored.speakers).toMatchObject([{ id: "a", name: a.name }, { name: b.name }]);
+      }
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
+      Effect.provide(NodeServices.layer),
+    );
+  });
+
   it.effect("同じ会議で別名を付けた近い声は、一件にまとめず別々に保存する", () => {
     const root = mkdtempSync(join(tmpdir(), "speaker-voices-test-"));
     return Effect.gen(function* () {
