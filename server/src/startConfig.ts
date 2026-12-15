@@ -47,10 +47,15 @@ export type StartPatch = {
 const patchedText = (current: string | undefined, patch: string | undefined): string | undefined =>
   patch === undefined ? current : patch === "" ? undefined : patch;
 
-export const mergeStartPatch = (current: StartDefaults, patch: StartPatch): StartDefaults => ({
-  app: patchedText(current.app, patch.app),
-  vocab: patchedText(current.vocab, patch.vocab),
-  criteria: patchedText(current.criteria, patch.criteria),
-  audio: patch.audio ?? current.audio,
-  screen: patch.screen ?? current.screen,
-});
+export const mergeStartPatch = (current: StartDefaults, patch: StartPatch): StartDefaults => {
+  const app = patchedText(current.app, patch.app);
+  const vocab = patchedText(current.vocab, patch.vocab);
+  const criteria = patchedText(current.criteria, patch.criteria);
+  return {
+    ...(app === undefined ? {} : { app }),
+    ...(vocab === undefined ? {} : { vocab }),
+    ...(criteria === undefined ? {} : { criteria }),
+    audio: patch.audio ?? current.audio,
+    screen: patch.screen ?? current.screen,
+  };
+};
