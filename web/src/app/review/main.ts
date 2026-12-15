@@ -9,7 +9,7 @@ import type { Snapshot } from "../../../../server/src/core/index.ts";
 import { AUDIO_RATE, initialPlayback, PlaybackState, playbackReducer, type PlaybackEvent } from "../../reviewPlayback.ts";
 import { reviewKeyEvent, type ReviewKeyAction } from "../../reviewKeys.ts";
 import { displayBubbles, settledCaptions } from "../../captions.ts";
-import { captionBubblesAt, snapshotAt, topicNameOf } from "../../reviewTimeline.ts";
+import { captionBubblesAt, snapshotAt, topicNameOf } from "../../../../server/src/core/reviewTimeline.ts";
 import { keyListView } from "../keys/keyList.ts";
 import type { KeyId } from "../keys/table.ts";
 import { MapSurfaceModel, MapSurfaceStored, init as mapSurfaceInit, movedTime as mapSurfaceMovedTime, toStored as mapSurfaceToStored, update as mapSurfaceUpdate, view as mapSurfaceView } from "../mapSurface/main.ts";

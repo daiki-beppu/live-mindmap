@@ -11,7 +11,7 @@ import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import { ObserveMapSurface } from "../src/app/mapSurface/mount.ts";
 import { KIND_COLOR } from "../src/kinds.ts";
 import { AUDIO_RATES, PLAYBACK_RATES, rateItemLabel } from "../src/reviewPlayback.ts";
-import { topicNameOf } from "../src/reviewTimeline.ts";
+import { topicNameOf } from "../../server/src/core/reviewTimeline.ts";
 import { VIDEOJS_ICONS, type IconNode } from "./fixtures/videojsIcons.ts";
 import {
   appOf,

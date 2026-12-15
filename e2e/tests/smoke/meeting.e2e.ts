@@ -4,7 +4,7 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { cli, e2eDir, readRunInfo, type RunInfo, run } from "../runInfo.ts";
 
-const script = JSON.parse(readFileSync(join(e2eDir, "fixtures/meeting.json"), "utf8")) as { events: { type: string; track: string; text: string }[] };
+const script = JSON.parse(readFileSync(join(e2eDir, "../server/test/fixtures/e2e/meeting.json"), "utf8")) as { events: { type: string; track: string; text: string }[] };
 const APP = "us.zoom.xos";
 const SMOKE_EVENTS = 4;
 const WAIT = { timeout: 30_000 };

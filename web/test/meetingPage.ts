@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createServer, type ViteDevServer } from "vite";
 import type { CaptionsFrame, SnapshotFrame } from "../../server/src/core/index.ts";
 import { spokenBubble } from "./fixtures/captions.ts";
-import { buildReviewTimeline, CAPTION_SECONDS, snapshotAt } from "../src/reviewTimeline.ts";
+import { buildReviewTimeline, CAPTION_SECONDS, snapshotAt } from "../../server/src/core/reviewTimeline.ts";
 import { LOG_PATH, readMapViewport } from "./reviewBrowser.ts";
 import type { BrowserContext, Page } from "./browser.ts";
 

@@ -8,7 +8,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Cause, DateTime, Deferred, Effect, Exit, Fiber, FileSystem, Layer, PlatformError } from "effect";
 import { TestClock } from "effect/testing";
 import { DiffUpdater, mapOnlyReviewEvents, restoreState } from "../src/core/index.ts";
-import { buildReviewTimeline, snapshotAt } from "../../web/src/reviewTimeline.ts";
+import { buildReviewTimeline, snapshotAt } from "../src/core/reviewTimeline.ts";
 import type { DiffInput, IntakeLogEvent, Remark, SpeakerNamesFrame } from "../src/core/index.ts";
 import { createSessionDir, EXPORT_FILE, LOG_FILE, openLoggedSession, openLoggedTranscriptSession } from "../src/sessionFiles.ts";
 import { updaterLayer } from "./fixtures/sessionLayers.ts";

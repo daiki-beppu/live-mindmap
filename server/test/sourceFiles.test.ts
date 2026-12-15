@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { reportViolations } from "../scripts/sourceFiles.ts";
+import { reportViolations } from "../../scripts/sourceFiles.ts";
 
 describe("reportViolations", () => {
   let saved: typeof process.exitCode;

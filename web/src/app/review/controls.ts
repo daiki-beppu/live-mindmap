@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html";
 import { Menu, Slider, Tooltip } from "effect/ui/kit";
 import { KIND_COLOR } from "../../kinds.ts";
 import { rateItemLabel } from "../../reviewPlayback.ts";
-import { chapterNameAt, formatHms, type Chapter } from "../../reviewTimeline.ts";
+import { chapterNameAt, formatHms, type Chapter } from "../../../../server/src/core/reviewTimeline.ts";
 import type { Context } from "./context.ts";
 import { CaptionsOffIcon, CaptionsOnIcon, CheckIcon, PauseIcon, PlayIcon, SideIcon, SpeedIcon, StepIcon, VolumeHighIcon, VolumeLowIcon, VolumeOffIcon } from "./icons.ts";
 import { MapIcon, TimelineIcon } from "../viewIcons.ts";

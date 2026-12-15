@@ -30,7 +30,7 @@ const buildReviewTemplate = Effect.fnUntraced(function* (fs: FileSystem.FileSyst
     try: () =>
       build({
         root: WEB_ROOT,
-        configFile: join(WEB_ROOT, "vite.config.ts"),
+        configFile: false,
         logLevel: "silent",
         // Why: インライン化した chunk を bundle から消すと、build.license が同梱モジュールを集められない。出力は一時フォルダで、index.html だけ読む
         plugins: [viteSingleFile({ deleteInlinedFiles: false })],

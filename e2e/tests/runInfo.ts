@@ -10,5 +10,5 @@ export type RunInfo = { port: number; sessionsDir: string; filesPort: number; ev
 
 export const readRunInfo = async (browser: { url(): string | Promise<string> }) => {
   const webPort = new URL(await browser.url()).port;
-  return JSON.parse(readFileSync(join(e2eDir, ".run", `${webPort}.json`), "utf8")) as RunInfo;
+  return JSON.parse(readFileSync(join(e2eDir, "../server/.run", `${webPort}.json`), "utf8")) as RunInfo;
 };

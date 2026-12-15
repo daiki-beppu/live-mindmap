@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { readSources, reportViolations, type SourceFile } from "../../server/scripts/sourceFiles.ts";
+import { readSources, reportViolations, type SourceFile } from "../../scripts/sourceFiles.ts";
 
 type TextSpan = { text: string; offset: number };
 type Violation = { path: string; line: number; message: string };

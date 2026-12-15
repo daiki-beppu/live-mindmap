@@ -9,7 +9,7 @@ import { makeContext } from "../src/app/review/context.ts";
 import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { ReviewMessage as Message } from "../src/app/review/message.ts";
 
-import { captionBubblesAt } from "../src/reviewTimeline.ts";
+import { captionBubblesAt } from "../../server/src/core/reviewTimeline.ts";
 import { init, snapshotOf } from "../src/app/review/main.ts";
 import { appOf, audioApp, audioContext, hasClass, plainApp, plainContext, plainUpdate, settle, stateAt, tagOf, type Sim } from "./reviewHarness.ts";
 import { attrOf, elementsOf, one, type VNode } from "./sceneTree.ts";
