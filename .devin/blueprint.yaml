@@ -1,9 +1,16 @@
+# One-time setup (e.g., install system tools, global CLIs).
 initialize:
   - name: Install Node.js
     uses: github.com/actions/setup-node@v7
     with:
       node-version-file: .nvmrc
+  - name: Install Japanese font for browser testing
+    run: |
+      mkdir -p "$HOME/.local/share/fonts"
+      curl -fsSL "https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/Variable/TTF/NotoSansCJKjp-VF.ttf" -o "$HOME/.local/share/fonts/NotoSansJP.ttf"
+      fc-cache -f "$HOME/.local/share/fonts"
 
+# Install project dependencies (runs during builds, surfaced to agent at session start).
 maintenance: bash scripts/setup-deps.sh
 
 knowledge:
