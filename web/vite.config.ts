@@ -7,7 +7,7 @@ const headers = { "Content-Security-Policy": "connect-src 'self'" };
 
 export const devServerConfig = () => {
   const targetPort = port();
-  return { headers, proxy: { "/ws": { target: `ws://127.0.0.1:${targetPort}`, ws: true }, "/session/self-pause": { target: `http://127.0.0.1:${targetPort}` }, "/session/speaker-name": { target: `http://127.0.0.1:${targetPort}` } } };
+  return { headers, proxy: { "/ws": { target: `ws://127.0.0.1:${targetPort}`, ws: true }, "/session/self-pause": { target: `http://127.0.0.1:${targetPort}` }, "/session/speaker-name": { target: `http://127.0.0.1:${targetPort}` }, "/session/reframe": { target: `http://127.0.0.1:${targetPort}` } } };
 };
 export const previewServerConfig = { headers };
 
