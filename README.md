@@ -37,6 +37,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 - **Fix proper nouns with a vocabulary** (`--vocab`, `cli vocab`). Use words from a file, the shared screen and past sessions.
 - **Follow long meetings.** Finished topics fold away and the camera follows the current one.
 - **See what changed.** Press F during a meeting or review to switch between the whole map and the latest changes; Esc returns.
+- **Reframe the map by a chosen lens** (prototype). Enter an instruction such as “group by faction, with pros and cons” in the meeting side panel to build a separate outline without moving the original map; the instruction and result are not saved in the session log or exports.
 - **Trace the evidence.** Select a node to see its source remarks, speakers and times.
 - **Read automatic supplements.** Claude adds explanations alongside the next map update. See [できること](README.ja.md#できること).
 - **Track TODOs.** A side panel lists TODOs with owner and due date; select one to see it on the map with its evidence.

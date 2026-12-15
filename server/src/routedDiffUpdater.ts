@@ -78,5 +78,9 @@ export const routedUpdater = (parts: Parts) => Effect.sync(() => {
     return { ...result, judge, ...(selected.supplement === undefined ? {} : { supplement: selected.supplement }) };
   });
 
-  return DiffUpdater.of({ update, ...(parts.sonnet.katakana ? { katakana: parts.sonnet.katakana } : {}) });
+  return DiffUpdater.of({
+    update,
+    ...(parts.sonnet.katakana ? { katakana: parts.sonnet.katakana } : {}),
+    ...(parts.sonnet.reframe ? { reframe: parts.sonnet.reframe } : {}),
+  });
 });

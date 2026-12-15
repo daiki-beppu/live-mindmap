@@ -1,7 +1,8 @@
 import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
-import type { SelfPauseBody } from "../../../../server/src/serverProtocol.ts";
-import { postToServer } from "../serverRequest.ts";
+import { ReframeResult } from "../../../../server/src/core/index.ts";
+import type { ReframeBody, SelfPauseBody } from "../../../../server/src/serverProtocol.ts";
+import { postJsonToServer, postToServer } from "../serverRequest.ts";
 import { MeetingMessage } from "./message.ts";
 
 export const RequestSelfPause = Command.make(
@@ -11,5 +12,21 @@ export const RequestSelfPause = Command.make(
     postToServer("/session/self-pause", { paused } satisfies typeof SelfPauseBody["Encoded"]).pipe(
       Effect.ignore({ log: "Debug", message: "自分の一時停止を server に送れない" }),
       Effect.as(MeetingMessage.CompletedRequestSelfPause()),
+    ),
+);
+
+const failureText = (error: { readonly _tag: string; readonly message?: string; readonly status?: number }): string => {
+  if (error._tag === "ServerUnreachable") return "サーバーに届きません";
+  if (error._tag === "ServerRejected") return error.message ?? `サーバーが HTTP ${error.status} を返しました`;
+  return error.message ?? "まとめ直しに失敗しました";
+};
+
+export const RequestReframe = Command.make(
+  "RequestReframe",
+  { args: { instruction: Schema.String } },
+  ({ instruction }) =>
+    postJsonToServer("/session/reframe", { instruction } satisfies typeof ReframeBody["Encoded"], ReframeResult).pipe(
+      Effect.map((result) => MeetingMessage.ReceivedReframeResult({ result })),
+      Effect.catch((error) => Effect.succeed(MeetingMessage.FailedReframe({ message: failureText(error) }))),
     ),
 );

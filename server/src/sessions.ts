@@ -16,6 +16,7 @@ import {
   type SelfPauseFrame,
   type SelfPauseState,
   type Track,
+  type ReframeResult,
 } from "./core/index.ts";
 import { openIntake } from "./intakeAttempts.ts";
 import { withoutFinalNewline } from "./consoleText.ts";
@@ -25,6 +26,8 @@ import {
   IntakeNotStopped,
   NoSession,
   NotForRecordedSession,
+  ReframeFailed,
+  ReframeUnsupported,
   RestartGaveUp,
   ServerStopping,
   SessionBusy,
@@ -125,6 +128,7 @@ export class Sessions extends Context.Service<Sessions, {
   setSelfPause: (paused: boolean) => Effect.Effect<void, SessionFailure>;
   setSpeakerName: (speaker: { label: string; name: string }) => Effect.Effect<void, SessionFailure | SpeakerNameRejected>;
   setTitle: (title: string) => Effect.Effect<void, SessionFailure | EmptyTitle>;
+  reframe: (instruction: string) => Effect.Effect<ReframeResult, SessionFailure | ReframeUnsupported | ReframeFailed>;
 }>()("live-mindmap/server/Sessions") {
   static readonly layer: Layer.Layer<Sessions, never, Helpers | SessionSinks | SessionsDir | Viewers | StartupChecks> = Layer.effect(Sessions)(
     Effect.gen(function* () {
@@ -659,7 +663,14 @@ export class Sessions extends Context.Service<Sessions, {
           yield* sink.retitle(title);
         });
 
-      return Sessions.of({ apps: helpers.apps, start, startRecorded, stop, status, resume, checkResume, reserveDeps, acceptServerStop, liveSession, setSelfPause, setSpeakerName, setTitle });
+      const reframe = (instruction: string): Effect.Effect<ReframeResult, SessionFailure | ReframeUnsupported | ReframeFailed> =>
+        Effect.gen(function* () {
+          const target = yield* current("any");
+          const sink = target.kind === "live" ? target.live.sink : target.recorded.sink;
+          return yield* sink.reframe(instruction);
+        });
+
+      return Sessions.of({ apps: helpers.apps, start, startRecorded, stop, status, resume, checkResume, reserveDeps, acceptServerStop, liveSession, setSelfPause, setSpeakerName, setTitle, reframe });
     }),
   );
 }

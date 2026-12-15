@@ -6,7 +6,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { assertStrictJsonSchema } from "./fixtures/strictJsonSchema.ts";
 import { ConfigProvider, Context, Effect, FileSystem, Layer, Result } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse, type HttpClientRequest } from "effect/http";
-import { applyOps, DiffUpdater, emptyMap, type DiffInput, type Op, type Remark } from "../src/core/index.ts";
+import { applyOps, DiffUpdater, emptyMap, type DiffInput, type Op, type Remark, type Snapshot } from "../src/core/index.ts";
 import { prepareUpdaterLayer as prepare } from "../src/diffUpdater.ts";
 import type { UpdaterUnavailable } from "../src/updaterUnavailable.ts";
 
@@ -273,6 +273,45 @@ describe("分類・抽出の失敗の文言", () => {
     expect(yield* Effect.flip(shapeUpdater.update(input("分類する一文。")))).toMatchObject({ _tag: "CompatibleFailed", message: "互換モデルの応答が不正です" });
     const decodeUpdater = yield* open(model).pipe(Effect.provideService(HttpClient.HttpClient, rawClient((call) => call === 1 ? probe : badClassification)));
     expect(yield* Effect.flip(decodeUpdater.update(input("分類する一文。")))).toMatchObject({ _tag: "CompatibleFailed", message: "互換モデルの項目抽出が不正です" });
+  }));
+});
+
+describe("OpenAI互換の観点まとめ直し", () => {
+  const answer = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] };
+
+  it.effect("観点とマップを strict json_schema の 1 回の要求で送り、既存の出力上限でアウトラインを返す", () => Effect.gen(function* () {
+    const fake = fakeClient((body, call) => call === 1 ? none : body.response_format.json_schema.schema.properties?.lines !== undefined ? answer : extracted([]));
+    const updater = yield* open(model).pipe(Effect.provideService(HttpClient.HttpClient, fake.client));
+    const snapshot: Snapshot = {
+      nodes: [
+        { id: "root", parent: null, kind: "会議", text: "技術選定", evidence: [] },
+        { id: "n1", parent: "root", kind: "議題", text: "フロントエンドの技術", evidence: [] },
+      ],
+      round: 1,
+      changes: [],
+      remarks: [],
+    };
+
+    expect(yield* updater.reframe!({ instruction: "派ごとに、利点と欠点を並べて", snapshot })).toEqual(answer);
+    expect(fake.requests).toHaveLength(2);
+    const probe = fake.requests[0]!.body;
+    const { request, body } = fake.requests[1]!;
+    expect([request.method, request.url]).toEqual(["POST", "http://test.invalid/v1/chat/completions"]);
+    expect(body).toMatchObject({ model: "synthetic-model", max_tokens: 600, response_format: { type: "json_schema", json_schema: { strict: true } } });
+    expect(body.messages.map((m) => m.role)).toEqual(["system", "user"]);
+    expect(body.messages[0]!.content).not.toBe(probe.messages[0]!.content);
+    expect(body.messages[0]!.content).toContain("元のマップを変更せず");
+    expect(body.messages[1]!.content).toContain("派ごとに、利点と欠点を並べて");
+    expect(body.messages[1]!.content).toContain("フロントエンドの技術");
+    assertStrictJsonSchema(body.response_format.json_schema.schema);
+    expect(body.response_format.json_schema.schema.properties!.lines).toBeDefined();
+  }));
+
+  it.effect("まとめ直しの decode に失敗したら失敗として返す", () => Effect.gen(function* () {
+    const fake = fakeClient((_body, call) => call === 1 ? none : { title: "だけ" });
+    const updater = yield* open(model).pipe(Effect.provideService(HttpClient.HttpClient, fake.client));
+    const snapshot: Snapshot = { nodes: [{ id: "root", parent: null, kind: "会議", text: "定例", evidence: [] }], round: 1, changes: [], remarks: [] };
+    expect(Result.isFailure(yield* Effect.result(updater.reframe!({ instruction: "派ごとに", snapshot })))).toBe(true);
   }));
 });
 

@@ -1,5 +1,5 @@
 import { buildPrompt, DIFF_SYSTEM } from "./claudePrompt.ts";
-import { type DiffInput } from "./core/index.ts";
+import { ReframeResult, type DiffInput, type ReframeInput } from "./core/index.ts";
 import { decodeHttpDiffOutput, HTTP_DIFF_OUTPUT_SCHEMA } from "./httpDiffOutput.ts";
 import { Config, Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -8,6 +8,7 @@ import { probeRequest, SYSTEM } from "./localPrompt.ts";
 import type { Classify, LocalModel } from "./localDiffUpdater.ts";
 import type { ExtractModel } from "./localRemarkExtract.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
+import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
 
 class CompatibleFailed extends Schema.TaggedError<CompatibleFailed>()("CompatibleFailed", { message: Schema.String }) {}
 class CompatibleUnavailable extends Schema.TaggedError<CompatibleUnavailable>()("CompatibleUnavailable", { message: Schema.String }) {}
@@ -79,5 +80,11 @@ export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<Exe
     Effect.flatMap(decodeHttpDiffOutput),
     Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) ? error : new CompatibleFailed({ message: "互換モデルの差分操作が不正です" })),
   );
-  return { classify, extract, verify, katakana, update };
+  const reframe = (input: ReframeInput) => exchange(REFRAME_SYSTEM, reframePrompt(input), REFRAME_JSON_SCHEMA).pipe(
+    Effect.flatMap((content) => Schema.decodeEffect(Schema.fromJsonString(ReframeResult), { onExcessProperty: "error" })(content).pipe(
+      Effect.mapError(() => new CompatibleFailed({ message: "互換モデルのまとめ直しが不正です" })),
+    )),
+    Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) || Schema.is(CompatibleFailed)(error) ? error : new CompatibleFailed({ message: "互換モデルのまとめ直しを取得できません" })),
+  );
+  return { classify, extract, verify, katakana, update, reframe };
 });

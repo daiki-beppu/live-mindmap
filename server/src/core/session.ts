@@ -18,6 +18,7 @@ import { hasContent, Remark } from "./remark.ts";
 import { acceptInferredNames, nameSpeaker as updateSpeakerName, restoreSpeakerName, speakerNameMap, SpeakerNameLogEvent, type SpeakerNameChange, type SpeakerNameTable } from "./speakerNames.ts";
 import type { ChangeEntry, Snapshot, SnapshotNode } from "./snapshot.ts";
 import { Word, WordTime } from "./words.ts";
+import type { ReframeAsk } from "./reframe.ts";
 
 export type ScreenChange = {
   readonly start: number;
@@ -64,6 +65,7 @@ export class DiffUpdater extends Context.Service<DiffUpdater, {
   readonly freshLimit?: number | ((criteria: readonly string[] | undefined) => number | undefined);
   readonly katakana?: KatakanaAsk;
   readonly supplement?: SupplementAsk;
+  readonly reframe?: ReframeAsk;
   readonly lifecycle?: Stream.Stream<DiffUpdateLifecycle>;
 }>()("live-mindmap/core/DiffUpdater") {}
 

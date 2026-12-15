@@ -1,5 +1,5 @@
 import { buildPrompt, STATELESS_DIFF_SYSTEM } from "./claudePrompt.ts";
-import { type DiffInput, type DiffUsage, DiffUpdatePaused } from "./core/index.ts";
+import { ReframeResult, type DiffInput, type DiffUsage, type ReframeInput, DiffUpdatePaused } from "./core/index.ts";
 import { httpDiffFormat } from "./httpDiffOutput.ts";
 import { Effect, Predicate, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -8,6 +8,7 @@ import { authPath, chatgptErrorDetail, chatgptRefusal, ChatgptUnavailable } from
 import { probeRequest, SYSTEM } from "./localPrompt.ts";
 import type { Classify, LocalModel } from "./localDiffUpdater.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
+import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 
 export class ChatgptOutputInvalid extends Schema.TaggedError<ChatgptOutputInvalid>()("ChatgptOutputInvalid", {
@@ -239,5 +240,10 @@ export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<Execut
       )),
     );
   };
-  return { classify, katakana, update };
+  const reframe = (input: ReframeInput) => refuse(exchange(REFRAME_SYSTEM, reframePrompt(input), REFRAME_JSON_SCHEMA)).pipe(
+    Effect.flatMap(({ text }) => Schema.decodeEffect(Schema.fromJsonString(ReframeResult), { onExcessProperty: "error" })(text).pipe(
+      Effect.mapError(invalidOutput),
+    )),
+  );
+  return { classify, katakana, update, reframe };
 });

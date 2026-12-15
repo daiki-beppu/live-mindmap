@@ -6,7 +6,7 @@ import { ManagedDeps } from "../src/managedDeps.ts";
 import { readyManagedDeps } from "./fixtures/readyManagedDeps.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
 import { defaultClaude } from "../src/modelSelection.ts";
-import { DIFF_UPDATE_RETRY_MS, DiffUpdatePaused, type DiffUpdateFrame, DiffUpdater, type Op } from "../src/core/index.ts";
+import { DIFF_UPDATE_RETRY_MS, DiffUpdatePaused, type DiffUpdateFrame, DiffUpdater, type Op, type ReframeInput } from "../src/core/index.ts";
 import { DiffUpdateStopped, type DiffUpdateLifecycle } from "../src/core/diffUpdate.ts";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1217,6 +1217,64 @@ describe("新しい入口（偽の Helpers・SessionSinks を受け取れるサ�
       Effect.gen(function* () {
         const r = yield* resourceWithFakeHelpers([{}]);
         expect((yield* retitle(r, JSON.stringify({ title: "朝会" }))).status).toBe(409);
+      }));
+  });
+
+  describe("観点のまとめ直し（POST /session/reframe）", () => {
+    type Requester = { request: (m: string, p: string, b: string | undefined, o: string | undefined) => Promise<Response> };
+    const START = '{"app":"us.zoom.xos","audio":false}';
+    const reframe = (r: Requester, body: string) => Effect.tryPromise(() => r.request("POST", "/session/reframe", body, undefined));
+    const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] };
+
+    it.live("観点と今のスナップショットを updater に渡し、結果を返す。指示と結果はログや書き出しに残さない", () =>
+      Effect.gen(function* () {
+        const inputs: ReframeInput[] = [];
+        const layer = Layer.succeed(DiffUpdater, DiffUpdater.of({
+          update: () => Effect.succeed({ ops: [] }),
+          reframe: (input) => Effect.sync(() => {
+            inputs.push(input);
+            return result;
+          }),
+        }));
+        const r = yield* resourceWithFakeHelpers([{}], { updaterLayer: () => layer });
+        const started = yield* Effect.tryPromise(() => r.request("POST", "/session/start", START, undefined));
+        const { dir } = (yield* Effect.tryPromise(() => started.json())) as { dir: string };
+        const instruction = "派ごとに、利点と欠点を並べて REFRAME-EPHEMERAL";
+
+        const response = yield* reframe(r, JSON.stringify({ instruction }));
+        expect(response.status).toBe(200);
+        expect(yield* Effect.tryPromise(() => response.json())).toEqual(result);
+        expect(inputs).toHaveLength(1);
+        expect(inputs[0]!.instruction).toBe(instruction);
+        expect(inputs[0]!.snapshot.nodes[0]).toMatchObject({ kind: "会議" });
+
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/stop", undefined, undefined))).status).toBe(200);
+        const log = yield* Effect.tryPromise(() => readFile(join(dir, "log.jsonl"), "utf8"));
+        const md = yield* Effect.tryPromise(() => readFile(join(dir, "map.md"), "utf8"));
+        expect(log).not.toContain("REFRAME-EPHEMERAL");
+        expect(md).not.toContain("派ごとの整理");
+      }));
+
+    it.live("updater がまとめ直しに対応しないときは 409", () =>
+      Effect.gen(function* () {
+        const r = yield* resourceWithFakeHelpers([{}]);
+        yield* Effect.tryPromise(() => r.request("POST", "/session/start", START, undefined));
+        expect((yield* reframe(r, JSON.stringify({ instruction: "派ごとに" }))).status).toBe(409);
+      }));
+
+    for (const body of ['{"instruction":""}', '{"instruction":"   "}', '{"instruction":1}', '{"instruction":"派ごとに","extra":1}']) {
+      it.live(`本文が ${body} なら 400 で断る`, () =>
+        Effect.gen(function* () {
+          const r = yield* resourceWithFakeHelpers([{}]);
+          yield* Effect.tryPromise(() => r.request("POST", "/session/start", START, undefined));
+          expect((yield* reframe(r, body)).status).toBe(400);
+        }));
+    }
+
+    it.live("セッションが無いときは 409", () =>
+      Effect.gen(function* () {
+        const r = yield* resourceWithFakeHelpers([{}]);
+        expect((yield* reframe(r, JSON.stringify({ instruction: "派ごとに" }))).status).toBe(409);
       }));
   });
 

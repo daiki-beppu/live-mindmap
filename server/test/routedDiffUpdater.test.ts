@@ -4,7 +4,7 @@ import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { AgentSdk, layerClaude } from "../src/claude.ts";
 import { TestClock } from "effect/testing";
 import { collectLog } from "./fixtures/sessionLayers.ts";
-import { DiffUpdatePaused, DiffUpdater, emptyMap, makeSession, type LogEvent, type DiffInput, type DiffResult, type DiffUpdateError, type KatakanaAnswer, type PreviousResponse, type Remark } from "../src/core/index.ts";
+import { DiffUpdatePaused, DiffUpdater, emptyMap, makeSession, type LogEvent, type DiffInput, type DiffResult, type DiffUpdateError, type KatakanaAnswer, type PreviousResponse, type ReframeInput, type Remark } from "../src/core/index.ts";
 import { HAIKU, routedUpdater, SONNET } from "../src/routedDiffUpdater.ts";
 import type { JudgeAsk, JudgeOutcome } from "../src/systemOne.ts";
 
@@ -154,6 +154,25 @@ describe("振り分け: 行き先（しきい値 0.3）", () => {
     const answers = yield* router.katakana!(["API"]);
     expect(asked).toEqual([["API"]]);
     expect(answers).toEqual(answer);
+    expect(judge.calls).toHaveLength(0);
+  }));
+
+  it.effect("reframe は判定を呼ばず Sonnet 側の口へ入力を渡し、その結果を返す", () => Effect.gen(function* () {
+    const judge = fakeAsk([]);
+    const asked: ReframeInput[] = [];
+    const answer = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] };
+    const reframe: NonNullable<DiffUpdater["Service"]["reframe"]> = (input) => Effect.suspend(() => {
+      asked.push(input);
+      return Effect.succeed(answer);
+    });
+    const sonnet = DiffUpdater.of({ update: fakeUpdater("sonnet").service.update, reframe });
+    const router = yield* routedUpdater({ ask: judge.ask, sonnet, haiku: fakeUpdater("haiku").service });
+    const inputReframe: ReframeInput = {
+      instruction: "派ごとに",
+      snapshot: { nodes: [{ id: "root", parent: null, kind: "会議", text: "定例", evidence: [] }], round: 1, changes: [], remarks: [] },
+    };
+    expect(yield* router.reframe!(inputReframe)).toEqual(answer);
+    expect(asked).toEqual([inputReframe]);
     expect(judge.calls).toHaveLength(0);
   }));
 });

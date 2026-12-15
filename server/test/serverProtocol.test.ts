@@ -76,7 +76,7 @@ describe("/session/recorded の本文の decode", () => {
 describe("経路の記述", () => {
   const routes = Object.values(ServerRoutes);
 
-  it("19 本の method と path が、今の server の経路と一致する", () => {
+  it("20 本の method と path が、今の server の経路と一致する", () => {
     expect(routes.map(({ method, path }) => `${method} ${path}`).sort()).toEqual(
       [
         "GET /apps",
@@ -88,6 +88,7 @@ describe("経路の記述", () => {
         "POST /session/self-pause",
         "POST /session/speaker-name",
         "POST /session/title",
+        "POST /session/reframe",
         "POST /share/open",
         "POST /share/close",
         "GET /share/status",

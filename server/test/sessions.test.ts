@@ -40,6 +40,7 @@ type FakeSinksHandle = {
   readonly appended: LogLineEvent[];
   readonly speakers: SpeakerLine[];
   readonly speakerCalls: string[];
+  readonly reframeCalls: string[];
   readonly vocabAdded: string[][];
   readonly order: string[];
   readonly control: { createDirFails: boolean };
@@ -60,6 +61,7 @@ function makeFakeSessionSinks(options: { exportsFails?: boolean; warnings?: read
     const speakers: SpeakerLine[] = [];
     const vocabAdded: string[][] = [];
     const speakerCalls: string[] = [];
+    const reframeCalls: string[] = [];
     const order: string[] = [];
     const control = { createDirFails: false };
     const openBase = (args: OpenSessionSink) =>
@@ -84,6 +86,10 @@ function makeFakeSessionSinks(options: { exportsFails?: boolean; warnings?: read
           speakersRenumbered: Effect.sync(() => { speakerCalls.push("renumbered"); }),
           nameSpeaker: () => Effect.void,
           retitle: () => Effect.void,
+          reframe: (instruction: string) => Effect.sync(() => {
+            reframeCalls.push(instruction);
+            return { title: "観点", lines: [{ indent: 0, text: "案" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] };
+          }),
           end: Effect.fnUntraced(function* (ending: Ending) {
             ends.push(ending.kind);
             if (ending.kind === "捨てる") yield* ending.quiesce;
@@ -105,7 +111,7 @@ function makeFakeSessionSinks(options: { exportsFails?: boolean; warnings?: read
       Effect.map(openBase(args), (sink): RecordedSink => ({ ...sink, drainForRestart: Effect.succeed({}) }));
     let dirCount = 0;
     const createDir = (sessionsDir: string) => Effect.suspend(() => (control.createDirFails ? Effect.fail(new ExportFilesFailed({ message: `${sessionsDir}: ENOTDIR` })) : Effect.succeed(`/tmp/live-mindmap-fake/${++dirCount}`)));
-    return { sinks: SessionSinks.of({ open, openRecorded, createDir }), opened, finals, partials, words, screens, screenOffs, sequence, relayStats, ends, appended, speakers, speakerCalls, vocabAdded, order, control };
+    return { sinks: SessionSinks.of({ open, openRecorded, createDir }), opened, finals, partials, words, screens, screenOffs, sequence, relayStats, ends, appended, speakers, speakerCalls, reframeCalls, vocabAdded, order, control };
   });
 }
 
@@ -119,6 +125,18 @@ const bootSessions = (helpersLayer: Layer.Layer<Helpers>, sinksLayer: Layer.Laye
   });
 
 describe("現在のセッションの状態による操作の許可", () => {
+  it.effect("進行中のセッションの sink に観点のまとめ直しを委ねる", () => Effect.gen(function* () {
+    const helper = yield* makeFakeHelpers([{}]);
+    const fake = yield* makeFakeSessionSinks();
+    const { sessions } = yield* bootSessions(Layer.succeed(Helpers, helper.helpers), Layer.succeed(SessionSinks, fake.sinks));
+    yield* sessions.start(start({ audio: false, screen: false }));
+
+    const result = yield* sessions.reframe("派ごとに、利点と欠点を並べて");
+    expect(result).toEqual({ title: "観点", lines: [{ indent: 0, text: "案" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] });
+    expect(fake.reframeCalls).toEqual(["派ごとに、利点と欠点を並べて"]);
+    yield* sessions.stop;
+  }).pipe(Effect.scoped));
+
   it.effect("録画の stop は書き出しの警告を応答へ渡す", () => Effect.gen(function* () {
     const warnings = ["map.png を書き出せませんでした: 撮影に失敗"];
     const helper = yield* makeFakeHelpers([{}]);

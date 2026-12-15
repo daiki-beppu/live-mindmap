@@ -16,7 +16,7 @@ import {
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { AntigravityBinary, prepareAntigravity } from "../src/antigravity.ts";
-import { DiffUpdater, applyOps, emptyMap, type DiffInput, type MeetingMap, type Remark } from "../src/core/index.ts";
+import { DiffUpdater, applyOps, emptyMap, type DiffInput, type MeetingMap, type Remark, type Snapshot } from "../src/core/index.ts";
 import { plainArgs } from "./fixtures/fakeSpawner.ts";
 
 type AntigravityModel = {
@@ -377,6 +377,32 @@ describe("Antigravity CLI ルート", () => {
     expect(readings).toEqual([{ surface: "Foldkit", katakana: "フォールドキット" }]);
     expect(fake.spawned).toHaveLength(2);
     expect(fake.spawned[1]!.closed).toBe(true);
+  }).pipe(Effect.scoped));
+
+  it.effect("reframe は単発プロセスで観点とマップを送り、アウトラインを返して閉じる", () => Effect.gen(function* () {
+    const answer = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] };
+    const fake = scriptedSpawner([
+      {},
+      { onTurn: (_c, _t, proc) => proc.emit(resultLine({ response: JSON.stringify(answer) })) },
+    ]);
+    const layer = yield* prepareAntigravity(defaultModel).pipe(Effect.provide(fake.layer));
+    const updater = Context.get(yield* Layer.build(layer), DiffUpdater);
+    const snapshot: Snapshot = {
+      nodes: [
+        { id: "root", parent: null, kind: "会議", text: "技術選定", evidence: [] },
+        { id: "n1", parent: "root", kind: "議題", text: "フロントエンドの技術", evidence: [] },
+      ],
+      round: 1,
+      changes: [],
+      remarks: [],
+    };
+
+    expect(yield* updater.reframe!({ instruction: "派ごとに、利点と欠点を並べて", snapshot })).toEqual(answer);
+    expect(fake.spawned).toHaveLength(2);
+    expect(fake.spawned[1]!.closed).toBe(true);
+    expect(fake.spawned[1]!.turns[0]).toContain("元のマップを変更せず");
+    expect(fake.spawned[1]!.turns[0]).toContain("派ごとに、利点と欠点を並べて");
+    expect(fake.spawned[1]!.turns[0]).toContain("フロントエンドの技術");
   }).pipe(Effect.scoped));
 
   it.effect("Scope を閉じた後の update は欠陥として落ち、事前起動プロセスも閉じる", () => Effect.gen(function* () {
