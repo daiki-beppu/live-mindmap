@@ -383,7 +383,10 @@ const classifyFailure = (cause: Cause.Cause<DiffUpdateFailure>) => {
 
 function takeFresh(pending: readonly Remark[], catchUpUntil: string | undefined, freshLimit: number | undefined): { readonly fresh: readonly Remark[]; readonly rest: readonly Remark[]; readonly catchUpUntil: string | undefined } {
   const catchingUp = catchUpUntil !== undefined && pending.some((r) => r.id === catchUpUntil);
-  const limit = catchingUp ? Math.min(PACED_CALL_REMARKS, freshLimit ?? PACED_CALL_REMARKS) : freshLimit ?? pending.length;
+  // 空の入力では pending が減らず、同じ差分更新を繰り返してしまう
+  const requested = freshLimit ?? pending.length;
+  const size = Number.isInteger(requested) && requested > 0 ? requested : 1;
+  const limit = catchingUp ? Math.min(PACED_CALL_REMARKS, size) : size;
   return { fresh: pending.slice(0, limit), rest: pending.slice(limit), catchUpUntil: catchingUp ? catchUpUntil : undefined };
 }
 

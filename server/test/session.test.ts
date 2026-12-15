@@ -599,6 +599,25 @@ describe("差分更新の呼び出し", () => {
       expect(diffs[1]).toMatchObject({ ops: [{ op: "noop" }] });
     }));
 
+  it.effect("freshLimit が 0 でも空の差分更新を繰り返さず、先頭の発言を処理する", () =>
+    Effect.gen(function* () {
+      const calls: DiffInput[] = [];
+      const update = (input: DiffInput) => Effect.sync(() => {
+        calls.push(input);
+        return { ops: [] };
+      });
+      // 修正前でも無限ループにならないよう、2 回目以降は有効な上限を返す
+      const freshLimit = () => calls.length === 0 ? 0 : 1;
+      const session = yield* makeSession({ title: "定例" }).pipe(Effect.provide(Layer.merge(
+        Layer.succeed(DiffUpdater, DiffUpdater.of({ update, freshLimit })), collectLog([]))));
+      const first = remark("一");
+
+      yield* session.push(first);
+      yield* session.flush;
+
+      expect(calls.map((input) => freshIds(input))).toEqual([[first.id]]);
+    }));
+
   it.effect("freshLimit が 1 の updater が失敗しても、まとめて書いた次の発言は別の呼び出しへ残す", () =>
     Effect.gen(function* () {
       const events: LogEvent[] = [];
