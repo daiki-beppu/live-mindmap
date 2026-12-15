@@ -36,7 +36,7 @@ export const writeSpeakerVoices = Effect.fnUntraced(function* (path: string, sto
   yield* fs.chmod(path, 0o600);
 }, Effect.scoped);
 
-export const rememberSpeakerVoices = Effect.fnUntraced(function* (path: string, entries: ReadonlyArray<{ readonly name: string; readonly centroid: readonly number[]; readonly updateId?: string }>) {
+export const rememberSpeakerVoices = Effect.fnUntraced(function* (path: string, entries: ReadonlyArray<{ readonly name: string; readonly centroid: readonly number[]; readonly updateId?: string; readonly excludeIds?: readonly string[] }>) {
   if (entries.length === 0) return;
   yield* withFileLock(path, Effect.gen(function* () {
     let store = yield* readSpeakerVoices(path);
@@ -45,7 +45,10 @@ export const rememberSpeakerVoices = Effect.fnUntraced(function* (path: string, 
     for (const voice of entries.toSorted((a, b) => Number(b.updateId !== undefined) - Number(a.updateId !== undefined))) {
       const id = randomUUID();
       const before = store.speakers;
-      const excludedIds = new Set([...claimed].filter(([, name]) => name !== voice.name).map(([id]) => id));
+      const excludedIds = new Set([
+        ...[...claimed].filter(([, name]) => name !== voice.name).map(([id]) => id),
+        ...(voice.excludeIds ?? []),
+      ]);
       store = upsertSpeakerVoice(store, {
         id,
         name: voice.name,

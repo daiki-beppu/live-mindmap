@@ -537,6 +537,33 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       expect(stored.speakers).toContainEqual(expect.objectContaining({ name: "鈴木", centroid: [0.995, 0.005] }));
     })).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
+  it.effect("同じ引き継ぎ元の訂正後に声を消すと、別名でも復活させない", () => {
+    const { updaterLayer } = recordingAi();
+    return Effect.scoped(Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-shared-forget-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      );
+      const voicePath = join(root, "speakers.json");
+      writeVoices(voicePath, [{ id: "voice-tanaka", name: "田中", centroid: [1, 0] }]);
+      const voiceConfig = ConfigProvider.fromEnvRecord({ LIVE_MINDMAP_SPEAKER_VOICES: voicePath });
+
+      yield* Effect.scoped(Effect.gen(function* () {
+        const session = yield* openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
+        yield* session.sink.speaker(centroidAt(5, [0.99, 0.01]));
+        yield* session.say(1, 5, 10);
+        yield* settleUntil(() => nameLines(session.dir).filter((line) => line.source === "引き継ぎ").length === 1);
+        yield* session.sink.speaker(centroidAt(6, [0.995, 0.005]));
+        yield* session.say(2, 6, 20);
+        yield* settleUntil(() => nameLines(session.dir).filter((line) => line.source === "引き継ぎ").length === 2);
+        yield* session.sink.nameSpeaker({ label: "相手 B", name: "鈴木" });
+        writeVoices(voicePath, []);
+      }));
+
+      const stored = JSON.parse(readFileSync(voicePath, "utf8"));
+      expect(stored.speakers).toEqual([]);
+    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+  });
 });
 
 describe("話者の名前の推定（実物の SessionSinks + 偽の AI が names を返す）", () => {
