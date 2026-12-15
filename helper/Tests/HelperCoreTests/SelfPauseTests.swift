@@ -123,8 +123,26 @@ struct SelfPauseServingTests {
         ] { continuation.yield(text) }
         continuation.finish()
         let requests = Requests()
-        await serveSelfPauseRequests(messages, token: token) { requests.append($0) }
+        await serveSelfPauseRequests(messages, token: token, request: { requests.append($0) })
         #expect(requests.values == [(false, 1), (true, 2), (true, 3), (false, 4)].map { SelfPausePress(paused: $0, seq: SelfPauseSeq(value: $1)) })
+    }
+
+    @Test("reframe-voice の認証できた指示だけを、self-pause と同じ messages から渡す")
+    func servesReframeVoiceRequests() async {
+        final class Voices: @unchecked Sendable {
+            private let lock = NSLock()
+            private var storage: [Bool] = []
+            func append(_ active: Bool) { lock.withLock { storage.append(active) } }
+            var values: [Bool] { lock.withLock { storage } }
+        }
+        let (messages, continuation) = AsyncStream.makeStream(of: String.self)
+        continuation.yield(#"{"type":"reframe-voice","active":true,"token":"\#(token)"}"#)
+        continuation.yield(#"{"type":"reframe-voice","active":false,"token":"wrong"}"#)
+        continuation.yield(#"{"type":"reframe-voice","active":false,"token":"\#(token)"}"#)
+        continuation.finish()
+        let voices = Voices()
+        await serveSelfPauseRequests(messages, token: token, request: { _ in }, reframeVoice: { voices.append($0) })
+        #expect(voices.values == [true, false])
     }
 
     @Test("起動時に、始めの休止の状態（paused と理由）と送り直す状態を 1 回ずつ通知する。まだ指示を処理していないので handled は 0。時刻は origin からの秒")

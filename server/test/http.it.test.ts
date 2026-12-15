@@ -6,7 +6,7 @@ import { ManagedDeps } from "../src/managedDeps.ts";
 import { readyManagedDeps } from "./fixtures/readyManagedDeps.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
 import { defaultClaude } from "../src/modelSelection.ts";
-import { DIFF_UPDATE_RETRY_MS, DiffUpdatePaused, type DiffUpdateFrame, DiffUpdater, type Op } from "../src/core/index.ts";
+import { DIFF_UPDATE_RETRY_MS, DiffUpdatePaused, type DiffUpdateFrame, DiffUpdater, type Op, type ReframeInput } from "../src/core/index.ts";
 import { DiffUpdateStopped, type DiffUpdateLifecycle } from "../src/core/diffUpdate.ts";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,7 +18,7 @@ import { ConfigProvider, Console, Deferred, Effect, Exit, Fiber, FileSystem, Lay
 import { TestClock } from "effect/testing";
 import { MapCapture } from "../src/capture.ts";
 import { AgentSdk, layerClaude } from "../src/claude.ts";
-import { Helpers, HelperLaunchFailure, type HelperLaunchOptions, type HelperExitInfo } from "../src/helpers.ts";
+import { Helpers, HelperLaunchFailure, type HelperLaunchOptions, type HelperExitInfo, type HelperMessage } from "../src/helpers.ts";
 import { reportFailure, runCli } from "../src/cli.ts";
 import { WS_CLOSE_TIMEOUT_MS } from "../src/httpServing.ts";
 import { requestWithHost, upgradeWithHost } from "./fixtures/hostRequest.ts";
@@ -58,6 +58,7 @@ const makeFakeHelpers = (attempts: AttemptScript[], permission: { microphone: "a
   const stopped: number[] = [];
   const consumed: string[] = [];
   const sent: boolean[] = [];
+  const sentVoice: boolean[] = [];
   const check = ({ screen }: { readonly screen: boolean }) => Effect.sync(() => {
     return { microphone: permission.microphone, ...(screen ? { screenCapture: permission.screenCapture } : {}), speechJa: { status: "installed" as const, installedLocales: ["ja-JP"] } };
   });
@@ -94,14 +95,17 @@ const makeFakeHelpers = (attempts: AttemptScript[], permission: { microphone: "a
         yield* Deferred.succeed(exitDeferred, script.exitAfterStop ?? { code: null, signal: "SIGTERM" });
       });
       yield* Effect.addFinalizer(() => Effect.ignore(stop));
-      return { events: (Stream.fromQueue(queue) as Stream.Stream<string>).pipe(Stream.tap((event) => Effect.sync(() => { consumed.push(event); }))), stop, exit: Deferred.await(exitDeferred), stderrTail: Effect.succeed(script.stderrTail ?? []), send: (instruction: { type: string; paused: boolean }) => Effect.sync(() => { if (instruction.type === "self-pause") sent.push(instruction.paused); }) };
+      return { events: (Stream.fromQueue(queue) as Stream.Stream<string>).pipe(Stream.tap((event) => Effect.sync(() => { consumed.push(event); }))), stop, exit: Deferred.await(exitDeferred), stderrTail: Effect.succeed(script.stderrTail ?? []), send: (instruction: HelperMessage) => Effect.sync(() => {
+        if (instruction.type === "self-pause") sent.push(instruction.paused);
+        if (instruction.type === "reframe-voice") sentVoice.push(instruction.active);
+      }) };
     });
   const service = { apps: Effect.succeed(apps), check, creationDate: () => Effect.succeed(null), launch };
   const emit = (event: unknown) => Effect.suspend(() => {
     const queue = queues.at(-1);
     return queue === undefined ? Effect.die("ヘルパーが起動していません") : Queue.offer(queue, JSON.stringify(event));
   });
-  return { helpers: Helpers.of({ ...service, installSpeechJa: Stream.die("このテストでは日本語モデルを導入しない") }), calls, sent, stopped, consumed, emit };
+  return { helpers: Helpers.of({ ...service, installSpeechJa: Stream.die("このテストでは日本語モデルを導入しない") }), calls, sent, sentVoice, stopped, consumed, emit };
 };
 
 const resourceWithFakeHelpers = Effect.fnUntraced(function* (attempts: AttemptScript[], options: { managedDeps?: Layer.Layer<ManagedDeps>; updaterLayer?: () => Layer.Layer<DiffUpdater>; permission?: { microphone: "authorized" | "denied" | "notDetermined"; screenCapture: boolean }; viewing?: ServerLayers["viewing"]; writeOutStarted?: Deferred.Deferred<void> } & Pick<ExportServicesOptions, "capture" | "build" | "mix" | "fileSystem" | "readings"> = {}) {
@@ -130,7 +134,7 @@ const resourceWithFakeHelpers = Effect.fnUntraced(function* (attempts: AttemptSc
     { helpers: Layer.succeed(Helpers)(fakeHelpers.helpers), startupChecks, sessionSinks: sessionSinksLayer, managedDeps: options.managedDeps ?? readyManagedDeps, ...(options.viewing === undefined ? {} : { viewing: options.viewing }) },
   );
   return {
-    server, calls: fakeHelpers.calls, sent: fakeHelpers.sent, stopped: fakeHelpers.stopped, consumed: fakeHelpers.consumed, emit: fakeHelpers.emit, sessionsDir,
+    server, calls: fakeHelpers.calls, sent: fakeHelpers.sent, sentVoice: fakeHelpers.sentVoice, stopped: fakeHelpers.stopped, consumed: fakeHelpers.consumed, emit: fakeHelpers.emit, sessionsDir,
     request: (method: string, path: string, body: string | undefined, origin: string | undefined) => fetch(
       `http://127.0.0.1:${server.port}${path}`,
       { method, headers: { "content-type": "application/json", ...(origin === undefined ? {} : { origin }) }, ...(body === undefined ? {} : { body }) },
@@ -1171,6 +1175,26 @@ describe("新しい入口（偽の Helpers・SessionSinks を受け取れるサ�
         const { dir } = (yield* Effect.tryPromise(() => started.json())) as { dir: string };
         expect((yield* logLines(dir)).filter((l) => l.type === "speaker-name")).toEqual([]);
       }));
+
+    it.live("セッションを終えて新しく start すると、つないだままの画面へ別の session id が届く", () =>
+      Effect.gen(function* () {
+        const r = yield* resourceWithFakeHelpers([{}, {}]);
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/start", START, undefined))).status).toBe(200);
+        const viewer = yield* connect(r.server.port, "/ws", undefined);
+        const sessions = () => viewer.frames.flatMap((frame) => typeof frame === "object" && frame !== null && "type" in frame && frame.type === "session-mode" && "session" in frame ? [frame.session] : []);
+        yield* Effect.tryPromise(() => vi.waitFor(() => expect(sessions().at(-1)).toEqual(expect.any(String))));
+        const first = sessions().at(-1);
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/stop", undefined, undefined))).status).toBe(200);
+        yield* Effect.tryPromise(() => vi.waitFor(() => expect(sessions().at(-1)).toBe(null)));
+
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/start", START, undefined))).status).toBe(200);
+
+        yield* Effect.tryPromise(() => vi.waitFor(() => {
+          const next = sessions().at(-1);
+          expect(next).toEqual(expect.any(String));
+          expect(next).not.toBe(first);
+        }));
+      }));
   });
 
   describe("題名（POST /session/title）", () => {
@@ -1217,6 +1241,75 @@ describe("新しい入口（偽の Helpers・SessionSinks を受け取れるサ�
       Effect.gen(function* () {
         const r = yield* resourceWithFakeHelpers([{}]);
         expect((yield* retitle(r, JSON.stringify({ title: "朝会" }))).status).toBe(409);
+      }));
+  });
+
+  describe("観点のまとめ直し（POST /session/reframe）", () => {
+    type Requester = { request: (m: string, p: string, b: string | undefined, o: string | undefined) => Promise<Response> };
+    const START = '{"app":"us.zoom.xos","audio":false}';
+    const reframe = (r: Requester, body: string) => Effect.tryPromise(() => r.request("POST", "/session/reframe", body, undefined));
+    const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] };
+
+    it.live("観点と今のスナップショットを updater に渡し、結果を返す。指示と結果はログや書き出しに残さない", () =>
+      Effect.gen(function* () {
+        const inputs: ReframeInput[] = [];
+        const layer = Layer.succeed(DiffUpdater, DiffUpdater.of({
+          update: () => Effect.succeed({ ops: [] }),
+          reframe: (input) => Effect.sync(() => {
+            inputs.push(input);
+            return result;
+          }),
+        }));
+        const r = yield* resourceWithFakeHelpers([{}], { updaterLayer: () => layer });
+        const started = yield* Effect.tryPromise(() => r.request("POST", "/session/start", START, undefined));
+        const { dir } = (yield* Effect.tryPromise(() => started.json())) as { dir: string };
+        const instruction = "派ごとに、利点と欠点を並べて REFRAME-EPHEMERAL";
+
+        const response = yield* reframe(r, JSON.stringify({ instruction }));
+        expect(response.status).toBe(200);
+        expect(yield* Effect.tryPromise(() => response.json())).toEqual(result);
+        expect(inputs).toHaveLength(1);
+        expect(inputs[0]!.instruction).toBe(instruction);
+        expect(inputs[0]!.snapshot.nodes[0]).toMatchObject({ kind: "会議" });
+
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/stop", undefined, undefined))).status).toBe(200);
+        const log = yield* Effect.tryPromise(() => readFile(join(dir, "log.jsonl"), "utf8"));
+        const md = yield* Effect.tryPromise(() => readFile(join(dir, "map.md"), "utf8"));
+        expect(log).not.toContain("REFRAME-EPHEMERAL");
+        expect(md).not.toContain("派ごとの整理");
+      }));
+
+    it.live("updater がまとめ直しに対応しないときは 409", () =>
+      Effect.gen(function* () {
+        const r = yield* resourceWithFakeHelpers([{}]);
+        yield* Effect.tryPromise(() => r.request("POST", "/session/start", START, undefined));
+        expect((yield* reframe(r, JSON.stringify({ instruction: "派ごとに" }))).status).toBe(409);
+      }));
+
+    for (const body of ['{"instruction":""}', '{"instruction":"   "}', '{"instruction":1}', '{"instruction":"派ごとに","extra":1}']) {
+      it.live(`本文が ${body} なら 400 で断る`, () =>
+        Effect.gen(function* () {
+          const r = yield* resourceWithFakeHelpers([{}]);
+          yield* Effect.tryPromise(() => r.request("POST", "/session/start", START, undefined));
+          expect((yield* reframe(r, body)).status).toBe(400);
+        }));
+    }
+
+    it.live("セッションが無いときは 409", () =>
+      Effect.gen(function* () {
+        const r = yield* resourceWithFakeHelpers([{}]);
+        expect((yield* reframe(r, JSON.stringify({ instruction: "派ごとに" }))).status).toBe(409);
+      }));
+  });
+
+  describe("音声での観点指示（POST /session/reframe-voice）", () => {
+    it.live("有効・無効をヘルパーへ渡す", () =>
+      Effect.gen(function* () {
+        const r = yield* resourceWithFakeHelpers([{}]);
+        yield* Effect.tryPromise(() => r.request("POST", "/session/start", '{"app":"us.zoom.xos","audio":false}', undefined));
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/reframe-voice", '{"active":true,"at":10}', undefined))).status).toBe(204);
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/reframe-voice", '{"active":false,"at":20}', undefined))).status).toBe(204);
+        expect(r.sentVoice).toEqual([true, false]);
       }));
   });
 

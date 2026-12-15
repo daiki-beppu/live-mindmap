@@ -27,6 +27,8 @@ export * from "./playback.ts";
 export { generatePassphrase, openSealed, sealWithPassphrase } from "./passphrase.ts";
 export * from "./publish.ts";
 export * from "./review.ts";
+export * from "./reframe.ts";
+export * from "./reframeFrame.ts";
 export * from "./remark.ts";
 export * from "./snapshot.ts";
 export {

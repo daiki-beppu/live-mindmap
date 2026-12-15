@@ -31,6 +31,7 @@ import {
   referencePress,
   raw,
   referenceUpdate,
+  reframeRequests,
   RESUMED,
   SCREEN,
   SELF_PAUSE_TEXT,
@@ -1017,6 +1018,36 @@ describe("会議中の Scene: 自動のカメラは、スナップショット�
 describe("会議中の Scene: 題材の前提", () => {
   it("題材の全ノードの高さが測定の入力に入っている（増えるノードも最初の測定で測れる）", () => {
     for (const snapshot of [FIRST, SECOND]) for (const n of snapshot.nodes) expect(HEIGHTS[n.id], n.id).toBeGreaterThan(0);
+  });
+});
+
+describe("会議中の Scene: 観点でまとめ直す", () => {
+  it("右の列に観点を入れて送ると Command を出し、結果を中央のマップに切り替える。閉じると元のマップに戻る", () => {
+    meetingScene(init(false),
+      snapshotFrame(FIRST),
+      settle,
+      expectScene(selector(".reframe__input")).toExist(),
+      expectScene(selector(".reframe__empty")).toContainText("元のマップを変えず"),
+      typeInto(selector(".reframe__input"), "派ごとに、利点と欠点を並べて"),
+      submit(selector(".reframe__form")),
+      tap((sim) => {
+        expect(reframeRequests(sim)).toEqual(["派ごとに、利点と欠点を並べて"]);
+        expect(texts(sim.html, ".reframe__status")).toEqual(["まとめ直しています"]);
+      }),
+      settle,
+      tap((sim) => {
+        expect(texts(sim.html, ".reframe__instruction")).toEqual(["観点: 派ごとに、利点と欠点を並べて"]);
+        expect(texts(sim.html, ".reframe__title")).toEqual(["派ごとの整理"]);
+        expect(texts(sim.html, ".reframe__point")).toEqual(["作成時点のマップを中央に表示しています"]);
+        expect(texts(sim.html, ".map-node__text")).toEqual(["派ごとの整理", "A 派", "利点", "速い"]);
+        expect(texts(sim.html, ".reframe-map-notice")).toEqual(["観点で並べ替えたマップを表示中元のマップに戻る"]);
+      }),
+      click(selector(".reframe__close")),
+      tap((sim) => {
+        expect(findAll(sim.html, ".reframe__result")).toHaveLength(0);
+        matchesReference(sim.html, referenceOf(FIRST));
+      }),
+    );
   });
 });
 

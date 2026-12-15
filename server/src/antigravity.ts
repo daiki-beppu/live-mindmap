@@ -24,6 +24,7 @@ import {
   DiffUpdatePaused,
   DiffUpdater,
   PlainDiffOperations,
+  ReframeResult,
   STDERR_TAIL_LINES,
   tailLines,
   type DiffInput,
@@ -31,8 +32,10 @@ import {
   type DiffUsage,
   type KatakanaAnswer,
   type MeetingMap,
+  type ReframeInput,
 } from "./core/index.ts";
 import { buildPrompt, CRITERIA_OUTPUT_SCHEMA, DIFF_SYSTEM, OUTPUT_SCHEMA } from "./claudePrompt.ts";
+import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
 import { QUERY_RENEW_CALLS } from "./queryRenew.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
@@ -186,6 +189,9 @@ const buildDiffTurnPrompt = (input: DiffInput, previous: MeetingMap | undefined)
 
 const buildKatakanaTurnPrompt = (words: ReadonlyArray<string>): string =>
   [KATAKANA_SYSTEM, jsonRules(KATAKANA_JSON_SCHEMA), katakanaPrompt(words)].join("\n\n");
+
+const buildReframeTurnPrompt = (input: ReframeInput): string =>
+  [REFRAME_SYSTEM, jsonRules(REFRAME_JSON_SCHEMA), reframePrompt(input)].join("\n\n");
 
 // agy stream-json の result.usage は同一会話の累計値であり、output_tokens に thinking_tokens が含まれる。
 const computeUsageDelta = (
@@ -496,22 +502,35 @@ export const prepareAntigravity: (
         );
       });
 
-      const katakana = Effect.fn("DiffUpdater.katakana")(function* (words: ReadonlyArray<string>): Effect.fn.Return<KatakanaAnswer[], AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
-        if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
-        if (words.length === 0) return [];
-        return yield* Effect.scoped(Effect.gen(function* () {
+      const askOnce = <A>(
+        prompt: string,
+        label: string,
+        decode: (result: typeof ResultEnvelope.Type) => Effect.Effect<A, AntigravityOutputInvalid>,
+      ): Effect.Effect<A, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused, Scope.Scope> =>
+        Effect.gen(function* () {
           const scope = yield* Scope.Scope;
           const proc = yield* acquireProcess(spawner, binary, model, scope).pipe(
             Effect.mapError((error) => new AntigravityQueryFailed({ message: error.message, cause: error })),
           );
-          yield* Queue.offer(proc.input, encodeUserTurn(buildKatakanaTurnPrompt(words)));
-          const result = yield* awaitTurnResult(proc, "読みの取得");
-          const decoded = yield* decodeResultPayload(KatakanaOutput, result, "読みの取得");
-          return toAnswers(decoded);
-        }));
+          yield* Queue.offer(proc.input, encodeUserTurn(prompt));
+          const result = yield* awaitTurnResult(proc, label);
+          return yield* decode(result);
+        });
+
+      const katakana = Effect.fn("DiffUpdater.katakana")(function* (words: ReadonlyArray<string>): Effect.fn.Return<KatakanaAnswer[], AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
+        if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
+        if (words.length === 0) return [];
+        return yield* Effect.scoped(askOnce(buildKatakanaTurnPrompt(words), "読みの取得", (result) =>
+          decodeResultPayload(KatakanaOutput, result, "読みの取得").pipe(Effect.map(toAnswers)),
+        ));
       });
 
-      return DiffUpdater.of({ update, katakana });
+      const reframe = Effect.fn("DiffUpdater.reframe")(function* (input: ReframeInput): Effect.fn.Return<ReframeResult, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
+        if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
+        return yield* Effect.scoped(askOnce(buildReframeTurnPrompt(input), "マップのまとめ直し", (result) => decodeResultPayload(ReframeResult, result, "マップのまとめ直し")));
+      });
+
+      return DiffUpdater.of({ update, katakana, reframe });
     }),
   );
 });

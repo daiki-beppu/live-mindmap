@@ -17,6 +17,8 @@ const helperRemarkFields = {
 export const HelperEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("remark"), ...helperRemarkFields }),
   Schema.Struct({ type: Schema.Literal("partial"), ...helperRemarkFields }),
+  Schema.Struct({ type: Schema.Literal("instruction-remark"), ...helperRemarkFields }),
+  Schema.Struct({ type: Schema.Literal("instruction-partial"), ...helperRemarkFields }),
   Schema.Struct({ type: Schema.Literal("origin"), hostTime: Schema.String.check(Schema.isPattern(/^\d+$/)) }),
   Schema.Struct({ type: Schema.Literal("screen"), start: Schema.Finite, image: Schema.NullOr(Schema.Uint8ArrayFromBase64),
     lines: Schema.optionalKey(Schema.Array(Schema.String)),

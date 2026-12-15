@@ -70,6 +70,13 @@ if (command === "check") {
   });
   wss.on("connection", (client) => {
     record({ type: "connection" });
+    client.on("message", (data) => {
+      try {
+        record({ type: "control", message: JSON.parse(String(data)) });
+      } catch {
+        record({ type: "control", message: String(data) });
+      }
+    });
     for (const event of script.events) client.send(JSON.stringify(event));
     const timers = (script.schedule ?? []).map(({ afterMs, events }) => setTimeout(() => {
       for (const event of events) client.send(JSON.stringify(event));

@@ -5,11 +5,11 @@ import { AgentSdk, buildPrompt, claudeTuning, layerClaude, NOOP_SCOPE } from "..
 import { QUERY_RENEW_CALLS } from "../src/queryRenew.ts";
 import { CRITERIA_OUTPUT_SCHEMA, OUTPUT_SCHEMA, DIFF_SYSTEM as SYSTEM } from "../src/claudePrompt.ts";
 import { applyOps, DiffUpdater, DiffUpdatePaused } from "../src/core/index.ts";
-import { emptyMap, type DiffInput, type MeetingMap, type Op, type ScreenChange } from "../src/core/index.ts";
+import { emptyMap, type DiffInput, type MeetingMap, type Op, type ScreenChange, type Snapshot } from "../src/core/index.ts";
 
 // 実際の SDK は 1 つの応答を内容のブロックごとに別の assistant として流し、同じ message.id・同じ入力とキャッシュの usage を持つ。
 // その output_tokens は仮の小さい値で、その turn の正しい usage は result が持つ。modelUsage・total_cost_usd は query 全体の累計
-type Behavior = "supplement" | "supplementMany" | "supplementNone" | "limit" | "limitNoReset" | "warned" | "readings" | "ok" | "fail" | "throw" | "end" | "missing" | "invalid" | "extra" | "names" | "badBasis" | "hang" | "retried" | "nullcache";
+type Behavior = "supplement" | "supplementMany" | "supplementNone" | "limit" | "limitNoReset" | "warned" | "readings" | "reframe" | "ok" | "fail" | "throw" | "end" | "missing" | "invalid" | "extra" | "names" | "badBasis" | "hang" | "retried" | "nullcache";
 type Message = { type: string; message?: { role?: string; content?: unknown }; parent_tool_use_id?: unknown };
 
 const assistant = (id: string, outputTokens: number, model = "claude-haiku-5-5") => ({
@@ -25,6 +25,22 @@ type Options = { model: string; systemPrompt: string; effort?: string; outputFor
 const RESETS_AT_SECONDS = 1791316800;
 const NAME = { label: "相手 B", name: "田中", evidence: "r1", basis: "名乗り" };
 const noopOutput = (reason: string) => ({ ops: [{ op: "noop", reason }] });
+
+const structuredResponses = (behavior: Behavior, result: object, first: object, supplement: Record<string, unknown> & { op: unknown }): unknown[] | undefined => {
+  const outputs: Partial<Record<Behavior, unknown>> = {
+    supplement,
+    supplementMany: { ...supplement, op: [supplement.op, supplement.op] },
+    supplementNone: { op: null, category: null },
+    readings: { readings: [{ word: "Notion", katakana: "ノーション" }, { word: "Figma", katakana: "フィグマ" }] },
+    reframe: { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] },
+    invalid: { ops: [{ op: "add", evidence: [] }] },
+    names: { ops: [{ op: "noop", reason: "名乗り" }], names: [NAME] },
+    badBasis: { ops: [], names: [{ ...NAME, basis: "推測" }] },
+    extra: { ops: [{ op: "noop", reason: "extra", unknown: 1 }], note: "x" },
+  };
+  const output = outputs[behavior];
+  return output === undefined ? undefined : [first, { ...result, subtype: "success", structured_output: output }];
+};
 
 function responsesFor(behavior: Behavior, queryIndex: number, messageIndex: number): unknown[] {
   const result = {
@@ -60,16 +76,10 @@ function responsesFor(behavior: Behavior, queryIndex: number, messageIndex: numb
   const first = assistant("msg_a", 3);
   const second = assistant("msg_a", 5);
   const supplement = { op: { op: "add", parent: "n1", text: "サービス水準の合意", evidence: ["r1"], origin: "会議の外" }, category: "用語", term: "SLA" };
-  if (behavior === "supplement") return [first, { ...result, subtype: "success", structured_output: supplement }];
-  if (behavior === "supplementMany") return [first, { ...result, subtype: "success", structured_output: { ...supplement, op: [supplement.op, supplement.op] } }];
-  if (behavior === "supplementNone") return [first, { ...result, subtype: "success", structured_output: { op: null, category: null } }];
+  const structured = structuredResponses(behavior, result, first, supplement);
+  if (structured !== undefined) return structured;
   if (behavior === "fail") return [first, { ...result, subtype: "error_during_execution" }];
-  if (behavior === "readings") return [first, { ...result, subtype: "success", structured_output: { readings: [{ word: "Notion", katakana: "ノーション" }, { word: "Figma", katakana: "フィグマ" }] } }];
   if (behavior === "missing") return [first, { ...result, subtype: "success" }];
-  if (behavior === "invalid") return [first, { ...result, subtype: "success", structured_output: { ops: [{ op: "add", evidence: [] }] } }];
-  if (behavior === "names") return [first, { ...result, subtype: "success", structured_output: { ops: [{ op: "noop", reason: "名乗り" }], names: [NAME] } }];
-  if (behavior === "badBasis") return [first, { ...result, subtype: "success", structured_output: { ops: [], names: [{ ...NAME, basis: "推測" }] } }];
-  if (behavior === "extra") return [first, { ...result, subtype: "success", structured_output: { ops: [{ op: "noop", reason: "extra", unknown: 1 }], note: "x" } }];
   return [first, second, { ...result, subtype: "success", structured_output: noopOutput(`q${queryIndex}-m${messageIndex}`) }];
 }
 
@@ -2508,5 +2518,32 @@ describe("Claude の独立した補足問い合わせ", () => {
     const h = yield* setup(() => "supplementNone");
     expect(yield* h.updater.supplement!(context)).toMatchObject({ op: null, category: null });
     expect(h.created).toHaveLength(1);
+  }));
+});
+
+describe("Claude の観点まとめ直し", () => {
+  const snapshot: Snapshot = {
+    nodes: [
+      { id: "root", parent: null, kind: "会議", text: "技術選定", evidence: [] },
+      { id: "n1", parent: "root", kind: "議題", text: "フロントエンドの技術", evidence: [] },
+    ],
+    round: 1,
+    changes: [],
+    remarks: [],
+  };
+
+  it.effect("別 query で指示とマップを送り、整形結果を返して query を閉じる", () => Effect.gen(function* () {
+    const h = yield* setup(() => "reframe");
+    const result = yield* h.updater.reframe!({ instruction: "派ごとに、利点と欠点を並べて", snapshot });
+
+    expect(result).toEqual({ title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] });
+    expect(h.created).toHaveLength(1);
+    expect(h.created[0]!.closeCalls).toBe(1);
+    expect(h.created[0]!.options.systemPrompt).toContain("元のマップを変更せず");
+    expect(h.created[0]!.options.outputFormat.type).toBe("json_schema");
+    const prompt = texts(h.created[0]!)[0]!;
+    expect(prompt).toContain("派ごとに、利点と欠点を並べて");
+    expect(prompt).toContain("会議: 技術選定");
+    expect(prompt).toContain("- [議題] フロントエンドの技術");
   }));
 });

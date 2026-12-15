@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { bindingsOf } from "../src/app/keys/table.ts";
 import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { subscriptions } from "../src/app/meeting/subscription.ts";
-import { element, eventOfBinding, fakeDocument, keydown, settleKeyEvents, type KeyInit } from "./keysHarness.ts";
+import { element, eventOfBinding, fakeDocument, keydown, keyup, settleKeyEvents, type FakeKeyEvent, type KeyInit } from "./keysHarness.ts";
 import { FIRST, HEIGHTS, init, Message, SIZE, snapshotMessage, surfaceMessage, update, type Model } from "./meetingHarness.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
@@ -17,8 +17,10 @@ const selected = (): Model => run([snapshotMessage(FIRST), measured, surfaceMess
 
 afterEach(() => vi.unstubAllGlobals());
 
-const keysSubOf = (model: Model) =>
-  subscriptions(model).find((s): s is Exclude<typeof s, false> => s !== false && s.name === "keys");
+const subOf = (model: Model, name: string) =>
+  subscriptions(model).find((s): s is Exclude<typeof s, false> => s !== false && s.name === name);
+const keysSubOf = (model: Model) => subOf(model, "keys");
+const voiceSubOf = (model: Model) => subOf(model, "reframeVoice");
 
 const pressEachOn = (model: Model, inits: readonly KeyInit[]) =>
   Effect.runPromise(
@@ -39,6 +41,30 @@ const pressEachOn = (model: Model, inits: readonly KeyInit[]) =>
       }
       yield* Fiber.interrupt(fiber);
       return { perEvent, listenersAfter: doc.listenerCount("keydown") };
+    }) as Effect.Effect<{ perEvent: MeetingMessage[][]; listenersAfter: number }>,
+  );
+
+
+const pressVoiceOn = (model: Model, events: readonly FakeKeyEvent[]) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const doc = fakeDocument();
+      vi.stubGlobal("document", doc);
+      vi.stubGlobal("window", doc.defaultView);
+      const collected: MeetingMessage[] = [];
+      const sub = voiceSubOf(model);
+      const stream: Stream.Stream<MeetingMessage> = sub ? (sub.stream as Stream.Stream<MeetingMessage>) : Stream.empty;
+      const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m))));
+      yield* settleKeyEvents;
+      const perEvent: MeetingMessage[][] = [];
+      for (const event of events) {
+        const before = collected.length;
+        doc.fire(event);
+        yield* settleKeyEvents;
+        perEvent.push(collected.slice(before));
+      }
+      yield* Fiber.interrupt(fiber);
+      return { perEvent, listenersAfter: doc.listenerCount("keydown") + doc.listenerCount("keyup") };
     }) as Effect.Effect<{ perEvent: MeetingMessage[][]; listenersAfter: number }>,
   );
 
@@ -85,5 +111,42 @@ describe("会議中の Subscription の keys", () => {
 
   it("走り終えると、document の keydown の listener が残らない", async () => {
     expect((await pressEachOn(shown(), [{ key: "f" }])).listenersAfter).toBe(0);
+  });
+});
+
+describe("会議中の Subscription の reframeVoice", () => {
+  it("R の keydown で開始、keyup で終了し、repeat では重ねて開始しない", async () => {
+    const result = await pressVoiceOn(shown(), [keydown({ key: "r" }), keydown({ key: "r", repeat: true }), keyup({ key: "r" })]);
+    expect(result.perEvent.map((events) => events.map((event) => event._tag))).toEqual([["StartedReframeVoice"], [], ["EndedReframeVoice"]]);
+    expect(result.listenersAfter).toBe(0);
+  });
+
+  it("同じミリ秒に R を離しても開始より新しい時刻で停止を送る", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(100);
+    try {
+      const { perEvent } = await pressVoiceOn(shown(), [keydown({ key: "r" }), keyup({ key: "r" })]);
+      expect(perEvent).toMatchObject([[{ at: 100 }], [{ at: 101 }]]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("日本語入力で全角や Process として届く R でも始められる", async () => {
+    const fullWidth = await pressVoiceOn(shown(), [keydown({ key: "Ｒ", code: "KeyR" }), keyup({ key: "Ｒ", code: "KeyR" })]);
+    expect(fullWidth.perEvent.map((events) => events.map((event) => event._tag))).toEqual([["StartedReframeVoice"], ["EndedReframeVoice"]]);
+
+    const process = await pressVoiceOn(shown(), [keydown({ key: "Process", code: "KeyR", isComposing: true }), keyup({ key: "Process", code: "KeyR", shiftKey: true, isComposing: true })]);
+    expect(process.perEvent.map((events) => events.map((event) => event._tag))).toEqual([["StartedReframeVoice"], ["EndedReframeVoice"]]);
+  });
+
+  it("入力欄の中の R では始めず、修飾キー付きでも始めない。セッションが無ければ Subscription 自体が無い", async () => {
+    const editable = element("input");
+    const result = await pressVoiceOn(shown(), [keydown({ key: "r", target: editable }), keydown({ key: "r", metaKey: true })]);
+    expect(result.perEvent).toEqual([[], []]);
+    expect(voiceSubOf(init(false))).toBeUndefined();
+  });
+
+  it("R は通常のキー操作としても届くが、update では押し続けの開始だけが動く", async () => {
+    expect((await pressEachOn(shown(), [{ key: "r" }])).perEvent).toEqual([[pressed("R")]]);
   });
 });

@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { IntakeStatusReport } from "./core/intake.ts";
 import { OcrSummary, RecordedEvent } from "./core/recordedProgress.ts";
+import { ReframeResult } from "./core/reframe.ts";
 import { OpenShareStatus, ShareMail, ShareStatus } from "./core/viewingShare.ts";
 import { TransferredJudge } from "./judgeSelection.ts";
 import { CheckReport, InstallBody, InstallEvent, Item, StartupWarnings, UpdateBody } from "./managedDepsProtocol.ts";
@@ -48,6 +49,9 @@ export const SpeakerNameBody = Schema.Struct({ label: Schema.String, name: Schem
 
 const TitleBody = Schema.Struct({ title: Schema.String });
 
+export const ReframeBody = Schema.Struct({ instruction: Schema.NonEmptyString.check(Schema.isMaxLength(500)) });
+export const ReframeVoiceBody = Schema.Struct({ active: Schema.Boolean, at: Schema.Finite });
+
 const StartedSession = Schema.Struct({ dir: Schema.String, ...StartupWarnings.fields });
 const StoppedSession = Schema.Struct({ paths: Schema.Array(Schema.String), ocrSummary: OcrSummary, kind: Schema.Literals(["live", "recorded"]), ...StartupWarnings.fields });
 const ServerIdentity = Schema.Struct({ pid: Schema.Int.check(Schema.isGreaterThan(0)) });
@@ -73,6 +77,8 @@ export const ServerRoutes = {
   sessionSelfPause: { method: "POST", path: "/session/self-pause", body: SelfPauseBody, response: Schema.Void },
   sessionSpeakerName: { method: "POST", path: "/session/speaker-name", body: SpeakerNameBody, response: Schema.Void },
   sessionTitle: { method: "POST", path: "/session/title", body: TitleBody, response: Schema.Void },
+  sessionReframe: { method: "POST", path: "/session/reframe", body: ReframeBody, response: ReframeResult },
+  sessionReframeVoice: { method: "POST", path: "/session/reframe-voice", body: ReframeVoiceBody, response: Schema.Void },
   shareOpen: { method: "POST", path: "/share/open", body: ShareOpenBody, response: OpenShareStatus },
   shareClose: { method: "POST", path: "/share/close", response: ShareStatus },
   shareStatus: { method: "GET", path: "/share/status", response: ShareStatus },

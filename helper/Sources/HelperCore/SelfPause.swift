@@ -47,6 +47,10 @@ public final class SelfPause: @unchecked Sendable {
         }
     }
 
+    func nextBoundary(after start: UInt64, before end: UInt64) -> UInt64? {
+        lock.withLock { boundaries.first(where: { $0.hostTime > start && $0.hostTime < end })?.hostTime }
+    }
+
     func resolve(at hostTime: UInt64) -> (paused: Bool, enteredPause: Bool) {
         lock.withLock {
             var entered = false
@@ -81,7 +85,7 @@ public final class SelfPause: @unchecked Sendable {
         return object
     }
 
-    private static func boolean(_ value: Any?) -> Bool? {
+    static func boolean(_ value: Any?) -> Bool? {
         guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
         return number.boolValue
     }
@@ -95,18 +99,62 @@ public final class SelfPause: @unchecked Sendable {
     }
 }
 
+
+public final class ReframeVoice: @unchecked Sendable {
+    private let lock = NSLock()
+    private var requested = false
+    private var applied = false
+    private var boundaries: [(hostTime: UInt64, active: Bool)] = []
+
+    public init() {}
+
+    public func request(_ active: Bool, at hostTime: UInt64) -> Bool {
+        lock.withLock {
+            guard requested != active else { return false }
+            requested = active
+            boundaries.append((hostTime, active))
+            return true
+        }
+    }
+
+    func nextBoundary(after start: UInt64, before end: UInt64) -> UInt64? {
+        lock.withLock { boundaries.first(where: { $0.hostTime > start && $0.hostTime < end })?.hostTime }
+    }
+
+    func resolve(at hostTime: UInt64) -> (active: Bool, changed: Bool) {
+        lock.withLock {
+            var changed = false
+            while let boundary = boundaries.first, boundary.hostTime <= hostTime {
+                boundaries.removeFirst()
+                changed = changed || applied != boundary.active
+                applied = boundary.active
+            }
+            return (applied, changed)
+        }
+    }
+
+    public static func requestedState(in message: String, token: String) -> Bool? {
+        guard let object = SelfPause.authenticated(message, type: "reframe-voice", token: token) else { return nil }
+        return SelfPause.boolean(object["active"])
+    }
+}
+
 public func announceSelfPause(_ rule: SelfPauseRule, at hostTime: UInt64, origin: UInt64, emit: (HelperEvent) async -> Void) async {
     await emit(.selfPause(rule.state, start: offsetSeconds(from: origin, to: hostTime)))
     await emit(.selfPauseState(rule.carryOver, handled: .none))
 }
 
 public func serveSelfPauseRequests<Messages: AsyncSequence>(
-    _ messages: Messages, token: String, request: (SelfPausePress) -> Void
+    _ messages: Messages, token: String, request: (SelfPausePress) -> Void,
+    reframeVoice: ((Bool) -> Void)? = nil
 ) async where Messages.Element == String {
     do {
         for try await message in messages {
-            guard let press = SelfPause.requestedPress(in: message, token: token) else { continue }
-            request(press)
+            if let press = SelfPause.requestedPress(in: message, token: token) {
+                request(press)
+                continue
+            }
+            if let active = ReframeVoice.requestedState(in: message, token: token) { reframeVoice?(active) }
         }
     } catch {}
 }

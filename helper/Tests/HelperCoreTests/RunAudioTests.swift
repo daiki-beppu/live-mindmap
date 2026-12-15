@@ -27,6 +27,7 @@ private enum MicrophoneStep {
     case audio(Float, at: UInt64)
     case sizedAudio(Float, frames: Int, at: UInt64)
     case requestPause(Bool, at: UInt64)
+    case requestVoice(Bool, at: UInt64)
     case waitFor(AudioObservation)
 }
 
@@ -99,6 +100,7 @@ private struct RunTranscriber: Transcriber {
     var transcribeFailure: AudioFailure?
     var stall: Latch?
     var alignsToTimeline = false
+    var splitFinal = false
 
     func prepare() async throws {
         observations.append(.prepared(track))
@@ -123,6 +125,9 @@ private struct RunTranscriber: Transcriber {
             else {
                 let result = runResult(track, instance: instance)
                 continuation.yield(alignsToTimeline ? timeline.align(result) : result)
+                if splitFinal {
+                    continuation.yield(TranscriptionResult(text: "後半", isFinal: true, start: 2, end: 3))
+                }
                 continuation.finish()
             }
         }
@@ -199,7 +204,9 @@ private final class RunAudioFixture {
     var myRecordingOutputFails = false
     var microphoneScript: MicrophoneScript?
     var alignsMyTranscriberToTimeline = false
+    var splitMySecondFinal = false
     var requestPause: @Sendable (Bool, UInt64) -> Void = { _, _ in }
+    let reframeVoice = ReframeVoice()
     let transcriberCounts = TranscriberCounts()
 
     func makeAudio() -> RunAudio {
@@ -210,12 +217,14 @@ private final class RunAudioFixture {
             },
             makeTranscriber: { track in
                 self.observations.append(.created(track))
+                let instance = self.transcriberCounts.next(track)
                 return RunTranscriber(
-                    track: track, instance: self.transcriberCounts.next(track), observations: self.observations,
+                    track: track, instance: instance, observations: self.observations,
                     prepareFailure: self.prepareFailure, recognitionFailure: self.recognitionFailure,
                     transcribeFailure: track == .相手 ? self.theirTranscribeFailure : nil,
                     stall: track == .自分 ? self.stallMyTranscriber : nil,
-                    alignsToTimeline: track == .自分 && self.alignsMyTranscriberToTimeline
+                    alignsToTimeline: track == .自分 && self.alignsMyTranscriberToTimeline,
+                    splitFinal: track == .自分 && self.splitMySecondFinal && instance == 1
                 )
             },
             startAudio: { track, origin in
@@ -228,12 +237,14 @@ private final class RunAudioFixture {
                 if let script = self.microphoneScript, track == .自分 {
                     let observations = self.observations
                     let requestPause = self.requestPause
+                    let reframeVoice = self.reframeVoice
                     return AudioStream(unfolding: {
                         while let step = script.next() {
                             switch step {
                             case .audio(let value, let hostTime): return runSample(value, hostTime: hostTime)
                             case .sizedAudio(let value, let frames, let hostTime): return runSample(value, frames: frames, hostTime: hostTime)
                             case .requestPause(let paused, let hostTime): requestPause(paused, hostTime)
+                            case .requestVoice(let active, let hostTime): _ = reframeVoice.request(active, at: hostTime)
                             case .waitFor(let expected):
                                 var waited = 0
                                 while !observations.values.contains(expected) {
@@ -305,6 +316,7 @@ private final class RunAudioFixture {
                 }
             },
             selfPause: SelfPause(paused: initiallySelfPaused),
+            reframeVoice: reframeVoice,
             makeDiarizer: {
                 guard self.diarizerEnabled else { return nil }
                 return FakeDiarizer(
@@ -708,6 +720,78 @@ struct RunAudioTests {
         #expect(events.contains(.forwarded(.相手, runResult(.相手))))
     }
 
+    @Test("音声指示の間だけ別の Transcriber へ分け、出てきた結果に instruction=true を付ける。前後の発言は false のまま")
+    func reframeVoiceMarksOnlyInstructionSegments() async throws {
+        let fixture = RunAudioFixture()
+        fixture.splitMySecondFinal = true
+        fixture.microphoneScript = MicrophoneScript([
+            .audio(4, at: 100), .requestVoice(true, at: 150), .audio(5, at: 200), .requestVoice(false, at: 250), .audio(6, at: 300),
+        ])
+        let audio = fixture.makeAudio()
+        try await audio.prepare()
+        try await audio.run(origin: 123, marksDuplicates: false, relay: fixture.relay)
+        audio.stop()
+        try await audio.finish()
+        let events = fixture.observations.values
+        let mine = forwardedMine(events)
+
+        #expect(mine.map(\.text) == ["自分", "自分1後半", "自分2"])
+        #expect(mine.map(\.instruction) == [false, true, false])
+        #expect(events.contains(.segmentHeard(.自分, 0, 4)))
+        #expect(events.contains(.segmentHeard(.自分, 1, 5)))
+        #expect(events.contains(.segmentHeard(.自分, 2, 6)))
+        #expect(recordedMine(events) == [4, 0, 6])
+    }
+
+    @Test("R を離した位置がバッファの途中なら、そこで音声指示と通常の発言を分ける")
+    func reframeVoiceEndsInsideAudioBuffer() async throws {
+        let fixture = RunAudioFixture()
+        let half = hostTicks(frames: 240, sampleRate: 48_000)
+        let frame = hostTicks(frames: 1, sampleRate: 48_000)
+        fixture.microphoneScript = MicrophoneScript([
+            .requestVoice(true, at: 0),
+            .requestVoice(false, at: 100 + half + frame * 2 / 5),
+            .sizedAudio(5, frames: 480, at: 100),
+        ])
+        let audio = fixture.makeAudio()
+        try await audio.prepare()
+        try await audio.run(origin: 123, marksDuplicates: false, relay: fixture.relay)
+        audio.stop()
+        try await audio.finish()
+        let events = fixture.observations.values
+        let mine = forwardedMine(events)
+        let recorded = recordedBuffersMine(events)
+
+        #expect(mine.map(\.text) == ["自分", "自分1"])
+        #expect(mine.map(\.instruction) == [true, false])
+        #expect(events.contains(.segmentHeard(.自分, 0, 5)))
+        #expect(events.contains(.segmentHeard(.自分, 1, 5)))
+        #expect(recorded.map { $0.frames } == [241, 239])
+        #expect(recorded.map { $0.silent } == [true, false])
+    }
+
+    @Test("休止中でも R を押している間は音声指示を認識し、離すと休止へ戻る")
+    func reframeVoiceOverridesSelfPause() async throws {
+        let fixture = RunAudioFixture()
+        fixture.initiallySelfPaused = true
+        fixture.microphoneScript = MicrophoneScript([
+            .audio(4, at: 100), .requestVoice(true, at: 150), .audio(5, at: 200), .requestVoice(false, at: 250), .audio(6, at: 300),
+        ])
+        let audio = fixture.makeAudio()
+        try await audio.prepare()
+        try await audio.run(origin: 123, marksDuplicates: false, relay: fixture.relay)
+        audio.stop()
+        try await audio.finish()
+        let events = fixture.observations.values
+        let mine = forwardedMine(events)
+
+        #expect(mine.map(\.text) == ["自分"])
+        #expect(mine.map(\.instruction) == [true])
+        #expect(events.contains(.segmentHeard(.自分, 0, 5)))
+        #expect(!events.contains(.segmentHeard(.自分, 0, 4)))
+        #expect(!events.contains(.segmentHeard(.自分, 2, 6)))
+    }
+
     @Test("C9: 休止のまま始めると、最初の音は STT に届かず（録音には無音が入り）、再開した後の音が STT と録音に届く（起動し直しで休止が続く）")
     func startsPausedDropsAudioUntilResumed() async throws {
         let fixture = RunAudioFixture()
@@ -755,11 +839,13 @@ struct RunAudioTests {
     @Test("C10: 休止中に捨てた音ごとに、同じフレーム数・同じ取得時刻の無音が 自分 の録音に流れる。録音ファイルは増えない")
     func pausedAudioIsRecordedAsSilenceOfTheSameLength() async throws {
         let fixture = RunAudioFixture()
+        let at = { (frames: Int) in 100 + hostTicks(frames: frames, sampleRate: 48_000) }
         fixture.microphoneScript = MicrophoneScript([
-            .sizedAudio(4, frames: 480, at: 100), .requestPause(true, at: 150),
-            .sizedAudio(5, frames: 960, at: 200), .sizedAudio(5, frames: 240, at: 210),
+            .requestPause(true, at: at(240)),
+            .sizedAudio(4, frames: 480, at: at(0)),
+            .sizedAudio(5, frames: 960, at: at(480)), .sizedAudio(5, frames: 240, at: at(1440)),
             .waitFor(.segmentEnded(.自分, 0)),
-            .requestPause(false, at: 250), .sizedAudio(6, frames: 100, at: 300),
+            .requestPause(false, at: at(1680)), .sizedAudio(6, frames: 100, at: at(1680)),
         ])
         let audio = fixture.makeAudio()
         fixture.requestPause = { paused, hostTime in _ = audio.requestSelfPause(paused, at: hostTime) }
@@ -770,9 +856,9 @@ struct RunAudioTests {
         let events = fixture.observations.values
 
         let recorded = recordedBuffersMine(events)
-        #expect(recorded.map(\.frames) == [480, 960, 240, 100])
-        #expect(recorded.map(\.hostTime) == [100, 200, 210, 300])
-        #expect(recorded.map(\.silent) == [false, true, true, false])
+        #expect(recorded.map { $0.frames } == [240, 240, 960, 240, 100])
+        #expect(recorded.map(\.hostTime) == [at(0), at(240), at(480), at(1440), at(1680)])
+        #expect(recorded.map { $0.silent } == [false, true, true, true, false])
         #expect(heardMine(events) == [4, 6])
         #expect(events.filter { $0 == .recordingOrigin(.自分, 123) }.count == 1)
         #expect(events.filter { $0 == .finished(.自分) }.count == 1)
@@ -782,8 +868,10 @@ struct RunAudioTests {
     func startingPausedRecordsSilenceFromTheFirstBuffer() async throws {
         let fixture = RunAudioFixture()
         fixture.initiallySelfPaused = true
+        let at = { (frames: Int) in 100 + hostTicks(frames: frames, sampleRate: 48_000) }
         fixture.microphoneScript = MicrophoneScript([
-            .sizedAudio(4, frames: 480, at: 100), .requestPause(false, at: 150), .sizedAudio(6, frames: 100, at: 200),
+            .requestPause(false, at: at(240)),
+            .sizedAudio(4, frames: 480, at: at(0)), .sizedAudio(6, frames: 100, at: at(480)),
         ])
         let audio = fixture.makeAudio()
         fixture.requestPause = { paused, hostTime in _ = audio.requestSelfPause(paused, at: hostTime) }
@@ -793,9 +881,9 @@ struct RunAudioTests {
         try await audio.finish()
 
         let recorded = recordedBuffersMine(fixture.observations.values)
-        #expect(recorded.map(\.frames) == [480, 100])
-        #expect(recorded.map(\.hostTime) == [100, 200])
-        #expect(recorded.map(\.silent) == [true, false])
+        #expect(recorded.map { $0.frames } == [240, 240, 100])
+        #expect(recorded.map(\.hostTime) == [at(0), at(240), at(480)])
+        #expect(recorded.map { $0.silent } == [true, false, false])
     }
 
     @Test("C10: 休止のあとの発言の時刻と、録音のその位置が秒単位で一致する")

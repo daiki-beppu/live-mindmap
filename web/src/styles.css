@@ -60,9 +60,12 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .map-node__criteria-reserve > span, .map-node__criteria-value > span { display: block; }
 .map-node__criteria-value { position: absolute; inset: 0; }
 .map-overlays { position: absolute; left: 12px; right: 12px; top: 12px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
+.map-overlay-stack { display: contents; }
 .layout--local .map-overlays { top: 40px; }
 .criteria-strip { box-sizing: border-box; max-width: min(360px, 100%); font-size: 12px; line-height: 1.4; color: var(--color-gray-500); background: var(--color-white); padding: 6px 8px; overflow-wrap: anywhere; }
 .criteria-strip ol { margin: 3px 0 0; padding-left: 20px; }
+.reframe-map-notice { display: flex; align-items: center; gap: 8px; max-width: min(480px, 100%); box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--color-gray-200); border-radius: 8px; background: var(--color-white); color: var(--color-gray-700); font-size: 12px; line-height: 1.4; pointer-events: auto; }
+.reframe-map-notice__close { padding: 2px 7px; border: 1px solid var(--color-gray-200); border-radius: 6px; background: var(--color-gray-50); color: inherit; font: inherit; cursor: pointer; }
 .map-node--blink { outline: 1.5px solid var(--color-yellow-400); outline-offset: 2px; animation: map-node-blink 1s ease-in-out 3; }
 @keyframes map-node-blink { 50% { background-color: color-mix(in srgb, var(--kind-color) 4%, white); border-color: color-mix(in srgb, var(--kind-color) 35%, white); } }
 .map-node--rejected { opacity: 0.45; }
@@ -81,7 +84,8 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 
 .side { flex: none; width: 300px; height: 100%; display: flex; flex-direction: column; border-left: 1px solid var(--color-gray-200); font-size: 13px; color: var(--color-gray-900); }
 .evidence, .todos, .changes { flex: 1; min-height: 0; box-sizing: border-box; padding: 12px; overflow-y: auto; }
-.evidence, .todos { border-bottom: 1px solid var(--color-gray-200); }
+.reframe { flex: none; max-height: 45%; box-sizing: border-box; padding: 12px; overflow-y: auto; }
+.evidence, .todos, .reframe { border-bottom: 1px solid var(--color-gray-200); }
 .evidence__kind, .evidence__track, .todos__assignee, .changes__type { --tw-font-weight: 600; font-weight: 600; }
 .evidence__status { margin-left: 8px; }
 .evidence__status, .evidence__empty, .evidence__time, .todos__empty, .todos__time, .todos__due, .changes__time, .changes__kind { color: var(--color-gray-500); }
@@ -102,6 +106,16 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .changes h2 { margin: 0 0 8px; font-size: 14px; }
 .changes ul { margin: 0; padding: 0; list-style: none; }
 
+.reframe h2 { margin: 0 0 8px; font-size: 14px; }
+.reframe .reframe__close { display: inline-block; margin-top: 6px; padding: 2px 8px; font: inherit; font-size: 12px; color: var(--color-gray-700); background: var(--color-gray-50); border: 1px solid var(--color-gray-200); border-radius: 6px; cursor: pointer; }
+.reframe__form { display: flex; gap: 6px; margin-bottom: 8px; }
+.reframe__input { flex: 1; min-width: 0; box-sizing: border-box; padding: 5px 7px; border: 1px solid var(--color-gray-200); border-radius: 6px; font: inherit; }
+.reframe__submit { flex: none; padding: 5px 9px; border: 1px solid var(--color-gray-200); border-radius: 6px; background: var(--color-gray-50); color: inherit; font: inherit; cursor: pointer; }
+.reframe__empty, .reframe__status, .reframe__instruction, .reframe__point { margin: 0; color: var(--color-gray-500); }
+.reframe__instruction { margin-bottom: 6px; overflow-wrap: anywhere; }
+.reframe__error { margin: 0; color: var(--color-orange-700); overflow-wrap: anywhere; }
+.reframe__result { margin-top: 6px; }
+.reframe__title { margin: 0 0 6px; font-size: 13px; }
 .captions { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(720px, calc(100vw - 2 * 316px)); display: flex; flex-direction: column; gap: 4px; pointer-events: none; z-index: 5; }
 
 .captions { --caption-name-width: 72px; }

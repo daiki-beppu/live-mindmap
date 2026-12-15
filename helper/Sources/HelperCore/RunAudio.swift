@@ -34,6 +34,7 @@ final class RunAudio {
     private var myTranscriber: Transcriber?
     private var recordings: [Task<Void, Error>] = []
     private let selfPause: SelfPause
+    private let reframeVoice: ReframeVoice
 
     init(
         requestMicrophonePermission: @escaping () async throws -> Void,
@@ -45,6 +46,7 @@ final class RunAudio {
         splitAudio: @escaping (AudioStream) -> (AudioStream, AudioStream),
         echoCancelled: @escaping (AudioStream, AudioStream) throws -> AudioStream,
         selfPause: SelfPause,
+        reframeVoice: ReframeVoice = ReframeVoice(),
         emitSpeaker: @escaping (HelperEvent) -> Void,
         now: @escaping () -> UInt64 = { AudioGetCurrentHostTime() }
     ) {
@@ -57,6 +59,7 @@ final class RunAudio {
         self.splitAudio = splitAudio
         self.echoCancelled = echoCancelled
         self.selfPause = selfPause
+        self.reframeVoice = reframeVoice
         self.emitSpeaker = emitSpeaker
         self.now = now
     }
@@ -196,10 +199,53 @@ final class RunAudio {
         CapturedAudio(buffer: try silentBuffer(frames: Int(item.buffer.frameLength), format: item.buffer.format), hostTime: item.hostTime)
     }
 
+
+    static func combinedInstruction(_ finals: [TranscriptionResult], fallback: TranscriptionResult?) -> TranscriptionResult? {
+        guard let first = finals.first else {
+            guard var fallback else { return nil }
+            fallback.isFinal = true
+            fallback.instruction = true
+            return fallback
+        }
+        var text = ""
+        var wordTimes: [WordTime] = []
+        var utf16Offset = 0
+        for result in finals {
+            text += result.text
+            wordTimes.append(contentsOf: result.wordTimes.map {
+                WordTime(utf16Offset: $0.utf16Offset + utf16Offset, utf16Length: $0.utf16Length, start: $0.start, end: $0.end)
+            })
+            utf16Offset += result.text.utf16.count
+        }
+        return TranscriptionResult(
+            text: text, isFinal: true, start: first.start, end: finals.last?.end ?? first.end,
+            wordTimes: wordTimes, instruction: true)
+    }
+
+
+    private func pieces(of item: CapturedAudio) throws -> [CapturedAudio] {
+        var pieces: [CapturedAudio] = []
+        var current = item
+        while true {
+            let end = current.hostTime &+ hostTicks(frames: Int(current.buffer.frameLength), sampleRate: current.buffer.format.sampleRate)
+            let boundaries = [
+                selfPause.nextBoundary(after: current.hostTime, before: end),
+                reframeVoice.nextBoundary(after: current.hostTime, before: end),
+            ].compactMap { $0 }
+            guard let boundary = boundaries.min(), let (before, after) = try splitCapturedAudio(current, at: boundary) else {
+                pieces.append(current)
+                return pieces
+            }
+            pieces.append(before)
+            current = after
+        }
+    }
+
     private func mySegmentedResults(
         microphone: AudioStream, first: Transcriber, recording: AudioStream.Continuation?, recordingOutput: AudioStream?, origin: UInt64
     ) -> ResultStream {
         let selfPause = selfPause
+        let reframeVoice = reframeVoice
         let makeTranscriber = makeTranscriber
         let (results, output) = ResultStream.makeStream(of: TranscriptionResult.self, throwing: Error.self)
 
@@ -207,7 +253,7 @@ final class RunAudio {
             var unused: Transcriber? = first
             var previous: Task<Void, Error>?
             var segment: AudioStream.Continuation?
-            func open() async throws -> AudioStream.Continuation {
+            func open(instruction: Bool) async throws -> AudioStream.Continuation {
                 let transcriber: Transcriber
                 if let ready = unused { transcriber = ready; unused = nil }
                 else {
@@ -220,7 +266,24 @@ final class RunAudio {
                     do {
                         let stream = try await transcriber.transcribe(audio, origin: origin)
                         try await before?.value
-                        for try await result in stream { output.yield(result) }
+                        var instructionFinals: [TranscriptionResult] = []
+                        var instructionPartial: TranscriptionResult?
+                        for try await result in stream {
+                            var tagged = result
+                            tagged.instruction = instruction
+                            if instruction {
+                                if tagged.isFinal { instructionFinals.append(tagged) }
+                                else {
+                                    instructionPartial = tagged
+                                    output.yield(tagged)
+                                }
+                            } else {
+                                output.yield(tagged)
+                            }
+                        }
+                        if instruction, let combined = Self.combinedInstruction(instructionFinals, fallback: instructionPartial) {
+                            output.yield(combined)
+                        }
                     } catch {
                         output.finish(throwing: error)
                         throw error
@@ -231,25 +294,30 @@ final class RunAudio {
             }
             do {
                 for try await item in microphone {
-                    let state = selfPause.resolve(at: item.hostTime)
-                    if state.enteredPause {
-                        segment?.finish()
-                        segment = nil
-                    }
-                    if state.paused {
-                        if let recording {
-                            if case .dropped = recording.yield(try Self.silence(like: item)) {
-                                throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
-                            }
+                    for piece in try pieces(of: item) {
+                        let state = selfPause.resolve(at: piece.hostTime)
+                        let voice = reframeVoice.resolve(at: piece.hostTime)
+                        let paused = state.paused && !voice.active
+                        if (state.enteredPause && !voice.active) || voice.changed {
+                            segment?.finish()
+                            segment = nil
                         }
-                        continue
-                    }
-                    if segment == nil { segment = try await open() }
-                    if case .dropped = recording?.yield(item) {
-                        throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
-                    }
-                    if case .dropped = segment?.yield(item) {
-                        throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
+                        if paused {
+                            if let recording {
+                                if case .dropped = recording.yield(try Self.silence(like: piece)) {
+                                    throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
+                                }
+                            }
+                            continue
+                        }
+                        if segment == nil { segment = try await open(instruction: voice.active) }
+                        let recorded = voice.active ? try Self.silence(like: piece) : piece
+                        if case .dropped = recording?.yield(recorded) {
+                            throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
+                        }
+                        if case .dropped = segment?.yield(piece) {
+                            throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
+                        }
                     }
                 }
                 segment?.finish()
@@ -282,6 +350,11 @@ final class RunAudio {
     func requestSelfPause(_ paused: Bool, at hostTime: UInt64) -> Bool {
         guard hasMyTrack else { return false }
         return selfPause.request(paused, at: hostTime)
+    }
+
+    func requestReframeVoice(_ active: Bool, at hostTime: UInt64) -> Bool {
+        guard hasMyTrack else { return false }
+        return reframeVoice.request(active, at: hostTime)
     }
 
     func stop() {

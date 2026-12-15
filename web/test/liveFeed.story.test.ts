@@ -36,6 +36,7 @@ describe("初期値", () => {
       discussionNotice: Option.none(),
       diffUpdate: Option.none(),
       local: false,
+      session: Option.none(),
       selfPaused: false,
       speakerNames: {},
     } satisfies Model);
@@ -211,6 +212,7 @@ describe("つないだときの値（server が、つないだら保持してい
           discussionNotice: Option.none(),
           diffUpdate: Option.some({ status: "paused", reason: "ChatGPT の利用上限" }),
           local: true,
+          session: Option.none(),
           selfPaused: false,
           speakerNames: {},
         } satisfies Model);

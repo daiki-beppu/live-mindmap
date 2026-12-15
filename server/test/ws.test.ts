@@ -62,7 +62,7 @@ describe("Viewers の配信と保持（要件14〜18・25）", () => {
     { name: "tap-notice", first: { type: "tap-notice", text: "最初の一文" }, latest: { type: "tap-notice", text: "次の一文" }, clear: { type: "tap-notice", text: null } },
     { name: "self-pause", first: { type: "self-pause", paused: true, reason: "自動" }, latest: { type: "self-pause", paused: true, reason: "手動" }, clear: { type: "self-pause", paused: false } },
     { name: "diff-update", first: { type: "diff-update", state: { status: "running" } }, latest: { type: "diff-update", state: { status: "paused", reason: "Claude の利用上限" } }, clear: { type: "diff-update", state: null } },
-    { name: "session-mode", first: { type: "session-mode", local: false }, latest: { type: "session-mode", local: true }, clear: { type: "session-mode", local: false } },
+    { name: "session-mode", first: { type: "session-mode", local: false, session: "session-1" }, latest: { type: "session-mode", local: true, session: "session-1" }, clear: { type: "session-mode", local: false, session: null } },
     { name: "speaker-names", first: { type: "speaker-names", names: [{ label: "相手 A", name: "佐藤" }] }, latest: { type: "speaker-names", names: [{ label: "相手 A", name: "鈴木" }] }, clear: "keep" },
   ] satisfies ReadonlyArray<{ name: string; first: ViewerFrame; latest: ViewerFrame; clear: ViewerFrame | "keep" }>;
 

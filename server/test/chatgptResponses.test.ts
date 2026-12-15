@@ -4,7 +4,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Clock, ConfigProvider, Context, Effect, FileSystem, Layer, Result, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
-import { applyOps, DiffUpdater, emptyMap, makeSession, restoreSession, type DiffInput, type LogEvent } from "../src/core/index.ts";
+import { applyOps, DiffUpdater, emptyMap, makeSession, restoreSession, type DiffInput, type LogEvent, type Snapshot } from "../src/core/index.ts";
 import { buildPrompt, STATELESS_DIFF_SYSTEM } from "../src/claudePrompt.ts";
 import { prepareUpdaterLayer } from "../src/diffUpdater.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
@@ -206,6 +206,33 @@ describe("ChatGPT Responses（C03）", () => {
       expect(JSON.stringify(body.input)).toContain("Notion");
       expect(JSON.stringify(body.input)).toContain("Figma");
       expect(JSON.stringify((body.text as { format: { schema: unknown } }).format.schema)).toContain("readings");
+    }), files, http);
+  }));
+
+  it.effect("reframe は観点とマップを 1 回の strict json_schema 要求で送り、アウトラインを返す", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const answer = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] };
+    const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe : answer)));
+    yield* provide(Effect.gen(function* () {
+      const updater = yield* open({});
+      const snapshot: Snapshot = {
+        nodes: [
+          { id: "root", parent: null, kind: "会議", text: "技術選定", evidence: [] },
+          { id: "n1", parent: "root", kind: "議題", text: "フロントエンドの技術", evidence: [] },
+        ],
+        round: 1,
+        changes: [],
+        remarks: [],
+      };
+      expect(yield* updater.reframe!({ instruction: "派ごとに、利点と欠点を並べて", snapshot })).toEqual(answer);
+      expect(http.requests).toHaveLength(2);
+      const body = jsonRequestBody(http.requests[1]!);
+      expect(body).toMatchObject({ model: CHATGPT_MODEL.model, store: false, stream: true, text: { format: { type: "json_schema", strict: true } } });
+      expect(body.instructions).not.toBe(STATELESS_DIFF_SYSTEM);
+      expect(body.instructions).toContain("元のマップを変更せず");
+      assertStrictJsonSchema((body.text as { format: { schema: Record<string, unknown> } }).format.schema);
+      expect(JSON.stringify(body.input)).toContain("派ごとに、利点と欠点を並べて");
+      expect(JSON.stringify(body.input)).toContain("フロントエンドの技術");
     }), files, http);
   }));
 

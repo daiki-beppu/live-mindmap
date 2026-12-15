@@ -39,11 +39,14 @@ export type HelperAttempt = {
   send: (message: HelperMessage) => Effect.Effect<void>;
 };
 
-export type HelperInstruction = { readonly type: "self-pause" | "reading-pause"; readonly paused: boolean };
+export type HelperInstruction =
+  | { readonly type: "self-pause" | "reading-pause"; readonly paused: boolean }
+  | { readonly type: "reframe-voice"; readonly active: boolean };
 
 export type HelperMessage =
   | { readonly type: "self-pause"; readonly paused: boolean; readonly seq: SelfPauseSeq }
-  | { readonly type: "reading-pause"; readonly paused: boolean };
+  | { readonly type: "reading-pause"; readonly paused: boolean }
+  | { readonly type: "reframe-voice"; readonly active: boolean };
 
 export type HelperCommand = { command: string; args: string[] };
 

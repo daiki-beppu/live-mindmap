@@ -29,7 +29,7 @@ export const element = (tag: string, classes: readonly string[] = [], isContentE
 };
 
 export type FakeKeyEvent = {
-  type: "keydown";
+  type: "keydown" | "keyup";
   key: string;
   code: string;
   shiftKey: boolean;
@@ -45,7 +45,7 @@ export type FakeKeyEvent = {
   stopImmediatePropagation: ReturnType<typeof vi.fn>;
 };
 
-export type KeyInit = Partial<Pick<FakeKeyEvent, "key" | "code" | "shiftKey" | "ctrlKey" | "altKey" | "metaKey" | "repeat" | "isComposing" | "defaultPrevented" | "target">>;
+export type KeyInit = Partial<Pick<FakeKeyEvent, "type" | "key" | "code" | "shiftKey" | "ctrlKey" | "altKey" | "metaKey" | "repeat" | "isComposing" | "defaultPrevented" | "target">>;
 
 export const keydown = (init: KeyInit = {}): FakeKeyEvent => {
   const target = init.target ?? element("div");
@@ -70,6 +70,8 @@ export const keydown = (init: KeyInit = {}): FakeKeyEvent => {
   };
   return event;
 };
+
+export const keyup = (init: KeyInit = {}): FakeKeyEvent => keydown({ ...init, type: "keyup" });
 
 const KEY_NAMES: Readonly<Record<string, string>> = { Plus: "+", Space: " " };
 export const eventOfBinding = (keys: string, over: KeyInit = {}): FakeKeyEvent => {

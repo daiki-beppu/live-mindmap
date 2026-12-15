@@ -1,13 +1,23 @@
 import { mapSurfaceEvents } from "../mapSurface/message.ts";
 import { sessionLayoutEvents, type SessionLayoutMessage as SessionLayoutEvent } from "../sessionLayout/message.ts";
 import { liveFeedEvents } from "../liveFeed/message.ts";
+import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
+import { ReframeResult } from "../../../../server/src/core/index.ts";
 import { pressedKeyFields } from "../keys/message.ts";
 
 const controls = {
   ClosedKeyList: {},
   PressedKey: pressedKeyFields,
   CompletedRequestSelfPause: {},
+  StartedReframeVoice: { at: Schema.Finite },
+  EndedReframeVoice: { at: Schema.Finite },
+  CompletedRequestReframeVoice: {},
+  ChangedReframeDraft: { draft: Schema.String },
+  SubmittedReframe: {},
+  ClosedReframe: {},
+  ReceivedReframeResult: { requestId: Schema.Number, result: ReframeResult },
+  FailedReframe: { requestId: Schema.Number, message: Schema.String },
 } as const;
 
 export const Controls = UiSchema.TaggedEnum(controls);

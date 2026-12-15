@@ -28,7 +28,7 @@ type Intake = {
 };
 type Launched = { attempt: HelperAttempt; scope: Scope.Closeable; startedAt: number };
 type SelfPausePress = { readonly paused: boolean; readonly seq: SelfPauseSeq; readonly acknowledged: boolean };
-type Link = { readonly target: HelperAttempt | undefined; readonly selfPause: SelfPausePress | undefined; readonly readingPaused: boolean };
+type Link = { readonly target: HelperAttempt | undefined; readonly selfPause: SelfPausePress | undefined; readonly readingPaused: boolean; readonly reframeVoice: boolean };
 
 const remember = (link: Link, instruction: HelperInstruction): { link: Link; message: HelperMessage } => {
   switch (instruction.type) {
@@ -38,10 +38,13 @@ const remember = (link: Link, instruction: HelperInstruction): { link: Link; mes
     }
     case "reading-pause":
       return { link: { ...link, readingPaused: instruction.paused }, message: { type: "reading-pause", paused: instruction.paused } };
+    case "reframe-voice":
+      return { link: { ...link, reframeVoice: instruction.active }, message: { type: "reframe-voice", active: instruction.active } };
   }
 };
 const carried = (link: Link): ReadonlyArray<HelperMessage> => [
   ...(link.readingPaused ? [{ type: "reading-pause", paused: true } as const] : []),
+  ...(link.reframeVoice ? [{ type: "reframe-voice", active: true } as const] : []),
   ...(link.selfPause !== undefined && !link.selfPause.acknowledged ? [{ type: "self-pause", paused: link.selfPause.paused, seq: link.selfPause.seq } as const] : []),
 ];
 const acknowledge = (link: Link, event: HelperEvent): Link =>
@@ -85,7 +88,7 @@ export const openIntake = Effect.fnUntraced(function* (options: {
   const helpers = yield* Helpers;
   const stopRequested = yield* Deferred.make<void>();
   const stats = yield* Ref.make({ attempt: 0, restarts: 0 });
-  const link = yield* SynchronizedRef.make<Link>({ target: undefined, selfPause: undefined, readingPaused: false });
+  const link = yield* SynchronizedRef.make<Link>({ target: undefined, selfPause: undefined, readingPaused: false, reframeVoice: false });
   const launch = (connectTimeoutMs?: number) => Effect.gen(function* () {
     const { attempt: attemptNo } = yield* Ref.updateAndGet(stats, (s) => ({ ...s, attempt: s.attempt + 1 }));
     const startedAt = yield* Clock.currentTimeMillis;
