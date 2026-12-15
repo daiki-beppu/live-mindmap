@@ -106,10 +106,13 @@ const validateStartFiles = Effect.fnUntraced(function* (start: SettingsSaveBody[
 });
 
 const invalidSelection = (current: SettingsStatus, body: SettingsSaveBody): SettingsSelectionInvalid | undefined => {
-  if (!current.models.some((model) => model.name === body.default)) {
+  if ((body.default === undefined) !== (body.judge === undefined)) {
+    return new SettingsSelectionInvalid({ message: "default と judge は一緒に送ってください" });
+  }
+  if (body.default !== undefined && !current.models.some((model) => model.name === body.default)) {
     return new SettingsSelectionInvalid({ message: `差分更新のモデル ${body.default} は設定にありません` });
   }
-  if (!current.judges.some((judge) => judge.name === body.judge)) {
+  if (body.judge !== undefined && !current.judges.some((judge) => judge.name === body.judge)) {
     return new SettingsSelectionInvalid({ message: `判定のモデル ${body.judge} は設定にありません` });
   }
   return undefined;
@@ -117,10 +120,14 @@ const invalidSelection = (current: SettingsStatus, body: SettingsSaveBody): Sett
 
 const mergedConfig = (config: unknown, body: SettingsSaveBody): Record<string, unknown> => {
   const next: Record<string, unknown> = { ...(config as Record<string, unknown>) };
-  if (body.default === "claude") delete next.default;
-  else next.default = body.default;
-  if (body.judge === "jev") delete next.judge;
-  else next.judge = body.judge;
+  if (body.default !== undefined) {
+    if (body.default === "claude") delete next.default;
+    else next.default = body.default;
+  }
+  if (body.judge !== undefined) {
+    if (body.judge === "jev") delete next.judge;
+    else next.judge = body.judge;
+  }
   if (body.start !== undefined) {
     const nextStart = sparseStartConfig(mergeStartPatch(startDefaultsFrom(config), body.start));
     if (Object.keys(nextStart).length > 0) next.start = nextStart;

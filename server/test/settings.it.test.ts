@@ -130,6 +130,19 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ judge: "clef" });
   })));
 
+  it.live("会議開始の既定だけの保存は default・judge の明示を保持する", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ default: "claude", judge: "jev" })));
+    const layer = layerFor(configPath);
+
+    yield* saveSettings({ start: { audio: false } }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      default: "claude",
+      judge: "jev",
+      start: { audio: false },
+    });
+  })));
+
   it.live("読めない語彙・判断軸ファイルは書かずに断る", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ default: "claude", judge: "jev" })));

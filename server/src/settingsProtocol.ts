@@ -29,8 +29,8 @@ export const SettingsStatus = Schema.Struct({
   exists: Schema.Boolean,
   valid: Schema.Boolean,
   error: Schema.optionalKey(Schema.String),
-  default: Schema.NonEmptyString,
-  judge: Schema.NonEmptyString,
+  default: Schema.optionalKey(Schema.NonEmptyString),
+  judge: Schema.optionalKey(Schema.NonEmptyString),
   start: SettingsStart,
   envModel: Schema.optionalKey(Schema.String),
   envJudge: Schema.optionalKey(Schema.String),
@@ -38,8 +38,8 @@ export const SettingsStatus = Schema.Struct({
   judges: Schema.Array(SettingsJudgeChoice),
 });
 export const SettingsSaveBody = Schema.Struct({
-  default: Schema.NonEmptyString,
-  judge: Schema.NonEmptyString,
+  default: Schema.optionalKey(Schema.NonEmptyString),
+  judge: Schema.optionalKey(Schema.NonEmptyString),
   start: Schema.optionalKey(SettingsStartPatch),
 });
 
