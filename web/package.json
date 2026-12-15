@@ -13,12 +13,12 @@
     "typecheck": "tsc --noEmit && effect-tsgo diagnostics --project tsconfig.json && node ../server/scripts/check-test-layers.ts && node scripts/check-css.ts"
   },
   "dependencies": {
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.67.1",
+    "@effect/tsgo": "0.78.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5",
-    "vitest": "^5.1.0"
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }
