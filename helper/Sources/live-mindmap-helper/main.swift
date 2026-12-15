@@ -303,6 +303,12 @@ private func main() async -> Int32 {
     }
 }
 
+private func runSettingsUIOnMainActor(args: SettingsArguments) {
+    MainActor.assumeIsolated {
+        runSettingsUI(client: SettingsClient.live(port: args.port))
+    }
+}
+
 // SwiftUI は通常の Cocoa の main runloop として動かすため、async main に入る前に振り分ける。
 if CommandLine.arguments.dropFirst().first == "settings" {
     switch parseSettingsArguments(Array(CommandLine.arguments.dropFirst(2)), environment: ProcessInfo.processInfo.environment) {
@@ -310,9 +316,7 @@ if CommandLine.arguments.dropFirst().first == "settings" {
         printError("\(error.message)\n\(usage)")
         exit(2)
     case .success(let args):
-        MainActor.assumeIsolated {
-            runSettingsUI(client: SettingsClient.live(port: args.port))
-        }
+        runSettingsUIOnMainActor(args: args)
         exit(0)
     }
 }
