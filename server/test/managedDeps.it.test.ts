@@ -290,7 +290,7 @@ describe("管理 Chromium の導入", () => {
     expect(Result.isFailure(result)).toBe(true);
     if (Result.isFailure(result)) expect(String(result.failure)).toContain("pid が不正です");
     expect(yield* Effect.tryPromise(() => readFile(join(root, "chromium/install.lock"), "utf8"))).toBe("invalid");
-    expect(yield* Effect.tryPromise(() => readdir(join(root, "chromium")))).toEqual([".work-retained", "install.lock"]);
+    expect((yield* Effect.tryPromise(() => readdir(join(root, "chromium")))).sort()).toEqual([".work-retained", "install.lock"]);
     yield* Effect.tryPromise(() => rm(join(root, "chromium/install.lock")));
     yield* install().pipe(Effect.provide(managedLayer(root, npm)));
     expect(yield* check.pipe(Effect.provide(managedLayer(root, npm)))).toMatchObject([installed]);
