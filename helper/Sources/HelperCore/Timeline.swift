@@ -113,7 +113,7 @@ func splitCapturedAudio(_ audio: CapturedAudio, at boundary: UInt64) throws -> (
     guard frames > 1 else { return nil }
     let end = audio.hostTime &+ hostTicks(frames: frames, sampleRate: audio.buffer.format.sampleRate)
     guard boundary > audio.hostTime, boundary < end else { return nil }
-    let beforeFrames = Int((offsetSeconds(from: audio.hostTime, to: boundary) * audio.buffer.format.sampleRate).rounded())
+    let beforeFrames = Int((offsetSeconds(from: audio.hostTime, to: boundary) * audio.buffer.format.sampleRate).rounded(.up))
     guard beforeFrames > 0, beforeFrames < frames else { return nil }
     let before = CapturedAudio(buffer: try sliceBuffer(audio.buffer, from: 0, count: beforeFrames), hostTime: audio.hostTime)
     let after = CapturedAudio(

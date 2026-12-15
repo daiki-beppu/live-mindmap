@@ -746,9 +746,10 @@ struct RunAudioTests {
     func reframeVoiceEndsInsideAudioBuffer() async throws {
         let fixture = RunAudioFixture()
         let half = hostTicks(frames: 240, sampleRate: 48_000)
+        let frame = hostTicks(frames: 1, sampleRate: 48_000)
         fixture.microphoneScript = MicrophoneScript([
             .requestVoice(true, at: 0),
-            .requestVoice(false, at: 100 + half),
+            .requestVoice(false, at: 100 + half + frame * 2 / 5),
             .sizedAudio(5, frames: 480, at: 100),
         ])
         let audio = fixture.makeAudio()
@@ -764,7 +765,7 @@ struct RunAudioTests {
         #expect(mine.map(\.instruction) == [true, false])
         #expect(events.contains(.segmentHeard(.自分, 0, 5)))
         #expect(events.contains(.segmentHeard(.自分, 1, 5)))
-        #expect(recorded.map { $0.frames } == [240, 240])
+        #expect(recorded.map { $0.frames } == [241, 239])
         #expect(recorded.map { $0.silent } == [true, false])
     }
 
