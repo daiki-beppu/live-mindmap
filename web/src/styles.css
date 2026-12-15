@@ -11,6 +11,7 @@
   --color-yellow-400: #facc15;
   --color-green-800: #166534;
   --color-orange-700: #c2410c;
+  --color-red-700: #b91c1c;
 }
 
 html, body, #root { margin: 0; width: 100%; height: 100%; }
@@ -243,3 +244,24 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .map-node--supplement { font-size: 13px; color: #0f766e; }
 .map-node--supplement .map-node__button { font-size: 13px; }
 .map-node--external { font-style: italic; color: #7ba8a1; }
+
+.settings { box-sizing: border-box; width: min(720px, 100%); min-height: 100%; margin: 0 auto; padding: 32px 20px 48px; color: var(--color-gray-900); }
+.settings__header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.settings__title { margin: 0; font-size: 24px; line-height: 1.4; }
+.settings__back { color: var(--color-gray-600); font-size: 14px; text-decoration: none; }
+.settings__back:hover, .settings__back:focus-visible { text-decoration: underline; }
+.settings__loading, .settings__path, .settings__override, .settings__notice { font-size: 14px; line-height: 1.6; }
+.settings__loading, .settings__override { color: var(--color-gray-500); }
+.settings__path { color: var(--color-gray-600); overflow-wrap: anywhere; }
+.settings__path code { font-size: 13px; color: var(--color-gray-700); }
+.settings__notice { color: var(--color-green-800); }
+.settings__error { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--color-red-700); border-radius: 8px; color: var(--color-red-700); font-size: 14px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+.settings__form { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
+.settings__field { display: flex; flex-direction: column; gap: 6px; }
+.settings__label { font-size: 14px; font-weight: 600; }
+.settings__select { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--color-gray-400); border-radius: 8px; background: var(--color-white); color: inherit; font: inherit; }
+.settings__select:focus-visible, .settings__save:focus-visible, .settings__back:focus-visible { outline: 2px solid var(--color-yellow-400); outline-offset: 2px; }
+.settings__select:disabled, .settings__save:disabled { opacity: 0.55; cursor: default; }
+.settings__actions { display: flex; justify-content: flex-end; margin-top: 4px; }
+.settings__save { padding: 8px 16px; border: 1px solid var(--color-gray-700); border-radius: 8px; background: var(--color-gray-700); color: var(--color-white); font: inherit; cursor: pointer; }
+.settings__save:hover:not(:disabled) { background: var(--color-gray-600); }

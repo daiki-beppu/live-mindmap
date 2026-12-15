@@ -1,5 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import { Effect, FileSystem, type PlatformError } from "effect";
+
+export const writeFileAtomically = Effect.fnUntraced(function* (path: string, text: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const pending = `${path}.${randomUUID()}.tmp`;
+  yield* Effect.addFinalizer(() => fs.remove(pending, { force: true }).pipe(Effect.orDie));
+  yield* fs.writeFileString(pending, text, { mode: 0o600, flag: "wx" });
+  yield* fs.rename(pending, path);
+}, Effect.scoped);
 
 export const withFileLock = Effect.fnUntraced(function* <A, E, R>(path: string, action: Effect.Effect<A, E, R>) {
   const fs = yield* FileSystem.FileSystem;

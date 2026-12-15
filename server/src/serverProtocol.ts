@@ -5,6 +5,7 @@ import { OpenShareStatus, ShareMail, ShareStatus } from "./core/viewingShare.ts"
 import { TransferredJudge } from "./judgeSelection.ts";
 import { CheckReport, InstallBody, InstallEvent, Item, StartupWarnings, UpdateBody } from "./managedDepsProtocol.ts";
 import { TransferredModel } from "./modelSelection.ts";
+import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
 
 const TrueByDefault = Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true)));
 
@@ -82,5 +83,7 @@ export const ServerRoutes = {
   depsCheck: { method: "GET", path: "/deps/check", response: Schema.Array(Item) },
   depsInstall: { method: "POST", path: "/deps/install", body: InstallBody, response: InstallEvent },
   update: { method: "POST", path: "/update", body: UpdateBody, response: InstallEvent },
+  settings: { method: "GET", path: "/settings/config", response: SettingsStatus },
+  settingsSave: { method: "POST", path: "/settings/config", body: SettingsSaveBody, response: SettingsStatus },
   feed: { method: "GET", path: "/ws", response: Schema.Void },
 } as const satisfies Record<string, ServerRoute>;

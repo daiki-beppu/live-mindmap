@@ -7,12 +7,17 @@ import { AppleIntelligence } from "./appleIntelligence.ts";
 
 export class ModelRefused extends Schema.TaggedError<ModelRefused>()("ModelRefused", { message: Schema.String }) {}
 export const reject = (lines: readonly string[]) => new ModelRefused({ message: lines.join("\n") });
-export const loadModelConfig = Effect.fn("loadModelConfig")(function* () {
+export const modelConfigLocation = Effect.gen(function* () {
   const override = yield* Config.option(Config.String("LIVE_MINDMAP_CONFIG"));
   const home = yield* Config.String("HOME").pipe(Config.withDefault(homedir()));
   const configPath = Option.getOrElse(override, () => join(home, ".live-mindmap", "config.json"));
   const envModel = Option.getOrUndefined(yield* Config.option(Config.String("LIVE_MINDMAP_MODEL")));
   const envJudge = Option.getOrUndefined(yield* Config.option(Config.String("LIVE_MINDMAP_JUDGE")));
+  return { configPath, envModel, envJudge };
+});
+
+export const loadModelConfig = Effect.fn("loadModelConfig")(function* () {
+  const { configPath, envModel, envJudge } = yield* modelConfigLocation;
   const fs = yield* FileSystem.FileSystem;
   const text = yield* fs.readFileString(configPath).pipe(
     Effect.catchIf((error) => error.reason._tag === "NotFound", () => Effect.void),

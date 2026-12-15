@@ -4,6 +4,7 @@ import { REVIEW_AUDIO_ELEMENT_ID, REVIEW_LOG_ELEMENT_ID, type Snapshot } from ".
 import { runCapture } from "./app/capture/entry.ts";
 import { runMeeting } from "./app/meeting/entry.ts";
 import { runReview } from "./app/review/entry.ts";
+import { runSettings } from "./app/settings/entry.ts";
 import "./styles.css";
 
 const captured = (globalThis as Record<string, unknown>)[CAPTURE_SNAPSHOT_GLOBAL] as Snapshot | undefined;
@@ -16,7 +17,9 @@ const audioUrl = reviewAudio == null ? undefined : URL.createObjectURL(new Blob(
 const root = document.getElementById("root")!;
 const isMac = navigator.userAgent.indexOf("Mac") >= 0;
 
-if (captured) {
+if (window.location.pathname === "/settings") {
+  runSettings({ container: root });
+} else if (captured) {
   runCapture({ container: root, snapshot: captured });
 } else if (reviewLog != null) {
   runReview({ container: root, events: JSON.parse(reviewLog), maybeAudioUrl: Option.fromNullishOr(audioUrl), isMac });

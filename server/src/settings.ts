@@ -1,0 +1,112 @@
+import { Effect, FileSystem, Result, Schema } from "effect";
+import { withFileLock, writeFileAtomically } from "./fileLock.ts";
+import { listJudges } from "./judgeSelection.ts";
+import { loadModelConfig, modelConfigLocation } from "./modelConfig.ts";
+import { listModels } from "./modelSelection.ts";
+import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
+import { describe } from "./truthFile.ts";
+
+export class SettingsRefused extends Schema.TaggedError<SettingsRefused>()("SettingsRefused", { message: Schema.String }) {}
+export class SettingsSelectionInvalid extends Schema.TaggedError<SettingsSelectionInvalid>()("SettingsSelectionInvalid", { message: Schema.String }) {}
+export class SettingsWriteFailed extends Schema.TaggedError<SettingsWriteFailed>()("SettingsWriteFailed", { message: Schema.String }) {}
+
+type Location = { readonly configPath: string; readonly envModel: string | undefined; readonly envJudge: string | undefined };
+type SettingsInput = Location & { readonly config: unknown; readonly exists: boolean };
+
+const envFields = ({ envModel, envJudge }: Location) => ({
+  ...(envModel === undefined ? {} : { envModel }),
+  ...(envJudge === undefined ? {} : { envJudge }),
+});
+
+const choicesOf = (config: unknown, configPath: string) => {
+  const models = listModels({ config, configPath, macState: {} });
+  if (!models.ok) return models;
+  const judges = listJudges({ config, configPath });
+  if (!judges.ok) return judges;
+  return {
+    ok: true as const,
+    models: models.models.map(({ name, route, local }) => ({ name, route, local })),
+    judges: [...judges.judges.map(({ name, timeoutMs }) => ({ name, timeoutMs })), { name: "off" }],
+  };
+};
+
+const invalidStatus = (input: SettingsInput, error: string): SettingsStatus => {
+  const choices = choicesOf({}, input.configPath);
+  return {
+    path: input.configPath,
+    exists: input.exists,
+    valid: false,
+    error,
+    default: "claude",
+    judge: "jev",
+    ...envFields(input),
+    models: choices.ok ? choices.models : [],
+    judges: choices.ok ? choices.judges : [{ name: "off" }],
+  };
+};
+
+export const inspectSettings = (input: SettingsInput): SettingsStatus => {
+  const choices = choicesOf(input.config, input.configPath);
+  if (!choices.ok) return invalidStatus(input, choices.lines.join("\n"));
+  const record = input.config as Record<string, unknown>;
+  const configuredDefault = typeof record.default === "string" ? record.default : undefined;
+  const defaultName = configuredDefault === undefined ? "claude" : configuredDefault === "local" ? "apple" : configuredDefault;
+  const judgeName = typeof record.judge === "string" ? record.judge : "jev";
+  if (!choices.models.some((model) => model.name === defaultName)) {
+    return invalidStatus(input, `設定ファイルが不正です: ${input.configPath}（「default」の値: モデル ${defaultName} が設定にありません。選べるのは ${choices.models.map((model) => model.name).join("・")} です）`);
+  }
+  if (!choices.judges.some((judge) => judge.name === judgeName)) {
+    return invalidStatus(input, `設定ファイルが不正です: ${input.configPath}（「judge」の値: 判定のモデル ${judgeName} が設定にありません。選べるのは ${choices.judges.map((judge) => judge.name).join("・")} です）`);
+  }
+  return {
+    path: input.configPath,
+    exists: input.exists,
+    valid: true,
+    default: defaultName,
+    judge: judgeName,
+    ...envFields(input),
+    models: choices.models,
+    judges: choices.judges,
+  };
+};
+
+export const readSettings = Effect.fnUntraced(function* () {
+  const location = yield* Effect.orDie(modelConfigLocation);
+  const fs = yield* FileSystem.FileSystem;
+  const existsResult = yield* Effect.result(fs.exists(location.configPath));
+  if (Result.isFailure(existsResult)) {
+    return invalidStatus({ ...location, config: {}, exists: false }, `設定ファイルの有無を確認できません: ${location.configPath}\n${describe(existsResult.failure)}`);
+  }
+  const loaded = yield* Effect.result(loadModelConfig());
+  if (Result.isFailure(loaded)) {
+    return invalidStatus({ ...location, config: {}, exists: existsResult.success }, loaded.failure.message);
+  }
+  return inspectSettings({ ...location, config: loaded.success.config, exists: existsResult.success });
+});
+
+const isSettingsError = (error: { readonly _tag: string }): error is SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed =>
+  error._tag === "SettingsRefused" || error._tag === "SettingsSelectionInvalid" || error._tag === "SettingsWriteFailed";
+
+export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody) {
+  const location = yield* Effect.orDie(modelConfigLocation);
+  yield* withFileLock(location.configPath, Effect.gen(function* () {
+    const loaded = yield* loadModelConfig().pipe(
+      Effect.mapError((error) => new SettingsRefused({ message: error.message })),
+    );
+    const current = inspectSettings({ ...location, config: loaded.config, exists: true });
+    if (!current.valid) return yield* new SettingsRefused({ message: current.error ?? "設定ファイルが不正です" });
+    if (!current.models.some((model) => model.name === body.default)) {
+      return yield* new SettingsSelectionInvalid({ message: `差分更新のモデル ${body.default} は設定にありません` });
+    }
+    if (!current.judges.some((judge) => judge.name === body.judge)) {
+      return yield* new SettingsSelectionInvalid({ message: `判定のモデル ${body.judge} は設定にありません` });
+    }
+    const next = { ...(loaded.config as Record<string, unknown>), default: body.default, judge: body.judge };
+    yield* writeFileAtomically(location.configPath, `${JSON.stringify(next, null, 2)}\n`);
+  })).pipe(
+    Effect.mapError((error) => isSettingsError(error) ? error : new SettingsWriteFailed({
+      message: `設定ファイルを保存できませんでした: ${location.configPath}\n${describe(error)}`,
+    })),
+  );
+  return yield* readSettings();
+});

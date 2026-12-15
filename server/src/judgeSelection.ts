@@ -103,21 +103,31 @@ const localChoice = (judge: JudgeModel, explicit: string | undefined): Refusal |
   ] };
 };
 
-export const judgeCandidate = (input: JudgeInput): Refusal | Chosen => {
+const readJudgeConfig = (input: Pick<JudgeInput, "config" | "configPath">): Refusal | { readonly ok: true; readonly config: typeof JudgeConfig.Type; readonly judges: readonly JudgeModel[] } => {
   const parsed = Schema.decodeUnknownResult(JudgeConfig, { onExcessProperty: "error" })(input.config);
   if (Result.isFailure(parsed)) return schemaDiagnostic(input.configPath, parsed.failure.issue, "judges");
   const definitions = parsed.success.judges ?? {};
   if (Object.hasOwn(definitions, noJudgeName)) return configDiagnostic(input.configPath, "judges.off", noJudgeName, "off は判定なしを表す予約名です");
-  const explicit = input.flags.judge ?? input.envJudge ?? parsed.success.judge;
-  const name = explicit ?? defaultJudgeName;
   const read = readDefinitions(input.configPath, definitions);
   if (!read.ok) return read;
+  return { ok: true, config: parsed.success, judges: availableJudges(read) };
+};
+
+export const listJudges = (input: Pick<JudgeInput, "config" | "configPath">): Refusal | { readonly ok: true; readonly judges: readonly JudgeModel[] } => {
+  const read = readJudgeConfig(input);
+  return read.ok ? { ok: true, judges: read.judges } : read;
+};
+
+export const judgeCandidate = (input: JudgeInput): Refusal | Chosen => {
+  const read = readJudgeConfig(input);
+  if (!read.ok) return read;
+  const explicit = input.flags.judge ?? input.envJudge ?? read.config.judge;
+  const name = explicit ?? defaultJudgeName;
   if (name === noJudgeName) return { ok: true, judge: undefined };
-  const judges = availableJudges(read);
-  const judge = judges.find((candidate) => candidate.name === name);
+  const judge = read.judges.find((candidate) => candidate.name === name);
   if (judge === undefined) return { ok: false, lines: [
     oneLine(`判定のモデル ${name} が設定にありません。`),
-    oneLine(`選べるのは ${[...judges.map((candidate) => candidate.name), noJudgeName].join("・")} です（${input.configPath}）`),
+    oneLine(`選べるのは ${[...read.judges.map((candidate) => candidate.name), noJudgeName].join("・")} です（${input.configPath}）`),
   ] };
   return input.local ? localChoice(judge, explicit) : { ok: true, judge };
 };

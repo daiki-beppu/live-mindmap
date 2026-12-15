@@ -1,0 +1,31 @@
+import { Schema } from "effect";
+import { ModelRoute } from "./managedDepsProtocol.ts";
+
+export const SettingsModelChoice = Schema.Struct({
+  name: Schema.NonEmptyString,
+  route: ModelRoute,
+  local: Schema.Boolean,
+});
+export const SettingsJudgeChoice = Schema.Struct({
+  name: Schema.NonEmptyString,
+  timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+});
+export const SettingsStatus = Schema.Struct({
+  path: Schema.String,
+  exists: Schema.Boolean,
+  valid: Schema.Boolean,
+  error: Schema.optionalKey(Schema.String),
+  default: Schema.NonEmptyString,
+  judge: Schema.NonEmptyString,
+  envModel: Schema.optionalKey(Schema.String),
+  envJudge: Schema.optionalKey(Schema.String),
+  models: Schema.Array(SettingsModelChoice),
+  judges: Schema.Array(SettingsJudgeChoice),
+});
+export const SettingsSaveBody = Schema.Struct({
+  default: Schema.NonEmptyString,
+  judge: Schema.NonEmptyString,
+});
+
+export type SettingsStatus = typeof SettingsStatus.Type;
+export type SettingsSaveBody = typeof SettingsSaveBody.Type;
