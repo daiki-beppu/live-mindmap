@@ -239,6 +239,22 @@ private struct NativeSettingsView: View {
                     ProgressView()
                         .controlSize(.small)
                 }
+                if let status = model.status {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(status.path)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                        if !status.exists {
+                            Text("保存すると作ります")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: 390, alignment: .leading)
+                }
                 Spacer()
                 Button(model.saving ? "保存しています…" : "保存する") { model.saveTapped() }
                     .keyboardShortcut(.defaultAction)
@@ -255,23 +271,6 @@ private struct NativeSettingsView: View {
     @ViewBuilder
     private func settingsContent(_ status: SettingsStatus) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            card {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("設定ファイル", systemImage: "doc")
-                        .font(.headline)
-                    Text(status.path)
-                        .font(.system(.callout, design: .monospaced))
-                        .textSelection(.enabled)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !status.exists {
-                        Label("まだありません。保存すると作ります", systemImage: "plus.circle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
             meetingCard(status)
             modelCard(status)
 
