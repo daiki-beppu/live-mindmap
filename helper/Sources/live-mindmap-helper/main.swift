@@ -292,14 +292,6 @@ private func main() async -> Int32 {
                 encoder.outputFormatting = [.sortedKeys]
                 print(String(decoding: try encoder.encode(readings(of: surfaces)), as: UTF8.self))
             }
-        case "settings":
-            switch parseSettingsArguments(Array(arguments.dropFirst()), environment: ProcessInfo.processInfo.environment) {
-            case .failure(let error):
-                printError("\(error.message)\n\(usage)")
-                return 2
-            case .success(let args):
-                await runSettingsUI(client: SettingsClient.live(port: args.port))
-            }
         default:
             printError(usage)
             return 2
@@ -308,6 +300,20 @@ private func main() async -> Int32 {
     } catch {
         printError("error: \(error)")
         return exitCode(for: error)
+    }
+}
+
+// SwiftUI は通常の Cocoa の main runloop として動かすため、async main に入る前に振り分ける。
+if CommandLine.arguments.dropFirst().first == "settings" {
+    switch parseSettingsArguments(Array(CommandLine.arguments.dropFirst(2)), environment: ProcessInfo.processInfo.environment) {
+    case .failure(let error):
+        printError("\(error.message)\n\(usage)")
+        exit(2)
+    case .success(let args):
+        MainActor.assumeIsolated {
+            runSettingsUI(client: SettingsClient.live(port: args.port))
+        }
+        exit(0)
     }
 }
 
