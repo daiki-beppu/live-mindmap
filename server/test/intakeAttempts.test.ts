@@ -234,7 +234,7 @@ describe("取り込みの試行", () => {
 
   it.effect.each([
     [false, "configuration-changes", "マイクの入力の構成の変化が 60 秒に 10 回を超えて続いたため"],
-    [true, "configuration-changes-before-connect", "ヘルパーがつながる前に、マイクの入力の構成の変化が 10 回を超えて続いたため"],
+    [true, "configuration-changes-before-connect", "最後の試行ではヘルパーがつながる前に終了しました。マイクの入力の構成の変化が合計 10 回を超えたため"],
   ] as const)("75の終了は接続の前後とも十回まで再試行し、十一回で実際に合う注記を出して諦める（接続前=%s）", ([beforeConnect, reason, words]) => Effect.gen(function* () {
     const change: AttemptScript = beforeConnect ? { connect: false, launchExit: { code: 75, signal: null } } : crashed(1, 75);
     const r = yield* setup([...(beforeConnect ? [crashed(1)] : []), ...Array.from({ length: 11 }, () => change), {}]);
@@ -249,6 +249,16 @@ describe("取り込みの試行", () => {
     if (beforeConnect) expect(errors).not.toContain("60 秒に 10 回を超えて続いたため");
   }));
 
+  it.effect("接続後の75が10回、接続前の75が1回なら、合計回数と最後の試行を分けて伝える", () => Effect.gen(function* () {
+    const r = yield* setup([
+      ...Array.from({ length: 10 }, () => crashed(1, 75)),
+      { connect: false, launchExit: { code: 75, signal: null } },
+    ]);
+    yield* TestClock.adjust(11);
+    expect(yield* r.running.end).toMatchObject({ kind: "gaveUp" });
+    expect(yield* TestConsole.errorLines).toContain("最後の試行ではヘルパーがつながる前に終了しました。マイクの入力の構成の変化が合計 10 回を超えたため、起動し直しを諦めました。取り込みは止まった状態です");
+  }));
+
   it.effect("つながる前の75が60秒より長く間を空けて続いても、窓の注記ではなく接続前の注記を出す", () => Effect.gen(function* () {
     const change: AttemptScript = { connect: false, failAfterMs: 70_000, launchExit: { code: 75, signal: null } };
     const r = yield* setup([crashed(1), ...Array.from({ length: 11 }, () => change)]);
@@ -260,7 +270,7 @@ describe("取り込みの試行", () => {
     expect(yield* r.running.end).toMatchObject({ kind: "gaveUp" });
     expect(r.logs.filter((line) => line.type === "intake-gave-up")).toEqual([{ type: "intake-gave-up", reason: "configuration-changes-before-connect" }]);
     const errors = (yield* TestConsole.errorLines).join("\n");
-    expect(errors).toContain("ヘルパーがつながる前に、マイクの入力の構成の変化が 10 回を超えて続いたため");
+    expect(errors).toContain("最後の試行ではヘルパーがつながる前に終了しました。マイクの入力の構成の変化が合計 10 回を超えたため");
     expect(errors).not.toContain("60 秒に 10 回を超えて続いたため");
   }));
 

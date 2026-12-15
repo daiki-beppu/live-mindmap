@@ -55,7 +55,7 @@ const giveUpNote = (reason: IntakeGiveUpReason) => {
     case "configuration-changes":
       return `マイクの入力の構成の変化が ${CONFIGURATION_CHANGE_WINDOW_MS / 1000} 秒に ${MAX_CONFIGURATION_CHANGES} 回を超えて続いたため、起動し直しを諦めました。取り込みは止まった状態です\n`;
     case "configuration-changes-before-connect":
-      return `ヘルパーがつながる前に、マイクの入力の構成の変化が ${MAX_CONFIGURATION_CHANGES} 回を超えて続いたため、起動し直しを諦めました。取り込みは止まった状態です\n`;
+      return `最後の試行ではヘルパーがつながる前に終了しました。マイクの入力の構成の変化が合計 ${MAX_CONFIGURATION_CHANGES} 回を超えたため、起動し直しを諦めました。取り込みは止まった状態です\n`;
     case "connection-failures":
       return "ヘルパーに接続できず、起動し直しを諦めました。取り込みは止まった状態です\n";
     case "failures":
