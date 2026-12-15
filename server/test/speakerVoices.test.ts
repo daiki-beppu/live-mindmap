@@ -37,6 +37,14 @@ describe("話者の声の特徴の表", () => {
     expect(added.speakers.map((voice) => voice.name)).toEqual(["鈴木", "佐藤"]);
   });
 
+  it("引き継ぎに使った id を指定した更新は、centroid が照合範囲から外れていても同じ登録を直す", () => {
+    const first = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("a", "田中", [1, 0]));
+    const corrected = upsertSpeakerVoice(first, entry("b", "鈴木", [0, 1]), "a");
+
+    expect(corrected.speakers).toHaveLength(1);
+    expect(corrected.speakers[0]).toMatchObject({ id: "a", name: "鈴木", centroid: [0, 1] });
+  });
+
   it("forget は id が一致した声だけを消し、一覧には centroid を出さない", () => {
     const store = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("abcdef", "田中", [1, 0]));
     expect(forgetSpeakerVoice(store, "abcdef")?.speakers).toEqual([]);

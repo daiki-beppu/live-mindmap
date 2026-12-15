@@ -36,15 +36,16 @@ export const uniqueSpeakerVoiceMatch = (store: SpeakerVoiceStore, centroid: read
 export const upsertSpeakerVoice = (
   store: SpeakerVoiceStore,
   entry: { readonly id: string; readonly name: string; readonly centroid: readonly number[]; readonly updatedAt: string },
+  updateId?: string,
 ): SpeakerVoiceStore => {
-  const match = uniqueSpeakerVoiceMatch(store, entry.centroid);
-  if (match === undefined) {
+  const matchedVoice = (updateId === undefined ? undefined : store.speakers.find((voice) => voice.id === updateId)) ?? uniqueSpeakerVoiceMatch(store, entry.centroid)?.voice;
+  if (matchedVoice === undefined) {
     return { version: 1, speakers: [...store.speakers, { id: entry.id, name: entry.name, centroid: [...entry.centroid], updatedAt: entry.updatedAt }] };
   }
   return {
     version: 1,
     speakers: store.speakers.map((voice) =>
-      voice.id === match.voice.id ? { ...voice, name: entry.name, centroid: [...entry.centroid], updatedAt: entry.updatedAt } : voice
+      voice.id === matchedVoice.id ? { ...voice, name: entry.name, centroid: [...entry.centroid], updatedAt: entry.updatedAt } : voice
     ),
   };
 };

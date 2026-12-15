@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { acceptInferredNames, nameSpeaker, restoreSpeakerName, type InferredSpeakerName, type Remark } from "../src/core/index.ts";
 
-const table = (...rows: Array<[string, string, "推定" | "手入力" | "引き継ぎ"]>) => new Map(rows.map(([label, name, source]) => [label, { name, source }] as const));
+const table = (...rows: Array<[string, string, "推定" | "手入力" | "引き継ぎ", ("名乗り" | "呼びかけへの応答")?]>) => new Map(rows.map(([label, name, source, basis]) => [label, { name, source, ...(basis === undefined ? {} : { basis }) }] as const));
 
 describe("restoreSpeakerName", () => {
   it("保存行をラベルごとの後勝ちで畳み、名前と出どころをそのまま戻す。別ラベルと入力表は保つ", () => {
@@ -63,7 +63,7 @@ describe("nameSpeaker", () => {
     const next = nameSpeaker(current, { label: "相手 B", name: "鈴木", source: "推定", basis: "名乗り" });
 
     expect(next!.get("相手 A")).toEqual({ name: "田中", source: "手入力" });
-    expect(next!.get("相手 B")).toEqual({ name: "鈴木", source: "推定" });
+    expect(next!.get("相手 B")).toEqual({ name: "鈴木", source: "推定", basis: "名乗り" });
   });
 
   it("namesNeverRemoved: 空の名前・空白だけの名前では、付いた名前を外さない（変わらない）", () => {
@@ -84,21 +84,22 @@ describe("nameSpeaker", () => {
     expect(nameSpeaker(current, { label: "相手 B", name: "田中", source: "手入力" })).toBeUndefined();
   });
 
-  it("引き継ぎの名前が付き、手入力で替わり、呼びかけへの応答の推定では替わらない", () => {
+  it("引き継ぎの名前が付き、手入力と名乗りの推定で替わり、別の引き継ぎや応答の推定では替わらない", () => {
     const inherited = nameSpeaker(table(), { label: "相手 B", name: "田中", source: "引き継ぎ" })!;
     expect(inherited.get("相手 B")).toEqual({ name: "田中", source: "引き継ぎ" });
 
     expect(nameSpeaker(inherited, { label: "相手 B", name: "鈴木", source: "引き継ぎ" })).toBeUndefined();
     expect(nameSpeaker(inherited, { label: "相手 B", name: "鈴木", source: "推定", basis: "呼びかけへの応答" })).toBeUndefined();
+    expect(nameSpeaker(inherited, { label: "相手 B", name: "鈴木", source: "推定", basis: "名乗り" })!.get("相手 B")).toEqual({ name: "鈴木", source: "推定", basis: "名乗り" });
     expect(nameSpeaker(inherited, { label: "相手 B", name: "鈴木", source: "手入力" })!.get("相手 B")).toEqual({ name: "鈴木", source: "手入力" });
   });
 
-  it("引き継ぎの名前は本人の名乗りの推定では替わり、推定の名前は引き継ぎで替わる", () => {
-    const inherited = table(["相手 B", "田中", "引き継ぎ"]);
-    expect(nameSpeaker(inherited, { label: "相手 B", name: "鈴木", source: "推定", basis: "名乗り" })!.get("相手 B")).toEqual({ name: "鈴木", source: "推定" });
+  it("呼びかけへの応答の推定はあとからの引き継ぎで替わり、名乗りの推定は替わらない", () => {
+    const responseInferred = table(["相手 B", "鈴木", "推定", "呼びかけへの応答"]);
+    expect(nameSpeaker(responseInferred, { label: "相手 B", name: "田中", source: "引き継ぎ" })!.get("相手 B")).toEqual({ name: "田中", source: "引き継ぎ" });
 
-    const inferred = table(["相手 B", "田中", "推定"]);
-    expect(nameSpeaker(inferred, { label: "相手 B", name: "鈴木", source: "引き継ぎ" })!.get("相手 B")).toEqual({ name: "鈴木", source: "引き継ぎ" });
+    const selfIntroduced = table(["相手 B", "鈴木", "推定", "名乗り"]);
+    expect(nameSpeaker(selfIntroduced, { label: "相手 B", name: "田中", source: "引き継ぎ" })).toBeUndefined();
   });
 
   it("手入力の名前は引き継ぎでも替えない", () => {
@@ -113,7 +114,7 @@ describe("nameSpeaker: 推定の付け替え（aiRenameOnlyBySelfIntro）", () =
     for (const basis of ["名乗り", "呼びかけへの応答"] as const) {
       const next = nameSpeaker(table(), { label: "相手 B", name: "田中", source: "推定", basis });
 
-      expect([basis, next!.get("相手 B")]).toEqual([basis, { name: "田中", source: "推定" }]);
+      expect([basis, next!.get("相手 B")]).toEqual([basis, { name: "田中", source: "推定", basis }]);
     }
   });
 
@@ -128,7 +129,7 @@ describe("nameSpeaker: 推定の付け替え（aiRenameOnlyBySelfIntro）", () =
 
     const next = nameSpeaker(current, { label: "相手 B", name: "鈴木", source: "推定", basis: "名乗り" });
 
-    expect(next!.get("相手 B")).toEqual({ name: "鈴木", source: "推定" });
+    expect(next!.get("相手 B")).toEqual({ name: "鈴木", source: "推定", basis: "名乗り" });
     expect(current.get("相手 B")).toEqual({ name: "田中", source: "推定" });
   });
 
@@ -162,7 +163,7 @@ describe("nameSpeaker: 推定の付け替え（aiRenameOnlyBySelfIntro）", () =
     const next = nameSpeaker(current, { label: "相手 B", name: "鈴木", source: "推定", basis: "名乗り" });
 
     expect(next!.get("相手 A")).toEqual({ name: "山田", source: "手入力" });
-    expect(next!.get("相手 B")).toEqual({ name: "鈴木", source: "推定" });
+    expect(next!.get("相手 B")).toEqual({ name: "鈴木", source: "推定", basis: "名乗り" });
   });
 });
 

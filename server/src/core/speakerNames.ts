@@ -3,7 +3,7 @@ import type { Remark } from "./remark.ts";
 
 export type SpeakerNameSource = "推定" | "手入力" | "引き継ぎ";
 
-export type SpeakerNameEntry = { readonly name: string; readonly source: SpeakerNameSource };
+export type SpeakerNameEntry = { readonly name: string; readonly source: SpeakerNameSource; readonly basis?: SpeakerNameBasis };
 
 export type SpeakerNameTable = ReadonlyMap<string, SpeakerNameEntry>;
 
@@ -36,15 +36,28 @@ export const InferredSpeakerName = Schema.Struct({
 export type InferredSpeakerName = typeof InferredSpeakerName["Type"];
 
 export type SpeakerNameChange = { label: string; name: string } & ({ source: "手入力" } | { source: "引き継ぎ" } | { source: "推定"; basis: SpeakerNameBasis });
+const speakerNameStrength = (source: SpeakerNameSource, basis?: SpeakerNameBasis): number => {
+  if (source === "手入力") return 4;
+  if (source === "引き継ぎ") return 2;
+  return basis === "呼びかけへの応答" ? 1 : 3;
+};
+
+const replacesSpeakerName = (existing: SpeakerNameEntry, change: SpeakerNameChange): boolean => {
+  const next = speakerNameStrength(change.source, change.source === "推定" ? change.basis : undefined);
+  const current = speakerNameStrength(existing.source, existing.basis);
+  if (next !== current) return next > current;
+  if (change.source === "手入力") return true;
+  return change.source === "推定" && change.basis === "名乗り";
+};
+
 export const nameSpeaker = (current: SpeakerNameTable, change: SpeakerNameChange): SpeakerNameTable | undefined => {
   const name = change.name.trim();
   if (name === "") return undefined;
   const existing = current.get(change.label);
-  if (existing?.source === "手入力" && change.source !== "手入力") return undefined;
   if (existing?.name === name && existing.source === change.source) return undefined;
-  if (existing?.source === "引き継ぎ" && change.source === "引き継ぎ") return undefined;
-  if ((existing?.source === "引き継ぎ" || existing?.source === "推定") && change.source === "推定" && change.basis !== "名乗り") return undefined;
-  return new Map(current).set(change.label, { name, source: change.source });
+  if (existing !== undefined && !replacesSpeakerName(existing, change)) return undefined;
+  const entry = change.source === "推定" ? { name, source: change.source, basis: change.basis } : { name, source: change.source };
+  return new Map(current).set(change.label, entry);
 };
 
 export const acceptInferredNames = (names: readonly InferredSpeakerName[] | undefined, known: ReadonlySet<string>, remarks: ReadonlyMap<string, Remark>): InferredSpeakerName[] =>

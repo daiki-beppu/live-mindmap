@@ -5,7 +5,7 @@ import { COMMON_WORDS_PATH, loadCommonWords } from "./commonWords.ts";
 import type { UpdaterUnavailable } from "./updaterUnavailable.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { createSessionDir, ExportFilesFailed, openLoggedSession, openLoggedTranscriptSession, writeExportsAndCapture } from "./sessionFiles.ts";
-import { type EmptyTitle, type SessionWriteFailed, DiffUpdater, DiffUpdateReason, emptySpeakerVoiceStore, type HelperPartial, type IntakeLogEvent, type SelfPauseLogEvent, type SettledRemark, type SpeakerLogEvent, type SpeakerNameLogEvent, uniqueSpeakerVoiceMatch, wordsForKatakana, type Track } from "./core/index.ts";
+import { type EmptyTitle, type SessionWriteFailed, DiffUpdater, DiffUpdateReason, type HelperPartial, type IntakeLogEvent, type SelfPauseLogEvent, type SettledRemark, type SpeakerLogEvent, type SpeakerNameLogEvent, uniqueSpeakerVoiceMatch, wordsForKatakana, type Track } from "./core/index.ts";
 import { startPoolSession, updatePoolFromSession } from "./vocabularyPool.ts";
 import { AudioMix } from "./audioMix.ts";
 import { Readings } from "./readings.ts";
@@ -78,8 +78,14 @@ type DiffUpdatePauseReason = typeof DiffUpdateReason["Type"];
 const TRACKS: Track[] = ["相手", "自分"];
 
 type SpeakerVoiceWork =
-  | { readonly kind: "voice"; readonly label: string; readonly centroid: readonly number[] }
+  | { readonly kind: "voice"; readonly label: string }
   | { readonly kind: "name"; readonly event: SpeakerNameLogEvent };
+
+type SpeakerVoiceState = {
+  latest: readonly number[];
+  lastMatchAttempt?: readonly number[];
+  matchedVoiceId?: string;
+};
 
 export const audioFileNames = (attempt: number): string[] => TRACKS.map((track) => (attempt > 1 ? `${track}-${attempt}.m4a` : `${track}.m4a`));
 
@@ -109,7 +115,8 @@ export class SessionSinks extends Context.Service<SessionSinks, {
           const started = yield* startPoolSession(dirname(dir)).pipe(Effect.provideContext(exportServices));
           const voicePath = yield* speakerVoicesPath.pipe(Effect.orDie);
           const voiceWork = yield* Queue.unbounded<SpeakerVoiceWork, Cause.Done>();
-          const unmatchedVoices = new Map<string, readonly number[]>();
+          const voiceStates = new Map<string, SpeakerVoiceState>();
+          const voiceNames = new Map<string, string>();
           let observe: RecordedFeed["observe"] | undefined;
           const loggedOptions = {
             dir,
@@ -122,7 +129,10 @@ export class SessionSinks extends Context.Service<SessionSinks, {
               if ("type" in frame && frame.type === "diff-update" && observe !== undefined) yield* observe(frame);
             }),
             onDiff: Effect.suspend((): Effect.Effect<void> => flow.captionsChanged),
-            onSpeakerName: (event: SpeakerNameLogEvent) => Effect.asVoid(Queue.offer(voiceWork, { kind: "name", event })),
+            onSpeakerName: (event: SpeakerNameLogEvent) => Effect.gen(function* () {
+              voiceNames.set(event.label, event.name);
+              yield* Queue.offer(voiceWork, { kind: "name", event });
+            }),
           };
           const { session, appendLog: appendRecordedLog, writeFailure, writeError } = yield* (args.noMap === true
             ? openLoggedTranscriptSession(loggedOptions)
@@ -140,17 +150,20 @@ export class SessionSinks extends Context.Service<SessionSinks, {
           });
           yield* vocabulary.addUser(vocab ?? []).pipe(Effect.asVoid);
           const applyInheritedNames = Effect.suspend(() => {
-            const entries = [...unmatchedVoices];
-            unmatchedVoices.clear();
+            const entries = [...voiceStates].filter(([, state]) => state.matchedVoiceId === undefined && state.lastMatchAttempt !== state.latest);
             if (entries.length === 0) return Effect.void;
             return Effect.gen(function* () {
               const store = yield* readSpeakerVoices(voicePath).pipe(
-                Effect.catch((error) => Effect.as(Console.error(speakerVoicesUnavailableMessage(error)), emptySpeakerVoiceStore)),
+                Effect.catch((error) => Effect.as(Console.error(speakerVoicesUnavailableMessage(error)), undefined)),
                 Effect.provideContext(exportServices),
               );
-              yield* Effect.forEach(entries, ([label, centroid]) => {
-                const match = uniqueSpeakerVoiceMatch(store, centroid);
-                return match === undefined ? Effect.void : session.nameSpeaker({ label, name: match.voice.name, source: "引き継ぎ" });
+              if (store === undefined) return;
+              yield* Effect.forEach(entries, ([label, state]) => {
+                state.lastMatchAttempt = state.latest;
+                const match = uniqueSpeakerVoiceMatch(store, state.latest);
+                if (match === undefined) return Effect.void;
+                state.matchedVoiceId = match.voice.id;
+                return session.nameSpeaker({ label, name: match.voice.name, source: "引き継ぎ" });
               }, { discard: true });
             });
           });
@@ -165,8 +178,13 @@ export class SessionSinks extends Context.Service<SessionSinks, {
             captions,
             speakers: {
               onVoice: (label, centroid) => {
-                unmatchedVoices.set(label, centroid);
-                Queue.offerUnsafe(voiceWork, { kind: "voice", label, centroid });
+                const state = voiceStates.get(label);
+                if (state === undefined) {
+                  voiceStates.set(label, { latest: centroid });
+                } else {
+                  state.latest = centroid;
+                }
+                Queue.offerUnsafe(voiceWork, { kind: "voice", label });
               },
             },
             feed: (inlet) => Effect.gen(function* () {
@@ -175,22 +193,21 @@ export class SessionSinks extends Context.Service<SessionSinks, {
               return feed;
             }),
           });
-          const rememberVoice = (name: string, centroid: readonly number[]) =>
-            rememberSpeakerVoice(voicePath, name, centroid).pipe(
+          const rememberVoice = (name: string, centroid: readonly number[], updateId?: string) =>
+            rememberSpeakerVoice(voicePath, name, centroid, updateId).pipe(
               Effect.catch((error) => Console.error(speakerVoicesUnavailableMessage(error))),
               Effect.provideContext(exportServices),
             );
+          const persistVoice = (label: string, explicitName?: string): Effect.Effect<void> =>
+            Effect.suspend(() => {
+              const state = voiceStates.get(label);
+              const name = explicitName ?? voiceNames.get(label);
+              return state === undefined || name === undefined ? Effect.void : rememberVoice(name, state.latest, state.matchedVoiceId);
+            });
           const processVoiceWork = (work: SpeakerVoiceWork): Effect.Effect<void> =>
             work.kind === "name"
-              ? Effect.suspend(() => {
-                  const centroid = flow.centroidOfLabel(work.event.label);
-                  return centroid === undefined ? Effect.void : rememberVoice(work.event.name, centroid);
-                })
-              : Effect.gen(function* () {
-                  const exported = yield* session.exportJson;
-                  const existing = exported.speakerNames?.[work.label];
-                  if (existing !== undefined) yield* rememberVoice(existing, work.centroid);
-                });
+              ? persistVoice(work.event.label, work.event.name)
+              : Effect.andThen(applyInheritedNames.pipe(Effect.catchTag("SessionWriteFailed", () => Effect.void)), persistVoice(work.label));
           const voiceWorker = yield* Effect.forkScoped(Effect.gen(function* () {
             for (;;) yield* processVoiceWork(yield* Queue.take(voiceWork));
           }).pipe(Effect.catchIf(Cause.isDone, () => Effect.void)), { startImmediately: true });
@@ -222,7 +239,9 @@ export class SessionSinks extends Context.Service<SessionSinks, {
             end: Effect.fnUntraced(function* (ending) {
               yield* flow.settle(ending);
               return { writeOut: Effect.gen(function* () {
+                yield* applyInheritedNames;
                 yield* session.flush;
+                yield* applyInheritedNames;
                 yield* vocabulary.settled;
                 const failure = yield* writeError;
                 if (failure !== undefined) return yield* failure;

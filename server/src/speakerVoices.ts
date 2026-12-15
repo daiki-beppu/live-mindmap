@@ -36,7 +36,7 @@ export const writeSpeakerVoices = Effect.fnUntraced(function* (path: string, sto
   yield* fs.chmod(path, 0o600);
 }, Effect.scoped);
 
-export const rememberSpeakerVoice = Effect.fnUntraced(function* (path: string, name: string, centroid: readonly number[]) {
+export const rememberSpeakerVoice = Effect.fnUntraced(function* (path: string, name: string, centroid: readonly number[], updateId?: string) {
   yield* withFileLock(path, Effect.gen(function* () {
     const store = yield* readSpeakerVoices(path);
     yield* writeSpeakerVoices(path, upsertSpeakerVoice(store, {
@@ -44,7 +44,7 @@ export const rememberSpeakerVoice = Effect.fnUntraced(function* (path: string, n
       name,
       centroid,
       updatedAt: DateTime.formatIso(DateTime.nowUnsafe()),
-    }));
+    }, updateId));
   }));
 });
 
