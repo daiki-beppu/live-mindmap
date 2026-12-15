@@ -61,7 +61,7 @@ describe("mapShape の CLI（light IT）", () => {
     expect(second[0]).toMatch(/run-b$/);
     expect(second.slice(1)).toEqual(["2", "1", "0（0）", "0.0", "0", "0", "0", "0（0%）", "0", "0", "0", "1/0/0/0/0/0/0"]);
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each([
     { name: "不正 JSON", text: `{"text":"${privateText[2]}",BROKEN}\n` },
@@ -80,7 +80,7 @@ describe("mapShape の CLI（light IT）", () => {
     expect(tableLines(stdout).slice(2)).toEqual([]);
     expectNoBody("", JSON.stringify(taggedFailure(result)));
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("セッションフォルダが無いとコマンドが失敗する", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -91,7 +91,7 @@ describe("mapShape の CLI（light IT）", () => {
     expect(taggedFailure(result)).toMatchObject({ _tag: "MissingSessionDir", path: missing, reason: expect.any(String) });
     expect(stderr).toContain(missing);
     expect(tableLines(stdout).slice(2)).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("log.jsonl が通常ファイルでなければコマンドが失敗する", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -103,5 +103,5 @@ describe("mapShape の CLI（light IT）", () => {
     expect(taggedFailure(result)).toMatchObject({ _tag: "InvalidInputFile", path, reason: expect.any(String) });
     expect(stderr).toContain(path);
     expect(tableLines(stdout).slice(2)).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 });

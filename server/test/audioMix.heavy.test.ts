@@ -39,7 +39,7 @@ describe("AudioMix の実物の Layer", () => {
 
       expect(records()).toEqual([{ type: "mix", argv: ["mix", "--session", "/some/session", "--out", out, "--track", "自分"] }]);
       expect((yield* Effect.tryPromise(() => readFile(out, "utf8")))).toBe("fake-mix-output");
-    }).pipe(Effect.scoped));
+    }));
 
   it.live("ヘルパーを `mix --session <dir> --out <path>` で 1 回起動し、終了コード 0 なら成功する。出力はヘルパーが --out に書く", () =>
     Effect.gen(function* () {
@@ -49,5 +49,5 @@ describe("AudioMix の実物の Layer", () => {
 
       expect(records()).toEqual([{ type: "mix", argv: ["mix", "--session", "/some/session", "--out", out] }]);
       expect((yield* Effect.tryPromise(() => readFile(out, "utf8")))).toBe("fake-mix-output");
-    }).pipe(Effect.scoped));
+    }));
 });

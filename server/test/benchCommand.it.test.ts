@@ -27,7 +27,7 @@ describe("sttLatency の Command", () => {
     expect(result._tag).toBe("Success");
     expect(stdout).toBe(summarize(results, DEFAULT_QUIET));
     expect(stderr).toBe("");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--quiet の秒数が集計に届く（小数も受ける）", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -36,7 +36,7 @@ describe("sttLatency の Command", () => {
     const { stdout } = yield* runCommand(latencyCommand, [file, "--quiet", "1.5"]);
     expect(stdout).toBe(summarize(results, 1.5));
     expect(stdout).not.toBe(summarize(results, DEFAULT_QUIET));
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--lines の行の時刻から数えた遅れが表に届く", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -46,7 +46,7 @@ describe("sttLatency の Command", () => {
     writeFileSync(join(dir, "lines.json"), JSON.stringify(lines));
     const { stdout } = yield* runCommand(latencyCommand, [file, "--lines", join(dir, "lines.json")]);
     expect(stdout).toBe(summarize(results, DEFAULT_QUIET, lines));
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each([
     { emit: "final" as const },
@@ -58,7 +58,7 @@ describe("sttLatency の Command", () => {
     const { stdout } = yield* runCommand(latencyCommand, [file, "--emit", emit]);
     const remarks = emit === "final" ? finalRemarks(results) : settledRemarks(results, DEFAULT_QUIET);
     expect(stdout).toBe(JSON.stringify(remarks) + "\n");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--emit discard の --quiet は静かな間の秒数として規則に届く（既定と違う発言になる）", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -68,7 +68,7 @@ describe("sttLatency の Command", () => {
     const { stdout } = yield* runCommand(latencyCommand, [file, "--emit", "discard", "--quiet", "1.5"]);
     expect(stdout).toBe(JSON.stringify(settledRemarks(quietResults, 1.5)) + "\n");
     expect(stdout).not.toBe(JSON.stringify(settledRemarks(quietResults, DEFAULT_QUIET)) + "\n");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--emit correct は廃止: 規則外の値として effect/cli の CliError になり、発言の JSON は出ない", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -78,7 +78,7 @@ describe("sttLatency の Command", () => {
     expect(result._tag).toBe("Failure");
     expect(taggedFailure(result)).toBeUndefined();
     expect(stdout).not.toMatch(/^\[/);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--emit のときは --lines を読まない（今と同じ。行の時刻のファイルが無くても成功する）", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -86,7 +86,7 @@ describe("sttLatency の Command", () => {
     writeFileSync(file, resultsText);
     const { result } = yield* runCommand(latencyCommand, [file, "--emit", "final", "--lines", join(dir, "no-such.json")]);
     expect(result._tag).toBe("Success");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("結果ファイルが壊れていれば、パスを持つタグ付きの失敗（InvalidInputFile）で止まり、stdout は空", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -98,7 +98,7 @@ describe("sttLatency の Command", () => {
     expect(failure?.path).toBe(file);
     expect(String(failure?.reason)).not.toBe("");
     expect(stdout).toBe("");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("結果ファイルが読めなければ（無い）も InvalidInputFile", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -107,7 +107,7 @@ describe("sttLatency の Command", () => {
     const failure = taggedFailure(result);
     expect(failure?._tag).toBe("InvalidInputFile");
     expect(failure?.path).toBe(file);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--lines のファイルが壊れていれば、その行の時刻のファイルのパスで InvalidInputFile", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -120,7 +120,7 @@ describe("sttLatency の Command", () => {
     expect(failure?._tag).toBe("InvalidInputFile");
     expect(failure?.path).toBe(lines);
     expect(stdout).toBe("");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("引数の誤り（--emit が規則外）は、タグ付きの失敗ではなく effect/cli の CliError", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -130,7 +130,7 @@ describe("sttLatency の Command", () => {
     expect(result._tag).toBe("Failure");
     expect(taggedFailure(result)).toBeUndefined();
     expect(stdout).not.toContain("| 方式");
-  }).pipe(Effect.scoped));
+  }));
 });
 
 describe("sessionStats の Command", () => {
@@ -146,7 +146,7 @@ describe("sessionStats の Command", () => {
     expect(result._tag).toBe("Success");
     expect(stdout).toBe(yield* expectedRow("run-a"));
     expect(stdout).toMatch(/%/);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("並べたフォルダを渡すと、その下のセッションを名前順に 1 セッション 1 ブロックで出す", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -156,7 +156,7 @@ describe("sessionStats の Command", () => {
     }
     const { stdout } = yield* runCommand(statsCommand, [root, "--no-audio"]);
     expect(stdout).toBe((yield* expectedRow("a")) + (yield* expectedRow("b")) + (yield* expectedRow("c")));
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("複数のパスは渡した順に出す", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -166,7 +166,7 @@ describe("sessionStats の Command", () => {
     }
     const { stdout } = yield* runCommand(statsCommand, [join(root, "b"), join(root, "a"), "--no-audio"]);
     expect(stdout).toBe((yield* expectedRow("b")) + (yield* expectedRow("a")));
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("位置引数のあとにフラグを置いても、前に置いても同じ（--no-audio を省略すると録音の列が付く）", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -178,7 +178,7 @@ describe("sessionStats の Command", () => {
     expect(before.stdout).toBe(after.stdout);
     const withAudio = yield* runCommand(statsCommand, [dir]);
     expect(withAudio.stdout).toContain("録音 0 本");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("パスが無ければ MissingSessionDir（パス入り）で失敗し、先に渡した正しいセッションの行も出さない", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -192,7 +192,7 @@ describe("sessionStats の Command", () => {
     expect(failure?.path).toBe(missing);
     expect(String(failure?.reason)).not.toBe("");
     expect(stdout).toBe("");
-  }).pipe(Effect.scoped));
+  }));
 });
 
 const describeEntry = <Name extends string, Input, ContextInput, E>(script: string, command: Command.Command<Name, Input, ContextInput, E, NodeServices.NodeServices>) => describe(`bench/${script} の Command の help と引数の誤り`, () => {

@@ -34,7 +34,7 @@ describe("Tunnel.check（cloudflared の有無）", () => {
       expect(result.failure.message).toContain("cli stop でセッションを終えてから");
     }
     expect(spawned).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("導入した後なら成功し、子プロセスを起動しない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -55,5 +55,5 @@ describe("Tunnel.check（cloudflared の有無）", () => {
     }).pipe(Effect.provide(layerOn(options, spawned)));
     expect(Result.isSuccess(result)).toBe(true);
     expect(spawned).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 });

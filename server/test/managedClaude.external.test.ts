@@ -25,5 +25,5 @@ describe("管理 Claude SDK の実導入", () => {
       const module = yield* deps.load("claude");
       expect((module as unknown as { query: unknown }).query).toBeTypeOf("function");
     }).pipe(Effect.provide(managedLayer(root)));
-  }).pipe(Effect.scoped), 180_000);
+  }), 180_000);
 });

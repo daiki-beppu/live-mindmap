@@ -241,7 +241,7 @@ describe("HelperAttempt.send（自分の休止の指示。Issue #1069）", () =>
         { type: "reading-pause", paused: true, token },
         { type: "reading-pause", paused: false, token },
       ]);
-    }).pipe(Effect.scoped));
+    }));
 
   it.live("トークンは起動ごとに変わる", () =>
     Effect.gen(function* () {
@@ -250,5 +250,5 @@ describe("HelperAttempt.send（自分の休止の指示。Issue #1069）", () =>
       yield* helpers.launch({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }, yield* Deferred.make<void>());
       yield* helpers.launch({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }, yield* Deferred.make<void>());
       expect(envs[0]?.[HELPER_CONTROL_TOKEN_ENV]).not.toBe(envs[1]?.[HELPER_CONTROL_TOKEN_ENV]);
-    }).pipe(Effect.scoped));
+    }));
 });

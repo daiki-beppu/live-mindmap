@@ -371,7 +371,7 @@ describe("再生で推定した名前", () => {
       deps.stdout.length = 0;
       yield* runCli(["export", "--format", "json"]).pipe(Effect.provide(deps.layer));
       expect(JSON.parse(deps.stdout.join(""))).toHaveProperty("speakerNames", { "相手 A": "田中太郎" });
-    }).pipe(Effect.scoped));
+    }));
   }
 });
 
@@ -403,7 +403,7 @@ describe("eval: 開始前の依存確認", () => {
     expect(external.openClaudeUpdater).not.toHaveBeenCalled();
     expect(yield* Effect.promise(() => readdir(sessionsDir))).toEqual([]);
     expect(managed.install).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--model は Chromium 不足を最初の差分更新より前に警告し、新しいマップを集計する", () => Effect.gen(function* () {
     const source = yield* play(scriptB);
@@ -432,7 +432,7 @@ describe("eval: 開始前の依存確認", () => {
     const { rows } = parseTable(deps.stdout.join(""));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ ノード: "5", 深さ: "3" });
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--model なしは Claude 未導入でも保存済みのマップを集計し、SDK を確認・読み込みしない", () => Effect.gen(function* () {
     const source = yield* play(scriptA);
@@ -930,7 +930,7 @@ describe("eval: 保存ログから補足の列へ", () => {
     expect(rows[0]).toMatchObject({
       "補足の遅れ件数": "1", "補足の遅れ p50 (秒)": "30.0", "補足の遅れ p90 (秒)": "30.0",
     });
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("保存ログの無操作・失敗も含めた補足usageを差分更新と分け、モデルを開かない", () => Effect.gen(function* () {
     const dir = yield* savedRun(true);
@@ -941,7 +941,7 @@ describe("eval: 保存ログから補足の列へ", () => {
       補足の入力トークン: "33", 補足のキャッシュ書き込みトークン: "6", 補足のキャッシュ読み出しトークン: "99", 補足の出力トークン: "12",
     });
     expect(external.openClaudeUpdater).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("truth.jsonの補足を添える先の場面と突き合わせ、補足の量も表へ渡す", () => Effect.gen(function* () {
     const dir = yield* savedRun(true);
@@ -957,12 +957,12 @@ describe("eval: 保存ログから補足の列へ", () => {
       決定の再現率: "0/1 (0%)", "TODO の再現率": "0/1 (0%)", 決定の種別違い: "0", "TODO の種別違い": "0",
     });
     expect(rows[0]!["補足の区分"]).toMatch(/用語\s*[:：=]\s*1/);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("時刻の無い保存ログも読み、遅れをmsや会議内時刻で代用しない", () => Effect.gen(function* () {
     const { rows } = parseTable(yield* evalCli([yield* savedRun(false)]));
     expect(rows[0]).toMatchObject({ 補足数: "1", "補足の遅れ p50 (秒)": "-", "補足の遅れ p90 (秒)": "-" });
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("評価対象行の不正な実時刻は元のファイル行番号付きで拒否する", () => Effect.gen(function* () {
     const dir = yield* savedRun(true);
@@ -970,7 +970,7 @@ describe("eval: 保存ログから補足の列へ", () => {
     const failure = yield* evalFailure([dir]);
     expect(failure.tag).toBe("BrokenLogLine");
     expect(failure.values).toMatchObject({ path: join(dir, "log.jsonl"), line: 10, kind: "event" });
-  }).pipe(Effect.scoped));
+  }));
 
 });
 

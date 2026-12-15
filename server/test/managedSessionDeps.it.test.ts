@@ -159,7 +159,7 @@ describe("712: セッションと管理実体の寿命", () => {
       expect.soft(existsSync(join(first.dir, "map.json"))).toBe(true);
       expect(existsSync(old)).toBe(false);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["/deps/install", "/update"])("会議成立後の %s は導入を開始せず、停止後には同じ入口が動く", (path) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -176,7 +176,7 @@ describe("712: セッションと管理実体の寿命", () => {
     expect(allowed.status).toBe(200);
     expect(JSON.parse((yield* Effect.tryPromise(() => allowed.text())).trim().split("\n").at(-1)!)).toEqual(result);
     expect(calls).toEqual([path === "/update" ? "update" : "install"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("stop の書き出し待ち中も導入を開始しない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -200,7 +200,7 @@ describe("712: セッションと管理実体の寿命", () => {
       yield* Deferred.succeed(release, undefined);
     }
     yield* accepted(yield* Fiber.join(stopping));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("start の接続待ち中も導入を拒否する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -222,7 +222,7 @@ describe("712: セッションと管理実体の寿命", () => {
     }
     yield* accepted(yield* Fiber.join(starting));
     yield* accepted(yield* stop(server.port));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["success", "failure", "disconnect"] as const)("導入ストリームの %s まで新規 start を拒否し、後片付け後は開始できる", (ending) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -257,5 +257,5 @@ describe("712: セッションと管理実体の寿命", () => {
     yield* accepted(yield* start(server.port));
     expect(launches).toHaveLength(1);
     yield* accepted(yield* stop(server.port));
-  }).pipe(Effect.scoped));
+  }));
 });

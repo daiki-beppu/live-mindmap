@@ -74,7 +74,7 @@ describe("合言葉で暗号化した外側のページ", () => {
       expect(seen.afterWrong.body).toContain("合言葉が違います");
       expect(seen.nodes.join("\n")).toContain("採用");
       expect(seen.title).not.toContain("定例");
-    }).pipe(Effect.provide(managedPlaywright), Effect.scoped),
+    }).pipe(Effect.provide(managedPlaywright)),
     TIMEOUT,
   );
 });

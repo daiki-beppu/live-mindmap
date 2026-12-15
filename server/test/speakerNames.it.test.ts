@@ -90,12 +90,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
         { label: "相手 A", name: "田中", source: "手入力" },
       ]);
       expect(frames).toEqual([{ type: "speaker-names", names: [] }, { type: "speaker-names", names: [{ label: "相手 A", name: "田中" }] }]);
-    }).pipe(Effect.scoped, Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("手入力を名前ログ・frame・ライブの書き出しへ渡す", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const { sink, dir, frames, say } = yield* openSession(updaterLayer);
       yield* say(1, 5, 10);
       yield* say(2, 6, 20);
@@ -118,12 +118,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       const { writeOut } = yield* sink.end({ kind: "入れ切る" });
       yield* writeOut;
       expect(JSON.parse(readFileSync(join(dir, "map.json"), "utf8")).speakerNames).toEqual({ "相手 B": "田中" });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("名前を付けられないもの（自分・まだ振っていないラベル・ラベルの無い「相手」・空の名前）は失敗し、表・ログ・フレームに何も出ない。その後も付けられる", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const { sink, dir, frames, say } = yield* openSession(updaterLayer);
       yield* say(1, 5, 10);
 
@@ -142,12 +142,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       yield* say(3, 6, 30);
       yield* settle;
       expect(frames.at(-1)).toEqual({ type: "speaker-names", names: [{ label: "相手 A", name: "田中" }, { label: "相手 B", name: "鈴木" }] });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("namesNeverRemoved: 混入でラベルを戻しても、起動し直しても、付いた名前は外れない", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const { sink, frames, say, sayUnlabeled } = yield* openSession(updaterLayer);
       yield* say(1, 5, 10);
       yield* say(2, 6, 20);
@@ -160,12 +160,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       yield* settle;
 
       expect(frames.at(-1)).toEqual({ type: "speaker-names", names: [{ label: "相手 B", name: "田中" }] });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("名前はセッションの中だけ。新しく開いたセッションは空の表で始まり、前のセッションの名前を持ち越さない", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const first = yield* openSession(updaterLayer);
       yield* first.say(1, 5, 10);
       yield* first.sink.nameSpeaker({ label: "相手 A", name: "田中" });
@@ -177,12 +177,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       yield* settle;
 
       expect(nameLines(second.dir)).toEqual([]);
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("前のセッションで名前を付けた声が次のセッションに近く届くと、出どころ「引き継ぎ」で同じ名前を付け、表へ出す", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-it-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -210,12 +210,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       expect(types.indexOf("speaker-name")).toBeLessThan(types.indexOf("remark"));
       expect(types.indexOf("speaker-name")).toBeLessThan(types.indexOf("diff"));
       expect(second.frames.at(-1)).toEqual({ type: "speaker-names", names: [{ label: "相手 A", name: "田中" }] });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("初回の centroid では当たらなくても、後の近い centroid であらためて引き継ぐ", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-retry-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -240,12 +240,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       expect(nameLines(session.dir).map(({ at: _at, ...rest }) => rest)).toEqual([
         { type: "speaker-name", label: "相手 A", name: "田中", source: "引き継ぎ" },
       ]);
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("最後の発言のあとに届いた centroid も、書き出す前に照合して名前を残す", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-late-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -264,12 +264,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
         { label: "相手 A", name: "田中", source: "引き継ぎ" },
       ]);
       expect(JSON.parse(readFileSync(join(session.dir, "map.json"), "utf8")).speakerNames).toEqual({ "相手 A": "田中" });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("応答の推定よりあとに届いた centroid では、先に保存済みの声へ照合してから名前を保存する", () => {
     const { updaterLayer } = namingAi([claim("相手 A", "鈴木", "r1", "呼びかけへの応答")]);
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-inferred-first-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -294,12 +294,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       const stored = JSON.parse(readFileSync(voicePath, "utf8"));
       expect(stored.speakers).toHaveLength(1);
       expect(stored.speakers[0]).toMatchObject({ id: "voice-tanaka", name: "田中" });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("引き継いだ名前を訂正すると、centroid が照合範囲から外れていても同じ登録を直す", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-correction-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -320,12 +320,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       const stored = JSON.parse(readFileSync(voicePath, "utf8"));
       expect(stored.speakers).toHaveLength(1);
       expect(stored.speakers[0]).toMatchObject({ id: "voice-tanaka", name: "鈴木", centroid: [0, 1] });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("引き継いだあと centroid が離れても、訂正がなければ保存済みの声を更新しない", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-drift-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -345,12 +345,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       const stored = JSON.parse(readFileSync(voicePath, "utf8"));
       expect(stored.speakers).toHaveLength(1);
       expect(stored.speakers[0]).toMatchObject({ id: "voice-tanaka", name: "田中", centroid: [1, 0] });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("初回が外れて推定名が付いても、後の centroid で保存済みの声へ当たる", () => {
     const { updaterLayer } = namingAi([claim("相手 A", "鈴木", "r1", "呼びかけへの応答")]);
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-provisional-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -383,12 +383,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       const stored = JSON.parse(readFileSync(voicePath, "utf8"));
       expect(stored.speakers).toHaveLength(1);
       expect(stored.speakers[0]).toMatchObject({ id: "voice-tanaka", name: "田中", centroid: [1, 0] });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("会議の途中で削除した声は引き継がない", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-forgotten-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -404,12 +404,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       yield* settle;
 
       expect(nameLines(session.dir)).toEqual([]);
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("引き継いだ名前の訂正を元に戻すと、保存済みの名前も元のままにする", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-revert-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -430,12 +430,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       const stored = JSON.parse(readFileSync(voicePath, "utf8"));
       expect(stored.speakers).toHaveLength(1);
       expect(stored.speakers[0]).toMatchObject({ id: "voice-tanaka", name: "田中", centroid: [1, 0] });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("新しく名前を付けた話者は、会話中に改善した最後の centroid を残す", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-latest-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -454,12 +454,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       const stored = JSON.parse(readFileSync(voicePath, "utf8"));
       expect(stored.speakers).toHaveLength(1);
       expect(stored.speakers[0]).toMatchObject({ name: "田中", centroid: [0.99, 0.01] });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("引き継いだ名前の訂正後に声を消すと、会議の終了時にも復活させない", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-forget-after-correction-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -479,12 +479,12 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
 
       const stored = JSON.parse(readFileSync(voicePath, "utf8"));
       expect(stored.speakers).toEqual([]);
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("別々に名前を付けた未登録の話者は、centroid が近づいても別々に残す", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-two-speakers-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -507,11 +507,11 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       expect(stored.speakers).toHaveLength(2);
       expect(stored.speakers).toContainEqual(expect.objectContaining({ name: "田中", centroid: [1, 0] }));
       expect(stored.speakers).toContainEqual(expect.objectContaining({ name: "鈴木", centroid: [0.99, 0.01] }));
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
   it.effect("同じ引き継ぎ元に当たった別話者を訂正しても、元の登録を残して別に保存する", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-shared-match-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -535,11 +535,11 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       expect(stored.speakers).toHaveLength(2);
       expect(stored.speakers).toContainEqual(expect.objectContaining({ id: "voice-tanaka", name: "田中", centroid: [1, 0] }));
       expect(stored.speakers).toContainEqual(expect.objectContaining({ name: "鈴木", centroid: [0.995, 0.005] }));
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
   it.effect("同じ引き継ぎ元の訂正後に声を消すと、別名でも復活させない", () => {
     const { updaterLayer } = recordingAi();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-shared-forget-"))),
         (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
@@ -562,14 +562,14 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
 
       const stored = JSON.parse(readFileSync(voicePath, "utf8"));
       expect(stored.speakers).toEqual([]);
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 });
 
 describe("話者の名前の推定（実物の SessionSinks + 偽の AI が names を返す）", () => {
   it.effect("推定名が変わると現在の表を送り、同じ名前では frame を重ねない", () => {
     const { updaterLayer } = namingAi([claim("相手 A", "田中", "r1")], [claim("相手 A", "田中", "r1")]);
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const { frames, say } = yield* openSession(updaterLayer);
       expect(frames).toEqual([{ type: "speaker-names", names: [] }]);
       yield* say(1, 5, 10);
@@ -579,7 +579,7 @@ describe("話者の名前の推定（実物の SessionSinks + 偽の AI が name
         { type: "speaker-names", names: [] },
         { type: "speaker-names", names: [{ label: "相手 A", name: "田中" }] },
       ]);
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 });
 
@@ -592,7 +592,7 @@ describe("話者の名前の推定（実物の SessionSinks + localUpdaterLayer 
 
   it.effect("分類結果の名前が core の確認を通れば、出どころ（推定）で log.jsonl に残り、名前のフレームが出る", () => {
     const updaterLayer = classifyingAi([], [claim("相手 B", "田中", "r2")]);
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const { dir, frames, say } = yield* openSession(updaterLayer);
       yield* say(1, 5, 10);
       yield* say(2, 6, 20);
@@ -600,12 +600,12 @@ describe("話者の名前の推定（実物の SessionSinks + localUpdaterLayer 
 
       expect(nameLines(dir).map(({ at: _at, ...rest }) => rest)).toEqual([{ type: "speaker-name", label: "相手 B", name: "田中", source: "推定" }]);
       expect(frames.at(-1)).toEqual({ type: "speaker-names", names: [{ label: "相手 B", name: "田中" }] });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("根拠の発言が無い名前・話者がラベルと合わない名前は捨てられる（行もフレームも増えない）", () => {
     const updaterLayer = classifyingAi([], [claim("相手 B", "田中", "r99"), claim("相手 B", "鈴木", "r1")]);
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const { dir, frames, say } = yield* openSession(updaterLayer);
       yield* say(1, 5, 10);
       yield* say(2, 6, 20);
@@ -613,6 +613,6 @@ describe("話者の名前の推定（実物の SessionSinks + localUpdaterLayer 
 
       expect(nameLines(dir)).toEqual([]);
       expect(frames).toEqual([{ type: "speaker-names", names: [] }]);
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 });

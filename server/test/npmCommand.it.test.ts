@@ -39,7 +39,7 @@ describe("npm の探索", () => {
     });
     const npm = yield* resolveNpm({ explicit: first === 0 ? explicit : undefined, execPath, env: { PATH: join(dir, "path"), npm_execpath: pathNpm } }).pipe(Effect.provide(NodeServices.layer));
     expect(yield* run(npm)).toBe(["explicit", "adjacent", "linked", "path"][first]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("npm_execpath しか存在しないときは使わず、探索場所を含む不在エラーを返す", () => Effect.gen(function* () {
     const dir = yield* directory;
@@ -52,5 +52,5 @@ describe("npm の探索", () => {
       expect(String(result.failure)).toContain("npm が見つかりません（探した場所:");
       expect(String(result.failure)).toContain(dir);
     }
-  }).pipe(Effect.scoped));
+  }));
 });

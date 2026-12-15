@@ -60,7 +60,7 @@ describe("Sessions と録画 sink の保存・再起動", () => {
     expect(remarksOf(logLines(dir)).map(({ id, end }) => ({ id, end }))).toEqual([
       { id: "r1", end: 600 }, { id: "r2", end: 660 }, { id: "r3", end: 750 },
     ]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([false, true])("録画の音声ファイルを書き、自分用の録音は指定時だけ保存する（selfTrack=%s）", (selfTrack) => Effect.gen(function* () {
     const r = yield* resource(THREE);
@@ -69,7 +69,7 @@ describe("Sessions と録画 sink の保存・再起動", () => {
     expect(existsSync(join(dir, "自分.m4a"))).toBe(selfTrack);
     if (selfTrack) expect(readFileSync(join(dir, "自分.m4a"), "utf8")).toBe(HELPER_SELF_AUDIO);
     expect(readdirSync(dir)).not.toContain("meeting.m4a");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("指定した題名とユーザー語彙を録画 sink のログへ渡す", () => Effect.gen(function* () {
     const r = yield* resource(THREE);
@@ -77,7 +77,7 @@ describe("Sessions と録画 sink の保存・再起動", () => {
     const lines = logLines(dir);
     expect(lines.find((line) => line.type === "start")).toMatchObject({ title: "週次会議" });
     expect(lines.filter((line) => line.type === "vocab").flatMap((line) => line.words as { surface: string; source: string }[]).filter((word) => word.source === "user").map((word) => word.surface)).toEqual(["ヤマダ商事", "アルファ"]);
-  }).pipe(Effect.scoped));
+  }));
   it.live.each([false, true])("諦めてもログと書き出しを残す（接続失敗=%s）", (failLaunch) => Effect.gen(function* () {
     const first: Script = { ...THREE, remarks: THREE.remarks.slice(0, 2), exit: { code: 1, signal: null } };
     const r = yield* resource(first, failLaunch ? { attempts: [first, { remarks: [], failLaunch: true }, { remarks: [], failLaunch: true }] } : {});
@@ -88,7 +88,7 @@ describe("Sessions と録画 sink の保存・再起動", () => {
     expect(ids).toEqual(["r1", "r2"].slice(0, ids.length));
     expect(lines.filter((line) => line.type === "intake-gave-up")).toEqual([expect.objectContaining({ reason: failLaunch ? "connection-failures" : "failures" })]);
     for (const name of ["map.md", "map.json", "map.drawnix"]) expect(existsSync(join(dir, name))).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("接続待ちでstopしても、入れた発言でmap.*を書き出す", () => Effect.gen(function* () {
     const r = yield* resource(THREE, {
@@ -104,6 +104,6 @@ describe("Sessions と録画 sink の保存・再起動", () => {
     expect(Result.isSuccess(result)).toBe(true);
     expect(remarksOf(logLines(dir)).map((x) => x.id)).toEqual(["r1", "r2"]);
     expect(existsSync(join(dir, "map.md"))).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
 });

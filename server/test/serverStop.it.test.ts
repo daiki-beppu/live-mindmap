@@ -33,7 +33,7 @@ describe("サーバーの PID の記録", () => {
     writeFileSync(secondPath, "999999\n");
     yield* second.close;
     expect(readFileSync(secondPath, "utf8")).toBe("999999\n");
-  }).pipe(Effect.scoped));
+  }));
 });
 
 const fakeServerPort = (respond: (url: string, method: string) => { readonly status: number; readonly body: unknown }) => Effect.gen(function* () {
@@ -68,7 +68,7 @@ describe("POST /server/stop", () => {
     }));
     expect(started.status).toBe(409);
     expect(yield* Effect.tryPromise(() => started.json())).toEqual({ error: "サーバーは終了を受け付けています" });
-  }).pipe(Effect.scoped));
+  }));
 });
 
 describe("cli server stop", () => {
@@ -90,7 +90,7 @@ describe("cli server stop", () => {
     expect(result.out).toBe(`サーバーを止めました（ポート ${port}、pid 424242）\n`);
     expect(polled).toEqual([424242, 424242]);
     expect(requests).toEqual(["POST /server/stop"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("セッションが進行中なら断る", () => Effect.gen(function* () {
     const sessionsDir = join(yield* directory, "sessions");
@@ -98,7 +98,7 @@ describe("cli server stop", () => {
     const result = yield* serverStop(sessionsDir, port);
     expect(result.failed).toBe(true);
     expect(result.message).toContain("セッションが進行中です。先に cli stop で書き出してから");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("セッションの開始・終了の処理中なら断る", () => Effect.gen(function* () {
     const sessionsDir = join(yield* directory, "sessions");
@@ -106,7 +106,7 @@ describe("cli server stop", () => {
     const result = yield* serverStop(sessionsDir, port);
     expect(result.failed).toBe(true);
     expect(result.message).toBe("セッションの開始・終了の処理中です。終わってから、もう一度 server stop を打ってください");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("POST /server/stop が 404 を返す server（この経路より前の版）には、Ctrl-C で止めるよう案内して断る", () => Effect.gen(function* () {
     const sessionsDir = join(yield* directory, "sessions");
@@ -115,7 +115,7 @@ describe("cli server stop", () => {
     const result = yield* serverStop(sessionsDir, port);
     expect(result.failed).toBe(true);
     expect(result.message).toBe(`ポート ${port} のサーバーは server stop に対応していない版です。起動した端末で Ctrl-C で止めてください`);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("応答が無く、記録の PID のプロセスがもう無いなら、古い記録を消して動いていないと出す", () => Effect.gen(function* () {
     const sessionsDir = join(yield* directory, "sessions");
@@ -127,5 +127,5 @@ describe("cli server stop", () => {
     expect(result.failed).toBe(false);
     expect(result.out).toBe(`ポート ${port} のサーバーは動いていません\n`);
     expect(existsSync(path)).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 });

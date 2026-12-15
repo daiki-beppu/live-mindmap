@@ -50,7 +50,7 @@ describe("辺判定のCLI（軽いIT、判定器は偽物）", () => {
       for (const row of run.stdout.split("\n")) expect(row).not.toContain(secret);
       expect(run.stderr).not.toContain(secret);
     }
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("C3: 後のバッチが失敗したら途中のJSONを保存せず、失敗表示に生応答を出さない", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -70,7 +70,7 @@ describe("辺判定のCLI（軽いIT、判定器は偽物）", () => {
       expect(capture.stdout.join("")).not.toContain(secret);
       expect(capture.stderr.join("")).not.toContain(secret);
     }
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each([
     { name: "JSONL構文エラー", log: '{"type":"start","title":"SYNTHETIC_INVALID_BODY"' },
@@ -87,5 +87,5 @@ describe("辺判定のCLI（軽いIT、判定器は偽物）", () => {
     expect(readdirSync(dir)).toEqual(["log.jsonl"]);
     expect(capture.stderr.join("")).not.toContain("SYNTHETIC_INVALID_BODY");
     expect(capture.stdout.join("")).not.toContain("SYNTHETIC_INVALID_BODY");
-  }).pipe(Effect.scoped));
+  }));
 });

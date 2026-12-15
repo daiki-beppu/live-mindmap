@@ -53,7 +53,7 @@ describe("speakerReplay の CLI（light IT）", () => {
       expect(Object.keys(r).filter((key) => !["source", "track", "start", "end", "speaker"].includes(key))).toEqual([]);
     }
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("log.jsonl のファイルを直接指定しても同じ結果になる", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -65,7 +65,7 @@ describe("speakerReplay の CLI（light IT）", () => {
 
     expect(fromFile.code).toBe(0);
     expect(fromFile.stdout).toBe(fromDir.stdout);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--offline で、arrival つきのオフライン出力（順不同）を arrival の順に流す", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -77,7 +77,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     expect(code).toBe(0);
     expect(stderr).toBe("");
     expect(speakersOf(JSON.parse(stdout) as Output)).toEqual(["相手 A", "相手 B", undefined]);
-  }).pipe(Effect.scoped));
+  }));
 
   const flagCases = [
     { flag: "--without-longest-overlap", name: "最も長い重なり", log: overlapLog, on: ["相手 A", "相手 B", "相手 A"], off: ["相手 A", "相手 B", "相手 B"] },
@@ -98,7 +98,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     expect(speakersOf(JSON.parse(plain.stdout) as Output)).toEqual(on);
     expect(speakersOf(JSON.parse(flagged.stdout) as Output)).toEqual(off);
     expectNoBody(flagged.stdout, flagged.stderr, textsOf(log));
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--restart-at <秒> で、その時刻以降の発言が起動し直しを通った話者になり、つなぎ直しと起動し直しの記録が出る", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -114,7 +114,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     expect(output.links.map((l) => [l.slot, l.result])).toEqual([[2, "linked"], [3, "new"]]);
     expect(output.restarts.map((r) => r.source)).toEqual(["flag"]);
     expectNoBody(stdout, stderr, textsOf(restartLog));
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each([
     { name: "不正 JSON", text: `{"remark":"${privateText[0]}",BROKEN}\n`, line: "1 行目" },
@@ -132,7 +132,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     expect(stderr).toContain(path);
     expect(stderr).toContain(line);
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("壊れた --offline の行も非ゼロ終了し、診断に本文を出さない", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -145,7 +145,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     expect(stdout).toBe("");
     expect(stderr).toContain(path);
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("空行の後にある壊れた --offline の行は、空行も数えた行番号で診断し、本文を出さない", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -159,7 +159,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     expect(stderr).toContain(path);
     expect(stderr).toContain("2 行目");
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("セッションフォルダが無いと非ゼロ終了し、パスを診断に出す", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -170,7 +170,7 @@ describe("speakerReplay の CLI（light IT）", () => {
     expect(code).not.toBe(0);
     expect(stdout).toBe("");
     expect(stderr).toContain(missing);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("log.jsonl が通常ファイルでなければ非ゼロ終了する", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -182,5 +182,5 @@ describe("speakerReplay の CLI（light IT）", () => {
     expect(code).not.toBe(0);
     expect(stdout).toBe("");
     expect(stderr).toContain(path);
-  }).pipe(Effect.scoped));
+  }));
 });

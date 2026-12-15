@@ -23,5 +23,5 @@ describe("開発依存の SDK 導入", () => {
     yield* run(["install", "--frozen-lockfile", "--ignore-scripts"]);
     const packages = yield* Effect.tryPromise(() => readdir(join(root, "node_modules/.pnpm")));
     expect(packages.filter((name) => name.startsWith("@anthropic-ai+claude-agent-sdk-"))).toEqual([]);
-  }).pipe(Effect.scoped), 180_000);
+  }), 180_000);
 });

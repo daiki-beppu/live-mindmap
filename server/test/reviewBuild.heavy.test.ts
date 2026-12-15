@@ -142,7 +142,7 @@ describe("map.html の本物のビルド", () => {
 
       const distAfter = existsSync(WEB_DIST) ? yield* Effect.tryPromise(() => readdir(WEB_DIST)) : null;
       expect(distAfter).toEqual(distBefore);
-    }).pipe(Effect.provide(managedPlaywright), Effect.scoped),
+    }).pipe(Effect.provide(managedPlaywright)),
     TIMEOUT,
   );
 });

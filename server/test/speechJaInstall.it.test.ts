@@ -106,7 +106,7 @@ describe("speech-ja のサーバー経由の導入", () => {
     expect(changed.code).toBe(3);
     expect(JSON.parse(changed.stdout)).toMatchObject({ ready: false, items: expect.arrayContaining([{ ...speechItem, state: "missing" }]) });
     expect(r.checks).toEqual([true, false, true, true]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("710-4: 混在要求は Claude だけ ManagedDeps に渡し、導入対象だけをまとめて返す", () => Effect.gen(function* () {
     const r = yield* resource();
@@ -118,7 +118,7 @@ describe("speech-ja のサーバー経由の導入", () => {
     expect(items).toHaveLength(2);
     expect(items).toEqual(expect.arrayContaining([expect.objectContaining({ name: "claude", state: "ready" }), speechItem]));
     expect(r.state.installs).toBe(1);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("710-4: CLI は取得中の stderr を流し、stdout と終了を保留し、競合は待たず exit 1 で拒否する", () => Effect.gen(function* () {
     const r = yield* resource();
@@ -147,7 +147,7 @@ describe("speech-ja のサーバー経由の導入", () => {
     expect(JSON.parse(captured.stdout.join(""))).toEqual([speechItem]);
     expect((yield* r.cli(["install", "speech-ja"])).code).toBe(0);
     expect(r.state.installs).toBe(2);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("710-4: 取得失敗は理由と exit 1 を返し、同じサーバーで再試行できる", () => Effect.gen(function* () {
     const r = yield* resource();
@@ -161,7 +161,7 @@ describe("speech-ja のサーバー経由の導入", () => {
     r.state.fail = false;
     expect((yield* r.cli(["install", "speech-ja"])).code).toBe(0);
     expect(r.state.installs).toBe(2);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("710-4: 導入接続の中断は Helpers の後片付け後に排他を解放し、同じサーバーで再試行できる", () => Effect.gen(function* () {
     const r = yield* resource();
@@ -185,7 +185,7 @@ describe("speech-ja のサーバー経由の導入", () => {
       controller.abort();
       yield* Deferred.succeed(r.release, undefined);
     }
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["checkFails", "markInstalled"] as const)("710-4: 取得後の確認が不成立（%s）なら成功 items を出さない", (field) => Effect.gen(function* () {
     const r = yield* resource();
@@ -196,5 +196,5 @@ describe("speech-ja のサーバー経由の導入", () => {
     expect(result.code).toBe(1);
     expect(result.stdout).toBe("");
     expect(r.state.installs).toBe(1);
-  }).pipe(Effect.scoped));
+  }));
 });

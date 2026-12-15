@@ -35,7 +35,7 @@ describe("管理 Claude SDK の読み込み", () => {
       expect((yield* deps.load("claude")).query).toBeTypeOf("function");
       expect(existsSync(join(root, "imported"))).toBe(true);
     }).pipe(Effect.provide(managedLayer(root)));
-  }).pipe(Effect.scoped));
+  }));
   it.live("固定版を管理実体から読み込み、query を利用可能にする", () => Effect.gen(function* () {
     const root = yield* temporaryDeps;
     const path = yield* Effect.tryPromise(() => entity(root, sdkVersion, false));
@@ -45,7 +45,7 @@ describe("管理 Claude SDK の読み込み", () => {
     expect(module.query).toBeTypeOf("function");
     expect(yield* Effect.tryPromise(() => realpath(new URL(module.location)))).toBe(yield* Effect.tryPromise(() => realpath(path)));
     expect(existsSync(join(root, "imported"))).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["missing", "wrong-version", "missing-record", "invalid-record", "outside-symlink", "outside-current"] as const)(
     "%s は管理モジュールを評価せず、通常依存へ戻らずに失敗する", (condition) => Effect.gen(function* () {
@@ -65,6 +65,6 @@ describe("管理 Claude SDK の読み込み", () => {
       expect(Result.isFailure(result)).toBe(true);
       if (Result.isFailure(result)) expect(result.failure).toBeInstanceOf(ManagedDepsFailed);
       expect(existsSync(join(root, "imported"))).toBe(false);
-    }).pipe(Effect.scoped),
+    }),
   );
 });
