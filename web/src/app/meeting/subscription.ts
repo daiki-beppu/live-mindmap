@@ -14,7 +14,7 @@ const isReframeVoiceKey = (event: KeyboardEvent): boolean => {
   const halfWidth = halfWidthKeyOf({
     key: event.key,
     code: event.code,
-    shiftKey: event.shiftKey,
+    shiftKey: false,
     ctrlKey: event.ctrlKey,
     altKey: event.altKey,
     metaKey: event.metaKey,

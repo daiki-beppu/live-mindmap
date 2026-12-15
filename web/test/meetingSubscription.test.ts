@@ -125,7 +125,7 @@ describe("会議中の Subscription の reframeVoice", () => {
     const fullWidth = await pressVoiceOn(shown(), [keydown({ key: "Ｒ", code: "KeyR" }), keyup({ key: "Ｒ", code: "KeyR" })]);
     expect(fullWidth.perEvent.map((events) => events.map((event) => event._tag))).toEqual([["StartedReframeVoice"], ["EndedReframeVoice"]]);
 
-    const process = await pressVoiceOn(shown(), [keydown({ key: "Process", code: "KeyR", isComposing: true }), keyup({ key: "Process", code: "KeyR", isComposing: true })]);
+    const process = await pressVoiceOn(shown(), [keydown({ key: "Process", code: "KeyR", isComposing: true }), keyup({ key: "Process", code: "KeyR", shiftKey: true, isComposing: true })]);
     expect(process.perEvent.map((events) => events.map((event) => event._tag))).toEqual([["StartedReframeVoice"], ["EndedReframeVoice"]]);
   });
 
