@@ -218,7 +218,7 @@ describe("localUpdaterLayer: classify の再試行と1文フォールバック",
       [remark({ id: "r1", start: 0, text: "完了しました。" })],
       () => {
         calls++;
-        return Effect.fail(error);
+        return Effect.fail({ ...error });
       },
     );
 
@@ -237,7 +237,7 @@ describe("localUpdaterLayer: classify の再試行と1文フォールバック",
       [remark({ id: "r1", start: 0, text: "一文目。二文目。" })],
       () => {
         multiCalls++;
-        return Effect.fail(error);
+        return Effect.fail({ ...error });
       },
     );
     expect(multiCalls).toBe(1);
@@ -248,7 +248,7 @@ describe("localUpdaterLayer: classify の再試行と1文フォールバック",
       [remark({ id: "r1", start: 0, text: "一文だけ。" })],
       () => {
         singleCalls++;
-        return Effect.fail(error);
+        return Effect.fail({ ...error });
       },
     );
     expect(singleCalls).toBe(1);
@@ -256,14 +256,14 @@ describe("localUpdaterLayer: classify の再試行と1文フォールバック",
   });
 
   it("複数文を1文ずつ再試行した後の失敗は、握りつぶさず同じ typed failure を返す", async () => {
-    const retryable: DiffUpdateError = { _tag: "CompatibleUnavailable", message: "HTTP 500: chunked classification failed" };
+    const retryable: DiffUpdateError = { _tag: "CompatibleFailed", message: "schema mismatch" };
     const fallbackFailure: DiffUpdateError = { _tag: "CompatibleUnavailable", message: "HTTP 400: single sentence rejected" };
     let calls = 0;
     const exit = await runUpdate(
       [remark({ id: "r1", start: 0, text: "一文目。二文目。" })],
       () => {
         calls++;
-        return Effect.fail(calls === 1 ? retryable : fallbackFailure);
+        return Effect.fail(calls === 1 ? retryable : { ...fallbackFailure });
       },
     );
 
