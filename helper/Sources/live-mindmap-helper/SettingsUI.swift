@@ -168,10 +168,12 @@ private struct NativeSettingsView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
+                header
+                    .padding(.horizontal, 24)
+                    .padding(.top, 16)
+
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        header
-
                         if let errorMessage = model.errorMessage {
                             message(errorMessage, color: .red, systemImage: "exclamationmark.triangle.fill")
                         }
@@ -199,7 +201,7 @@ private struct NativeSettingsView: View {
                             .padding(.vertical, 32)
                         }
                     }
-                    .padding(EdgeInsets(top: 16, leading: 24, bottom: 24, trailing: 24))
+                    .padding(EdgeInsets(top: 18, leading: 24, bottom: 24, trailing: 24))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollContentBackground(.hidden)
