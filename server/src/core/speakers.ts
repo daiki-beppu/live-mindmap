@@ -192,7 +192,6 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
 
   let labelCount = 0;
   const labelCentroids = new Map<string, readonly number[]>();
-  const voicedLabels = new Set<string>();
   const revertedLabels = new Set<string>();
   let renumbered = false;
 
@@ -219,9 +218,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
   };
 
   const notifyVoice = (label: string, centroid: readonly number[] | undefined): void => {
-    if (centroid === undefined || voicedLabels.has(label)) return;
-    voicedLabels.add(label);
-    onVoice?.(label, centroid);
+    if (centroid !== undefined) onVoice?.(label, centroid);
   };
 
   const assignLabel = (slot: number): string => {
@@ -379,8 +376,6 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
     },
 
     labels: (): string[] => Array.from({ length: labelCount }, (_, n) => `相手 ${letters(n)}`),
-
-    centroidOfLabel: (label: string): readonly number[] | undefined => labelCentroids.get(label),
 
     drain: flush,
   };

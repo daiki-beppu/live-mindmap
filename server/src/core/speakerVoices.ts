@@ -36,15 +36,27 @@ export const uniqueSpeakerVoiceMatch = (store: SpeakerVoiceStore, centroid: read
 export const upsertSpeakerVoice = (
   store: SpeakerVoiceStore,
   entry: { readonly id: string; readonly name: string; readonly centroid: readonly number[]; readonly updatedAt: string },
+  options: {
+    readonly updateId?: string;
+    readonly requiredId?: string;
+    readonly excludedIds?: ReadonlySet<string>;
+  } = {},
 ): SpeakerVoiceStore => {
-  const match = uniqueSpeakerVoiceMatch(store, entry.centroid);
-  if (match === undefined) {
+  const { updateId, requiredId, excludedIds } = options;
+  const exists = (id: string) => store.speakers.some((voice) => voice.id === id);
+  if ((updateId !== undefined && !exists(updateId)) || (requiredId !== undefined && !exists(requiredId))) return store;
+  // 引き継ぎ元で確定できないときは同名の登録だけを育て、別名の登録は声が近くても書き換えない。
+  const sameNameMatches = speakerVoiceMatches(store, entry.centroid).filter((match) => match.voice.name === entry.name && !excludedIds?.has(match.voice.id));
+  const sameNameMatch = sameNameMatches.length === 0 ? undefined : sameNameMatches.reduce((nearest, match) => match.similarity > nearest.similarity ? match : nearest).voice;
+  const explicitMatch = updateId === undefined ? undefined : store.speakers.find((voice) => voice.id === updateId);
+  const matchedVoice = explicitMatch !== undefined && !excludedIds?.has(explicitMatch.id) ? explicitMatch : sameNameMatch;
+  if (matchedVoice === undefined || excludedIds?.has(matchedVoice.id)) {
     return { version: 1, speakers: [...store.speakers, { id: entry.id, name: entry.name, centroid: [...entry.centroid], updatedAt: entry.updatedAt }] };
   }
   return {
     version: 1,
     speakers: store.speakers.map((voice) =>
-      voice.id === match.voice.id ? { ...voice, name: entry.name, centroid: [...entry.centroid], updatedAt: entry.updatedAt } : voice
+      voice.id === matchedVoice.id ? { ...voice, name: entry.name, centroid: [...entry.centroid], updatedAt: entry.updatedAt } : voice
     ),
   };
 };

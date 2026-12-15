@@ -94,7 +94,6 @@ export const makeRemarkFlow = Effect.fnUntraced(function* <F extends Feed>(optio
     clearSpeaking: relay.clear,
     stop,
     labels: settling.labels,
-    centroidOfLabel: settling.centroidOfLabel,
     feed,
   };
 });
