@@ -1,4 +1,4 @@
-import { Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Result } from "effect";
 import { describe, expect, it } from "vitest";
 import { DiffUpdater, emptyMap, type DiffInput, type DiffUpdateError, type Remark } from "../src/core/index.ts";
 import { localUpdaterLayer } from "../src/localDiffUpdater.ts";
@@ -6,6 +6,16 @@ import { classificationRequest, splitSentences, type Classification } from "../s
 
 const remark = (fields: Partial<Remark> & Pick<Remark, "id" | "start">): Remark => ({ track: "相手", end: fields.start + 1, text: "本文", ...fields });
 const lineOf = (prompt: string, section: string) => prompt.split(`## ${section}`)[1]!.split("\n\n## ")[0]!.split("\n").filter(Boolean);
+
+const expectTypedFailure = (exit: Exit.Exit<unknown, DiffUpdateError>, expected: DiffUpdateError) => {
+  expect(Exit.isFailure(exit)).toBe(true);
+  if (!Exit.isFailure(exit)) return;
+  expect(Cause.hasInterrupts(exit.cause)).toBe(false);
+  expect(Cause.hasDies(exit.cause)).toBe(false);
+  const error = Cause.findError(exit.cause);
+  expect(Result.isSuccess(error)).toBe(true);
+  if (Result.isSuccess(error)) expect(error.success).toMatchObject(expected);
+};
 
 describe("classificationRequest: 発言の行に話者が出る", () => {
   it("判断軸があるローカル入力でも従来の分類要求だけを送り、関係づけを作らない", async () => {
@@ -201,18 +211,19 @@ describe("localUpdaterLayer: classify の再試行と1文フォールバック",
     expect(exit.value.ops.filter((op) => op.op === "add").map((op) => op.text)).toEqual(["一文目", "二文目"]);
   });
 
-  it("1文チャンクは HTTP 500 でも再試行せず失敗を返す", async () => {
+  it("1文チャンクは HTTP 500 でも再試行せず、同じ typed failure を返す", async () => {
+    const error: DiffUpdateError = { _tag: "CompatibleUnavailable", message: "HTTP 500: internal error" };
     let calls = 0;
     const exit = await runUpdate(
       [remark({ id: "r1", start: 0, text: "完了しました。" })],
       () => {
         calls++;
-        return Effect.fail({ _tag: "CompatibleUnavailable", message: "HTTP 500: internal error" });
+        return Effect.fail(error);
       },
     );
 
     expect(calls).toBe(1);
-    expect(Exit.isFailure(exit)).toBe(true);
+    expectTypedFailure(exit, error);
   });
 
   it.each<DiffUpdateError>([
@@ -230,7 +241,7 @@ describe("localUpdaterLayer: classify の再試行と1文フォールバック",
       },
     );
     expect(multiCalls).toBe(1);
-    expect(Exit.isFailure(multiExit)).toBe(true);
+    expectTypedFailure(multiExit, error);
 
     let singleCalls = 0;
     const singleExit = await runUpdate(
@@ -241,6 +252,22 @@ describe("localUpdaterLayer: classify の再試行と1文フォールバック",
       },
     );
     expect(singleCalls).toBe(1);
-    expect(Exit.isFailure(singleExit)).toBe(true);
+    expectTypedFailure(singleExit, error);
+  });
+
+  it("複数文を1文ずつ再試行した後の失敗は、握りつぶさず同じ typed failure を返す", async () => {
+    const retryable: DiffUpdateError = { _tag: "CompatibleUnavailable", message: "HTTP 500: chunked classification failed" };
+    const fallbackFailure: DiffUpdateError = { _tag: "CompatibleUnavailable", message: "HTTP 400: single sentence rejected" };
+    let calls = 0;
+    const exit = await runUpdate(
+      [remark({ id: "r1", start: 0, text: "一文目。二文目。" })],
+      () => {
+        calls++;
+        return Effect.fail(calls === 1 ? retryable : fallbackFailure);
+      },
+    );
+
+    expect(calls).toBe(2);
+    expectTypedFailure(exit, fallbackFailure);
   });
 });
