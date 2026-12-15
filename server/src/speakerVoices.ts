@@ -27,8 +27,8 @@ export const readSpeakerVoices = Effect.fnUntraced(function* (path: string) {
 
 export const writeSpeakerVoices = Effect.fnUntraced(function* (path: string, store: SpeakerVoiceStore) {
   const fs = yield* FileSystem.FileSystem;
+  // 0700 は新規作成時だけ指定し、既存の親ディレクトリの権限は変えない。
   yield* fs.makeDirectory(dirname(path), { recursive: true, mode: 0o700 });
-  yield* fs.chmod(dirname(path), 0o700);
   const temporary = `${path}.${randomUUID()}.tmp`;
   yield* Effect.addFinalizer(() => fs.remove(temporary, { force: true }).pipe(Effect.orDie));
   yield* fs.writeFileString(temporary, JSON.stringify(store), { flag: "wx", mode: 0o600 });
@@ -48,13 +48,19 @@ export const rememberSpeakerVoice = Effect.fnUntraced(function* (path: string, n
   }));
 });
 
-export const forgetStoredSpeakerVoice = Effect.fnUntraced(function* (path: string, id: string) {
+export const forgetStoredSpeakerVoice = Effect.fnUntraced(function* (path: string, target: string) {
   return yield* withFileLock(path, Effect.gen(function* () {
     const store = yield* readSpeakerVoices(path);
-    const forgotten = forgetSpeakerVoice(store, id);
+    const matches = store.speakers.filter((voice) =>
+      target !== "" && (voice.name === target || voice.id.startsWith(target))
+    );
+    if (matches.length > 1) return "ambiguous" as const;
+    const voice = matches[0];
+    if (voice === undefined) return undefined;
+    const forgotten = forgetSpeakerVoice(store, voice.id);
     if (forgotten === undefined) return undefined;
     yield* writeSpeakerVoices(path, forgotten);
-    return store.speakers.find((voice) => voice.id === id);
+    return voice;
   }));
 });
 

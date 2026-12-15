@@ -59,6 +59,22 @@ describe("cli speaker", () => {
     expect(remaining.stdout).toContain("鈴木");
   }).pipe(Effect.scoped));
 
+  it.live("別人の名前と id の頭が一致しても誤って消さない", () => Effect.gen(function* () {
+    const root = yield* temporaryDirectory;
+    const path = join(root, "speakers.json");
+    yield* Effect.tryPromise(() => writeFile(path, store([
+      { id: "aaaaaaaa-1111", name: "田中", centroid: [1, 0] },
+      { id: "bbbbbbbb-2222", name: "aaaaaaaa", centroid: [0, 1] },
+    ])));
+    const layer = cliLayer(path);
+    const ambiguous = yield* runCliEntry(["speaker", "forget", "aaaaaaaa"], layer);
+    expect(ambiguous.code).toBe(1);
+    const listed = yield* runCliEntry(["speaker", "list"], layer);
+    expect(listed.stdout).toContain("| aaaaaaaa- | 田中");
+    expect(listed.stdout).toContain("| bbbbbbbb | aaaaaaaa");
+    expect((yield* runCliEntry(["speaker", "forget", "aaaaaaaa-"], layer)).code).toBe(0);
+  }).pipe(Effect.scoped));
+
   it.live("forget は名前または id の頭が複数に当たるときは消さず、無いときは失敗する", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
     const path = join(root, "speakers.json");

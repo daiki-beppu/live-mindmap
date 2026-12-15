@@ -59,7 +59,7 @@ export const formatSpeakerVoiceTable = (store: SpeakerVoiceStore): string => {
   const idPrefix = (id: string): string => {
     for (let length = 8; length < id.length; length++) {
       const prefix = id.slice(0, length);
-      if (store.speakers.every((voice) => voice.id === id || !voice.id.startsWith(prefix))) return prefix;
+      if (store.speakers.every((voice) => voice.id === id || (voice.name !== prefix && !voice.id.startsWith(prefix)))) return prefix;
     }
     return id;
   };

@@ -12,14 +12,14 @@ describe("話者の声の特徴のファイル", () => {
   it.effect("名前と centroid を原子的に保存し、600 で読み返せる", () => {
     const root = mkdtempSync(join(tmpdir(), "speaker-voices-test-"));
     return Effect.gen(function* () {
-      const path = join(root, "speakers.json");
+      const path = join(root, "new", "speakers.json");
       yield* rememberSpeakerVoice(path, "田中", [1, 0]);
 
       const stored = yield* readSpeakerVoices(path);
       expect(stored.speakers).toHaveLength(1);
       expect(stored.speakers[0]).toMatchObject({ name: "田中", centroid: [1, 0] });
       expect(statSync(path).mode & 0o777).toBe(0o600);
-      expect(statSync(root).mode & 0o777).toBe(0o700);
+      expect(statSync(join(root, "new")).mode & 0o777).toBe(0o700);
 
       yield* rememberSpeakerVoice(path, "鈴木", [0.99, 0.01]);
       const renamed = yield* readSpeakerVoices(path);
@@ -35,8 +35,9 @@ describe("話者の声の特徴のファイル", () => {
     const root = mkdtempSync(join(tmpdir(), "speaker-voices-test-"));
     return Effect.gen(function* () {
       const path = join(root, "speakers.json");
-      chmodSync(root, 0o700);
+      chmodSync(root, 0o750);
       yield* writeSpeakerVoices(path, { version: 1, speakers: [entry("a", "田中", [1, 0])] });
+      expect(statSync(root).mode & 0o777).toBe(0o750);
       expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ version: 1, speakers: [entry("a", "田中", [1, 0])] });
       expect(existsSync(`${path}.lock`)).toBe(false);
     }).pipe(

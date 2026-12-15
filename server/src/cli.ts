@@ -1234,16 +1234,10 @@ const speakerCommand = Command.make("speaker").pipe(
       { target: Argument.String("target").pipe(Argument.withDescription("消す話者の id（list の表示）または名前（同じ名前が 1 人だけのとき）")) },
       Effect.fn("speaker forget")(function* ({ target }) {
         const path = yield* speakerVoicesPath;
-        const store = yield* readSpeakerVoicesOrFail(path);
-        const exactId = store.speakers.find((voice) => voice.id === target);
-        const exactNames = store.speakers.filter((voice) => voice.name === target);
-        const matches = exactId !== undefined ? [exactId] : exactNames.length > 0 ? exactNames : store.speakers.filter((voice) => voice.id.startsWith(target));
-        if (matches.length === 0) return yield* new CommandFailed({ message: `残っている声の特徴にはありません: ${target}` });
-        if (matches.length > 1) return yield* new CommandFailed({ message: `複数の話者に当たります。list の id で指定してください: ${target}` });
-        const voice = matches[0]!;
-        const forgotten = yield* forgetStoredSpeakerVoice(path, voice.id).pipe(Effect.mapError((e) => new CommandFailed({ message: speakerVoicesUnavailableMessage(e) })));
+        const forgotten = yield* forgetStoredSpeakerVoice(path, target).pipe(Effect.mapError((e) => new CommandFailed({ message: speakerVoicesUnavailableMessage(e) })));
+        if (forgotten === "ambiguous") return yield* new CommandFailed({ message: `複数の話者に当たります。list の id で指定してください: ${target}` });
         if (forgotten === undefined) return yield* new CommandFailed({ message: `残っている声の特徴にはありません: ${target}` });
-        yield* write(`声の特徴を消しました: ${voice.name}`);
+        yield* write(`声の特徴を消しました: ${forgotten.name}`);
       }),
     ).pipe(Command.withDescription("残している話者の声の特徴と名前を消す（id は list の表示。名前は同じ名前が 1 人だけのとき）。効くのは次の照合から。サーバーは要らない")),
   ]),
