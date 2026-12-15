@@ -742,6 +742,28 @@ struct RunAudioTests {
         #expect(recordedMine(events) == [4, 0, 6])
     }
 
+    @Test("休止中でも R を押している間は音声指示を認識し、離すと休止へ戻る")
+    func reframeVoiceOverridesSelfPause() async throws {
+        let fixture = RunAudioFixture()
+        fixture.initiallySelfPaused = true
+        fixture.microphoneScript = MicrophoneScript([
+            .audio(4, at: 100), .requestVoice(true, at: 150), .audio(5, at: 200), .requestVoice(false, at: 250), .audio(6, at: 300),
+        ])
+        let audio = fixture.makeAudio()
+        try await audio.prepare()
+        try await audio.run(origin: 123, marksDuplicates: false, relay: fixture.relay)
+        audio.stop()
+        try await audio.finish()
+        let events = fixture.observations.values
+        let mine = forwardedMine(events)
+
+        #expect(mine.map(\.text) == ["自分"])
+        #expect(mine.map(\.instruction) == [true])
+        #expect(events.contains(.segmentHeard(.自分, 0, 5)))
+        #expect(!events.contains(.segmentHeard(.自分, 0, 4)))
+        #expect(!events.contains(.segmentHeard(.自分, 2, 6)))
+    }
+
     @Test("C9: 休止のまま始めると、最初の音は STT に届かず（録音には無音が入り）、再開した後の音が STT と録音に届く（起動し直しで休止が続く）")
     func startsPausedDropsAudioUntilResumed() async throws {
         let fixture = RunAudioFixture()

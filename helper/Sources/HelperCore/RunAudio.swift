@@ -277,11 +277,12 @@ final class RunAudio {
                 for try await item in microphone {
                     let state = selfPause.resolve(at: item.hostTime)
                     let voice = reframeVoice.resolve(at: item.hostTime)
-                    if state.enteredPause || voice.changed {
+                    let paused = state.paused && !voice.active
+                    if (state.enteredPause && paused) || voice.changed {
                         segment?.finish()
                         segment = nil
                     }
-                    if state.paused {
+                    if paused {
                         if let recording {
                             if case .dropped = recording.yield(try Self.silence(like: item)) {
                                 throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
