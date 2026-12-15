@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
@@ -126,6 +126,32 @@ describe("設定ファイルの読み書き", () => {
       expect(saved.failure.message).toContain(configPath);
     }
     expect(yield* Effect.tryPromise(() => readFile(configPath, "utf8"))).toBe(original);
+  })));
+
+
+  it.live("設定ファイルが symlink でもリンクを残してリンク先を更新する", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const targetPath = join(dir, "target.json");
+    yield* Effect.tryPromise(() => writeFile(targetPath, JSON.stringify({ default: "claude", judge: "off" })));
+    yield* Effect.tryPromise(() => symlink(targetPath, configPath));
+    const layer = layerFor(configPath);
+
+    const saved = yield* saveSettings({ default: "apple", judge: "off" }).pipe(Effect.provide(layer));
+    expect(saved).toMatchObject({ default: "apple", judge: "off" });
+    expect(yield* Effect.tryPromise(() => readlink(configPath))).toBe(targetPath);
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(targetPath, "utf8")))).toEqual({ default: "apple", judge: "off" });
+  })));
+
+  it.live("壊れた symlink は置き換えずに保存失敗を返す", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const missingTarget = join(dir, "missing.json");
+    yield* Effect.tryPromise(() => symlink(missingTarget, configPath));
+    const layer = layerFor(configPath);
+
+    const saved = yield* Effect.result(saveSettings({ default: "apple", judge: "off" }).pipe(Effect.provide(layer)));
+    expect(Result.isFailure(saved)).toBe(true);
+    if (Result.isFailure(saved)) expect(saved.failure).toMatchObject({ _tag: "SettingsWriteFailed" });
+    expect(yield* Effect.tryPromise(() => readlink(configPath))).toBe(missingTarget);
   })));
 
   it.live("HTTP の設定口は LIVE_MINDMAP_CONFIG を読み書きし、外部 Origin を断る", () => withTempDir((dir) => Effect.gen(function* () {

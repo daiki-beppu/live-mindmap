@@ -87,6 +87,16 @@ export const readSettings = Effect.fnUntraced(function* () {
 const isSettingsError = (error: { readonly _tag: string }): error is SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed =>
   error._tag === "SettingsRefused" || error._tag === "SettingsSelectionInvalid" || error._tag === "SettingsWriteFailed";
 
+const writePathFor = Effect.fnUntraced(function* (configPath: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const real = yield* Effect.result(fs.realPath(configPath));
+  if (Result.isSuccess(real)) return real.success;
+  if (real.failure.reason._tag !== "NotFound") return yield* real.failure;
+  const brokenLink = yield* fs.readLink(configPath).pipe(Effect.as(true), Effect.orElseSucceed(() => false));
+  if (brokenLink) return yield* new SettingsWriteFailed({ message: `設定ファイルの symlink 先が見つかりません: ${configPath}` });
+  return configPath;
+});
+
 export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody) {
   const location = yield* Effect.orDie(modelConfigLocation);
   yield* withFileLock(location.configPath, Effect.gen(function* () {
@@ -106,7 +116,8 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
     else next.default = body.default;
     if (body.judge === "jev") delete next.judge;
     else next.judge = body.judge;
-    yield* writeFileAtomically(location.configPath, `${JSON.stringify(next, null, 2)}\n`);
+    const writePath = yield* writePathFor(location.configPath);
+    yield* writeFileAtomically(writePath, `${JSON.stringify(next, null, 2)}\n`);
   })).pipe(
     Effect.mapError((error) => isSettingsError(error) ? error : new SettingsWriteFailed({
       message: `設定ファイルを保存できませんでした: ${location.configPath}\n${describe(error)}`,
