@@ -198,11 +198,12 @@ describe("会議中（Effect UI 版）の Mount", () => {
             body: JSON.stringify({ links, ids, currentTopic: noop.currentTopic, before, afterNoop, visibleBefore, visibleAfterNoop, captions, captionsAfterNoop, camera, cameraAfterNoop: await readMeetingViewport(page) }),
             bodyEncoding: "utf-8", contentType: "application/json",
           });
-          await page.locator('[data-node-id="n1"] .map-node').click();
-          await expect.poll(() => page.locator('[data-node-id="n1"] .map-node__button').getAttribute("aria-pressed")).toBe("true");
-          await page.keyboard.press("Enter");
-          await expect.poll(() => page.locator('[data-node-id="n2"] .map-node__criteria-value').innerText()).toBe(links.join("\n"));
-          await page.locator('[data-node-id="n1"]').getByRole("button", { name: "畳む", exact: true }).click();
+          const topic = page.locator('[data-node-id="n1"]');
+          await topic.getByRole("button", { name: "開く", exact: true }).click();
+          const criteria = page.locator('[data-node-id="n2"] .map-node__criteria-value');
+          await criteria.waitFor({ state: "attached", timeout: 10_000 });
+          await expect.poll(() => criteria.innerText()).toBe(links.join("\n"));
+          await topic.getByRole("button", { name: "畳む", exact: true }).click();
           await expect.poll(() => page.locator('[data-node-id="n2"]').count()).toBe(0);
         }
       }),
