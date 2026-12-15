@@ -61,6 +61,7 @@ export type KatakanaAsk = (words: ReadonlyArray<string>) => Effect.Effect<Readon
 
 export class DiffUpdater extends Context.Service<DiffUpdater, {
   readonly update: (input: DiffInput) => Effect.Effect<DiffResult, DiffUpdateFailure>;
+  readonly freshLimit?: number | ((criteria: readonly string[] | undefined) => number | undefined);
   readonly katakana?: KatakanaAsk;
   readonly supplement?: SupplementAsk;
   readonly lifecycle?: Stream.Stream<DiffUpdateLifecycle>;
@@ -319,10 +320,17 @@ export function snapshotOf(state: SessionState): Snapshot {
   };
 }
 
+export type SessionPushInput = {
+  readonly remark: Remark;
+  readonly original?: { readonly raw: string; readonly words: readonly Word[] };
+  readonly wordTimes?: readonly WordTime[];
+};
+
 export type Session = {
   readonly nameSpeaker: (change: SpeakerNameChange) => Effect.Effect<void, SessionWriteFailed>;
   readonly retitle: (title: string) => Effect.Effect<void, EmptyTitle | SessionWriteFailed>;
   readonly push: (remark: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) => Effect.Effect<void, SessionWriteFailed>;
+  readonly pushMany: (remarks: ReadonlyArray<SessionPushInput>) => Effect.Effect<void, SessionWriteFailed>;
   readonly idle: Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreen: (change: ScreenChange & Pick<typeof ScreenEvent.Type, "ocrFailed">, lines?: ReadonlyArray<string>) => Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreenOff: (off: Pick<typeof ScreenOffEvent["Type"], "start" | "reason">) => Effect.Effect<void, SessionWriteFailed>;
@@ -378,9 +386,13 @@ const classifyFailure = (cause: Cause.Cause<DiffUpdateFailure>) => {
   };
 };
 
-function takeFresh(pending: readonly Remark[], catchUpUntil: string | undefined): { readonly fresh: readonly Remark[]; readonly rest: readonly Remark[]; readonly catchUpUntil: string | undefined } {
-  if (catchUpUntil === undefined || !pending.some((r) => r.id === catchUpUntil)) return { fresh: pending, rest: [], catchUpUntil: undefined };
-  return { fresh: pending.slice(0, PACED_CALL_REMARKS), rest: pending.slice(PACED_CALL_REMARKS), catchUpUntil };
+function takeFresh(pending: readonly Remark[], catchUpUntil: string | undefined, freshLimit: number | undefined): { readonly fresh: readonly Remark[]; readonly rest: readonly Remark[]; readonly catchUpUntil: string | undefined } {
+  const catchingUp = catchUpUntil !== undefined && pending.some((r) => r.id === catchUpUntil);
+  // 空の入力では pending が減らず、同じ差分更新を繰り返してしまう
+  const requested = freshLimit ?? pending.length;
+  const size = Number.isInteger(requested) && requested > 0 ? requested : 1;
+  const limit = catchingUp ? Math.min(PACED_CALL_REMARKS, size) : size;
+  return { fresh: pending.slice(0, limit), rest: pending.slice(limit), catchUpUntil: catchingUp ? catchUpUntil : undefined };
 }
 
 const openSession = Effect.fnUntraced(function* (initial: SessionState, screens: RestoredScreens, logShiftMs: number, carriedTerms: readonly string[], updater?: DiffUpdater["Service"]): Effect.fn.Return<Session, SessionWriteFailed, Scope.Scope | SessionLog> {
@@ -461,7 +473,9 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
 
   type Taken = { readonly fresh: readonly Remark[]; readonly call: number };
   function takeStep(s: SessionState & Runtime): [Taken, SessionState & Runtime] {
-    const taken = takeFresh(s.pending, s.catchUpUntil);
+    const declared = updater?.freshLimit;
+    const limit = typeof declared === "function" ? declared(s.criteria) : declared;
+    const taken = takeFresh(s.pending, s.catchUpUntil, limit);
     return [{ fresh: taken.fresh, call: s.nextCall }, { ...s, pending: taken.rest, catchUpUntil: taken.catchUpUntil, inFlight: { kind: "reserved", call: s.nextCall }, nextCall: s.nextCall + 1 }];
   }
 
@@ -640,17 +654,23 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
     }
   });
 
+  const writeRemark = (r: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) =>
+    Effect.gen(function* () {
+      yield* Ref.update(ref, (s) => ({ ...s, remarks: [...s.remarks, r] }));
+      const extra = { ...(original === undefined ? {} : { raw: original.raw, words: original.words }), ...(wordTimes === undefined ? {} : { wordTimes }) };
+      const noContent = !r.duplicate && !hasContent(r.text);
+      yield* log.write({ type: "remark", remark: r, ...(noContent ? { noContent: true } : {}), ...extra });
+      yield* notifyDiscussionIfIdle;
+      if (r.duplicate || noContent) return;
+      yield* Ref.update(ref, (s) => ({ ...s, pending: [...s.pending, r], catchUpUntil: s.diffUpdate.status === "paused" ? r.id : s.catchUpUntil }));
+    });
+
   return {
-    push: (r, original, wordTimes) =>
+    push: (r, original, wordTimes) => Effect.andThen(writeRemark(r, original, wordTimes), startDiffIfReady()),
+    pushMany: (remarks) =>
       Effect.gen(function* () {
-        yield* Ref.update(ref, (s) => ({ ...s, remarks: [...s.remarks, r] }));
-        const extra = { ...(original === undefined ? {} : { raw: original.raw, words: original.words }), ...(wordTimes === undefined ? {} : { wordTimes }) };
-        const noContent = !r.duplicate && !hasContent(r.text);
-        yield* log.write({ type: "remark", remark: r, ...(noContent ? { noContent: true } : {}), ...extra });
-        yield* notifyDiscussionIfIdle;
-        if (r.duplicate || noContent) return;
-        yield* Ref.update(ref, (s) => ({ ...s, pending: [...s.pending, r], catchUpUntil: s.diffUpdate.status === "paused" ? r.id : s.catchUpUntil }));
-        yield* startDiffIfReady();
+        for (const { remark, original, wordTimes } of remarks) yield* writeRemark(remark, original, wordTimes);
+        if (remarks.length > 0) yield* startDiffIfReady();
       }),
     idle,
     pushScreen: (change, lines) =>

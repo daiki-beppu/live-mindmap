@@ -72,11 +72,11 @@ describe("再生", () => {
       expect(calls.flat()).toEqual(["r1", "r2", "r3"]);
     }));
 
-  it.effect("待ち時間なし（sleep を渡さない）: sleep せず、1 発言ごとにすぐ呼び、その呼び出しの終わりを待つ", () =>
+  it.effect("待ち時間なし（sleep を渡さない）: sleep せず、2 発言ごとにまとめて呼び、その呼び出しの終わりを待つ", () =>
     Effect.gen(function* () {
       const order: string[] = [];
       yield* playback(yield* setup(order), remarks);
-      expect(order).toEqual(["push:r1", "diff:r1", "push:r2", "diff:r2", "push:r3", "diff:r3"]);
+      expect(order).toEqual(["push:r1", "push:r2", "diff:r1+r2", "push:r3", "diff:r3"]);
     }));
 
   describe("差分更新の一時停止", () => {
@@ -97,11 +97,11 @@ describe("再生", () => {
         const session = yield* limitedSession(calls, events);
         const playing = yield* playback(session, remarks, { pause: "wait" }).pipe(Effect.forkChild);
         yield* settleUntil(() => events.some((e) => e.type === "diff-update-paused"));
-        expect(calls).toEqual([["r1"]]);
-        expect(events.filter((e) => e.type === "remark")).toHaveLength(1);
+        expect(calls).toEqual([["r1", "r2"]]);
+        expect(events.filter((e) => e.type === "remark")).toHaveLength(2);
         yield* TestClock.adjust(1200);
         yield* Fiber.join(playing);
-        expect(calls).toEqual([["r1"], ["r1"], ["r2"], ["r3"]]);
+        expect(calls).toEqual([["r1", "r2"], ["r1", "r2"], ["r3"]]);
         expect(events.filter((e) => e.type === "diff-update-resumed")).toHaveLength(1);
       }));
 
@@ -137,13 +137,13 @@ describe("再生", () => {
       Effect.gen(function* () {
         const calls: string[][] = [];
         const events: LogEvent[] = [];
-        const session = yield* limitedSession(calls, events, 3);
+        const session = yield* limitedSession(calls, events, 2);
         const playing = yield* playback(session, remarks, { pause: "wait" }).pipe(Effect.forkChild);
         yield* settleUntil(() => events.some((e) => e.type === "diff-update-paused"));
-        expect(calls).toEqual([["r1"], ["r2"], ["r3"]]);
+        expect(calls).toEqual([["r1", "r2"], ["r3"]]);
         yield* TestClock.adjust(1200);
         yield* Fiber.join(playing);
-        expect(calls).toEqual([["r1"], ["r2"], ["r3"], ["r3"]]);
+        expect(calls).toEqual([["r1", "r2"], ["r3"], ["r3"]]);
       }));
 
     it.effect("fail: 再試行を待たず PlaybackPaused で止め、次の発言を入れない", () =>
@@ -152,8 +152,8 @@ describe("再生", () => {
         const events: LogEvent[] = [];
         const failure = yield* playback(yield* limitedSession(calls, events), remarks, { pause: "fail" }).pipe(Effect.flip);
         expect(failure._tag).toBe("PlaybackPaused");
-        expect(calls).toEqual([["r1"]]);
-        expect(events.filter((e) => e.type === "remark")).toHaveLength(1);
+        expect(calls).toEqual([["r1", "r2"]]);
+        expect(events.filter((e) => e.type === "remark")).toHaveLength(2);
       }));
   });
 
@@ -233,11 +233,11 @@ describe("再生", () => {
         expect(calls.flat()).toEqual(["r1", "r2", "r3"]);
       }), 3000);
 
-    it.effect("screens を渡さない再生は今までと同じ（変化の口を呼ばない）", () =>
+    it.effect("screens を渡さない再生でも変化の口は呼ばない", () =>
       Effect.gen(function* () {
         const order: string[] = [];
         yield* playback(yield* setupWithScreens(order), remarks);
-        expect(order).toEqual(["push:r1", "diff:r1", "push:r2", "diff:r2", "push:r3", "diff:r3"]);
+        expect(order).toEqual(["push:r1", "push:r2", "diff:r1+r2", "push:r3", "diff:r3"]);
       }));
   });
 
@@ -296,7 +296,7 @@ describe("再生", () => {
       Effect.gen(function* () {
         const order: string[] = [];
         yield* playback(yield* setupWithOff(order), remarks, { screens: [off(100, "許可なし")] });
-        expect(order).toEqual(["push:r1", "diff:r1", "push:r2", "diff:r2", "push:r3", "diff:r3", "off:100:許可なし"]);
+        expect(order).toEqual(["push:r1", "push:r2", "diff:r1+r2", "push:r3", "diff:r3", "off:100:許可なし"]);
       }));
 
     const gapped: Remark[] = [

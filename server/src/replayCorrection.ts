@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { SessionWriteFailed, LogEvent, Session } from "./core/index.ts";
+import type { SessionWriteFailed, LogEvent, Session, SessionPushInput } from "./core/index.ts";
 import { makeSessionVocabulary, type ReadingSource } from "./sessionVocabulary.ts";
 
 type VocabLine = Extract<LogEvent, { type: "vocab" }>;
@@ -38,13 +38,22 @@ export const withReplayCorrection = Effect.fnUntraced(function* (
   yield* vocabulary.settled;
   yield* userAdded;
 
+  const correctPush = Effect.fnUntraced(function* (input: SessionPushInput) {
+    if (input.original === undefined) return input;
+    const { rest } = yield* vocabulary.correct({ ...input.remark, text: input.original.raw, words: input.original.words });
+    return { ...input, remark: { ...input.remark, text: rest.text } };
+  });
+
   return {
     ...session,
-    push: (remark, original) =>
+    push: (remark, original, wordTimes?) =>
       Effect.gen(function* () {
-        if (original === undefined) return yield* session.push(remark);
-        const { rest } = yield* vocabulary.correct({ ...remark, text: original.raw, words: original.words });
-        yield* session.push({ ...remark, text: rest.text }, original);
+        const corrected = yield* correctPush({ remark, ...(original === undefined ? {} : { original }), ...(wordTimes === undefined ? {} : { wordTimes }) });
+        yield* session.push(corrected.remark, corrected.original, corrected.wordTimes);
+      }),
+    pushMany: (remarks) =>
+      Effect.gen(function* () {
+        yield* session.pushMany(yield* Effect.forEach(remarks, correctPush));
       }),
     pushScreen: (change, lines) =>
       Effect.gen(function* () {

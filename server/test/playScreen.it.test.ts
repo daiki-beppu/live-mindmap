@@ -281,16 +281,16 @@ describe("play --screen", () => {
       const session = yield* played(deps, [transcriptPath, "--screen", tsvPath]);
 
       const sent = external.created[0]!.messages;
-      expect(sent).toHaveLength(4);
+      expect(sent).toHaveLength(2);
       expect(blocksOf(sent[0]!).map((b) => b.type)).toEqual(["text", "image", "text"]);
       for (const message of sent.slice(1)) {
         expect(typeof message.message.content).toBe("string");
         expect(message.message.content).not.toContain("共有画面");
       }
-      expect(sent[3]!.message.content).toContain("2 回にしましょう");
+      expect(sent[1]!.message.content).toContain("2 回にしましょう");
 
       const diffs = logLines(session).filter((l) => l.type === "diff") as unknown as { input: Record<string, unknown> }[];
-      expect(diffs).toHaveLength(4);
+      expect(diffs).toHaveLength(2);
       for (const diff of diffs.slice(1)) expect("screens" in diff.input).toBe(false);
       expect(diffs[0]!.input.screens).toEqual([{ start: 0, image: "0000.0.jpg" }]);
     }));
@@ -319,10 +319,10 @@ describe("play --screen", () => {
       const session = yield* played(deps, [transcriptPath]);
 
       const sent = external.created[0]!.messages;
-      expect(sent).toHaveLength(4);
-      expect(sent.map((m) => typeof m.message.content)).toEqual(["string", "string", "string", "string"]);
+      expect(sent).toHaveLength(2);
+      expect(sent.map((m) => typeof m.message.content)).toEqual(["string", "string"]);
       const lines = logLines(session);
-      expect(lines.filter((l) => l.type === "diff")).toHaveLength(4);
+      expect(lines.filter((l) => l.type === "diff")).toHaveLength(2);
       expect(lines.some((l) => l.type === "screen")).toBe(false);
       expect(lines.some((l) => "screens" in ((l.input as object | undefined) ?? {}))).toBe(false);
       expect(readdirSync(session)).not.toContain("screens");
@@ -352,7 +352,11 @@ describe("play --screen", () => {
       if (result._tag === "Failure") expect(result.failure).toMatchObject({ _tag: "CommandFailed" });
     }));
 
-  const FIFTEEN_REMARKS = segments(Array.from({ length: 15 }, (_, i): [number, number, string] => [i * 10, i * 10 + 9, `発言${i}`]));
+  // 2 件まとめでも query の開き直しへ届く長さにし、27 件目の前の隙間へ画面変化 2 件を置けるようにする
+  const TWENTY_NINE_REMARKS = segments(Array.from({ length: 29 }, (_, i): [number, number, string] => {
+    const start = i * 10 + (i >= 26 ? 10 : 0);
+    return [start, start + 9, `発言${i}`];
+  }));
   const textHeadings = (blocks: Block[]) => blocks.filter((b) => b.type === "text").map((b) => b.text!.trim());
   const imagesOf = (blocks: Block[]) => blocks.filter((b) => b.type === "image").map((b) => imageBytes(b));
   const jpeg = (slide: string) => Buffer.from(fakeJpegBytes(`png:slides/${slide}.png`));
@@ -360,7 +364,7 @@ describe("play --screen", () => {
   it.effect("14 回ごとに開き直した query の最初のメッセージに、最後に添えた画面とその前の 1 件が、時刻つきで載る", () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectory;
-      const { transcriptPath, tsvPath } = meeting(root, FIFTEEN_REMARKS, [
+      const { transcriptPath, tsvPath } = meeting(root, TWENTY_NINE_REMARKS, [
         [0, 10, "s1", "slides/s1.png"],
         [10, 20, "s2", "slides/s2.png"],
         [20, 1000, "s3", "slides/s3.png"],
@@ -370,7 +374,7 @@ describe("play --screen", () => {
 
       expect(external.created).toHaveLength(2);
       expect(external.created[0]!.messages).toHaveLength(14);
-      expect(external.created[1]!.messages).toHaveLength(1);
+      expect(external.created[1]!.messages).toHaveLength(2);
       const reopened = blocksOf(external.created[1]!.messages[0]!);
       expect(reopened.map((b) => b.type)).toEqual(["text", "image", "text", "image", "text"]);
       expect(textHeadings(reopened).slice(0, 2)).toEqual(["## 共有画面 [00:10] から", "## 共有画面 [00:20] から"]);
@@ -379,7 +383,7 @@ describe("play --screen", () => {
       expect(external.created[0]!.messages.slice(3).map((m) => typeof m.message.content)).toEqual(Array(11).fill("string"));
 
       const diffs = logLines(session).filter((l) => l.type === "diff") as unknown as { input: Record<string, unknown> }[];
-      expect(diffs).toHaveLength(15);
+      expect(diffs).toHaveLength(16);
       expect("screens" in diffs[14]!.input).toBe(false);
       expect(diffs.some((d) => "previousScreens" in d.input)).toBe(false);
     }));
@@ -387,12 +391,12 @@ describe("play --screen", () => {
   it.effect("最後に添えたのが画像でも「なし」でも、直前の 2 件が載る。新しく添える画面（持ち越した変化を含む）は別に続く", () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectory;
-      const { transcriptPath, tsvPath } = meeting(root, FIFTEEN_REMARKS, [
+      const { transcriptPath, tsvPath } = meeting(root, TWENTY_NINE_REMARKS, [
         [0, 10, "s1", "slides/s1.png"],
         [10, 20, "s2", "slides/s2.png"],
-        [125, 127, "s4", "slides/s4.png"],
-        [127, 137, "s5", "slides/s5.png"],
-        [137, 400, "s6", "slides/s6.png"],
+        [240, 259, "s4", "slides/s4.png"],
+        [259, 269, "s5", "slides/s5.png"],
+        [269, 400, "s6", "slides/s6.png"],
       ]);
       const deps = dependencies(join(root, "sessions"));
       const session = yield* played(deps, [transcriptPath, "--screen", tsvPath]);
@@ -401,18 +405,18 @@ describe("play --screen", () => {
       const reopened = blocksOf(external.created[1]!.messages[0]!);
       expect(textHeadings(reopened).slice(0, -1)).toEqual([
         "## 共有画面：なし（[00:20] から）",
-        "## 共有画面 [02:05] から",
-        "## 共有画面 [02:07] から",
-        "## 共有画面 [02:17] から",
+        "## 共有画面 [04:00] から",
+        "## 共有画面 [04:19] から",
+        "## 共有画面 [04:29] から",
       ]);
       expect(imagesOf(reopened)).toEqual([jpeg("s4"), jpeg("s5"), jpeg("s6")]);
       expect(reopened[reopened.length - 1]!.text).toContain("## 現在のマップ");
 
       const diffs = logLines(session).filter((l) => l.type === "diff") as unknown as { input: { screens?: unknown } }[];
-      expect(diffs[13]!.input.screens).toEqual([{ start: 125, image: "0125.0.jpg" }]);
+      expect(diffs[13]!.input.screens).toEqual([{ start: 240, image: "0240.0.jpg" }]);
       expect(diffs[14]!.input.screens).toEqual([
-        { start: 127, image: "0127.0.jpg" },
-        { start: 137, image: "0137.0.jpg" },
+        { start: 259, image: "0259.0.jpg" },
+        { start: 269, image: "0269.0.jpg" },
       ]);
     }));
 
@@ -421,7 +425,7 @@ describe("play --screen", () => {
       Effect.gen(function* () {
         const root = yield* temporaryDirectory;
         external.behave = (n) => (n === 2 ? mode : "ok");
-        const { transcriptPath, tsvPath } = meeting(root, FIFTEEN_REMARKS, [
+        const { transcriptPath, tsvPath } = meeting(root, TWENTY_NINE_REMARKS, [
           [0, 10, "s1", "slides/s1.png"],
           [10, 20, "s2", "slides/s2.png"],
         ]);
@@ -430,7 +434,7 @@ describe("play --screen", () => {
 
         expect(external.created).toHaveLength(2);
         expect(external.created[0]!.messages).toHaveLength(3);
-        expect(external.created[1]!.messages).toHaveLength(12);
+        expect(external.created[1]!.messages).toHaveLength(13);
         const reopened = blocksOf(external.created[1]!.messages[0]!);
         expect(reopened.map((b) => b.type)).toEqual(["text", "image", "text", "text"]);
         expect(textHeadings(reopened).slice(0, 2)).toEqual(["## 共有画面 [00:10] から", "## 共有画面：なし（[00:20] から）"]);
@@ -438,7 +442,7 @@ describe("play --screen", () => {
         expect(typeof external.created[1]!.messages[1]!.message.content).toBe("string");
 
         const diffs = logLines(session).filter((l) => l.type === "diff") as unknown as { error?: string; input: Record<string, unknown> }[];
-        expect(diffs).toHaveLength(15);
+        expect(diffs).toHaveLength(16);
         expect(diffs[2]!.error).toBeDefined();
         expect(diffs[2]!.input.screens).toEqual([{ start: 20, image: null }]);
         expect("screens" in diffs[3]!.input).toBe(false);
@@ -449,7 +453,7 @@ describe("play --screen", () => {
     Effect.gen(function* () {
       const root = yield* temporaryDirectory;
       external.behave = (n) => (n === 0 ? "fail" : "ok");
-      const { transcriptPath, tsvPath } = meeting(root, FIFTEEN_REMARKS, [[500, 600, "s1", "slides/s1.png"]]);
+      const { transcriptPath, tsvPath } = meeting(root, TWENTY_NINE_REMARKS, [[500, 600, "s1", "slides/s1.png"]]);
       const deps = dependencies(join(root, "sessions"));
       yield* played(deps, [transcriptPath, "--screen", tsvPath]);
 
