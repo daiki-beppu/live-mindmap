@@ -89,13 +89,13 @@ describe("CLI の入口の出力", () => {
     expect(result.stdout).toContain("live-mindmap skill install");
   }).pipe(Effect.scoped));
 
-  it.live("start --help は --no-screen とその説明（共有画面を AI に渡さない（取り込まない））を表示する", () => Effect.gen(function* () {
+  it.live("start --help は --no-screen と設定込みの既定の説明を表示する", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
     const result = yield* runEntry(["start", "--help"], sessionsDir);
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("--no-screen");
-    expect(result.stdout).toContain("共有画面を AI に渡さない（取り込まない）");
+    expect(result.stdout).toContain("共有画面を AI に渡さない（取り込まない。省略すると設定の start.screen、なければ取り込む）");
   }).pipe(Effect.scoped));
 
   it.live("start に app の指定も設定もないときは、server を呼ばず日本語の一行で exit 1", () => Effect.gen(function* () {
