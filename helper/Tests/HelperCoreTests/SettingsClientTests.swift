@@ -83,7 +83,8 @@ struct SettingsClientTests {
         let posted = try JSONDecoder().decode(SettingsSaveBody.self, from: try #require(request.httpBody))
         #expect(posted == SettingsSaveBody(defaultName: "apple", judge: "off", start: start))
 
-        let raw = try #require(String(data: try #require(request.httpBody), encoding: .utf8))
+        let bodyData = try #require(request.httpBody)
+        let raw = try #require(String(data: bodyData, encoding: .utf8))
         #expect(!raw.contains("criteria"))
     }
 
