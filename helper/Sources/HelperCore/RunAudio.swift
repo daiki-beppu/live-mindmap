@@ -298,7 +298,7 @@ final class RunAudio {
                         let state = selfPause.resolve(at: piece.hostTime)
                         let voice = reframeVoice.resolve(at: piece.hostTime)
                         let paused = state.paused && !voice.active
-                        if (state.enteredPause && paused) || voice.changed {
+                        if (state.enteredPause && !voice.active) || voice.changed {
                             segment?.finish()
                             segment = nil
                         }
