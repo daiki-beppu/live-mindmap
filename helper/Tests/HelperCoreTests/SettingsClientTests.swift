@@ -12,6 +12,7 @@ private func settingsJSON(defaultName: String = "claude", judge: String = "jev")
       "valid": true,
       "default": "\(defaultName)",
       "judge": "\(judge)",
+      "start": { "app": "us.zoom.xos", "vocab": "/tmp/vocab.txt", "criteria": "/tmp/criteria.txt", "audio": false, "screen": false },
       "envModel": "careful",
       "models": [
         { "name": "claude", "route": "claude", "local": false },
@@ -57,20 +58,22 @@ struct SettingsClientTests {
         #expect(status.path == "/tmp/config.json")
         #expect(status.`default` == "claude")
         #expect(status.judge == "jev")
+        #expect(status.start == SettingsStart(app: "us.zoom.xos", vocab: "/tmp/vocab.txt", criteria: "/tmp/criteria.txt", audio: false, screen: false))
         #expect(status.envModel == "careful")
         #expect(status.envJudge == nil)
         #expect(status.models.map(\.name) == ["claude", "apple"])
         #expect(status.judges.map(\.name) == ["jev", "off"])
     }
 
-    @Test("POST は default と judge だけを JSON で送り、保存後の設定を読む")
+    @Test("POST は default・judge・会議開始の既定を JSON で送り、保存後の設定を読む")
     func saveStatus() async throws {
         let recorder = RequestRecorder()
         let client = SettingsClient(endpoint: settingsEndpoint) { request in
             recorder.append(request)
             return (settingsJSON(defaultName: "apple", judge: "off"), response(200))
         }
-        let saved = try await client.save(defaultName: "apple", judge: "off")
+        let start = SettingsStart(app: "us.zoom.xos", vocab: "/tmp/vocab.txt", criteria: nil, audio: false, screen: true)
+        let saved = try await client.save(defaultName: "apple", judge: "off", start: start)
         #expect(saved.`default` == "apple")
         #expect(saved.judge == "off")
 
@@ -78,7 +81,7 @@ struct SettingsClientTests {
         #expect(request.httpMethod == "POST")
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
         let posted = try JSONDecoder().decode(SettingsSaveBody.self, from: try #require(request.httpBody))
-        #expect(posted == SettingsSaveBody(defaultName: "apple", judge: "off"))
+        #expect(posted == SettingsSaveBody(defaultName: "apple", judge: "off", start: start))
     }
 
     @Test("サーバーの error 本文を利用者へ返す")

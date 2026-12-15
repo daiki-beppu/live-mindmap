@@ -98,6 +98,17 @@ describe("CLI の入口の出力", () => {
     expect(result.stdout).toContain("共有画面を AI に渡さない（取り込まない）");
   }).pipe(Effect.scoped));
 
+  it.live("start に app の指定も設定もないときは、server を呼ばず日本語の一行で exit 1", () => Effect.gen(function* () {
+    const sessionsDir = yield* temporaryDirectory;
+    const result = yield* runEntry(["start"], sessionsDir);
+
+    expect(result).toEqual({
+      code: 1,
+      stdout: "",
+      stderr: "会議アプリの bundle id がありません --app で指定するか、設定ファイルの start.app に書いてください\n",
+    });
+  }).pipe(Effect.scoped));
+
   it.live("--version は成功して標準出力にバージョンを表示する", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
     const result = yield* runEntry(["--version"], sessionsDir);
@@ -132,7 +143,6 @@ describe("CLI の入口の出力", () => {
 
   it.live.each([
     { argv: ["play"] },
-    { argv: ["start"] },
     { argv: ["eval"] },
     { argv: ["export", "--unknown-flag"] },
   ])("引数の誤り $argv は help と ERROR を一度だけ表示して exit 1", ({ argv }) => Effect.gen(function* () {

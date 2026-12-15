@@ -69,6 +69,38 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
 
+  it.live("会議開始の既定を保存し、組み込み値はファイルに書かない", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const layer = layerFor(configPath);
+
+    const saved = yield* saveSettings({
+      default: "apple",
+      judge: "off",
+      start: { app: "us.zoom.xos", vocab: join(dir, "vocab.txt"), criteria: join(dir, "criteria.txt"), audio: false, screen: false },
+    }).pipe(Effect.provide(layer));
+    expect(saved.start).toEqual({ app: "us.zoom.xos", vocab: join(dir, "vocab.txt"), criteria: join(dir, "criteria.txt"), audio: false, screen: false });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      default: "apple",
+      judge: "off",
+      start: { app: "us.zoom.xos", vocab: join(dir, "vocab.txt"), criteria: join(dir, "criteria.txt"), audio: false, screen: false },
+    });
+
+    yield* saveSettings({ default: "claude", judge: "jev", start: { app: "us.zoom.xos", audio: true, screen: true } }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ start: { app: "us.zoom.xos" } });
+
+    yield* saveSettings({ default: "claude", judge: "jev", start: { audio: true, screen: true } }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
+  })));
+
+  it.live("start を送らない古いクライアントの保存は会議開始の既定を保持する", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ start: { app: "us.zoom.xos", audio: false } })));
+    const layer = layerFor(configPath);
+
+    yield* saveSettings({ default: "apple", judge: "off" }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "apple", judge: "off", start: { app: "us.zoom.xos", audio: false } });
+  })));
+
   it.live("編集対象外の models・judges を保持し、環境変数の上書きを返す", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     const models = {

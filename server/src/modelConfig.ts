@@ -28,7 +28,7 @@ export const loadModelConfig = Effect.fn("loadModelConfig")(function* (readPath?
   );
   return { config, configPath, envModel, envJudge, macState: {} };
 });
-type LoadedModelConfig = Effect.Success<ReturnType<typeof loadModelConfig>>;
+export type LoadedModelConfig = Effect.Success<ReturnType<typeof loadModelConfig>>;
 export const resolveModelCandidate = Effect.fn("resolveModelCandidate")(function* (flags: ModelFlags) {
   const candidate = modelCandidate({ ...(yield* loadModelConfig()), flags });
   return candidate.ok ? candidate.model : yield* reject(candidate.lines);

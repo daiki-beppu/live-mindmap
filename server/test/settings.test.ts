@@ -13,6 +13,7 @@ describe("設定画面の状態", () => {
       valid: true,
       default: "claude",
       judge: "jev",
+      start: { audio: true, screen: true },
     });
     expect(status.models.map((model) => model.name)).toEqual(["claude", "apple"]);
     expect(status.judges.map((judge) => judge.name)).toEqual(["jev", "clef-flash", "clef", "off"]);
@@ -34,6 +35,23 @@ describe("設定画面の状態", () => {
     expect(status).toMatchObject({ valid: true, default: "fast", judge: "slow", envModel: "careful", envJudge: "off" });
     expect(status.models.map((model) => model.name)).toEqual(["claude", "apple", "fast", "careful"]);
     expect(status.judges).toContainEqual({ name: "slow", timeoutMs: 1500 });
+  });
+
+  it("会議開始の既定を返し、未指定では音声と共有画面を使う", () => {
+    const status = inspectSettings({
+      ...location,
+      config: { start: { app: "us.zoom.xos", vocab: "/tmp/vocab.txt", criteria: "/tmp/criteria.txt", audio: false, screen: false } },
+      exists: true,
+    });
+    expect(status.valid).toBe(true);
+    expect(status.start).toEqual({ app: "us.zoom.xos", vocab: "/tmp/vocab.txt", criteria: "/tmp/criteria.txt", audio: false, screen: false });
+  });
+
+  it("会議開始の既定の形が不正なら設定全体を不正として返す", () => {
+    const status = inspectSettings({ ...location, config: { start: { audio: "no" } }, exists: true });
+    expect(status.valid).toBe(false);
+    expect(status.error).toContain("設定ファイルが不正です");
+    expect(status.start).toEqual({ audio: true, screen: true });
   });
 
   it("default の local 別名は apple として表示する", () => {

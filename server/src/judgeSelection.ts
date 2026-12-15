@@ -1,5 +1,6 @@
 import { Result, Schema } from "effect";
 import { configDiagnostic, schemaDiagnostic } from "./modelSelection.ts";
+import { StartConfig } from "./startConfig.ts";
 
 const JudgeDefinition = Schema.Struct({
   route: Schema.optionalKey(Schema.Literal("system-one")),
@@ -13,6 +14,7 @@ const JudgeConfig = Schema.Struct({
   judges: Schema.optionalKey(Schema.Record(Schema.NonEmptyString, JudgeDefinition)),
   default: Schema.optionalKey(Schema.Unknown),
   models: Schema.optionalKey(Schema.Unknown),
+  start: Schema.optionalKey(StartConfig),
 });
 
 export const TransferredJudge = Schema.Struct({

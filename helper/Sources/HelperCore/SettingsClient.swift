@@ -26,6 +26,22 @@ public struct SettingsJudgeChoice: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+public struct SettingsStart: Codable, Equatable, Sendable {
+    public let app: String?
+    public let vocab: String?
+    public let criteria: String?
+    public let audio: Bool
+    public let screen: Bool
+
+    public init(app: String? = nil, vocab: String? = nil, criteria: String? = nil, audio: Bool, screen: Bool) {
+        self.app = app
+        self.vocab = vocab
+        self.criteria = criteria
+        self.audio = audio
+        self.screen = screen
+    }
+}
+
 public struct SettingsStatus: Codable, Equatable, Sendable {
     public let path: String
     public let exists: Bool
@@ -33,6 +49,7 @@ public struct SettingsStatus: Codable, Equatable, Sendable {
     public let error: String?
     public let `default`: String
     public let judge: String
+    public let start: SettingsStart
     public let envModel: String?
     public let envJudge: String?
     public let models: [SettingsModelChoice]
@@ -40,7 +57,7 @@ public struct SettingsStatus: Codable, Equatable, Sendable {
 
     public init(
         path: String, exists: Bool, valid: Bool, error: String?, defaultName: String,
-        judge: String, envModel: String?, envJudge: String?,
+        judge: String, start: SettingsStart, envModel: String?, envJudge: String?,
         models: [SettingsModelChoice], judges: [SettingsJudgeChoice]
     ) {
         self.path = path
@@ -49,6 +66,7 @@ public struct SettingsStatus: Codable, Equatable, Sendable {
         self.error = error
         self.`default` = defaultName
         self.judge = judge
+        self.start = start
         self.envModel = envModel
         self.envJudge = envJudge
         self.models = models
@@ -59,10 +77,12 @@ public struct SettingsStatus: Codable, Equatable, Sendable {
 public struct SettingsSaveBody: Codable, Equatable, Sendable {
     public let `default`: String
     public let judge: String
+    public let start: SettingsStart
 
-    public init(defaultName: String, judge: String) {
+    public init(defaultName: String, judge: String, start: SettingsStart) {
         self.`default` = defaultName
         self.judge = judge
+        self.start = start
     }
 }
 
@@ -97,8 +117,8 @@ public struct SettingsClient: Sendable {
         try await send(method: "GET", body: nil)
     }
 
-    public func save(defaultName: String, judge: String) async throws -> SettingsStatus {
-        try await send(method: "POST", body: SettingsSaveBody(defaultName: defaultName, judge: judge))
+    public func save(defaultName: String, judge: String, start: SettingsStart) async throws -> SettingsStatus {
+        try await send(method: "POST", body: SettingsSaveBody(defaultName: defaultName, judge: judge, start: start))
     }
 
     private func send(method: String, body: SettingsSaveBody?) async throws -> SettingsStatus {

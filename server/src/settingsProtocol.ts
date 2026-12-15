@@ -10,6 +10,13 @@ export const SettingsJudgeChoice = Schema.Struct({
   name: Schema.NonEmptyString,
   timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 });
+export const SettingsStart = Schema.Struct({
+  app: Schema.optionalKey(Schema.NonEmptyString),
+  vocab: Schema.optionalKey(Schema.NonEmptyString),
+  criteria: Schema.optionalKey(Schema.NonEmptyString),
+  audio: Schema.Boolean,
+  screen: Schema.Boolean,
+});
 export const SettingsStatus = Schema.Struct({
   path: Schema.String,
   exists: Schema.Boolean,
@@ -17,6 +24,7 @@ export const SettingsStatus = Schema.Struct({
   error: Schema.optionalKey(Schema.String),
   default: Schema.NonEmptyString,
   judge: Schema.NonEmptyString,
+  start: SettingsStart,
   envModel: Schema.optionalKey(Schema.String),
   envJudge: Schema.optionalKey(Schema.String),
   models: Schema.Array(SettingsModelChoice),
@@ -25,6 +33,7 @@ export const SettingsStatus = Schema.Struct({
 export const SettingsSaveBody = Schema.Struct({
   default: Schema.NonEmptyString,
   judge: Schema.NonEmptyString,
+  start: Schema.optionalKey(SettingsStart),
 });
 
 export type SettingsStatus = typeof SettingsStatus.Type;

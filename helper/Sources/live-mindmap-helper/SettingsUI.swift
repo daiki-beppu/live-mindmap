@@ -1,6 +1,7 @@
 import AppKit
 import HelperCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 private final class SettingsViewModel: ObservableObject {
@@ -11,6 +12,11 @@ private final class SettingsViewModel: ObservableObject {
     @Published private(set) var noticeMessage: String?
     @Published var selectedDefault = "claude"
     @Published var selectedJudge = "jev"
+    @Published var selectedApp = ""
+    @Published var selectedVocab = ""
+    @Published var selectedCriteria = ""
+    @Published var selectedAudio = true
+    @Published var selectedScreen = true
 
     private let client: SettingsClient
     private var started = false
@@ -33,10 +39,61 @@ private final class SettingsViewModel: ObservableObject {
         Task { await save() }
     }
 
+    func chooseApplication() {
+        let panel = NSOpenPanel()
+        panel.prompt = "選ぶ"
+        panel.message = "会議に使うアプリケーションを選んでください"
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let bundle = Bundle(url: url), let identifier = bundle.bundleIdentifier else {
+            errorMessage = "アプリの bundle id を読めません: \(url.path)"
+            return
+        }
+        errorMessage = nil
+        selectedApp = identifier
+    }
+
+    func chooseVocab() {
+        if let path = chooseFile(message: "語彙ファイルを選んでください") {
+            selectedVocab = path
+        }
+    }
+
+    func chooseCriteria() {
+        if let path = chooseFile(message: "判断軸のファイルを選んでください") {
+            selectedCriteria = path
+        }
+    }
+
+    private func chooseFile(message: String) -> String? {
+        let panel = NSOpenPanel()
+        panel.prompt = "選ぶ"
+        panel.message = message
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url?.path
+    }
+
+    private func optionalText(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     private func apply(_ status: SettingsStatus) {
         self.status = status
         selectedDefault = status.`default`
         selectedJudge = status.judge
+        selectedApp = status.start.app ?? ""
+        selectedVocab = status.start.vocab ?? ""
+        selectedCriteria = status.start.criteria ?? ""
+        selectedAudio = status.start.audio
+        selectedScreen = status.start.screen
     }
 
     private func load() async {
@@ -60,8 +117,15 @@ private final class SettingsViewModel: ObservableObject {
         saving = true
         errorMessage = nil
         noticeMessage = nil
+        let start = SettingsStart(
+            app: optionalText(selectedApp),
+            vocab: optionalText(selectedVocab),
+            criteria: optionalText(selectedCriteria),
+            audio: selectedAudio,
+            screen: selectedScreen
+        )
         do {
-            apply(try await client.save(defaultName: selectedDefault, judge: selectedJudge))
+            apply(try await client.save(defaultName: selectedDefault, judge: selectedJudge, start: start))
             noticeMessage = "保存しました"
         } catch let error as SettingsClientError {
             errorMessage = error.message
@@ -80,43 +144,47 @@ private struct NativeSettingsView: View {
             Rectangle().fill(.regularMaterial)
             Color(nsColor: .systemGray).opacity(0.16)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    header
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        header
 
-                    if let errorMessage = model.errorMessage {
-                        message(errorMessage, color: .red, systemImage: "exclamationmark.triangle.fill")
-                    }
-                    if let noticeMessage = model.noticeMessage {
-                        message(noticeMessage, color: .green, systemImage: "checkmark.circle.fill")
-                    }
+                        if let errorMessage = model.errorMessage {
+                            message(errorMessage, color: .red, systemImage: "exclamationmark.triangle.fill")
+                        }
+                        if let noticeMessage = model.noticeMessage {
+                            message(noticeMessage, color: .green, systemImage: "checkmark.circle.fill")
+                        }
 
-                    if model.isLoading && model.status == nil {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                                .controlSize(.small)
-                            Text("設定を読んでいます…")
+                        if model.isLoading && model.status == nil {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("設定を読んでいます…")
+                            }
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 40)
+                        } else if let status = model.status {
+                            settingsContent(status)
+                        } else {
+                            HStack {
+                                Spacer()
+                                Button("もう一度読む") { model.reload() }
+                                    .buttonStyle(.bordered)
+                                Spacer()
+                            }
+                            .padding(.vertical, 32)
                         }
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, 40)
-                    } else if let status = model.status {
-                        settingsContent(status)
-                    } else {
-                        HStack {
-                            Spacer()
-                            Button("もう一度読む") { model.reload() }
-                                .buttonStyle(.bordered)
-                            Spacer()
-                        }
-                        .padding(.vertical, 32)
                     }
+                    .padding(EdgeInsets(top: 44, leading: 24, bottom: 24, trailing: 24))
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(EdgeInsets(top: 44, leading: 24, bottom: 24, trailing: 24))
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .scrollContentBackground(.hidden)
+
+                footer
             }
-            .scrollContentBackground(.hidden)
         }
-        .frame(width: 620, height: 480)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .onAppear { model.start() }
     }
@@ -127,7 +195,7 @@ private struct NativeSettingsView: View {
                 Text("設定")
                     .font(.largeTitle)
                     .fontWeight(.bold)
-                Text("会議で使う既定のモデル")
+                Text("会議を始めるときの既定")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -137,6 +205,28 @@ private struct NativeSettingsView: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 38, height: 38)
                 .background(.ultraThinMaterial, in: Circle())
+        }
+    }
+
+    private var footer: some View {
+        VStack(spacing: 0) {
+            Divider()
+                .opacity(0.35)
+            HStack(spacing: 10) {
+                if model.isLoading && model.status != nil {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Spacer()
+                Button(model.saving ? "保存しています…" : "保存する") { model.saveTapped() }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(model.saving || model.status?.valid != true)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(.thinMaterial)
         }
     }
 
@@ -160,74 +250,182 @@ private struct NativeSettingsView: View {
                 }
             }
 
-            card {
-                VStack(alignment: .leading, spacing: 0) {
-                    pickerRow(title: "差分更新のモデル", detail: "次の会議から使う既定") {
-                        Picker("", selection: $model.selectedDefault) {
-                            ForEach(status.models) { choice in
-                                Text(modelLabel(choice)).tag(choice.name)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .accessibilityLabel("差分更新のモデル")
-                        .frame(width: 190)
-                        .disabled(model.saving || !status.valid)
-                    }
-                    if let envModel = status.envModel {
-                        envNote("LIVE_MINDMAP_MODEL=\(envModel) が設定ファイルより優先されます")
-                            .padding(.top, 10)
-                    }
-
-                    Divider()
-                        .padding(.vertical, 12)
-
-                    pickerRow(title: "判定のモデル", detail: "重さに応じた振り分け") {
-                        Picker("", selection: $model.selectedJudge) {
-                            ForEach(status.judges) { choice in
-                                Text(judgeLabel(choice)).tag(choice.name)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .accessibilityLabel("判定のモデル")
-                        .frame(width: 190)
-                        .disabled(model.saving || !status.valid)
-                    }
-                    if let envJudge = status.envJudge {
-                        envNote("LIVE_MINDMAP_JUDGE=\(envJudge) が設定ファイルより優先されます")
-                            .padding(.top, 10)
-                    }
-                }
-            }
+            meetingCard(status)
+            modelCard(status)
 
             if !status.valid {
                 message(status.error ?? "設定ファイルが不正です", color: .red, systemImage: "exclamationmark.triangle.fill")
             }
+        }
+    }
 
-            HStack {
-                Spacer()
-                Button(model.saving ? "保存しています…" : "保存する") { model.saveTapped() }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(model.saving || !status.valid)
+    private func meetingCard(_ status: SettingsStatus) -> some View {
+        card {
+            VStack(alignment: .leading, spacing: 0) {
+                controlRow(title: "会議アプリ", detail: "開始時に取り込むアプリの bundle id") {
+                    HStack(spacing: 8) {
+                        TextField("us.zoom.xos", text: $model.selectedApp)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 180)
+                            .disabled(model.saving || !status.valid)
+                            .accessibilityLabel("会議アプリの bundle id")
+                        Button("選ぶ…") { model.chooseApplication() }
+                            .disabled(model.saving || !status.valid)
+                    }
+                }
+
+                rowDivider()
+
+                fileRow(
+                    title: "語彙ファイル",
+                    detail: "1 行 1 語。開始時に読む",
+                    text: $model.selectedVocab,
+                    accessibility: "語彙ファイル",
+                    disabled: model.saving || !status.valid,
+                    choose: { model.chooseVocab() },
+                    clear: { model.selectedVocab = "" }
+                )
+
+                rowDivider()
+
+                fileRow(
+                    title: "判断軸のファイル",
+                    detail: "1 行 1 軸。記載順が優先順",
+                    text: $model.selectedCriteria,
+                    accessibility: "判断軸のファイル",
+                    disabled: model.saving || !status.valid,
+                    choose: { model.chooseCriteria() },
+                    clear: { model.selectedCriteria = "" }
+                )
+
+                rowDivider()
+
+                toggleRow(
+                    title: "録音を残す",
+                    detail: "相手.m4a・自分.m4a をセッションに残す",
+                    isOn: $model.selectedAudio,
+                    accessibility: "録音を残す",
+                    disabled: model.saving || !status.valid
+                )
+
+                rowDivider()
+
+                toggleRow(
+                    title: "共有画面を使う",
+                    detail: "画面の変化をマップの入力に入れる。solo では使わない",
+                    isOn: $model.selectedScreen,
+                    accessibility: "共有画面を使う",
+                    disabled: model.saving || !status.valid
+                )
             }
         }
     }
 
-    private func pickerRow<Content: View>(title: String, detail: String, @ViewBuilder picker: () -> Content) -> some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.headline)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+    private func modelCard(_ status: SettingsStatus) -> some View {
+        card {
+            VStack(alignment: .leading, spacing: 0) {
+                pickerRow(title: "差分更新のモデル", detail: "次の会議から使う既定") {
+                    Picker("", selection: $model.selectedDefault) {
+                        ForEach(status.models) { choice in
+                            Text(modelLabel(choice)).tag(choice.name)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .accessibilityLabel("差分更新のモデル")
+                    .frame(width: 190)
+                    .disabled(model.saving || !status.valid)
+                }
+                if let envModel = status.envModel {
+                    envNote("LIVE_MINDMAP_MODEL=\(envModel) が設定ファイルより優先されます")
+                        .padding(.top, 10)
+                }
+
+                rowDivider()
+
+                pickerRow(title: "判定のモデル", detail: "重さに応じた振り分け") {
+                    Picker("", selection: $model.selectedJudge) {
+                        ForEach(status.judges) { choice in
+                            Text(judgeLabel(choice)).tag(choice.name)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .accessibilityLabel("判定のモデル")
+                    .frame(width: 190)
+                    .disabled(model.saving || !status.valid)
+                }
+                if let envJudge = status.envJudge {
+                    envNote("LIVE_MINDMAP_JUDGE=\(envJudge) が設定ファイルより優先されます")
+                        .padding(.top, 10)
+                }
             }
-            Spacer()
-            picker()
         }
+    }
+
+    private func controlRow<Content: View>(title: String, detail: String, @ViewBuilder control: () -> Content) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            rowLabel(title: title, detail: detail)
+            Spacer()
+            control()
+        }
+    }
+
+    private func pickerRow<Content: View>(title: String, detail: String, @ViewBuilder picker: () -> Content) -> some View {
+        controlRow(title: title, detail: detail, control: picker)
+    }
+
+    private func fileRow(
+        title: String,
+        detail: String,
+        text: Binding<String>,
+        accessibility: String,
+        disabled: Bool,
+        choose: @escaping () -> Void,
+        clear: @escaping () -> Void
+    ) -> some View {
+        controlRow(title: title, detail: detail) {
+            HStack(spacing: 8) {
+                TextField("選ばれていません", text: text)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 210)
+                    .disabled(disabled)
+                    .accessibilityLabel(accessibility)
+                Button("選ぶ…", action: choose)
+                    .disabled(disabled)
+                if !text.wrappedValue.isEmpty {
+                    Button("外す", action: clear)
+                        .disabled(disabled)
+                }
+            }
+        }
+    }
+
+    private func toggleRow(title: String, detail: String, isOn: Binding<Bool>, accessibility: String, disabled: Bool) -> some View {
+        controlRow(title: title, detail: detail) {
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .disabled(disabled)
+                .accessibilityLabel(accessibility)
+        }
+    }
+
+    private func rowLabel(title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.headline)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(width: 190, alignment: .leading)
+    }
+
+    private func rowDivider() -> some View {
+        Divider()
+            .padding(.vertical, 12)
     }
 
     private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -300,14 +498,15 @@ func runSettingsUI(client: SettingsClient) {
     let hosting = NSHostingController(rootView: NativeSettingsView(model: model))
     let window = NSWindow(contentViewController: hosting)
     window.title = "live-mindmap 設定"
-    window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+    window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
     window.titlebarAppearsTransparent = true
     window.titleVisibility = .hidden
     window.titlebarSeparatorStyle = .none
     window.isOpaque = false
     window.backgroundColor = .clear
     window.isMovableByWindowBackground = true
-    window.setContentSize(NSSize(width: 620, height: 480))
+    window.setContentSize(NSSize(width: 680, height: 640))
+    window.contentMinSize = NSSize(width: 620, height: 560)
     window.center()
     window.makeKeyAndOrderFront(nil)
     application.activate(ignoringOtherApps: true)

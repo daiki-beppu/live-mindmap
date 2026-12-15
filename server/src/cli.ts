@@ -14,11 +14,12 @@ import { missingItems } from "./startupItems.ts";
 import { StdoutIsTty, withoutFinalNewline } from "./consoleText.ts";
 import { loginChatgpt } from "./chatgptAuth.ts";
 import { logoutChatgpt, ChatgptUnavailable } from "./chatgptAuthStore.ts";
-import { needsTransferToken, planBody, planLayer, planModel, resolvePlan, type UpdatePlan } from "./updatePlan.ts";
+import { needsTransferToken, planBody, planLayer, planModel, resolvePlan, resolvePlanFrom, type UpdatePlan } from "./updatePlan.ts";
 import { UpdaterUnavailable } from "./updaterUnavailable.ts";
-import { configuredModels, ModelRefused, resolveModelCandidate } from "./modelConfig.ts";
+import { configuredModels, loadModelConfig, ModelRefused, resolveModelCandidate } from "./modelConfig.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { MODEL_TRANSFER_HEADER, readModelTransferToken } from "./modelTransferToken.ts";
+import { startDefaultsFrom } from "./startConfig.ts";
 import {
   formatIntakeStatus,
   isScreenBrowser,
@@ -526,21 +527,39 @@ type LiveStartFlags = {
   readonly criteria: Option.Option<string>;
 };
 
-const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, target: { readonly app: string; readonly screen: boolean } | { readonly solo: true }) {
-  const vocabulary = yield* readLineFile(flags.vocab);
-  const axes = yield* readLineFile(flags.criteria);
-  const plan = yield* resolvePlan({ model: Option.getOrUndefined(flags.model), judge: Option.getOrUndefined(flags.judge), local: flags.local });
+type LiveStartTarget =
+  | { readonly kind: "meeting"; readonly app: Option.Option<string>; readonly noScreen: boolean }
+  | { readonly kind: "solo" };
+
+const configuredPath = (flag: Option.Option<string>, configured: string | undefined): Option.Option<string> =>
+  Option.isSome(flag) ? flag : configured === undefined ? Option.none() : Option.some(configured);
+
+const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, target: LiveStartTarget) {
+  const loaded = yield* loadModelConfig();
+  const plan = yield* resolvePlanFrom(loaded, { model: Option.getOrUndefined(flags.model), judge: Option.getOrUndefined(flags.judge), local: flags.local });
+  const defaults = startDefaultsFrom(loaded.config);
+  const vocabulary = yield* readLineFile(configuredPath(flags.vocab, defaults.vocab));
+  const axes = yield* readLineFile(configuredPath(flags.criteria, defaults.criteria));
+  const targetBody: { readonly solo: true } | { readonly app: string; readonly screen: boolean } = yield* Effect.gen(function* () {
+    if (target.kind === "solo") return { solo: true as const };
+    const app = Option.getOrUndefined(target.app) ?? defaults.app;
+    if (app === undefined) {
+      return yield* new CommandFailed({ message: "会議アプリの bundle id がありません\n--app で指定するか、設定ファイルの start.app に書いてください" });
+    }
+    return { app, screen: target.noScreen ? false : defaults.screen };
+  });
   const port = yield* portConfig;
   const headers = yield* modelTransferHeaders(plan, port);
   const { dir, warnings } = yield* requestServer(port, ServerRoutes.sessionStart, { body: {
-    ...target,
+    ...targetBody,
     title: Option.getOrUndefined(flags.title),
-    audio: !flags.noAudio,
+    audio: flags.noAudio ? false : defaults.audio,
     ...(vocabulary.length > 0 ? { vocab: vocabulary } : {}),
     ...criteriaField(axes),
     ...planBody(plan),
   }, headers });
   yield* writeWarnings(warnings ?? []);
+  if ("app" in targetBody && isScreenBrowser(targetBody.app)) yield* Console.error("マップの表示は、会議のページと別のウィンドウで開いてください");
   return dir;
 });
 
@@ -550,7 +569,7 @@ const start = Command.make(
     model: modelFlag,
     judge: judgeFlag,
     local: localFlag,
-    app: Flag.String("app").pipe(Flag.withDescription("会議アプリの bundle id（例 us.zoom.xos）")),
+    app: Flag.String("app").pipe(Flag.withDescription("会議アプリの bundle id（例 us.zoom.xos。省略すると設定の start.app）"), Flag.optional),
     title: titleFlag,
     noAudio: noAudioFlag,
     noScreen: Flag.Boolean("no-screen").pipe(
@@ -561,8 +580,7 @@ const start = Command.make(
     criteria: criteriaFlag,
   },
   Effect.fn("start")(function* ({ app, noScreen, ...flags }) {
-    const dir = yield* requestLiveStart(flags, { app, screen: !noScreen });
-    if (isScreenBrowser(app)) yield* Console.error("マップの表示は、会議のページと別のウィンドウで開いてください");
+    const dir = yield* requestLiveStart(flags, { kind: "meeting", app, noScreen });
     yield* write(`${dir}\n`);
   }),
 ).pipe(
@@ -584,7 +602,7 @@ const solo = Command.make(
     criteria: criteriaFlag,
   },
   Effect.fn("solo")(function* (flags) {
-    const dir = yield* requestLiveStart(flags, { solo: true });
+    const dir = yield* requestLiveStart(flags, { kind: "solo" });
     yield* write(`${dir}\n`);
   }),
 ).pipe(

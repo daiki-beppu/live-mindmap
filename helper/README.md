@@ -28,7 +28,7 @@ swift run live-mindmap-helper transcribe-file --file <path> --close-deadline-ms 
 swift run live-mindmap-helper creation-date --file <path>  # ファイルに記録された作成日時を {"creationDate":"<ISO8601>"|null} で出す（記録が無い・読めないときは null。終了コード 0）
 swift run live-mindmap-helper mix --session <dir> --out <path> [--track 自分]   # セッションの録音を 0 秒から重ねて 1 本の 32 kbps・24 kHz モノラル m4a にする
 swift run live-mindmap-helper readings <語>...             # 語ごとのローマ字の読みを JSON で出す
-swift run live-mindmap-helper settings [--port <n>]            # 常駐サーバーの設定をネイティブ画面で確認・保存する（既定のポートは 4319）
+swift run live-mindmap-helper settings [--port <n>]            # 会議開始の既定とモデル・判定の既定をネイティブ画面で確認・保存する（既定のポートは 4319）
 ```
 
 `run` は、選んだアプリ（本体と helper のプロセス）だけをタップする。Zoom は `us.zoom.xos`、ブラウザはブラウザ全体になる（Meet のタブだけには絞れない）。合うプロセスがなければ、Mac 全体のタップには切り替えず、エラーで終わる。音声の処理が取得に追いつかず、未消費のバッファが上限（2048 個）を超えたときも、音声を捨てずにエラーで終わる。
