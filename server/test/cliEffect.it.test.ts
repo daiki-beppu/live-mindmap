@@ -1,7 +1,7 @@
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
 import { readyManagedDeps } from "./fixtures/readyManagedDeps.ts";
 import { defaultClaude } from "../src/modelSelection.ts";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -138,11 +138,11 @@ describe("CLI の Effect 境界", () => {
   it.effect("start は設定ファイルの会議開始の既定を本文に使う", () => Effect.gen(function* () {
     const dir = yield* directory;
     const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });
-    const vocab = join(dir, "vocab.txt");
-    const criteria = join(dir, "criteria.txt");
-    writeFileSync(vocab, "港南店\n");
-    writeFileSync(criteria, "運用負荷\n");
-    writeFileSync(join(dir, "absent.config.json"), JSON.stringify({ start: { app: "config.app", vocab: "vocab.txt", criteria: "criteria.txt", audio: false, screen: false } }));
+    mkdirSync(join(dir, "actual"));
+    writeFileSync(join(dir, "actual", "vocab.txt"), "港南店\n");
+    writeFileSync(join(dir, "actual", "criteria.txt"), "運用負荷\n");
+    writeFileSync(join(dir, "actual", "config.json"), JSON.stringify({ start: { app: "config.app", vocab: "vocab.txt", criteria: "criteria.txt", audio: false, screen: false } }));
+    symlinkSync(join(dir, "actual", "config.json"), join(dir, "absent.config.json"));
     const deps = dependencies(dir, String(server.port));
     yield* runCli(["start"]).pipe(Effect.provide(deps.layer));
 
