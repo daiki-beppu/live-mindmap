@@ -117,6 +117,7 @@ private struct NativeSettingsView: View {
             .scrollContentBackground(.hidden)
         }
         .frame(width: 620, height: 480)
+        .ignoresSafeArea()
         .onAppear { model.start() }
     }
 
