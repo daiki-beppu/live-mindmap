@@ -16,7 +16,7 @@ import { loginChatgpt } from "./chatgptAuth.ts";
 import { logoutChatgpt, ChatgptUnavailable } from "./chatgptAuthStore.ts";
 import { needsTransferToken, planBody, planLayer, planModel, resolvePlan, resolvePlanFrom, type UpdatePlan } from "./updatePlan.ts";
 import { UpdaterUnavailable } from "./updaterUnavailable.ts";
-import { configuredModels, loadModelConfig, ModelRefused, resolveModelCandidate } from "./modelConfig.ts";
+import { configuredModels, loadModelConfig, modelConfigLocation, ModelRefused, resolveModelCandidate } from "./modelConfig.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { MODEL_TRANSFER_HEADER, readModelTransferToken } from "./modelTransferToken.ts";
 import { startDefaultsFrom } from "./startConfig.ts";
@@ -540,10 +540,11 @@ const configPathForRelativeFiles = Effect.fnUntraced(function* (configPath: stri
 });
 
 const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, target: LiveStartTarget) {
-  const loaded = yield* loadModelConfig();
+  const location = yield* Effect.orDie(modelConfigLocation);
+  const configPath = yield* configPathForRelativeFiles(location.configPath);
+  const loaded = yield* loadModelConfig(configPath);
   const plan = yield* resolvePlanFrom(loaded, { model: Option.getOrUndefined(flags.model), judge: Option.getOrUndefined(flags.judge), local: flags.local });
   const defaults = startDefaultsFrom(loaded.config);
-  const configPath = yield* configPathForRelativeFiles(loaded.configPath);
   const vocabulary = yield* readLineFile(configuredPath(flags.vocab, defaults.vocab, configPath));
   const axes = yield* readLineFile(configuredPath(flags.criteria, defaults.criteria, configPath));
   const targetBody: { readonly solo: true } | { readonly app: string; readonly screen: boolean } = yield* Effect.gen(function* () {
