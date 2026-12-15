@@ -72,7 +72,7 @@ struct SettingsClientTests {
             recorder.append(request)
             return (settingsJSON(defaultName: "apple", judge: "off"), response(200))
         }
-        let start = SettingsStart(app: "us.zoom.xos", vocab: "/tmp/vocab.txt", criteria: nil, audio: false, screen: true)
+        let start = SettingsStartPatch(app: "us.zoom.xos", vocab: "/tmp/vocab.txt", audio: false, screen: true)
         let saved = try await client.save(defaultName: "apple", judge: "off", start: start)
         #expect(saved.`default` == "apple")
         #expect(saved.judge == "off")
@@ -82,6 +82,9 @@ struct SettingsClientTests {
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
         let posted = try JSONDecoder().decode(SettingsSaveBody.self, from: try #require(request.httpBody))
         #expect(posted == SettingsSaveBody(defaultName: "apple", judge: "off", start: start))
+
+        let raw = try #require(String(data: try #require(request.httpBody), encoding: .utf8))
+        #expect(!raw.contains("criteria"))
     }
 
     @Test("サーバーの error 本文を利用者へ返す")

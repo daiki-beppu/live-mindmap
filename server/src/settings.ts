@@ -4,7 +4,7 @@ import { listJudges } from "./judgeSelection.ts";
 import { loadModelConfig, modelConfigLocation } from "./modelConfig.ts";
 import { listModels } from "./modelSelection.ts";
 import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
-import { sparseStartConfig, startDefaultsFrom } from "./startConfig.ts";
+import { mergeStartPatch, sparseStartConfig, startDefaultsFrom } from "./startConfig.ts";
 import { describe } from "./truthFile.ts";
 
 export class SettingsRefused extends Schema.TaggedError<SettingsRefused>()("SettingsRefused", { message: Schema.String }) {}
@@ -121,7 +121,7 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
     if (body.judge === "jev") delete next.judge;
     else next.judge = body.judge;
     if (body.start !== undefined) {
-      const nextStart = sparseStartConfig(body.start);
+      const nextStart = sparseStartConfig(mergeStartPatch(startDefaultsFrom(loaded.config), body.start));
       if (Object.keys(nextStart).length > 0) next.start = nextStart;
       else delete next.start;
     }

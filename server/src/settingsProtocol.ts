@@ -17,6 +17,13 @@ export const SettingsStart = Schema.Struct({
   audio: Schema.Boolean,
   screen: Schema.Boolean,
 });
+export const SettingsStartPatch = Schema.Struct({
+  app: Schema.optionalKey(Schema.String),
+  vocab: Schema.optionalKey(Schema.String),
+  criteria: Schema.optionalKey(Schema.String),
+  audio: Schema.optionalKey(Schema.Boolean),
+  screen: Schema.optionalKey(Schema.Boolean),
+});
 export const SettingsStatus = Schema.Struct({
   path: Schema.String,
   exists: Schema.Boolean,
@@ -33,7 +40,7 @@ export const SettingsStatus = Schema.Struct({
 export const SettingsSaveBody = Schema.Struct({
   default: Schema.NonEmptyString,
   judge: Schema.NonEmptyString,
-  start: Schema.optionalKey(SettingsStart),
+  start: Schema.optionalKey(SettingsStartPatch),
 });
 
 export type SettingsStatus = typeof SettingsStatus.Type;

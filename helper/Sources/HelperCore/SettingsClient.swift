@@ -42,6 +42,26 @@ public struct SettingsStart: Codable, Equatable, Sendable {
     }
 }
 
+public struct SettingsStartPatch: Codable, Equatable, Sendable {
+    public let app: String?
+    public let vocab: String?
+    public let criteria: String?
+    public let audio: Bool?
+    public let screen: Bool?
+
+    public init(app: String? = nil, vocab: String? = nil, criteria: String? = nil, audio: Bool? = nil, screen: Bool? = nil) {
+        self.app = app
+        self.vocab = vocab
+        self.criteria = criteria
+        self.audio = audio
+        self.screen = screen
+    }
+
+    public var hasChanges: Bool {
+        app != nil || vocab != nil || criteria != nil || audio != nil || screen != nil
+    }
+}
+
 public struct SettingsStatus: Codable, Equatable, Sendable {
     public let path: String
     public let exists: Bool
@@ -77,9 +97,9 @@ public struct SettingsStatus: Codable, Equatable, Sendable {
 public struct SettingsSaveBody: Codable, Equatable, Sendable {
     public let `default`: String
     public let judge: String
-    public let start: SettingsStart
+    public let start: SettingsStartPatch?
 
-    public init(defaultName: String, judge: String, start: SettingsStart) {
+    public init(defaultName: String, judge: String, start: SettingsStartPatch? = nil) {
         self.`default` = defaultName
         self.judge = judge
         self.start = start
@@ -117,7 +137,7 @@ public struct SettingsClient: Sendable {
         try await send(method: "GET", body: nil)
     }
 
-    public func save(defaultName: String, judge: String, start: SettingsStart) async throws -> SettingsStatus {
+    public func save(defaultName: String, judge: String, start: SettingsStartPatch?) async throws -> SettingsStatus {
         try await send(method: "POST", body: SettingsSaveBody(defaultName: defaultName, judge: judge, start: start))
     }
 

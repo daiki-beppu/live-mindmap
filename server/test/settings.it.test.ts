@@ -85,10 +85,10 @@ describe("設定ファイルの読み書き", () => {
       start: { app: "us.zoom.xos", vocab: join(dir, "vocab.txt"), criteria: join(dir, "criteria.txt"), audio: false, screen: false },
     });
 
-    yield* saveSettings({ default: "claude", judge: "jev", start: { app: "us.zoom.xos", audio: true, screen: true } }).pipe(Effect.provide(layer));
+    yield* saveSettings({ default: "claude", judge: "jev", start: { app: "us.zoom.xos", vocab: "", criteria: "", audio: true, screen: true } }).pipe(Effect.provide(layer));
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ start: { app: "us.zoom.xos" } });
 
-    yield* saveSettings({ default: "claude", judge: "jev", start: { audio: true, screen: true } }).pipe(Effect.provide(layer));
+    yield* saveSettings({ default: "claude", judge: "jev", start: { app: "", vocab: "", criteria: "", audio: true, screen: true } }).pipe(Effect.provide(layer));
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
 
@@ -99,6 +99,20 @@ describe("設定ファイルの読み書き", () => {
 
     yield* saveSettings({ default: "apple", judge: "off" }).pipe(Effect.provide(layer));
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "apple", judge: "off", start: { app: "us.zoom.xos", audio: false } });
+  })));
+
+  it.live("会議開始の既定は送った項目だけを変え、空文字でパスを外す", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
+      start: { app: "keep.app", vocab: "keep-vocab.txt", criteria: "keep-criteria.txt", audio: false, screen: false },
+    })));
+    const layer = layerFor(configPath);
+
+    const saved = yield* saveSettings({ default: "claude", judge: "jev", start: { app: "", audio: true } }).pipe(Effect.provide(layer));
+    expect(saved.start).toEqual({ vocab: "keep-vocab.txt", criteria: "keep-criteria.txt", audio: true, screen: false });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      start: { vocab: "keep-vocab.txt", criteria: "keep-criteria.txt", screen: false },
+    });
   })));
 
   it.live("編集対象外の models・judges を保持し、環境変数の上書きを返す", () => withTempDir((dir) => Effect.gen(function* () {

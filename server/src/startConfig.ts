@@ -35,3 +35,22 @@ export const sparseStartConfig = (start: StartDefaults): Record<string, unknown>
   ...(start.audio ? {} : { audio: false }),
   ...(start.screen ? {} : { screen: false }),
 });
+
+export type StartPatch = {
+  readonly app?: string;
+  readonly vocab?: string;
+  readonly criteria?: string;
+  readonly audio?: boolean;
+  readonly screen?: boolean;
+};
+
+const patchedText = (current: string | undefined, patch: string | undefined): string | undefined =>
+  patch === undefined ? current : patch === "" ? undefined : patch;
+
+export const mergeStartPatch = (current: StartDefaults, patch: StartPatch): StartDefaults => ({
+  app: patchedText(current.app, patch.app),
+  vocab: patchedText(current.vocab, patch.vocab),
+  criteria: patchedText(current.criteria, patch.criteria),
+  audio: patch.audio ?? current.audio,
+  screen: patch.screen ?? current.screen,
+});

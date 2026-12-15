@@ -20,6 +20,7 @@ private final class SettingsViewModel: ObservableObject {
 
     private let client: SettingsClient
     private var started = false
+    private var loadedStart: SettingsStart?
 
     init(client: SettingsClient) {
         self.client = client
@@ -85,6 +86,23 @@ private final class SettingsViewModel: ObservableObject {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    private func textPatch(_ selected: String, saved: String?) -> String? {
+        let value = optionalText(selected)
+        return value == saved ? nil : (value ?? "")
+    }
+
+    private func startPatch() -> SettingsStartPatch? {
+        guard let loadedStart else { return nil }
+        let patch = SettingsStartPatch(
+            app: textPatch(selectedApp, saved: loadedStart.app),
+            vocab: textPatch(selectedVocab, saved: loadedStart.vocab),
+            criteria: textPatch(selectedCriteria, saved: loadedStart.criteria),
+            audio: selectedAudio == loadedStart.audio ? nil : selectedAudio,
+            screen: selectedScreen == loadedStart.screen ? nil : selectedScreen
+        )
+        return patch.hasChanges ? patch : nil
+    }
+
     private func apply(_ status: SettingsStatus) {
         self.status = status
         selectedDefault = status.`default`
@@ -94,6 +112,7 @@ private final class SettingsViewModel: ObservableObject {
         selectedCriteria = status.start.criteria ?? ""
         selectedAudio = status.start.audio
         selectedScreen = status.start.screen
+        loadedStart = status.start
     }
 
     private func load() async {
@@ -117,15 +136,8 @@ private final class SettingsViewModel: ObservableObject {
         saving = true
         errorMessage = nil
         noticeMessage = nil
-        let start = SettingsStart(
-            app: optionalText(selectedApp),
-            vocab: optionalText(selectedVocab),
-            criteria: optionalText(selectedCriteria),
-            audio: selectedAudio,
-            screen: selectedScreen
-        )
         do {
-            apply(try await client.save(defaultName: selectedDefault, judge: selectedJudge, start: start))
+            apply(try await client.save(defaultName: selectedDefault, judge: selectedJudge, start: startPatch()))
             noticeMessage = "保存しました"
         } catch let error as SettingsClientError {
             errorMessage = error.message
