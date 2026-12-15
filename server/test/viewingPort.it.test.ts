@@ -3,7 +3,7 @@ import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { HttpServer } from "effect/http";
 import { WebSocket } from "ws";
 import { openListener, serveFeed } from "../src/http.ts";
-import { FEED_PING_INTERVAL_MS, portOf } from "../src/httpServing.ts";
+import { portOf } from "../src/httpServing.ts";
 import { openViewingPort } from "../src/viewingPort.ts";
 import { ReviewBuild } from "../src/review.ts";
 import { Viewers } from "../src/viewers.ts";
@@ -223,16 +223,18 @@ describe("閲覧の口（Issue #832）", () => {
     it.live("間隔を渡さない既定では、viewing と operation の両方に 30,000ms の ping タイマーが登録される", () => Effect.gen(function* () {
       const setSpy = yield* spyOnTimer("setInterval");
       const p = yield* ports();
-      const defaultTimers = () => setSpy.mock.calls.filter((call) => call[1] === FEED_PING_INTERVAL_MS);
+      const defaultTimers = () => setSpy.mock.calls.filter((call) => call[1] === 30_000);
 
       expect(defaultTimers()).toHaveLength(0);
       const viewing = yield* connect(p.viewingPort, "/ws", ALLOWED);
-      expect(viewing.isOpen()).toBe(true);
       expect(defaultTimers()).toHaveLength(1);
 
       const operation = yield* connect(p.operationPort, "/ws", undefined);
-      expect(operation.isOpen()).toBe(true);
       expect(defaultTimers()).toHaveLength(2);
+
+      yield* Effect.sleep("300 millis");
+      expect(viewing.isOpen()).toBe(true);
+      expect(operation.isOpen()).toBe(true);
       expect([viewing.pings(), operation.pings()]).toEqual([0, 0]);
     }));
   });
