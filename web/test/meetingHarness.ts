@@ -177,7 +177,7 @@ const expectClose = (actual: number, expected: number) => expect(actual).toBeClo
 type Step = SceneStep<any, any, any>;
 const commandStep = (name: string): Step | undefined => {
   if (name === "RequestSelfPause") return Command.resolveAll([RequestSelfPause, Message.CompletedRequestSelfPause()]);
-  if (name === "RequestReframe") return Command.resolveAll([RequestReframe, Message.ReceivedReframeResult({ result: { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] } })]);
+  if (name === "RequestReframe") return Command.resolveAll([RequestReframe, Message.ReceivedReframeResult({ requestId: 1, result: { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] } })]);
   if (name === "RequestSpeakerName") return Command.resolveAll([RequestSpeakerName, SessionLayoutMessage.CompletedRequestSpeakerName()]);
   if (name === "HtmlCommand.focus") return Command.resolveAll([HtmlCommand.Focus, { found: true }]);
   if (name === "RestartBlink") return Command.resolveAll([RestartBlink, MapSurfaceMessage.CompletedRestartBlink()]);

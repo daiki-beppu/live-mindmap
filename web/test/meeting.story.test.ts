@@ -298,12 +298,12 @@ describe("会議中の update: 観点でまとめ直す", () => {
     const submittedState = Option.getOrThrow(submitted.model.session).reframe;
 
     expect(names(submitted)).toEqual(["RequestReframe"]);
-    expect((submitted.commands?.[0] as { args: unknown }).args).toEqual({ instruction: "派ごとに、利点と欠点を並べて" });
+    expect((submitted.commands?.[0] as { args: unknown }).args).toEqual({ requestId: 1, instruction: "派ごとに、利点と欠点を並べて" });
     expect(submittedState.running).toBe(true);
     expect(submittedState.instruction).toEqual(Option.some("派ごとに、利点と欠点を並べて"));
 
     const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
-    const received = update(submitted.model, MeetingMessage.ReceivedReframeResult({ result }));
+    const received = update(submitted.model, MeetingMessage.ReceivedReframeResult({ requestId: 1, result }));
     const receivedSession = Option.getOrThrow(received.model.session);
     expect(receivedSession.reframe.running).toBe(false);
     expect(receivedSession.reframe.result).toEqual(Option.some(result));
@@ -316,9 +316,16 @@ describe("会議中の update: 観点でまとめ直す", () => {
     const typed = update(shown, MeetingMessage.ChangedReframeDraft({ draft: "派ごとに" })).model;
     const running = update(typed, MeetingMessage.SubmittedReframe()).model;
     const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
-    const withResult = update(running, MeetingMessage.ReceivedReframeResult({ result })).model;
-    const closed = update(withResult, MeetingMessage.ClosedReframe()).model;
-    const late = update(closed, MeetingMessage.ReceivedReframeResult({ result })).model;
+    const withResult = update(running, MeetingMessage.ReceivedReframeResult({ requestId: 1, result })).model;
+    const second = update(withResult, MeetingMessage.SubmittedReframe()).model;
+    const closed = update(second, MeetingMessage.ClosedReframe()).model;
+    expect(Option.getOrThrow(closed.session).reframe.running).toBe(false);
+    const retry = update(closed, MeetingMessage.SubmittedReframe());
+    expect(names(retry)).toEqual(["RequestReframe"]);
+    const stale = update(retry.model, MeetingMessage.ReceivedReframeResult({ requestId: 2, result })).model;
+    const failed = update(stale, MeetingMessage.FailedReframe({ requestId: 2, message: "古い失敗" })).model;
+    expect(Option.getOrThrow(failed.session).reframe).toMatchObject({ running: true, result: Option.none(), error: Option.none() });
+    const late = update(closed, MeetingMessage.ReceivedReframeResult({ requestId: 1, result })).model;
     expect(Option.getOrThrow(late.session).reframe.result).toEqual(Option.none());
   });
 
@@ -360,6 +367,10 @@ describe("会議中の update: 観点でまとめ直す", () => {
 
     const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
     const done = update(running, frameMessage({ type: "reframe", status: "done", instruction: "派ごとに", result })).model;
+    const again = update(done, frameMessage({ type: "reframe", status: "running", instruction: "派ごとに" })).model;
+    const closed = update(again, MeetingMessage.ClosedReframe()).model;
+    const late = update(closed, frameMessage({ type: "reframe", status: "done", instruction: "派ごとに", result })).model;
+    expect(Option.getOrThrow(late.session).reframe.result).toEqual(Option.none());
     const state = Option.getOrThrow(done.session).reframe;
     expect(state.running).toBe(false);
     expect(state.result).toEqual(Option.some(result));
@@ -371,12 +382,14 @@ describe("会議中の update: 観点でまとめ直す", () => {
     const typed = update(shown, MeetingMessage.ChangedReframeDraft({ draft: "派ごとに" })).model;
     const running = update(typed, MeetingMessage.SubmittedReframe()).model;
     const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
-    const withResult = update(running, MeetingMessage.ReceivedReframeResult({ result })).model;
+    const withResult = update(running, MeetingMessage.ReceivedReframeResult({ requestId: 1, result })).model;
 
     const ended = update(withResult, frameMessage({ type: "session-mode", local: false, session: null })).model;
     expect(Option.getOrThrow(ended.session).reframe.result).toEqual(Option.some(result));
     const restarted = update(ended, frameMessage({ type: "session-mode", local: false, session: "next" })).model;
     expect(Option.getOrThrow(restarted.session).reframe).toEqual({
+      revision: 2,
+      dismissedVoice: Option.none(),
       draft: "",
       instruction: Option.none(),
       running: false,

@@ -33,10 +33,10 @@ export const RequestReframeVoice = Command.make(
 
 export const RequestReframe = Command.make(
   "RequestReframe",
-  { args: { instruction: Schema.String } },
-  ({ instruction }) =>
+  { args: { requestId: Schema.Number, instruction: Schema.String } },
+  ({ requestId, instruction }) =>
     postJsonToServer("/session/reframe", { instruction } satisfies typeof ReframeBody["Encoded"], ReframeResult).pipe(
-      Effect.map((result) => MeetingMessage.ReceivedReframeResult({ result })),
-      Effect.catch((error) => Effect.succeed(MeetingMessage.FailedReframe({ message: failureText(error) }))),
+      Effect.map((result) => MeetingMessage.ReceivedReframeResult({ requestId, result })),
+      Effect.catch((error) => Effect.succeed(MeetingMessage.FailedReframe({ requestId, message: failureText(error) }))),
     ),
 );

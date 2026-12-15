@@ -202,6 +202,7 @@ export class Sessions extends Context.Service<Sessions, {
       const note = (text: string) => Console.error(withoutFinalNewline(text));
 
       const runReframeVoice = (live: Live, instruction: string, seq: number) => Effect.gen(function* () {
+        if ((yield* Ref.get(live.reframeVoiceSeq)) !== seq) return;
         yield* live.send({ type: "reframe", status: "running", instruction });
         const result = yield* Effect.result(live.sink.reframe(instruction));
         if ((yield* Ref.get(live.reframeVoiceSeq)) !== seq) return;
@@ -215,8 +216,10 @@ export class Sessions extends Context.Service<Sessions, {
       const applyInstructionRemark = (live: Live, event: Extract<HelperEvent, { type: "instruction-remark" }>): Effect.Effect<void, SessionWriteFailed> => {
         const instruction = event.text.trim();
         if (instruction === "") return Effect.void;
-        if (instruction.length > 500) return live.send({ type: "reframe", status: "failed", instruction: instruction.slice(0, 500), error: "声の指示が長すぎます" });
-        return Effect.asVoid(Effect.flatMap(Ref.updateAndGet(live.reframeVoiceSeq, (seq) => seq + 1), (seq) => Effect.forkIn(runReframeVoice(live, instruction, seq), live.scope)));
+        return Effect.flatMap(Ref.updateAndGet(live.reframeVoiceSeq, (seq) => seq + 1), (seq) => {
+          if (instruction.length > 500) return live.send({ type: "reframe", status: "failed", instruction: instruction.slice(0, 500), error: "声の指示が長すぎます" });
+          return Effect.asVoid(Effect.forkIn(runReframeVoice(live, instruction, seq), live.scope));
+        });
       };
 
       const applyEvent = (live: Live, event: HelperEvent): Effect.Effect<void, SessionWriteFailed> => {

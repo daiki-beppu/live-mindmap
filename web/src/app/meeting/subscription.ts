@@ -24,19 +24,25 @@ const isReframeVoiceKey = (event: KeyboardEvent): boolean => {
 };
 
 const reframeVoiceStream = listenerStream<MeetingMessage>((offer) => {
+  // 同じミリ秒に離しても、停止が古いイベントとして捨てられないようにする。
+  let lastAt = 0;
+  const nextAt = () => {
+    lastAt = Math.max(Date.now(), lastAt + 1);
+    return lastAt;
+  };
   const starts = (raw: Event) => {
     const event = raw as KeyboardEvent;
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || !isReframeVoiceKey(event) || isFromEditable(event)) return;
     event.preventDefault();
-    offer(MeetingMessage.StartedReframeVoice({ at: Date.now() }));
+    offer(MeetingMessage.StartedReframeVoice({ at: nextAt() }));
   };
   const ends = (raw: Event) => {
     const event = raw as KeyboardEvent;
     if (!isReframeVoiceKey(event)) return;
     event.preventDefault();
-    offer(MeetingMessage.EndedReframeVoice({ at: Date.now() }));
+    offer(MeetingMessage.EndedReframeVoice({ at: nextAt() }));
   };
-  const blur = () => offer(MeetingMessage.EndedReframeVoice({ at: Date.now() }));
+  const blur = () => offer(MeetingMessage.EndedReframeVoice({ at: nextAt() }));
   document.addEventListener("keydown", starts);
   document.addEventListener("keyup", ends);
   window.addEventListener("blur", blur);

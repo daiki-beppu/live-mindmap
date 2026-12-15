@@ -121,6 +121,16 @@ describe("会議中の Subscription の reframeVoice", () => {
     expect(result.listenersAfter).toBe(0);
   });
 
+  it("同じミリ秒に R を離しても開始より新しい時刻で停止を送る", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(100);
+    try {
+      const { perEvent } = await pressVoiceOn(shown(), [keydown({ key: "r" }), keyup({ key: "r" })]);
+      expect(perEvent).toMatchObject([[{ at: 100 }], [{ at: 101 }]]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("日本語入力で全角や Process として届く R でも始められる", async () => {
     const fullWidth = await pressVoiceOn(shown(), [keydown({ key: "Ｒ", code: "KeyR" }), keyup({ key: "Ｒ", code: "KeyR" })]);
     expect(fullWidth.perEvent.map((events) => events.map((event) => event._tag))).toEqual([["StartedReframeVoice"], ["EndedReframeVoice"]]);

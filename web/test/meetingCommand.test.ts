@@ -43,7 +43,7 @@ describe("RequestSelfPause の実行", () => {
 });
 
 const reframeRequest = (send: typeof ServerFetch.Service, instruction: string) =>
-  RequestReframe.make({ instruction }).effect.pipe(Effect.provideService(ServerFetch, send));
+  RequestReframe.make({ requestId: 1, instruction }).effect.pipe(Effect.provideService(ServerFetch, send));
 
 describe("RequestReframe の実行", () => {
   const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
@@ -57,12 +57,12 @@ describe("RequestReframe の実行", () => {
     expect(url).toBe("/session/reframe");
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual({ instruction: "派ごとに、利点と欠点を並べて" });
-    expect(message).toEqual(Message.ReceivedReframeResult({ result }));
+    expect(message).toEqual(Message.ReceivedReframeResult({ requestId: 1, result }));
   });
 
   it("サーバーの error 本文を失敗の Message に写す", async () => {
     const message = await Effect.runPromise(reframeRequest(async () => new Response(JSON.stringify({ error: "進行中のセッションがありません" }), { status: 409 }), "派ごとに"));
-    expect(message).toEqual(Message.FailedReframe({ message: "進行中のセッションがありません" }));
+    expect(message).toEqual(Message.FailedReframe({ requestId: 1, message: "進行中のセッションがありません" }));
   });
 
   it("応答が結果の形でなければ失敗の Message を返す", async () => {

@@ -23,6 +23,8 @@ import { MeetingMessage, Controls, isControl, isSessionLayoutEvent } from "./mes
 import { subscriptions } from "./subscription.ts";
 
 export const ReframeState = Schema.Struct({
+  revision: Schema.Number,
+  dismissedVoice: Schema.Option(Schema.String),
   draft: Schema.String,
   instruction: Schema.Option(Schema.String),
   running: Schema.Boolean,
@@ -33,7 +35,9 @@ export const ReframeState = Schema.Struct({
 });
 export type ReframeState = typeof ReframeState.Type;
 
-const initialReframe = (): ReframeState => ({
+const initialReframe = (revision = 0): ReframeState => ({
+  revision,
+  dismissedVoice: Option.none(),
   draft: "",
   instruction: Option.none(),
   running: false,
@@ -136,7 +140,7 @@ const received = (model: MeetingModel, feed: LiveFeedModel): Return => {
     return applyLayout(created, LayoutMessage.ReceivedIntakeStatus({ status: feed.intake }));
   }
   const sessionRestarted = Option.isSome(feed.session) && (!Option.isSome(before.session) || before.session.value !== feed.session.value);
-  const base = sessionRestarted ? withReframe(model, () => initialReframe()) : model;
+  const base = sessionRestarted ? withReframe(model, (state) => initialReframe(state.revision + 1)) : model;
   const reflected = Option.isSome(before.snapshot) && Option.isSome(feed.snapshot) && before.snapshot.value !== feed.snapshot.value
     ? applySurface(base, MapSurfaceMessage.ChangedSnapshot({ snapshot: feed.snapshot.value }), "original")
     : { model: base };
@@ -155,23 +159,26 @@ const submitReframe = (model: MeetingModel): Return => {
   const state = model.session.value.reframe;
   const instruction = state.draft.trim();
   if (instruction === "" || state.running) return { model };
+  const requestId = state.revision + 1;
   return {
-    model: withReframe(model, (current) => ({ ...current, instruction: Option.some(instruction), running: true, error: Option.none() })),
-    commands: [RequestReframe.make({ instruction })],
+    model: withReframe(model, (current) => ({ ...current, revision: requestId, instruction: Option.some(instruction), running: true, error: Option.none() })),
+    commands: [RequestReframe.make({ requestId, instruction })],
   };
 };
 
 const applyReframeFrame = (model: MeetingModel, frame: ReframeFrame): MeetingModel =>
   withReframe(model, (state) => {
+    if ((frame.status === "done" || frame.status === "failed") && Option.contains(state.dismissedVoice, frame.instruction)) return state;
+    const next = { ...state, revision: state.revision + 1, dismissedVoice: Option.none<string>() };
     switch (frame.status) {
       case "none":
-        return { ...state, instruction: Option.none(), running: false, result: Option.none(), surface: Option.none(), error: Option.none() };
+        return { ...next, instruction: Option.none(), running: false, result: Option.none(), surface: Option.none(), error: Option.none() };
       case "running":
-        return { ...state, draft: frame.instruction, instruction: Option.some(frame.instruction), running: true, error: Option.none() };
+        return { ...next, draft: frame.instruction, instruction: Option.some(frame.instruction), running: true, error: Option.none() };
       case "done":
-        return { ...state, draft: frame.instruction, instruction: Option.some(frame.instruction), running: false, result: Option.some(frame.result), surface: Option.some(initialReframeSurface(frame.result, model.isMac)), error: Option.none() };
+        return { ...next, draft: frame.instruction, instruction: Option.some(frame.instruction), running: false, result: Option.some(frame.result), surface: Option.some(initialReframeSurface(frame.result, model.isMac)), error: Option.none() };
       case "failed":
-        return { ...state, draft: frame.instruction, instruction: Option.some(frame.instruction), running: false, error: Option.some(frame.error) };
+        return { ...next, draft: frame.instruction, instruction: Option.some(frame.instruction), running: false, error: Option.some(frame.error) };
     }
   });
 
@@ -210,9 +217,9 @@ export const update = (model: MeetingModel, message: MeetingMessage): Return => 
     CompletedRequestReframeVoice: () => ({ model }),
     ChangedReframeDraft: ({ draft }) => ({ model: withReframe(model, (state) => ({ ...state, draft })) }),
     SubmittedReframe: () => submitReframe(model),
-    ClosedReframe: () => ({ model: withReframe(model, (state) => ({ ...state, instruction: Option.none(), result: Option.none(), surface: Option.none(), error: Option.none() })) }),
-    ReceivedReframeResult: ({ result }) => ({ model: withReframe(model, (state) => Option.isNone(state.instruction) ? state : ({ ...state, running: false, result: Option.some(result), surface: Option.some(initialReframeSurface(result, model.isMac)), error: Option.none() })) }),
-    FailedReframe: ({ message }) => ({ model: withReframe(model, (state) => Option.isNone(state.instruction) ? state : ({ ...state, running: false, error: Option.some(message) })) }),
+    ClosedReframe: () => ({ model: withReframe(model, (state) => ({ ...state, running: false, dismissedVoice: state.running ? state.instruction : state.dismissedVoice, instruction: Option.none(), result: Option.none(), surface: Option.none(), error: Option.none() })) }),
+    ReceivedReframeResult: ({ requestId, result }) => ({ model: withReframe(model, (state) => !state.running || state.revision !== requestId ? state : ({ ...state, running: false, result: Option.some(result), surface: Option.some(initialReframeSurface(result, model.isMac)), error: Option.none() })) }),
+    FailedReframe: ({ requestId, message }) => ({ model: withReframe(model, (state) => !state.running || state.revision !== requestId ? state : ({ ...state, running: false, error: Option.some(message) })) }),
     PressedKey: ({ key, metaKey, ctrlKey, altKey }) => (Option.isNone(model.session) ? { model } : KEY_HANDLERS[key](model, { metaKey, ctrlKey, altKey })),
   });
 };
