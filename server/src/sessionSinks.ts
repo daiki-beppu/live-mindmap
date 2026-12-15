@@ -1,4 +1,4 @@
-import { Cause, Console, Context, DateTime, Effect, Fiber, FileSystem, Layer, Queue, type Scope } from "effect";
+import { Cause, Console, Context, DateTime, Effect, Fiber, FileSystem, Layer, Queue, Semaphore, type Scope } from "effect";
 import { dirname } from "node:path";
 import { MapCapture } from "./capture.ts";
 import { COMMON_WORDS_PATH, loadCommonWords } from "./commonWords.ts";
@@ -77,16 +77,11 @@ type DiffUpdatePauseReason = typeof DiffUpdateReason["Type"];
 
 const TRACKS: Track[] = ["相手", "自分"];
 
-type SpeakerVoiceWork =
-  | { readonly kind: "voice"; readonly label: string }
-  | { readonly kind: "name"; readonly event: SpeakerNameLogEvent };
-
 type SpeakerVoiceState = {
   latest: readonly number[];
   lastMatchAttempt?: readonly number[];
   matchedVoiceId?: string;
   matchedVoiceName?: string;
-  persistedName?: string;
 };
 
 export const audioFileNames = (attempt: number): string[] => TRACKS.map((track) => (attempt > 1 ? `${track}-${attempt}.m4a` : `${track}.m4a`));
@@ -116,11 +111,11 @@ export class SessionSinks extends Context.Service<SessionSinks, {
           const baseUpdater = updaterContext === undefined ? undefined : Context.get(updaterContext, DiffUpdater);
           const started = yield* startPoolSession(dirname(dir)).pipe(Effect.provideContext(exportServices));
           const voicePath = yield* speakerVoicesPath.pipe(Effect.orDie);
-          const carryoverVoices = yield* readSpeakerVoices(voicePath).pipe(
+          const carryoverVoiceIds = new Set((yield* readSpeakerVoices(voicePath).pipe(
             Effect.catch((error) => Effect.as(Console.error(speakerVoicesUnavailableMessage(error)), emptySpeakerVoiceStore)),
             Effect.provideContext(exportServices),
-          );
-          const voiceWork = yield* Queue.unbounded<SpeakerVoiceWork, Cause.Done>();
+          )).speakers.map((voice) => voice.id));
+          const voiceWork = yield* Queue.unbounded<string, Cause.Done>();
           const voiceStates = new Map<string, SpeakerVoiceState>();
           const voiceNames = new Map<string, string>();
           let observe: RecordedFeed["observe"] | undefined;
@@ -135,10 +130,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
               if ("type" in frame && frame.type === "diff-update" && observe !== undefined) yield* observe(frame);
             }),
             onDiff: Effect.suspend((): Effect.Effect<void> => flow.captionsChanged),
-            onSpeakerName: (event: SpeakerNameLogEvent) => Effect.gen(function* () {
-              voiceNames.set(event.label, event.name);
-              yield* Queue.offer(voiceWork, { kind: "name", event });
-            }),
+            onSpeakerName: (event: SpeakerNameLogEvent) => Effect.asVoid(Effect.sync(() => voiceNames.set(event.label, event.name))),
           };
           const { session, appendLog: appendRecordedLog, writeFailure, writeError } = yield* (args.noMap === true
             ? openLoggedTranscriptSession(loggedOptions)
@@ -155,18 +147,28 @@ export class SessionSinks extends Context.Service<SessionSinks, {
             } } : {}),
           });
           yield* vocabulary.addUser(vocab ?? []).pipe(Effect.asVoid);
-          const applyInheritedNames = Effect.suspend(() => {
+          const voiceMatchLock = yield* Semaphore.make(1);
+          const applyInheritedNames = voiceMatchLock.withPermit(Effect.suspend(() => {
             const entries = [...voiceStates].filter(([, state]) => state.matchedVoiceId === undefined && state.lastMatchAttempt !== state.latest);
+            for (const [, state] of entries) state.lastMatchAttempt = state.latest;
             if (entries.length === 0) return Effect.void;
-            return Effect.forEach(entries, ([label, state]) => {
-              state.lastMatchAttempt = state.latest;
-              const match = uniqueSpeakerVoiceMatch(carryoverVoices, state.latest);
-              if (match === undefined) return Effect.void;
-              state.matchedVoiceId = match.voice.id;
-              state.matchedVoiceName = match.voice.name;
-              return session.nameSpeaker({ label, name: match.voice.name, source: "引き継ぎ" });
-            }, { discard: true });
-          });
+            return Effect.gen(function* () {
+              const stored = yield* readSpeakerVoices(voicePath).pipe(
+                Effect.catch((error) => Effect.as(Console.error(speakerVoicesUnavailableMessage(error)), undefined)),
+                Effect.provideContext(exportServices),
+              );
+              if (stored === undefined) return;
+              // 会議の途中で消した登録は外し、会議の途中で増えた登録は引き継ぎ候補にしない。
+              const store = { ...stored, speakers: stored.speakers.filter((voice) => carryoverVoiceIds.has(voice.id)) };
+              yield* Effect.forEach(entries, ([label, state]) => {
+                const match = uniqueSpeakerVoiceMatch(store, state.latest);
+                if (match === undefined) return Effect.void;
+                state.matchedVoiceId = match.voice.id;
+                state.matchedVoiceName = match.voice.name;
+                return session.nameSpeaker({ label, name: match.voice.name, source: "引き継ぎ" });
+              }, { discard: true });
+            });
+          }));
           const flow = yield* makeRemarkFlow({
             session: {
               push: (remark, original, wordTimes) => Effect.andThen(applyInheritedNames, session.push(remark, original, wordTimes)),
@@ -184,7 +186,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
                 } else {
                   state.latest = centroid;
                 }
-                Queue.offerUnsafe(voiceWork, { kind: "voice", label });
+                Queue.offerUnsafe(voiceWork, label);
               },
             },
             feed: (inlet) => Effect.gen(function* () {
@@ -198,28 +200,26 @@ export class SessionSinks extends Context.Service<SessionSinks, {
               Effect.catch((error) => Console.error(speakerVoicesUnavailableMessage(error))),
               Effect.provideContext(exportServices),
             );
-          const persistVoice = (label: string, correction?: SpeakerNameLogEvent): Effect.Effect<void> =>
-            Effect.suspend(() => {
-              const state = voiceStates.get(label);
+          // 仮の推定や訂正の往復で保存済みの声を書き換えないよう、声の登録は閉じるときの名前と centroid だけにする。
+          const persistVoices = Effect.suspend(() => {
+            const entries = [...voiceStates].flatMap(([label, state]) => {
               const name = voiceNames.get(label);
-              if (state === undefined || name === undefined || correction?.source === "引き継ぎ") return Effect.void;
-              if (state.matchedVoiceId !== undefined && name === state.matchedVoiceName) return Effect.void;
-              if (correction === undefined && state.persistedName === name) return Effect.void;
-              state.persistedName = name;
-              const updateId = correction !== undefined && correction.name === name && name !== state.matchedVoiceName ? state.matchedVoiceId : undefined;
-              return rememberVoice(name, state.latest, updateId);
+              if (name === undefined) return [];
+              if (state.matchedVoiceId !== undefined && name === state.matchedVoiceName) return [];
+              return [{ name, state }];
             });
-          const processVoiceWork = (work: SpeakerVoiceWork): Effect.Effect<void> => {
-            const label = work.kind === "name" ? work.event.label : work.label;
-            const correction = work.kind === "name" ? work.event : undefined;
-            return Effect.andThen(applyInheritedNames.pipe(Effect.catchTag("SessionWriteFailed", () => Effect.void)), persistVoice(label, correction));
-          };
+            return Effect.forEach(entries, ({ name, state }) => rememberVoice(name, state.latest, state.matchedVoiceId), { discard: true });
+          });
           const voiceWorker = yield* Effect.forkScoped(Effect.gen(function* () {
-            for (;;) yield* processVoiceWork(yield* Queue.take(voiceWork));
+            for (;;) {
+              yield* Queue.take(voiceWork);
+              yield* applyInheritedNames.pipe(Effect.catchTag("SessionWriteFailed", () => Effect.void));
+            }
           }).pipe(Effect.catchIf(Cause.isDone, () => Effect.void)), { startImmediately: true });
           yield* Effect.addFinalizer(() => Effect.gen(function* () {
             yield* Queue.end(voiceWork);
             yield* Fiber.join(voiceWorker);
+            yield* persistVoices;
           }));
           const sink: SinkBase = {
             diffUpdateStatus: args.noMap === true ? Effect.succeed(undefined) : session.diffUpdateStatus,

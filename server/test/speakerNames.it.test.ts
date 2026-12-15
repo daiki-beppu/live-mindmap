@@ -348,7 +348,7 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
     })).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
-  it.effect("会議中に作った登録では照合を打ち切らず、後の centroid で保存済みの声へ当たる", () => {
+  it.effect("初回が外れて推定名が付いても、後の centroid で保存済みの声へ当たる", () => {
     const { updaterLayer } = namingAi([claim("相手 A", "鈴木", "r1", "呼びかけへの応答")]);
     return Effect.scoped(Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
@@ -363,21 +363,97 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
         const radian = degrees * Math.PI / 180;
         return [Math.cos(radian), Math.sin(radian)];
       };
+      yield* Effect.scoped(Effect.gen(function* () {
+        const session = yield* openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
+        yield* session.sink.speaker(centroidAt(5, unit(30)));
+        yield* session.say(1, 5, 10);
+        yield* settleUntil(() => nameLines(session.dir).some((line) => line.source === "推定"));
+
+        yield* session.sink.speaker(centroidAt(5, unit(28)));
+        yield* session.say(2, 5, 20);
+        yield* session.sink.speaker(centroidAt(5, unit(5)));
+        yield* session.say(3, 5, 30);
+
+        expect(nameLines(session.dir).map(({ label, name, source }) => ({ label, name, source }))).toEqual([
+          { label: "相手 A", name: "鈴木", source: "推定" },
+          { label: "相手 A", name: "田中", source: "引き継ぎ" },
+        ]);
+      }));
+
+      const stored = JSON.parse(readFileSync(voicePath, "utf8"));
+      expect(stored.speakers).toHaveLength(1);
+      expect(stored.speakers[0]).toMatchObject({ id: "voice-tanaka", name: "田中", centroid: [1, 0] });
+    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+  });
+
+  it.effect("会議の途中で削除した声は引き継がない", () => {
+    const { updaterLayer } = recordingAi();
+    return Effect.scoped(Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-forgotten-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      );
+      const voicePath = join(root, "speakers.json");
+      writeVoices(voicePath, [{ id: "voice-tanaka", name: "田中", centroid: [1, 0] }]);
+      const voiceConfig = ConfigProvider.fromEnvRecord({ LIVE_MINDMAP_SPEAKER_VOICES: voicePath });
       const session = yield* openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
-      yield* session.sink.speaker(centroidAt(5, unit(30)));
+
+      writeVoices(voicePath, []);
+      yield* session.sink.speaker(centroidAt(5, [0.99, 0.01]));
       yield* session.say(1, 5, 10);
-      yield* settleUntil(() => nameLines(session.dir).some((line) => line.source === "推定"));
-      yield* settleUntil(() => (JSON.parse(readFileSync(voicePath, "utf8")).speakers as unknown[]).length === 2);
+      yield* settle;
 
-      yield* session.sink.speaker(centroidAt(5, unit(28)));
-      yield* session.say(2, 5, 20);
-      yield* session.sink.speaker(centroidAt(5, unit(5)));
-      yield* session.say(3, 5, 30);
+      expect(nameLines(session.dir)).toEqual([]);
+    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+  });
 
-      expect(nameLines(session.dir).map(({ label, name, source }) => ({ label, name, source }))).toEqual([
-        { label: "相手 A", name: "鈴木", source: "推定" },
-        { label: "相手 A", name: "田中", source: "引き継ぎ" },
-      ]);
+  it.effect("引き継いだ名前の訂正を元に戻すと、保存済みの名前も元のままにする", () => {
+    const { updaterLayer } = recordingAi();
+    return Effect.scoped(Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-revert-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      );
+      const voicePath = join(root, "speakers.json");
+      writeVoices(voicePath, [{ id: "voice-tanaka", name: "田中", centroid: [1, 0] }]);
+      const voiceConfig = ConfigProvider.fromEnvRecord({ LIVE_MINDMAP_SPEAKER_VOICES: voicePath });
+
+      yield* Effect.scoped(Effect.gen(function* () {
+        const session = yield* openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
+        yield* session.sink.speaker(centroidAt(5, [0.99, 0.01]));
+        yield* session.say(1, 5, 10);
+        yield* settleUntil(() => nameLines(session.dir).some((line) => line.source === "引き継ぎ"));
+        yield* session.sink.nameSpeaker({ label: "相手 A", name: "鈴木" });
+        yield* session.sink.nameSpeaker({ label: "相手 A", name: "田中" });
+      }));
+
+      const stored = JSON.parse(readFileSync(voicePath, "utf8"));
+      expect(stored.speakers).toHaveLength(1);
+      expect(stored.speakers[0]).toMatchObject({ id: "voice-tanaka", name: "田中", centroid: [1, 0] });
+    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+  });
+
+  it.effect("新しく名前を付けた話者は、会話中に改善した最後の centroid を残す", () => {
+    const { updaterLayer } = recordingAi();
+    return Effect.scoped(Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-latest-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      );
+      const voicePath = join(root, "speakers.json");
+      const voiceConfig = ConfigProvider.fromEnvRecord({ LIVE_MINDMAP_SPEAKER_VOICES: voicePath });
+
+      yield* Effect.scoped(Effect.gen(function* () {
+        const session = yield* openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
+        yield* session.sink.speaker(centroidAt(5, [0.5, 0.5]));
+        yield* session.say(1, 5, 10);
+        yield* session.sink.nameSpeaker({ label: "相手 A", name: "田中" });
+        yield* session.sink.speaker(centroidAt(5, [0.99, 0.01]));
+      }));
+
+      const stored = JSON.parse(readFileSync(voicePath, "utf8"));
+      expect(stored.speakers).toHaveLength(1);
+      expect(stored.speakers[0]).toMatchObject({ name: "田中", centroid: [0.99, 0.01] });
     })).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 });
