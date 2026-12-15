@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { NodeFileSystem } from "@effect/platform-node";
-import { ConfigProvider, Effect, Layer, Result, Stream } from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer, Result, Stream } from "effect";
 import { Helpers } from "../src/helpers.ts";
 import { SessionSinks } from "../src/sessionSinks.ts";
 import { readSettings, saveSettings } from "../src/settings.ts";
@@ -152,6 +152,39 @@ describe("設定ファイルの読み書き", () => {
     expect(saved).toMatchObject({ default: "apple", judge: "off" });
     expect(yield* Effect.tryPromise(() => readlink(configPath))).toBe(targetPath);
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(targetPath, "utf8")))).toEqual({ default: "apple", judge: "off" });
+  })));
+
+  it.live("読み込み後に symlink が切り替わっても読んだリンク先へ保存する", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const firstTarget = join(dir, "first.json");
+    const secondTarget = join(dir, "second.json");
+    const secondOriginal = { judge: "off" };
+    yield* Effect.tryPromise(() => writeFile(firstTarget, JSON.stringify({ judge: "off" })));
+    yield* Effect.tryPromise(() => writeFile(secondTarget, JSON.stringify(secondOriginal)));
+    yield* Effect.tryPromise(() => symlink(firstTarget, configPath));
+    let switched = false;
+    const files = Layer.effect(FileSystem.FileSystem, Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      return {
+        ...fs,
+        readFileString: (path, options) => Effect.gen(function* () {
+          const text = yield* fs.readFileString(path, options);
+          if (!switched && (path === configPath || path === firstTarget)) {
+            switched = true;
+            yield* Effect.promise(async () => {
+              await rm(configPath, { force: true });
+              await symlink(secondTarget, configPath);
+            });
+          }
+          return text;
+        }),
+      } satisfies FileSystem.FileSystem;
+    })).pipe(Layer.provide(NodeFileSystem.layer));
+    const layer = Layer.merge(files, ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: join(dir, "home"), LIVE_MINDMAP_CONFIG: configPath })));
+
+    yield* saveSettings({ default: "apple", judge: "off" }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(firstTarget, "utf8")))).toEqual({ default: "apple", judge: "off" });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(secondTarget, "utf8")))).toEqual(secondOriginal);
   })));
 
   it.live("壊れた symlink は置き換えずに保存失敗を返す", () => withTempDir((dir) => Effect.gen(function* () {

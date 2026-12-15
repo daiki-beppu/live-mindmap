@@ -16,10 +16,10 @@ export const modelConfigLocation = Effect.gen(function* () {
   return { configPath, envModel, envJudge };
 });
 
-export const loadModelConfig = Effect.fn("loadModelConfig")(function* () {
+export const loadModelConfig = Effect.fn("loadModelConfig")(function* (readPath?: string) {
   const { configPath, envModel, envJudge } = yield* modelConfigLocation;
   const fs = yield* FileSystem.FileSystem;
-  const text = yield* fs.readFileString(configPath).pipe(
+  const text = yield* fs.readFileString(readPath ?? configPath).pipe(
     Effect.catchIf((error) => error.reason._tag === "NotFound", () => Effect.void),
     Effect.mapError((error) => reject(configDiagnostic(configPath, "設定", "ファイル", fileReason(error)).lines)),
   );

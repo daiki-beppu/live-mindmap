@@ -100,7 +100,8 @@ const writePathFor = Effect.fnUntraced(function* (configPath: string) {
 export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody) {
   const location = yield* Effect.orDie(modelConfigLocation);
   yield* withFileLock(location.configPath, Effect.gen(function* () {
-    const loaded = yield* loadModelConfig().pipe(
+    const writePath = yield* writePathFor(location.configPath);
+    const loaded = yield* loadModelConfig(writePath).pipe(
       Effect.mapError((error) => new SettingsRefused({ message: error.message })),
     );
     const current = inspectSettings({ ...location, config: loaded.config, exists: true });
@@ -116,7 +117,6 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
     else next.default = body.default;
     if (body.judge === "jev") delete next.judge;
     else next.judge = body.judge;
-    const writePath = yield* writePathFor(location.configPath);
     yield* writeFileAtomically(writePath, `${JSON.stringify(next, null, 2)}\n`);
   })).pipe(
     Effect.mapError((error) => isSettingsError(error) ? error : new SettingsWriteFailed({
