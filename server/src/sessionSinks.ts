@@ -210,7 +210,12 @@ export class SessionSinks extends Context.Service<SessionSinks, {
               // 同じ引き継ぎ元に複数の最終名が残ったときは、どれが元の人か分からないので登録を書き換えない。
               const updateId = state.matchedVoiceId;
               const excludeIds = updateId !== undefined && (claimantNames.get(updateId)?.size ?? 0) > 1 ? [updateId] : undefined;
-              return [{ name, centroid: state.latest, updateId, ...(excludeIds === undefined ? {} : { excludeIds }) }];
+              return [{
+                name,
+                centroid: state.latest,
+                updateId: excludeIds === undefined ? updateId : undefined,
+                ...(excludeIds === undefined ? {} : { requiredId: updateId, excludeIds }),
+              }];
             });
             if (entries.length === 0) return Effect.void;
             return rememberSpeakerVoices(voicePath, entries).pipe(

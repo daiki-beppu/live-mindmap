@@ -36,10 +36,15 @@ export const uniqueSpeakerVoiceMatch = (store: SpeakerVoiceStore, centroid: read
 export const upsertSpeakerVoice = (
   store: SpeakerVoiceStore,
   entry: { readonly id: string; readonly name: string; readonly centroid: readonly number[]; readonly updatedAt: string },
-  updateId?: string,
-  excludedIds?: ReadonlySet<string>,
+  options: {
+    readonly updateId?: string;
+    readonly requiredId?: string;
+    readonly excludedIds?: ReadonlySet<string>;
+  } = {},
 ): SpeakerVoiceStore => {
-  if (updateId !== undefined && !store.speakers.some((voice) => voice.id === updateId)) return store;
+  const { updateId, requiredId, excludedIds } = options;
+  const exists = (id: string) => store.speakers.some((voice) => voice.id === id);
+  if ((updateId !== undefined && !exists(updateId)) || (requiredId !== undefined && !exists(requiredId))) return store;
   // 引き継ぎ元で確定できないときは同名の登録だけを育て、別名の登録は声が近くても書き換えない。
   const sameNameMatches = speakerVoiceMatches(store, entry.centroid).filter((match) => match.voice.name === entry.name && !excludedIds?.has(match.voice.id));
   const sameNameMatch = sameNameMatches.length === 0 ? undefined : sameNameMatches.reduce((nearest, match) => match.similarity > nearest.similarity ? match : nearest).voice;

@@ -159,4 +159,27 @@ describe("話者の声の特徴のファイル", () => {
       Effect.provide(NodeServices.layer),
     );
   });
+  it.effect("競合した話者の照合は、同じ会議の訂正が終わったあとの名前で行う", () => {
+    const root = mkdtempSync(join(tmpdir(), "speaker-voices-test-"));
+    return Effect.gen(function* () {
+      const path = join(root, "speakers.json");
+      yield* writeSpeakerVoices(path, {
+        version: 1,
+        speakers: [entry("shared", "田中", [1, 0]), entry("suzuki", "鈴木", [0.99, 0.01])],
+      });
+      yield* rememberSpeakerVoices(path, [
+        { name: "鈴木", centroid: [0.995, 0.005], requiredId: "shared", excludeIds: ["shared"] },
+        { name: "佐藤", centroid: [0, 1], updateId: "suzuki" },
+      ]);
+
+      const stored = yield* readSpeakerVoices(path);
+      expect(stored.speakers).toHaveLength(3);
+      expect(stored.speakers).toContainEqual(expect.objectContaining({ id: "shared", name: "田中", centroid: [1, 0] }));
+      expect(stored.speakers).toContainEqual(expect.objectContaining({ id: "suzuki", name: "佐藤", centroid: [0, 1] }));
+      expect(stored.speakers).toContainEqual(expect.objectContaining({ name: "鈴木", centroid: [0.995, 0.005] }));
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
+      Effect.provide(NodeServices.layer),
+    );
+  });
 });

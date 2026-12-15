@@ -61,7 +61,7 @@ describe("話者の声の特徴の表", () => {
       speakers: [entry("tanaka", "田中", [1, 0]), entry("suzuki", "鈴木", [0.99, 0.01])],
     };
 
-    const updated = upsertSpeakerVoice(store, entry("new", "鈴木", [0.995, 0.005]), "tanaka", new Set(["tanaka"]));
+    const updated = upsertSpeakerVoice(store, entry("new", "鈴木", [0.995, 0.005]), { updateId: "tanaka", excludedIds: new Set(["tanaka"]) });
 
     expect(updated.speakers).toHaveLength(2);
     expect(updated.speakers[0]).toMatchObject({ id: "tanaka", name: "田中", centroid: [1, 0] });
@@ -70,14 +70,14 @@ describe("話者の声の特徴の表", () => {
 
   it("引き継ぎに使った id を指定した更新は、centroid が照合範囲から外れていても同じ登録を直す", () => {
     const first = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("a", "田中", [1, 0]));
-    const corrected = upsertSpeakerVoice(first, entry("b", "鈴木", [0, 1]), "a");
+    const corrected = upsertSpeakerVoice(first, entry("b", "鈴木", [0, 1]), { updateId: "a" });
 
     expect(corrected.speakers).toHaveLength(1);
     expect(corrected.speakers[0]).toMatchObject({ id: "a", name: "鈴木", centroid: [0, 1] });
   });
 
   it("指定した id の登録が消えているときは、別の登録として復活させない", () => {
-    const corrected = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("b", "鈴木", [0, 1]), "missing");
+    const corrected = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("b", "鈴木", [0, 1]), { updateId: "missing" });
 
     expect(corrected.speakers).toEqual([]);
   });
