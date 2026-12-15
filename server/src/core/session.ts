@@ -61,6 +61,7 @@ export type KatakanaAsk = (words: ReadonlyArray<string>) => Effect.Effect<Readon
 
 export class DiffUpdater extends Context.Service<DiffUpdater, {
   readonly update: (input: DiffInput) => Effect.Effect<DiffResult, DiffUpdateFailure>;
+  readonly freshLimit?: number;
   readonly katakana?: KatakanaAsk;
   readonly supplement?: SupplementAsk;
   readonly lifecycle?: Stream.Stream<DiffUpdateLifecycle>;
@@ -380,9 +381,10 @@ const classifyFailure = (cause: Cause.Cause<DiffUpdateFailure>) => {
   };
 };
 
-function takeFresh(pending: readonly Remark[], catchUpUntil: string | undefined): { readonly fresh: readonly Remark[]; readonly rest: readonly Remark[]; readonly catchUpUntil: string | undefined } {
-  if (catchUpUntil === undefined || !pending.some((r) => r.id === catchUpUntil)) return { fresh: pending, rest: [], catchUpUntil: undefined };
-  return { fresh: pending.slice(0, PACED_CALL_REMARKS), rest: pending.slice(PACED_CALL_REMARKS), catchUpUntil };
+function takeFresh(pending: readonly Remark[], catchUpUntil: string | undefined, freshLimit: number | undefined): { readonly fresh: readonly Remark[]; readonly rest: readonly Remark[]; readonly catchUpUntil: string | undefined } {
+  const catchingUp = catchUpUntil !== undefined && pending.some((r) => r.id === catchUpUntil);
+  const limit = catchingUp ? Math.min(PACED_CALL_REMARKS, freshLimit ?? PACED_CALL_REMARKS) : freshLimit ?? pending.length;
+  return { fresh: pending.slice(0, limit), rest: pending.slice(limit), catchUpUntil: catchingUp ? catchUpUntil : undefined };
 }
 
 const openSession = Effect.fnUntraced(function* (initial: SessionState, screens: RestoredScreens, logShiftMs: number, carriedTerms: readonly string[], updater?: DiffUpdater["Service"]): Effect.fn.Return<Session, SessionWriteFailed, Scope.Scope | SessionLog> {
@@ -463,7 +465,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
 
   type Taken = { readonly fresh: readonly Remark[]; readonly call: number };
   function takeStep(s: SessionState & Runtime): [Taken, SessionState & Runtime] {
-    const taken = takeFresh(s.pending, s.catchUpUntil);
+    const taken = takeFresh(s.pending, s.catchUpUntil, updater?.freshLimit);
     return [{ fresh: taken.fresh, call: s.nextCall }, { ...s, pending: taken.rest, catchUpUntil: taken.catchUpUntil, inFlight: { kind: "reserved", call: s.nextCall }, nextCall: s.nextCall + 1 }];
   }
 

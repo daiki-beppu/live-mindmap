@@ -207,6 +207,13 @@ describe("localExtractUpdaterLayer", () => {
     expect(output.ops).toHaveLength(2);
   });
 
+  it("発言を 1 件ずつ扱う上限を差分更新へ宣言する", async () => {
+    const updater = await Effect.runPromise(DiffUpdater.pipe(
+      Effect.provide(localExtractUpdaterLayer({ extract: () => Effect.die("呼ばない"), katakana: () => Effect.succeed([]) })),
+    ));
+    expect(updater.freshLimit).toBe(1);
+  });
+
   it("verify が渡されたとき、決定・TODO 候補だけ原文照合し、合意なし・不要・宿題転換・検証失敗フォールバックを反映する", async () => {
     const raw: RemarkExtract = {
       議題: { id: "新しい議題", 題: "企画" },

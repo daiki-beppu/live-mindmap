@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { DateTime, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { exportFiles, hasContent, makeSession, makeTranscriptSession, restoreSession, type DiffInput, type DiffResult, type InferredSpeakerName, type LogEvent, type Op, type Remark, type Session, type Snapshot, type SnapshotNode } from "../src/core/index.ts";
+import { DiffUpdater, exportFiles, hasContent, makeSession, makeTranscriptSession, restoreSession, type DiffInput, type DiffResult, type InferredSpeakerName, type LogEvent, type Op, type Remark, type Session, type Snapshot, type SnapshotNode } from "../src/core/index.ts";
 import { playBatches } from "./fixtures/batches.ts";
 import { collectLog, logLayer, settleUntil, updaterLayer, type UpdateFailure } from "./fixtures/sessionLayers.ts";
 
@@ -597,6 +597,29 @@ describe("差分更新の呼び出し", () => {
       expect(diffs).toHaveLength(2);
       expect(diffs[0]).toMatchObject({ ops: [], error: expect.stringContaining("timeout") });
       expect(diffs[1]).toMatchObject({ ops: [{ op: "noop" }] });
+    }));
+
+  it.effect("freshLimit が 1 の updater が失敗しても、まとめて書いた次の発言は別の呼び出しへ残す", () =>
+    Effect.gen(function* () {
+      const events: LogEvent[] = [];
+      const calls: DiffInput[] = [];
+      let n = 0;
+      const update = (input: DiffInput): Effect.Effect<DiffResult, UpdateFailure> => Effect.suspend(() => {
+        calls.push(input);
+        return n++ === 0 ? Effect.fail({ _tag: "ExtractFailed", message: "抽出できない" }) : Effect.succeed({ ops: [] });
+      });
+      const session = yield* makeSession({ title: "定例" }).pipe(Effect.provide(Layer.merge(
+        Layer.succeed(DiffUpdater, DiffUpdater.of({ update, freshLimit: 1 })), collectLog(events))));
+      const [first, second] = [remark("一"), remark("二")];
+
+      yield* session.pushMany([{ remark: first }, { remark: second }]);
+      yield* session.flush;
+
+      expect(calls.map((input) => freshIds(input))).toEqual([[first.id], [second.id]]);
+      const diffs = events.flatMap((e) => (e.type === "diff" ? [e] : []));
+      expect(diffs).toHaveLength(2);
+      expect(diffs[0]).toMatchObject({ error: "ExtractFailed: 抽出できない" });
+      expect(diffs[1]).not.toHaveProperty("error");
     }));
 
   it.effect("失敗の error は、タグ付きの失敗なら「<_tag>: <message>」、defect なら「defect: …」の形で残り、どちらも次の呼び出しへ進む", () =>

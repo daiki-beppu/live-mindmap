@@ -514,6 +514,7 @@ const verifyItems = Effect.fnUntraced(function* (
 });
 
 export const localExtractUpdaterLayer = ({ extract, verify, katakana }: ExtractModel) => Layer.succeed(DiffUpdater, DiffUpdater.of({
+  freshLimit: 1,
   update: Effect.fnUntraced(function* ({ map, recent, fresh, speakerNames }: DiffInput): Effect.fn.Return<DiffOutput, DiffUpdateError> {
     const remark = fresh[0]!;
     const raw = yield* extract(extractRequest(map, recent, remark, speakerNames));
