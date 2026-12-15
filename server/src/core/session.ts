@@ -278,7 +278,7 @@ export const restoreState = Effect.fnUntraced(function* (events: Iterable<unknow
       replay = { ...replay, queue: ScreenQueue.skipImages(replay.queue) };
     } else if (type === DiffUpdatePausedEvent.fields.type.literal) {
       const e = yield* decodePaused(event).pipe(failed);
-      replay = { ...replay, queue: ScreenQueue.markPaused(replay.queue), diffUpdate: { status: "paused", reason: e.reason }, ...lastFailureField(e.error) };
+      replay = { ...replay, queue: ScreenQueue.markPaused(replay.queue), diffUpdate: { status: "paused", reason: e.reason }, ...lastFailureField(e.error ?? `DiffUpdatePaused: ${e.reason}`) };
     } else if (type === DiffUpdateResumedEvent.fields.type.literal) {
       replay = { ...replay, diffUpdate: { status: "running" } };
     }

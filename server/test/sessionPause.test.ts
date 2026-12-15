@@ -264,6 +264,7 @@ describe("同じSessionでの一時停止と再開", () => {
     yield* session.idle;
     const pausedEvents = events.map((e) => JSON.parse(JSON.stringify(e)) as unknown);
     const paused = yield* restoreState(pausedEvents);
+    expect(paused.lastDiffFailure).toBe((yield* session.diffUpdateStatus).lastFailure);
     expect(ids(paused.pending)).toEqual(["r1", "r2"]);
     expect(paused.round).toBe(0);
     const transitions = () => events.filter((e) => !["start", "remark", "diff"].includes(e.type));

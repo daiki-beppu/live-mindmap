@@ -2,11 +2,17 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Config, Effect, FileSystem, Schema } from "effect";
+import { diffFailureMessage } from "./core/diffFailureMessage.ts";
 import { withFileLock } from "./fileLock.ts";
 
 export class ChatgptUnavailable extends Schema.TaggedError<ChatgptUnavailable>()("ChatgptUnavailable", {
   message: Schema.String,
 }) {}
+export const chatgptErrorDetail = (text: string) => {
+  const chars = Array.from(diffFailureMessage(text).trim());
+  return chars.length <= 500 ? chars.join("") : chars.slice(0, 499).join("") + "…";
+};
+
 export const chatgptFailure = (reason: string) => new ChatgptUnavailable({ message: reason });
 export const chatgptRefusal = (reason: string) => new ChatgptUnavailable({
   message: `${reason}\nlive-mindmap login chatgpt でサインインしてください`,

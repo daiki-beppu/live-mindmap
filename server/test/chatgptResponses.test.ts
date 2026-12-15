@@ -280,6 +280,12 @@ describe("ChatGPT Responses（C03）", () => {
 
   it.effect.each([
     {
+      name: "省略記号を含めて500文字のメッセージ",
+      terminal: { type: "error", message: "あ".repeat(499) + "😀続き" },
+      expected: ["message: " + "あ".repeat(499) + "…）"],
+      login: false,
+    },
+    {
       name: "イベント直下の code と message",
       terminal: { type: "error", code: "server_error", message: "upstream failed" },
       expected: ["event: error", "code: server_error", "message: upstream failed"],

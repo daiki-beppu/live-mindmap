@@ -1,11 +1,10 @@
 import { buildPrompt, STATELESS_DIFF_SYSTEM } from "./claudePrompt.ts";
 import { type DiffInput, type DiffUsage, DiffUpdatePaused } from "./core/index.ts";
-import { diffFailureMessage } from "./core/diffFailureMessage.ts";
 import { httpDiffFormat } from "./httpDiffOutput.ts";
 import { Effect, Predicate, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { accessToken, ChatgptEndpoints } from "./chatgptAuth.ts";
-import { authPath, chatgptRefusal, ChatgptUnavailable } from "./chatgptAuthStore.ts";
+import { authPath, chatgptErrorDetail, chatgptRefusal, ChatgptUnavailable } from "./chatgptAuthStore.ts";
 import { probeRequest, SYSTEM } from "./localPrompt.ts";
 import type { Classify, LocalModel } from "./localDiffUpdater.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
@@ -77,19 +76,15 @@ const firstString = (...values: readonly (string | undefined)[]) => values.find(
 const streamFailure = (value: typeof Event.Type) => {
   const error = value.response?.error ?? value.error;
   const incomplete = value.response?.incomplete_details;
-  const clean = (text: string) => {
-    const oneLine = diffFailureMessage(text).trim();
-    return oneLine.length <= 500 ? oneLine : `${oneLine.slice(0, 500)}…`;
-  };
   const details = [`event: ${value.type}`];
   const type = stringField(error, "type");
   const code = firstString(stringField(error, "code"), stringField(value, "code"));
   const message = firstString(stringField(error, "message"), stringField(value, "message"));
   const reason = stringField(incomplete, "reason");
-  if (type !== undefined) details.push(`type: ${clean(type)}`);
-  if (code !== undefined) details.push(`code: ${clean(code)}`);
-  if (message !== undefined) details.push(`message: ${clean(message)}`);
-  if (reason !== undefined) details.push(`reason: ${clean(reason)}`);
+  if (type !== undefined) details.push(`type: ${chatgptErrorDetail(type)}`);
+  if (code !== undefined) details.push(`code: ${chatgptErrorDetail(code)}`);
+  if (message !== undefined) details.push(`message: ${chatgptErrorDetail(message)}`);
+  if (reason !== undefined) details.push(`reason: ${chatgptErrorDetail(reason)}`);
   return {
     code,
     auth: type === "authentication_error" || code === "authentication_error" || code === "invalid_api_key",
