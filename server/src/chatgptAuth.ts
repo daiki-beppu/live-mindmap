@@ -5,7 +5,7 @@ import { Clock, Context, DateTime, Deferred, Duration, Effect, FileSystem, Schem
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
-import { authPath, chatgptRefusal, readCredentials, writeAuthFile, ChatgptUnavailable, type Credentials } from "./chatgptAuthStore.ts";
+import { authPath, chatgptFailure, chatgptRefusal, readCredentials, writeAuthFile, ChatgptUnavailable, type Credentials } from "./chatgptAuthStore.ts";
 import { withFileLock } from "./fileLock.ts";
 
 export const ChatgptEndpoints = Context.Reference("live-mindmap/ChatgptEndpoints", {
@@ -24,6 +24,10 @@ const Token = Schema.Struct({
   expires_in: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0)),
   scope: Schema.optionalKey(Schema.String),
 });
+const TokenError = Schema.Struct({
+  error: Schema.optionalKey(Schema.String),
+  error_description: Schema.optionalKey(Schema.String),
+});
 const LOGIN_SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 const Claims = Schema.Struct({ sub: Schema.NonEmptyString, nonce: Schema.NonEmptyString, exp: Schema.Finite,
   email: Schema.optionalKey(Schema.String) });
@@ -34,9 +38,19 @@ const tokenRequest = Effect.fnUntraced(function* (form: Record<string, string>) 
   const response = yield* client.execute(HttpClientRequest.post(endpoints.token).pipe(
     HttpClientRequest.bodyText(new URLSearchParams(form).toString(), "application/x-www-form-urlencoded"),
   ));
-  if (response.status < 200 || response.status >= 300) return yield* chatgptRefusal("ChatGPT のトークンが期限切れか、利用できません");
+  if (response.status < 200 || response.status >= 300) {
+    const parsed = yield* response.text.pipe(
+      Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(TokenError))),
+      Effect.result,
+    );
+    const body = parsed._tag === "Success" ? parsed.success : undefined;
+    const auth = response.status === 401 || body?.error === "invalid_grant" || body?.error === "invalid_client";
+    if (auth) return yield* chatgptRefusal("ChatGPT のトークンが期限切れか、利用できません");
+    const detail = [body?.error, body?.error_description].filter((part) => part !== undefined && part !== "").join(": ").replaceAll(/[\r\n]+/g, " ");
+    return yield* chatgptFailure(detail ? `ChatGPT のトークンを更新できません（HTTP ${response.status}: ${detail}）` : `ChatGPT のトークンを更新できません（HTTP ${response.status}）`);
+  }
   return yield* HttpClientResponse.schemaBodyJson(Token)(response);
-}, Effect.scoped, Effect.timeout("30 seconds"), Effect.mapError(() => chatgptRefusal("ChatGPT のトークンが期限切れか、利用できません")));
+}, Effect.scoped, Effect.timeout("30 seconds"), Effect.mapError((error) => Schema.is(ChatgptUnavailable)(error) ? error : chatgptFailure("ChatGPT のトークンを更新できません")));
 
 const renewed = Effect.fnUntraced(function* (previous: Credentials, token: typeof Token.Type) {
   const now = yield* Clock.currentTimeMillis;

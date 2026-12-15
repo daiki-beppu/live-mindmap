@@ -1,5 +1,6 @@
 import { buildPrompt, STATELESS_DIFF_SYSTEM } from "./claudePrompt.ts";
 import { type DiffInput, type DiffUsage, DiffUpdatePaused } from "./core/index.ts";
+import { diffFailureMessage } from "./core/diffFailureMessage.ts";
 import { httpDiffFormat } from "./httpDiffOutput.ts";
 import { Effect, Predicate, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -25,13 +26,19 @@ const ResponseUsage = Schema.Struct({
 const Event = Schema.Struct({
   type: Schema.String,
   delta: Schema.optionalKey(Schema.String),
+  code: Schema.optionalKey(Schema.Unknown),
+  message: Schema.optionalKey(Schema.Unknown),
+  error: Schema.optionalKey(Schema.Unknown),
   response: Schema.optionalKey(Schema.Struct({
     status: Schema.optionalKey(Schema.String),
     model: Schema.optionalKey(Schema.NullOr(Schema.String)),
     usage: Schema.optionalKey(Schema.NullOr(ResponseUsage)),
+    error: Schema.optionalKey(Schema.Unknown),
+    incomplete_details: Schema.optionalKey(Schema.Unknown),
   })),
 });
-const UsageLimit = Schema.Struct({ error: Schema.Struct({ code: Schema.Literal("subscription_sharing_usage_limit_exceeded") }) });
+const CHATGPT_STREAM_USAGE_LIMIT_CODE = "subscription_sharing_usage_limit_exceeded";
+const UsageLimit = Schema.Struct({ error: Schema.Struct({ code: Schema.Literal(CHATGPT_STREAM_USAGE_LIMIT_CODE) }) });
 const ErrorBody = Schema.Struct({ error: Schema.Struct({ message: Schema.NonEmptyString }) });
 
 const usageOf = (
@@ -61,6 +68,34 @@ const FORBIDDEN_EXTRA_BODY_KEYS = new Set([
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   Predicate.isObject(value) && !Array.isArray(value);
+
+const stringField = (value: unknown, key: string): string | undefined =>
+  isPlainRecord(value) && typeof value[key] === "string" && value[key].trim() !== "" ? value[key] : undefined;
+
+const firstString = (...values: readonly (string | undefined)[]) => values.find((value) => value !== undefined);
+
+const streamFailure = (value: typeof Event.Type) => {
+  const error = value.response?.error ?? value.error;
+  const incomplete = value.response?.incomplete_details;
+  const clean = (text: string) => {
+    const oneLine = diffFailureMessage(text).trim();
+    return oneLine.length <= 500 ? oneLine : `${oneLine.slice(0, 500)}…`;
+  };
+  const details = [`event: ${value.type}`];
+  const type = stringField(error, "type");
+  const code = firstString(stringField(error, "code"), stringField(value, "code"));
+  const message = firstString(stringField(error, "message"), stringField(value, "message"));
+  const reason = stringField(incomplete, "reason");
+  if (type !== undefined) details.push(`type: ${clean(type)}`);
+  if (code !== undefined) details.push(`code: ${clean(code)}`);
+  if (message !== undefined) details.push(`message: ${clean(message)}`);
+  if (reason !== undefined) details.push(`reason: ${clean(reason)}`);
+  return {
+    code,
+    auth: type === "authentication_error" || code === "authentication_error" || code === "invalid_api_key",
+    message: `ChatGPT の応答が失敗しました（${details.join(", ")}）`,
+  };
+};
 
 const mapSchemaRecord = (value: unknown): Record<string, unknown> | undefined =>
   isPlainRecord(value)
@@ -98,16 +133,22 @@ const readSse = Effect.fnUntraced(function* (
     const value = yield* Schema.decodeEffect(Schema.fromJsonString(Event))(raw);
     switch (value.type) {
       case "response.output_text.delta":
-        if (completed || value.delta === undefined) return yield* chatgptRefusal("ChatGPT の応答が不正です");
+        if (completed || value.delta === undefined) return yield* new ChatgptUnavailable({ message: "ChatGPT の応答が不正です" });
         text += value.delta;
         break;
       case "response.completed":
-        if (completed || value.response?.status !== "completed") return yield* chatgptRefusal("ChatGPT の応答が未完了です");
+        if (completed || value.response?.status !== "completed") return yield* new ChatgptUnavailable({ message: "ChatGPT の応答が未完了です" });
         completed = true;
         usage = usageOf(value.response.usage, value.response.model ?? fallbackModel);
         break;
-      case "response.failed": case "response.incomplete": case "error":
-        return yield* chatgptRefusal("ChatGPT の応答が失敗しました");
+      case "response.failed": case "response.incomplete": case "error": {
+        const failure = streamFailure(value);
+        if (failure.code === CHATGPT_STREAM_USAGE_LIMIT_CODE) {
+          return yield* new DiffUpdatePaused({ reason: "ChatGPT の利用上限", message: failure.message });
+        }
+        if (failure.auth) return yield* chatgptRefusal(failure.message);
+        return yield* new ChatgptUnavailable({ message: failure.message });
+      }
     }
   });
   yield* stream.pipe(Stream.decodeText(), Stream.splitLines, Stream.runForEach((line) => {
@@ -115,7 +156,7 @@ const readSse = Effect.fnUntraced(function* (
     if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
     return Effect.void;
   }));
-  if (!completed || data.length > 0) return yield* chatgptRefusal("ChatGPT の応答が完了する前に接続が終了しました");
+  if (!completed || data.length > 0) return yield* new ChatgptUnavailable({ message: "ChatGPT の応答が完了する前に接続が終了しました" });
   return usage === undefined ? { text } : { text, usage };
 });
 
@@ -167,7 +208,7 @@ export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<Execut
       return yield* new ChatgptUnavailable({ message: detail ? `ChatGPT が HTTP 400 を返しました: ${detail}` : "ChatGPT が HTTP 400 を返しました" });
     }
     if (response.status === 401) return yield* chatgptRefusal("ChatGPT のトークンが期限切れか、利用できません");
-    if (response.status === 403) return yield* chatgptRefusal("ChatGPT の対象プラン（Plus・Pro）ではないか、プラン利用が許可されていません");
+    if (response.status === 403) return yield* new ChatgptUnavailable({ message: "ChatGPT の対象プラン（Plus・Pro）ではないか、プラン利用が許可されていません" });
     if (response.status === 429) {
       const limit = yield* response.text.pipe(
         Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(UsageLimit))),
@@ -175,11 +216,11 @@ export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<Execut
       );
       if (limit._tag === "Success") return yield* new DiffUpdatePaused({ reason: "ChatGPT の利用上限", message: "ChatGPT の利用上限" });
     }
-    if (response.status < 200 || response.status >= 300) return yield* chatgptRefusal(`ChatGPT が HTTP ${response.status} を返しました`);
+    if (response.status < 200 || response.status >= 300) return yield* new ChatgptUnavailable({ message: `ChatGPT が HTTP ${response.status} を返しました` });
     return yield* readSse(response.stream, model.model);
   }, Effect.scoped, Effect.timeout("5 minutes"));
   const refuse = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
-    Effect.mapError((error) => Schema.is(ChatgptUnavailable)(error) || Schema.is(DiffUpdatePaused)(error) ? error : chatgptRefusal("ChatGPT の応答を取得・検証できません")),
+    Effect.mapError((error) => Schema.is(ChatgptUnavailable)(error) || Schema.is(DiffUpdatePaused)(error) ? error : new ChatgptUnavailable({ message: "ChatGPT の応答を取得・検証できません" })),
   );
   const invalidOutput = () => new ChatgptOutputInvalid({ message: "ChatGPT の応答がスキーマに合いません" });
   const classify = (input: Parameters<Classify>[0]) => refuse(exchange(SYSTEM, input.prompt, input.jsonSchema)).pipe(

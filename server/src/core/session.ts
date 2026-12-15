@@ -157,6 +157,7 @@ export type SessionState = {
   readonly currentTopic: string | undefined;
   readonly lastChanged: string | undefined;
   readonly diffUpdate: DiffUpdateState;
+  readonly lastDiffFailure?: string | undefined;
 };
 
 export type RestoredScreens = {
@@ -168,6 +169,9 @@ const previousResponseOf = (applied: { refs: Record<string, string>; dropped: Dr
   Object.keys(applied.refs).length || applied.dropped.length ? { refs: applied.refs, dropped: applied.dropped } : undefined;
 
 const typeOf = (event: unknown): unknown => (Predicate.isObject(event) && "type" in event ? event.type : undefined);
+
+const lastFailureField = (error: string | undefined): { readonly lastDiffFailure?: string } =>
+  error === undefined ? {} : { lastDiffFailure: diffFailureMessage(error) };
 
 const decodeStart = Schema.decodeUnknownEffect(StartEvent);
 const decodeTitle = Schema.decodeUnknownEffect(TitleEvent);
@@ -191,6 +195,7 @@ type Replay = {
   readonly history: ReflectionState["history"];
   readonly queue: ScreenQueue.ScreenQueue;
   readonly diffUpdate: DiffUpdateState;
+  readonly lastDiffFailure?: string | undefined;
 };
 
 const restoreSupplement = Effect.fnUntraced(function* (replay: Replay, ledger: Ledger, event: unknown, index: number) {
@@ -260,7 +265,7 @@ export const restoreState = Effect.fnUntraced(function* (events: Iterable<unknow
       });
       ledger.known = state.ledger.known;
       ledger.processed = state.ledger.processed;
-      replay = { ...replay, explainedTerms: state.explainedTerms, queue, map: state.map, history: state.history, diffUpdate: { status: "running" } };
+      replay = { ...replay, explainedTerms: state.explainedTerms, queue, map: state.map, history: state.history, diffUpdate: { status: "running" }, ...lastFailureField(e.error) };
       observeIfInputsMoved(state.map, reflectedAt);
     } else if (type === "supplement") {
       replay = yield* restoreSupplement(replay, ledger, event, index);
@@ -273,7 +278,7 @@ export const restoreState = Effect.fnUntraced(function* (events: Iterable<unknow
       replay = { ...replay, queue: ScreenQueue.skipImages(replay.queue) };
     } else if (type === DiffUpdatePausedEvent.fields.type.literal) {
       const e = yield* decodePaused(event).pipe(failed);
-      replay = { ...replay, queue: ScreenQueue.markPaused(replay.queue), diffUpdate: { status: "paused", reason: e.reason } };
+      replay = { ...replay, queue: ScreenQueue.markPaused(replay.queue), diffUpdate: { status: "paused", reason: e.reason }, ...lastFailureField(e.error) };
     } else if (type === DiffUpdateResumedEvent.fields.type.literal) {
       replay = { ...replay, diffUpdate: { status: "running" } };
     }
@@ -283,7 +288,7 @@ export const restoreState = Effect.fnUntraced(function* (events: Iterable<unknow
   const { map, history, queue, diffUpdate } = replay;
   const restoredMap = yield* Effect.fromNullishOr(map).pipe(Effect.mapError(() => new InvalidLogEvent({ index: 0, reason: "ログに start がありません" })));
   const pending = remarks.filter((r) => !r.duplicate && !known.has(r.id) && hasContent(r.text));
-  return { discussion, explainedTerms: replay.explainedTerms, ...(replay.criteria?.length ? { criteria: replay.criteria } : {}), map: restoredMap, speakerNames, pending, processed, remarks, known, ...history, diffUpdate, screens: { queue, files } };
+  return { discussion, explainedTerms: replay.explainedTerms, ...(replay.criteria?.length ? { criteria: replay.criteria } : {}), map: restoredMap, speakerNames, pending, processed, remarks, known, ...history, diffUpdate, ...lastFailureField(replay.lastDiffFailure), screens: { queue, files } };
 });
 
 const restoreDiscussionNotice = Effect.fnUntraced(function* (state: DiscussionNoticeState, event: unknown, index: number) {
@@ -381,7 +386,7 @@ function takeFresh(pending: readonly Remark[], catchUpUntil: string | undefined)
 const openSession = Effect.fnUntraced(function* (initial: SessionState, screens: RestoredScreens, logShiftMs: number, carriedTerms: readonly string[], updater?: DiffUpdater["Service"]): Effect.fn.Return<Session, SessionWriteFailed, Scope.Scope | SessionLog> {
   const scope = yield* Effect.scope;
   const targetLog = yield* SessionLog;
-  const ref = yield* Ref.make<SessionState & Runtime>({ ...initial, lastDiffFailure: undefined, previousResponse: undefined, retryEnabled: true, nextRetryAt: undefined, inFlight: undefined, nextCall: 0, reflecting: [], catchUpUntil: undefined, screenQueue: screens.queue, screenFiles: screens.files });
+  const ref = yield* Ref.make<SessionState & Runtime>({ ...initial, lastDiffFailure: initial.lastDiffFailure, previousResponse: undefined, retryEnabled: true, nextRetryAt: undefined, inFlight: undefined, nextCall: 0, reflecting: [], catchUpUntil: undefined, screenQueue: screens.queue, screenFiles: screens.files });
   const log: SessionLog["Service"] = {
     ...targetLog,
     write: (event) => targetLog.write(event).pipe(Effect.tapError(() =>
@@ -564,13 +569,15 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
             return;
           }
           if (outcome.pause) {
-            const { reason } = outcome.pause;
-            const requestedAt = state.status === "paused" ? undefined : outcome.pause.retryAt;
+            const pause = outcome.pause;
+            const { reason } = pause;
+            const requestedAt = state.status === "paused" ? undefined : pause.retryAt;
             const now = yield* Clock.currentTimeMillis;
             const nextRetryAt = requestedAt !== undefined && requestedAt > now ? requestedAt : now + DIFF_UPDATE_RETRY_MS;
             yield* transition(Effect.gen(function* () {
               yield* Ref.update(ref, (s) => ({ ...s, screenQueue: ScreenQueue.markPaused(s.screenQueue), reflecting: [], pending: [...fresh, ...s.pending], catchUpUntil: [...fresh, ...s.pending].at(-1)?.id, diffUpdate: { status: "paused" as const, reason }, nextRetryAt, previousResponse: undefined }));
-              yield* log.write({ type: "diff-update-paused", reason });
+              const error = pause.message === reason ? undefined : outcome.error;
+              yield* log.write({ type: "diff-update-paused", reason, ...(error === undefined ? {} : { error }) });
             }));
             return;
           }

@@ -7,6 +7,7 @@ import { withFileLock } from "./fileLock.ts";
 export class ChatgptUnavailable extends Schema.TaggedError<ChatgptUnavailable>()("ChatgptUnavailable", {
   message: Schema.String,
 }) {}
+export const chatgptFailure = (reason: string) => new ChatgptUnavailable({ message: reason });
 export const chatgptRefusal = (reason: string) => new ChatgptUnavailable({
   message: `${reason}\nlive-mindmap login chatgpt でサインインしてください`,
 });
@@ -38,4 +39,4 @@ export const logoutChatgpt = Effect.gen(function* () {
   const path = yield* authPath;
   const fs = yield* FileSystem.FileSystem;
   yield* withFileLock(path, fs.remove(path, { force: true }));
-}).pipe(Effect.mapError(() => chatgptRefusal("ChatGPT の資格情報を削除できません")));
+}).pipe(Effect.mapError(() => chatgptFailure("ChatGPT の資格情報を削除できません")));
