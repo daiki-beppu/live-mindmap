@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { NodeServices } from "@effect/platform-node";
 import { Effect } from "effect";
-import { readSpeakerVoices, rememberSpeakerVoice, writeSpeakerVoices } from "../src/speakerVoices.ts";
+import { readSpeakerVoices, rememberSpeakerVoice, rememberSpeakerVoices, writeSpeakerVoices } from "../src/speakerVoices.ts";
 
 const entry = (id: string, name: string, centroid: readonly number[]) => ({ id, name, centroid, updatedAt: "2026-12-15T00:00:00.000Z" });
 
@@ -40,6 +40,24 @@ describe("話者の声の特徴のファイル", () => {
       expect(statSync(root).mode & 0o777).toBe(0o750);
       expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ version: 1, speakers: [entry("a", "田中", [1, 0])] });
       expect(existsSync(`${path}.lock`)).toBe(false);
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
+      Effect.provide(NodeServices.layer),
+    );
+  });
+
+  it.effect("同じ会議で別名を付けた近い声は、一件にまとめず別々に保存する", () => {
+    const root = mkdtempSync(join(tmpdir(), "speaker-voices-test-"));
+    return Effect.gen(function* () {
+      const path = join(root, "speakers.json");
+      yield* rememberSpeakerVoices(path, [
+        { name: "田中", centroid: [1, 0] },
+        { name: "鈴木", centroid: [0.99, 0.01] },
+      ]);
+
+      const stored = yield* readSpeakerVoices(path);
+      expect(stored.speakers).toHaveLength(2);
+      expect(stored.speakers.map((voice) => voice.name)).toEqual(["田中", "鈴木"]);
     }).pipe(
       Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
       Effect.provide(NodeServices.layer),

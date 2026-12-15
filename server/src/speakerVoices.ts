@@ -36,16 +36,29 @@ export const writeSpeakerVoices = Effect.fnUntraced(function* (path: string, sto
   yield* fs.chmod(path, 0o600);
 }, Effect.scoped);
 
-export const rememberSpeakerVoice = Effect.fnUntraced(function* (path: string, name: string, centroid: readonly number[], updateId?: string) {
+export const rememberSpeakerVoices = Effect.fnUntraced(function* (path: string, entries: ReadonlyArray<{ readonly name: string; readonly centroid: readonly number[]; readonly updateId?: string }>) {
+  if (entries.length === 0) return;
   yield* withFileLock(path, Effect.gen(function* () {
-    const store = yield* readSpeakerVoices(path);
-    yield* writeSpeakerVoices(path, upsertSpeakerVoice(store, {
-      id: randomUUID(),
-      name,
-      centroid,
-      updatedAt: DateTime.formatIso(DateTime.nowUnsafe()),
-    }, updateId));
+    let store = yield* readSpeakerVoices(path);
+    const added: Array<{ readonly id: string; readonly name: string }> = [];
+    for (const voice of entries) {
+      const id = randomUUID();
+      const before = store.speakers.length;
+      const excludedIds = new Set(added.filter((other) => other.name !== voice.name).map((other) => other.id));
+      store = upsertSpeakerVoice(store, {
+        id,
+        name: voice.name,
+        centroid: voice.centroid,
+        updatedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+      }, voice.updateId, excludedIds);
+      if (store.speakers.length > before) added.push({ id, name: voice.name });
+    }
+    yield* writeSpeakerVoices(path, store);
   }));
+});
+
+export const rememberSpeakerVoice = Effect.fnUntraced(function* (path: string, name: string, centroid: readonly number[], updateId?: string) {
+  yield* rememberSpeakerVoices(path, [{ name, centroid, updateId }]);
 });
 
 export const forgetStoredSpeakerVoice = Effect.fnUntraced(function* (path: string, target: string) {

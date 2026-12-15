@@ -45,6 +45,12 @@ describe("話者の声の特徴の表", () => {
     expect(corrected.speakers[0]).toMatchObject({ id: "a", name: "鈴木", centroid: [0, 1] });
   });
 
+  it("指定した id の登録が消えているときは、別の登録として復活させない", () => {
+    const corrected = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("b", "鈴木", [0, 1]), "missing");
+
+    expect(corrected.speakers).toEqual([]);
+  });
+
   it("forget は id が一致した声だけを消し、一覧には centroid を出さない", () => {
     const store = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("abcdef", "田中", [1, 0]));
     expect(forgetSpeakerVoice(store, "abcdef")?.speakers).toEqual([]);

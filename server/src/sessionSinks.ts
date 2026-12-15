@@ -17,7 +17,7 @@ import type { DiffUpdateStatusReport } from "./core/diffUpdate.ts";
 import { ReviewBuild } from "./review.ts";
 import { SpeakerNameRejected } from "./sessionFailure.ts";
 import { errorMessage, fileReason } from "./truthFile.ts";
-import { readSpeakerVoices, rememberSpeakerVoice, speakerVoicesPath, speakerVoicesUnavailableMessage } from "./speakerVoices.ts";
+import { readSpeakerVoices, rememberSpeakerVoices, speakerVoicesPath, speakerVoicesUnavailableMessage } from "./speakerVoices.ts";
 import type { NotIntakeFrame, SendFrame } from "./viewers.ts";
 
 type Written = {
@@ -195,20 +195,19 @@ export class SessionSinks extends Context.Service<SessionSinks, {
               return feed;
             }),
           });
-          const rememberVoice = (name: string, centroid: readonly number[], updateId?: string) =>
-            rememberSpeakerVoice(voicePath, name, centroid, updateId).pipe(
-              Effect.catch((error) => Console.error(speakerVoicesUnavailableMessage(error))),
-              Effect.provideContext(exportServices),
-            );
           // 仮の推定や訂正の往復で保存済みの声を書き換えないよう、声の登録は閉じるときの名前と centroid だけにする。
           const persistVoices = Effect.suspend(() => {
             const entries = [...voiceStates].flatMap(([label, state]) => {
               const name = voiceNames.get(label);
               if (name === undefined) return [];
               if (state.matchedVoiceId !== undefined && name === state.matchedVoiceName) return [];
-              return [{ name, state }];
+              return [{ name, centroid: state.latest, updateId: state.matchedVoiceId }];
             });
-            return Effect.forEach(entries, ({ name, state }) => rememberVoice(name, state.latest, state.matchedVoiceId), { discard: true });
+            if (entries.length === 0) return Effect.void;
+            return rememberSpeakerVoices(voicePath, entries).pipe(
+              Effect.catch((error) => Console.error(speakerVoicesUnavailableMessage(error))),
+              Effect.provideContext(exportServices),
+            );
           });
           const voiceWorker = yield* Effect.forkScoped(Effect.gen(function* () {
             for (;;) {
