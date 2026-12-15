@@ -95,11 +95,11 @@ public struct SettingsStatus: Codable, Equatable, Sendable {
 }
 
 public struct SettingsSaveBody: Codable, Equatable, Sendable {
-    public let `default`: String?
-    public let judge: String?
+    public let `default`: String
+    public let judge: String
     public let start: SettingsStartPatch?
 
-    public init(defaultName: String? = nil, judge: String? = nil, start: SettingsStartPatch? = nil) {
+    public init(defaultName: String, judge: String, start: SettingsStartPatch? = nil) {
         self.`default` = defaultName
         self.judge = judge
         self.start = start
@@ -137,7 +137,7 @@ public struct SettingsClient: Sendable {
         try await send(method: "GET", body: nil)
     }
 
-    public func save(defaultName: String?, judge: String?, start: SettingsStartPatch?) async throws -> SettingsStatus {
+    public func save(defaultName: String, judge: String, start: SettingsStartPatch?) async throws -> SettingsStatus {
         try await send(method: "POST", body: SettingsSaveBody(defaultName: defaultName, judge: judge, start: start))
     }
 

@@ -38,8 +38,8 @@ export const SettingsStatus = Schema.Struct({
   judges: Schema.Array(SettingsJudgeChoice),
 });
 export const SettingsSaveBody = Schema.Struct({
-  default: Schema.optionalKey(Schema.NonEmptyString),
-  judge: Schema.optionalKey(Schema.NonEmptyString),
+  default: Schema.NonEmptyString,
+  judge: Schema.NonEmptyString,
   start: Schema.optionalKey(SettingsStartPatch),
 });
 
