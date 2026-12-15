@@ -466,7 +466,6 @@ describe("SessionSinks（実物 Layer）", () => {
       yield* Scope.close(firstScope, Exit.void);
       expect(state).toMatchObject({ opened: 1, closed: 1 });
 
-      yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
       const secondScope = yield* Scope.make();
       const second = yield* Scope.provide(sinks.open({ updaterLayer: (yield* TestUpdaterLayer), model: defaultClaude, dir: yield* sinks.createDir(sessionsDir), title: "二つ目", ...noop }), secondScope);
       yield* second.speaker(SPEAKER_OFF);
@@ -673,7 +672,6 @@ describe("SessionSinks（実物 Layer）: 発言の確定・途中結果・書�
       yield* first.speaker(SPEAKER_OFF);
       yield* first.final(finalRemark("相手", 1, 2, "前の発言"));
       yield* (yield* first.end({ kind: "入れ切る" })).writeOut;
-      yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
       const secondDir = yield* sinks.createDir(sessionsDir);
       yield* sinks.open({ updaterLayer: (yield* TestUpdaterLayer), model: defaultClaude, dir: secondDir, title: "今", ...noop });
 
@@ -848,7 +846,6 @@ describe("SessionSinks（実物 Layer）: 過去のセッションの語彙を�
   type Context = { sink: Sink; dir: string };
 
   const runSession = Effect.fn("runSession")(function* (sessionsDir: string, script: (context: Context) => Effect.Effect<void, ExportFilesFailed | SessionWriteFailed>, options: { exports?: boolean; vocab?: ReadonlyArray<string> } = {}) {
-    yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 3)));
     return yield* Effect.scoped(Effect.gen(function* () {
       const sinks = yield* SessionSinks;
       const dir = yield* sinks.createDir(sessionsDir);

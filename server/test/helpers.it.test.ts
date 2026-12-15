@@ -1,7 +1,7 @@
 import { INITIAL_SELF_PAUSE_STATE, SelfPauseSeq } from "../src/core/selfPause.ts";
 import { createServer, type Server } from "node:net";
 import type { IncomingMessage } from "node:http";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { ChildProcessSpawner, type ChildProcess } from "effect/process";
 import { TestClock } from "effect/testing";
@@ -9,7 +9,8 @@ import { WebSocketServer } from "ws";
 import { CreatePortProbe, HELPER_CONTROL_TOKEN_ENV, HELPER_STOP_TIMEOUT_MS, Helpers } from "../src/helpers.ts";
 import { plainArgs, plainEnv } from "./fixtures/fakeSpawner.ts";
 
-const realDelay = (ms: number) => Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+const waitForCondition = (predicate: () => boolean) =>
+  Effect.tryPromise(() => vi.waitFor(() => expect(predicate()).toBe(true), { timeout: 2_000, interval: 1 }));
 
 const createObservedProbe = () => {
   const server = createServer();
@@ -71,11 +72,7 @@ describe("Helpers の接続の再試行（10ms から 200ms で頭打ちにな�
       const helpers = yield* Helpers.pipe(Effect.provide(Helpers.layer({ command: "fake", args: [] }).pipe(Layer.provide(countingSpawner(counter)))));
       const stopRequested = yield* Deferred.make<void>();
       const waitFor = (n: number) =>
-        Effect.gen(function* () {
-          for (let i = 0; i < 100 && counter.connections < n; i++) yield* realDelay(20);
-          expect(counter.connections).toBe(n);
-          yield* realDelay(50);
-        });
+        Effect.tryPromise(() => vi.waitFor(() => expect(counter.connections).toBe(n), { timeout: 2_000, interval: 1 }));
 
       const fiber = yield* Effect.forkChild(Effect.scoped(helpers.launch({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }, stopRequested)));
       yield* waitFor(1);
@@ -83,7 +80,6 @@ describe("Helpers の接続の再試行（10ms から 200ms で頭打ちにな�
       let connections = 1;
       for (const interval of [10, 20, 40, 80, 160, 200, 200, 200]) {
         yield* TestClock.adjust(interval - 1);
-        yield* realDelay(50);
         expect(counter.connections).toBe(connections);
         yield* TestClock.adjust(1);
         connections++;
@@ -102,9 +98,9 @@ describe("Helpers の停止の上限（HELPER_STOP_TIMEOUT_MS）", () => {
             const helpers = yield* Helpers.pipe(Effect.provide(layer), Effect.provideService(HELPER_STOP_TIMEOUT_MS, limit));
       const stopRequested = yield* Deferred.make<void>();
       const fiber = yield* Effect.forkChild(Effect.scoped(helpers.launch({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }, stopRequested)));
-      for (let i = 0; i < 100 && counter.connections < 1; i++) yield* realDelay(20);
+      yield* waitForCondition(() => counter.connections >= 1);
       yield* Deferred.succeed(stopRequested, undefined);
-      for (let i = 0; i < 100 && counter.kills.length < 1; i++) yield* realDelay(20);
+      yield* waitForCondition(() => counter.kills.length >= 1);
       yield* Fiber.interrupt(fiber);
       return { spawnedWith: (counter.spawned[0]!.options as { forceKillAfter?: number }).forceKillAfter, kills: counter.kills };
     });
@@ -132,7 +128,7 @@ describe("Helpers の起動の引数・停止・中断（base server.heavy.test.
       const counter = { connections: 0, spawned: [] as ChildProcess.StandardCommand[], kills: [] as unknown[] };
       const helpers = yield* boot(counter);
       const fiber = yield* Effect.forkChild(Effect.scoped(helpers.launch({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE, audio: { dir: "/x", attempt: 1 } }, yield* Deferred.make<void>())));
-      for (let i = 0; i < 100 && counter.connections < 1; i++) yield* realDelay(20);
+      yield* waitForCondition(() => counter.connections >= 1);
 
       const args = plainArgs(counter.spawned[0]!);
       const port = Number(args[args.indexOf("--port") + 1]);
@@ -148,11 +144,11 @@ describe("Helpers の起動の引数・停止・中断（base server.heavy.test.
       const helpers = yield* boot(counter);
       const stopRequested = yield* Deferred.make<void>();
       const fiber = yield* Effect.forkChild(Effect.scoped(helpers.launch({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }, stopRequested)));
-      for (let i = 0; i < 100 && counter.connections < 1; i++) yield* realDelay(20);
+      yield* waitForCondition(() => counter.connections >= 1);
       expect((counter.spawned[0]!.options as { forceKillAfter?: number }).forceKillAfter).toBe(5_000);
 
       yield* Deferred.succeed(stopRequested, undefined);
-      for (let i = 0; i < 100 && counter.kills.length < 1; i++) yield* realDelay(20);
+      yield* waitForCondition(() => counter.kills.length >= 1);
 
       expect(counter.kills).toEqual([{ forceKillAfter: 5_000 }]);
       yield* Fiber.interrupt(fiber);
@@ -230,7 +226,7 @@ describe("HelperAttempt.send（自分の休止の指示。Issue #1069）", () =>
       yield* attempt.send({ type: "self-pause", paused: false, seq: SelfPauseSeq.make(2) });
       yield* attempt.send({ type: "reading-pause", paused: true });
       yield* attempt.send({ type: "reading-pause", paused: false });
-      for (let i = 0; i < 100 && received.length < 5; i++) yield* realDelay(20);
+      yield* waitForCondition(() => received.length >= 5);
       const token = envs[0]?.[HELPER_CONTROL_TOKEN_ENV];
       expect(token).toMatch(/^[0-9a-f]{64}$/);
       expect(received.map((text) => JSON.parse(text))).toEqual([

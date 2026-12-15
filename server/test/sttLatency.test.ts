@@ -283,7 +283,7 @@ const stepToEnd = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     const fiber = yield* effect.pipe(Effect.ensuring(Effect.sync(() => { done = true; })), Effect.forkChild);
     for (let i = 0; i < 1000 && !done; i++) {
       yield* TestClock.adjust(100);
-      yield* Effect.promise(() => new Promise<void>((r) => setTimeout(r, 2)));
+      yield* Effect.yieldNow;
     }
     expect(done, "effect が仮想時計を進めて終わる").toBe(true);
     return yield* Fiber.join(fiber);

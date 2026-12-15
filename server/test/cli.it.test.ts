@@ -1,5 +1,5 @@
 import { StartupChecks } from "../src/startupChecks.ts";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
@@ -1786,8 +1786,11 @@ describe("CLI", () => {
         withRecordings(session, "相手.m4a", "自分.m4a");
         writeFileSync(join(session, "map.html"), "既存の map");
         writeFileSync(join(session, "map-audio.html"), "既存の map-audio");
+        const backdated = new Date(Date.now() - 10_000);
+        for (const entry of readdirSync(session, { withFileTypes: true })) {
+          if (entry.isFile()) utimesSync(join(session, entry.name), backdated, backdated);
+        }
         const before = snapshot(session);
-        yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
         yield* runCli(["review", "--self-only"]).pipe(Effect.provide(deps.layer));
 
