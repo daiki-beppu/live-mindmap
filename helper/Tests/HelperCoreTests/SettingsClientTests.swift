@@ -88,6 +88,22 @@ struct SettingsClientTests {
         #expect(!raw.contains("criteria"))
     }
 
+    @Test("変えない default・judge は POST 本体に入れない")
+    func omitsUnchangedModels() async throws {
+        let recorder = RequestRecorder()
+        let client = SettingsClient(endpoint: settingsEndpoint) { request in
+            recorder.append(request)
+            return (settingsJSON(), response(200))
+        }
+        _ = try await client.save(defaultName: nil, judge: nil, start: SettingsStartPatch(audio: false))
+
+        let bodyData = try #require(recorder.all().first?.httpBody)
+        let raw = try #require(String(data: bodyData, encoding: .utf8))
+        #expect(!raw.contains("\"default\""))
+        #expect(!raw.contains("\"judge\""))
+        #expect(raw.contains("\"audio\":false"))
+    }
+
     @Test("サーバーの error 本文を利用者へ返す")
     func serverError() async throws {
         let client = SettingsClient(endpoint: settingsEndpoint) { _ in

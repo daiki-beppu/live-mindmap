@@ -143,6 +143,16 @@ describe("設定ファイルの読み書き", () => {
     });
   })));
 
+  it.live("default・judge の片方だけの更新は断る", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const saved = yield* Effect.result(saveSettings({ default: "apple" }).pipe(Effect.provide(layerFor(configPath))));
+    expect(saved._tag).toBe("Failure");
+    if (saved._tag === "Failure") {
+      expect(saved.failure._tag).toBe("SettingsSelectionInvalid");
+      if (saved.failure._tag === "SettingsSelectionInvalid") expect(saved.failure.message).toContain("一緒に送って");
+    }
+  })));
+
   it.live("読めない語彙・判断軸ファイルは書かずに断る", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ default: "claude", judge: "jev" })));
