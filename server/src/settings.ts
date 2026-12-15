@@ -1,3 +1,4 @@
+import { dirname, resolve } from "node:path";
 import { Effect, FileSystem, Result, Schema } from "effect";
 import { withFileLock, writeFileAtomically } from "./fileLock.ts";
 import { listJudges } from "./judgeSelection.ts";
@@ -5,7 +6,7 @@ import { loadModelConfig, modelConfigLocation } from "./modelConfig.ts";
 import { listModels } from "./modelSelection.ts";
 import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
 import { mergeStartPatch, sparseStartConfig, startDefaultsFrom } from "./startConfig.ts";
-import { describe } from "./truthFile.ts";
+import { describe, fileReason } from "./truthFile.ts";
 
 export class SettingsRefused extends Schema.TaggedError<SettingsRefused>()("SettingsRefused", { message: Schema.String }) {}
 export class SettingsSelectionInvalid extends Schema.TaggedError<SettingsSelectionInvalid>()("SettingsSelectionInvalid", { message: Schema.String }) {}
@@ -90,6 +91,15 @@ export const readSettings = Effect.fnUntraced(function* () {
 const isSettingsError = (error: { readonly _tag: string }): error is SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed =>
   error._tag === "SettingsRefused" || error._tag === "SettingsSelectionInvalid" || error._tag === "SettingsWriteFailed";
 
+const validateReadableFile = Effect.fnUntraced(function* (label: string, path: string, configPath: string) {
+  const resolved = resolve(dirname(configPath), path);
+  const result = yield* Effect.result((yield* FileSystem.FileSystem).readFileString(resolved));
+  if (Result.isFailure(result)) {
+    return yield* new SettingsSelectionInvalid({ message: `${label}が読めません: ${path}
+${fileReason(result.failure)}` });
+  }
+});
+
 const writePathFor = Effect.fnUntraced(function* (configPath: string) {
   const fs = yield* FileSystem.FileSystem;
   const real = yield* Effect.result(fs.realPath(configPath));
@@ -115,6 +125,8 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
     if (!current.judges.some((judge) => judge.name === body.judge)) {
       return yield* new SettingsSelectionInvalid({ message: `判定のモデル ${body.judge} は設定にありません` });
     }
+    if (body.start?.vocab !== undefined && body.start.vocab !== "") yield* validateReadableFile("語彙ファイル", body.start.vocab, writePath);
+    if (body.start?.criteria !== undefined && body.start.criteria !== "") yield* validateReadableFile("判断軸のファイル", body.start.criteria, writePath);
     const next: Record<string, unknown> = { ...(loaded.config as Record<string, unknown>) };
     if (body.default === "claude") delete next.default;
     else next.default = body.default;

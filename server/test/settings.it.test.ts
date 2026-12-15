@@ -73,6 +73,8 @@ describe("設定ファイルの読み書き", () => {
     const configPath = join(dir, "config.json");
     const layer = layerFor(configPath);
 
+    yield* Effect.tryPromise(() => writeFile(join(dir, "vocab.txt"), "港南店\n"));
+    yield* Effect.tryPromise(() => writeFile(join(dir, "criteria.txt"), "運用負荷\n"));
     const saved = yield* saveSettings({
       default: "apple",
       judge: "off",
@@ -113,6 +115,24 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
       start: { vocab: "keep-vocab.txt", criteria: "keep-criteria.txt", screen: false },
     });
+  })));
+
+  it.live("読めない語彙・判断軸ファイルは書かずに断る", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ default: "claude", judge: "jev" })));
+    const layer = layerFor(configPath);
+
+    const saved = yield* Effect.result(saveSettings({
+      default: "apple",
+      judge: "off",
+      start: { vocab: join(dir, "missing-vocab.txt") },
+    }).pipe(Effect.provide(layer)));
+    expect(Result.isFailure(saved)).toBe(true);
+    if (Result.isFailure(saved)) {
+      expect(saved.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
+      expect(saved.failure.message).toContain("語彙ファイルが読めません");
+    }
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "claude", judge: "jev" });
   })));
 
   it.live("編集対象外の models・judges を保持し、環境変数の上書きを返す", () => withTempDir((dir) => Effect.gen(function* () {
