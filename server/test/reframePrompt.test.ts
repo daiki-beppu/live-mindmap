@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reframePrompt } from "../src/reframePrompt.ts";
+import { REFRAME_APPLE_JSON_SCHEMA, reframePrompt } from "../src/reframePrompt.ts";
 import type { Snapshot } from "../src/core/index.ts";
 
 const node = (id: string, parent: string | null, kind: Exclude<Snapshot["nodes"][number]["kind"], "補足">, text: string): Snapshot["nodes"][number] => ({
@@ -35,5 +35,14 @@ describe("reframePrompt", () => {
     expect(prompt).toContain("    - [案（検討中）] A を使う（出した人: 相手 A）");
     expect(prompt).toContain("      - [要点] 移行が早い（根拠: r1）");
     expect(prompt).toContain("- r1 [相手 A] A なら移行が早い");
+  });
+
+  it("Apple 向けの schema は数値の上下限だけを外し、配列と文字列の制約は残す", () => {
+    const json = JSON.stringify(REFRAME_APPLE_JSON_SCHEMA);
+    expect(json).not.toContain('"minimum"');
+    expect(json).not.toContain('"maximum"');
+    expect(json).toContain('"minItems":3');
+    expect(json).toContain('"maxItems":20');
+    expect(json).toContain('"maxLength":40');
   });
 });

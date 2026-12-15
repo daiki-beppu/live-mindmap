@@ -166,6 +166,10 @@ describe("Apple の会議中の再起動", () => {
 
     expect(yield* updater.reframe!({ instruction: "派ごとに", snapshot })).toEqual(expected);
     expect(fake.requests.at(-1)!.url).toBe(`${fake.processes[0]!.url}/chat/completions`);
+    const schemaJson = JSON.stringify((jsonRequestBody(fake.requests.at(-1)!) as { response_format: { json_schema: { schema: unknown } } }).response_format.json_schema.schema);
+    expect(schemaJson).not.toContain('"minimum"');
+    expect(schemaJson).not.toContain('"maximum"');
+    expect(schemaJson).toContain('"maxItems":20');
     yield* fake.crash(0);
     yield* settleUntil(() => fake.processes.length === 2);
     yield* waitForDiffState(session, "restarting");

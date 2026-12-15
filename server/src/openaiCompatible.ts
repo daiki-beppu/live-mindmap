@@ -17,7 +17,7 @@ const Completion = Schema.Struct({
 });
 const clean = (text: string) => text.replaceAll(/[\r\n]/g, " ");
 
-export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<ExecutableModel, { route: "openai-compatible" }>) {
+export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<ExecutableModel, { route: "openai-compatible" }>, options: { reframeJsonSchema?: object } = {}) {
   let key: string | undefined;
   if (model.apiKeyEnv !== undefined) {
     const value = yield* Config.option(Config.String(model.apiKeyEnv)).pipe(
@@ -80,7 +80,7 @@ export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<Exe
     Effect.flatMap(decodeHttpDiffOutput),
     Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) ? error : new CompatibleFailed({ message: "互換モデルの差分操作が不正です" })),
   );
-  const reframe = (input: ReframeInput) => exchange(REFRAME_SYSTEM, reframePrompt(input), REFRAME_JSON_SCHEMA).pipe(
+  const reframe = (input: ReframeInput) => exchange(REFRAME_SYSTEM, reframePrompt(input), options.reframeJsonSchema ?? REFRAME_JSON_SCHEMA).pipe(
     Effect.flatMap((content) => Schema.decodeEffect(Schema.fromJsonString(ReframeResult), { onExcessProperty: "error" })(content).pipe(
       Effect.mapError(() => new CompatibleFailed({ message: "互換モデルのまとめ直しが不正です" })),
     )),

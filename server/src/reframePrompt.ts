@@ -3,6 +3,15 @@ import { childrenByParent, ROOT_ID, ReframeResult, speakerOf, type ReframeInput,
 
 export const REFRAME_JSON_SCHEMA = Schema.toJsonSchemaDocument(ReframeResult, { onExcessProperty: "error" }).schema;
 
+const withoutNumericBounds = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(withoutNumericBounds);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, child]) => key === "minimum" || key === "maximum" ? [] : [[key, withoutNumericBounds(child)]]));
+};
+
+// Apple Intelligence の GenerationSchema は数値の上下限を持てない。wire schema だけ外し、受け取った値は ReframeResult で検証する。
+export const REFRAME_APPLE_JSON_SCHEMA = withoutNumericBounds(REFRAME_JSON_SCHEMA) as object;
+
 export const REFRAME_SYSTEM = `あなたは会議のマインドマップを、利用者が指定した観点で見直す係です。
 元のマップを変更せず、別の見え方として短いアウトラインを作ってください。
 

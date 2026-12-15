@@ -4,6 +4,7 @@ import { DiffUpdater, DiffUpdateStopped, type DiffUpdateLifecycle, type ReframeA
 import { localExtractUpdaterLayer, type ExtractModel } from "./localRemarkExtract.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { prepareCompatible } from "./openaiCompatible.ts";
+import { REFRAME_APPLE_JSON_SCHEMA } from "./reframePrompt.ts";
 
 const MAX_RESTARTS = 3;
 class AppleRestarting extends Schema.TaggedError<AppleRestarting>()("AppleRestarting", { message: Schema.String }) {}
@@ -20,7 +21,7 @@ export const prepareAppleUpdater = Effect.fnUntraced(function* (model: Extract<E
     const scope = yield* Scope.fork(meetingScope, "sequential");
     return yield* Effect.gen(function* () {
       const child = yield* apple.launch;
-      const local = yield* prepareCompatible({ name: model.name, route: "openai-compatible", model: "apple", local: false, url: child.url });
+      const local = yield* prepareCompatible({ name: model.name, route: "openai-compatible", model: "apple", local: false, url: child.url }, { reframeJsonSchema: REFRAME_APPLE_JSON_SCHEMA });
       return { child, local, scope };
     }).pipe(Scope.provide(scope), Effect.onExit((exit) => Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void));
   });
