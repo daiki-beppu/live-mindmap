@@ -45,14 +45,23 @@ const node = (id: string, parent: string | null) => ({ id, parent, kind: parent 
 const snapshot: Snapshot = { nodes: [node("root", null), node("A", "root")], round: 1, changes: [], remarks: [] };
 
 const sockets = () => FakeWebSocket.instances;
-const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true });
+
+const waitUntil = Effect.fnUntraced(function* (condition: () => boolean, description: string) {
+  const deadline = performance.now() + 2000;
+  while (!condition()) {
+    if (performance.now() >= deadline) return yield* Effect.die(new Error(`待機期限: ${description}`));
+    yield* Effect.yieldNow;
+  }
+});
+
+const waitForMessages = (collected: ReadonlyArray<unknown>, count: number) => waitUntil(() => collected.length === count, `${count} 件の Message`);
 
 const run = <A>(body: (collected: Array<typeof Message.Type>, fiber: Fiber.Fiber<void, unknown>) => Effect.Effect<A>) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const collected: Array<typeof Message.Type> = [];
       const fiber = yield* Effect.forkChild(Stream.runForEach(liveFeedStream, (m) => Effect.sync(() => void collected.push(m))));
-      yield* settle;
+      yield* waitUntil(() => sockets().length === 1, "最初の WebSocket");
       const result = yield* body(collected, fiber);
       yield* Fiber.interrupt(fiber);
       return result;
@@ -84,10 +93,10 @@ describe("事実を Message にする", () => {
     await run((collected) =>
       Effect.gen(function* () {
         sockets()[0]!.open();
-        yield* settle;
+        yield* waitForMessages(collected, 1);
         expect(collected).toEqual([Message.ConnectedLiveFeed()]);
         sockets()[0]!.drop();
-        yield* settle;
+        yield* waitForMessages(collected, 2);
         expect(collected).toEqual([Message.ConnectedLiveFeed(), Message.DisconnectedLiveFeed()]);
       }),
     );
@@ -108,7 +117,7 @@ describe("事実を Message にする", () => {
       Effect.gen(function* () {
         sockets()[0]!.open();
         for (const f of frames) sockets()[0]!.receive(JSON.stringify(f));
-        yield* settle;
+        yield* waitForMessages(collected, frames.length + 1);
         expect(collected).toEqual([Message.ConnectedLiveFeed(), ...frames.map((frame) => Message.ReceivedLiveFrame({ frame, receivedAt: 0 }))]);
       }),
     );
@@ -120,10 +129,10 @@ describe("事実を Message にする", () => {
         sockets()[0]!.open();
         yield* TestClock.adjust(500);
         sockets()[0]!.receive(JSON.stringify({ type: "intake", status: "stopped" }));
-        yield* settle;
+        yield* waitForMessages(collected, 2);
         yield* TestClock.adjust(250);
         sockets()[0]!.receive(JSON.stringify({ type: "intake", status: "running" }));
-        yield* settle;
+        yield* waitForMessages(collected, 3);
         expect(collected).toEqual([
           Message.ConnectedLiveFeed(),
           Message.ReceivedLiveFrame({ frame: { type: "intake", status: "stopped" }, receivedAt: 500 }),
@@ -142,7 +151,7 @@ describe("事実を Message にする", () => {
         ws.receive(JSON.stringify({ type: "future-frame", snapshot }));
         ws.receive(JSON.stringify({ type: "captions", bubbles: "x", snapshot }));
         ws.receive(JSON.stringify({ type: "intake", status: "stopped" }));
-        yield* settle;
+        yield* waitForMessages(collected, 3);
         expect(collected).toEqual([
           Message.ConnectedLiveFeed(),
           Message.ReceivedLiveFrame({ frame: { type: "snapshot", snapshot }, receivedAt: 0 }),
@@ -167,20 +176,12 @@ describe("事実を Message にする", () => {
         ws.receive(JSON.stringify({ type: "self-pause", paused: true }));
         ws.receive(JSON.stringify({ type: "self-pause", paused: true, reason: "判定できない" }));
         ws.receive(JSON.stringify({ type: "intake", status: "stopped" }));
-        yield* settle;
+        yield* waitForMessages(collected, 2);
         expect(collected).toEqual([Message.ConnectedLiveFeed(), Message.ReceivedLiveFrame({ frame: { type: "intake", status: "stopped" }, receivedAt: 0 })]);
         expect(sockets()).toHaveLength(1);
       }),
     );
   });
-});
-
-const waitUntil = Effect.fnUntraced(function* (condition: () => boolean, description: string) {
-  const deadline = performance.now() + 2000;
-  while (!condition()) {
-    if (performance.now() >= deadline) return yield* Effect.die(new Error(`待機期限: ${description}`));
-    yield* Effect.yieldNow;
-  }
 });
 
 type LogEntry = ReturnType<typeof Logger.formatStructured.log>;
@@ -358,21 +359,19 @@ describe("1 秒後のつなぎ直し", () => {
       Effect.gen(function* () {
         sockets()[0]!.open();
         sockets()[0]!.drop();
-        yield* settle;
+        yield* waitForMessages(collected, 2);
         expect(sockets()).toHaveLength(1);
 
         yield* TestClock.adjust(RECONNECT_MS - 1);
-        yield* settle;
         expect(sockets()).toHaveLength(1);
 
         yield* TestClock.adjust(1);
-        yield* settle;
-        expect(sockets()).toHaveLength(2);
+        yield* waitUntil(() => sockets().length === 2, "再接続");
         expect(sockets()[1]!.url).toBe(sockets()[0]!.url);
 
         sockets()[1]!.open();
         sockets()[1]!.receive(JSON.stringify({ type: "session-mode", local: true }));
-        yield* settle;
+        yield* waitForMessages(collected, 4);
         expect(collected).toEqual([
           Message.ConnectedLiveFeed(),
           Message.DisconnectedLiveFeed(),
@@ -384,32 +383,29 @@ describe("1 秒後のつなぎ直し", () => {
   });
 
   it("切れるたびにつなぎ直す（2 回続けて切れても、そのたびに 1,000 ms 後）", async () => {
-    await run(() =>
+    await run((collected) =>
       Effect.gen(function* () {
         sockets()[0]!.drop();
-        yield* settle;
+        yield* waitForMessages(collected, 1);
         yield* TestClock.adjust(RECONNECT_MS);
-        yield* settle;
-        expect(sockets()).toHaveLength(2);
+        yield* waitUntil(() => sockets().length === 2, "1 回目の再接続");
 
         sockets()[1]!.drop();
-        yield* settle;
+        yield* waitForMessages(collected, 2);
         yield* TestClock.adjust(RECONNECT_MS - 1);
-        yield* settle;
         expect(sockets()).toHaveLength(2);
         yield* TestClock.adjust(1);
-        yield* settle;
-        expect(sockets()).toHaveLength(3);
+        yield* waitUntil(() => sockets().length === 3, "2 回目の再接続");
       }),
     );
   });
 
   it("つながっている間は、時間が経っても新しくつながない", async () => {
-    await run(() =>
+    await run((collected) =>
       Effect.gen(function* () {
         sockets()[0]!.open();
+        yield* waitForMessages(collected, 1);
         yield* TestClock.adjust(RECONNECT_MS * 5);
-        yield* settle;
         expect(sockets()).toHaveLength(1);
       }),
     );
@@ -421,13 +417,12 @@ describe("止めたとき", () => {
     await run((collected, fiber) =>
       Effect.gen(function* () {
         sockets()[0]!.open();
-        yield* settle;
+        yield* waitForMessages(collected, 1);
         yield* Fiber.interrupt(fiber);
         expect(sockets()[0]!.close).toHaveBeenCalled();
 
         sockets()[0]!.drop();
         yield* TestClock.adjust(RECONNECT_MS * 5);
-        yield* settle;
         expect(sockets()).toHaveLength(1);
         expect(collected).toEqual([Message.ConnectedLiveFeed()]);
       }),
@@ -435,14 +430,13 @@ describe("止めたとき", () => {
   });
 
   it("切れて待っている最中に止めると、つなぎ直しは予約されたままにならない", async () => {
-    await run((_collected, fiber) =>
+    await run((collected, fiber) =>
       Effect.gen(function* () {
         sockets()[0]!.drop();
-        yield* settle;
+        yield* waitForMessages(collected, 1);
         yield* Fiber.interrupt(fiber);
 
         yield* TestClock.adjust(RECONNECT_MS * 5);
-        yield* settle;
         expect(sockets()).toHaveLength(1);
       }),
     );
@@ -454,13 +448,18 @@ describe("字幕の期限", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const collected: Array<typeof Message.Type> = [];
+        const clock = yield* TestClock.testClockWith((testClock) => Effect.succeed(testClock));
         const fiber = yield* Effect.forkChild(Stream.runForEach(captionDeadlineStream(deadline), (m) => Effect.sync(() => void collected.push(m))));
-        yield* settle;
+        if (deadline === null) {
+          yield* waitUntil(() => fiber.pollUnsafe() !== undefined, "期限なし stream の完了");
+        } else {
+          yield* waitUntil(() => clock.stateUnsafe().sleeps.some(([at]) => at === deadline), "字幕期限の登録");
+        }
         const before = [...collected];
         yield* TestClock.adjust(999);
         const almost = [...collected];
         yield* TestClock.adjust(1);
-        yield* settle;
+        if (deadline !== null) yield* waitForMessages(collected, 1);
         yield* Fiber.interrupt(fiber);
         return { before, almost, after: collected };
       }).pipe(Effect.provide(TestClock.layer())),

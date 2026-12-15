@@ -31,8 +31,6 @@ function manual() {
   return { calls, update };
 }
 
-const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true });
-
 const freshIds = (input: DiffInput) => input.fresh.map((u) => u.id);
 
 const open = (update: (input: DiffInput) => Effect.Effect<DiffResult, UpdateFailure>, events: LogEvent[] = []) =>
@@ -569,12 +567,10 @@ describe("差分更新の呼び出し", () => {
 
       yield* session.push(a);
       yield* session.push(b);
-      yield* settle;
       expect(calls).toHaveLength(1);
       calls[0]!.reply();
       yield* settleUntil(() => calls.length === 2);
       yield* session.push(c);
-      yield* settle;
       expect(calls).toHaveLength(2);
       calls[1]!.reply();
       yield* settleUntil(() => calls.length === 3);
@@ -700,7 +696,6 @@ describe("差分更新の呼び出し", () => {
       const flushing = yield* session.flush.pipe(Effect.andThen(Effect.sync(() => { flushed = true; })), Effect.forkChild);
       calls[0]!.reply();
       yield* settleUntil(() => calls.length === 2);
-      yield* settle;
       expect(flushed).toBe(false);
       calls[1]!.reply();
       yield* Fiber.join(flushing);
@@ -788,7 +783,6 @@ describe("中身のない発言の扱い", () => {
       yield* session.push(remark("あ", { track: "自分" }));
       calls[0]!.reply();
       yield* session.idle;
-      yield* settle;
       expect(calls).toHaveLength(1);
 
       yield* session.push(remark("えー"));
@@ -810,7 +804,6 @@ describe("差分更新の呼び出し: 時間では呼ばない", () => {
       calls[0]!.reply();
       yield* session.idle;
       yield* TestClock.adjust("1 hour");
-      yield* settle;
       expect(calls).toHaveLength(1);
       expect(freshIds(calls[0]!.input)).toEqual([a.id]);
     }));
@@ -825,7 +818,6 @@ describe("差分更新の呼び出し: 時間では呼ばない", () => {
       yield* session.push(b);
       yield* session.push(c);
       yield* TestClock.adjust("1 hour");
-      yield* settle;
       expect(calls).toHaveLength(1);
 
       calls[0]!.reply();
@@ -837,7 +829,6 @@ describe("差分更新の呼び出し: 時間では呼ばない", () => {
       calls[1]!.reply();
       yield* session.idle;
       yield* TestClock.adjust("1 hour");
-      yield* settle;
       expect(calls).toHaveLength(2);
     }));
 
@@ -878,7 +869,6 @@ describe("差分更新の呼び出し: 時間では呼ばない", () => {
       yield* session.flush;
       expect(calls).toHaveLength(1);
       yield* TestClock.adjust("1 hour");
-      yield* settle;
       expect(calls).toHaveLength(1);
     }));
 });
@@ -897,7 +887,6 @@ describe("セッションの Scope（Fiber の後始末）", () => {
       );
 
       calls[0]!.reply();
-      yield* settle;
       expect(events.some((e) => e.type === "diff")).toBe(false);
     }));
 
@@ -916,7 +905,6 @@ describe("セッションの Scope（Fiber の後始末）", () => {
 
       calls[0]!.reply();
       yield* TestClock.adjust("1 hour");
-      yield* settle;
       expect(calls).toHaveLength(1);
       expect(events.some((e) => e.type === "diff")).toBe(false);
     }));

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { bindingsOf } from "../src/app/keys/table.ts";
 import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { subscriptions } from "../src/app/meeting/subscription.ts";
-import { element, eventOfBinding, fakeDocument, keydown, keyup, settleKeyEvents, type FakeKeyEvent, type KeyInit } from "./keysHarness.ts";
+import { element, eventOfBinding, fakeDocument, keydown, keyup, fireKeyEvent, waitForKeyStream, type FakeKeyEvent, type KeyInit } from "./keysHarness.ts";
 import { FIRST, frameMessage, HEIGHTS, init, Message, SIZE, snapshotMessage, surfaceMessage, update, type Model } from "./meetingHarness.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
@@ -31,12 +31,12 @@ const pressEachOn = (model: Model, inits: readonly KeyInit[]) =>
       const sub = keysSubOf(model);
       const stream: Stream.Stream<MeetingMessage> = sub ? (sub.stream as Stream.Stream<MeetingMessage>) : Stream.empty;
       const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m))));
-      yield* settleKeyEvents;
+      yield* waitForKeyStream(doc, fiber);
       const perEvent: MeetingMessage[][] = [];
       for (const init of inits) {
+        const event = keydown(init);
         const before = collected.length;
-        doc.fire(keydown(init));
-        yield* settleKeyEvents;
+        yield* fireKeyEvent(doc, event, collected, before);
         perEvent.push(collected.slice(before));
       }
       yield* Fiber.interrupt(fiber);
@@ -55,12 +55,11 @@ const pressVoiceOn = (model: Model, events: readonly FakeKeyEvent[]) =>
       const sub = voiceSubOf(model);
       const stream: Stream.Stream<MeetingMessage> = sub ? (sub.stream as Stream.Stream<MeetingMessage>) : Stream.empty;
       const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m))));
-      yield* settleKeyEvents;
+      yield* waitForKeyStream(doc, fiber);
       const perEvent: MeetingMessage[][] = [];
       for (const event of events) {
         const before = collected.length;
-        doc.fire(event);
-        yield* settleKeyEvents;
+        yield* fireKeyEvent(doc, event, collected, before);
         perEvent.push(collected.slice(before));
       }
       yield* Fiber.interrupt(fiber);

@@ -114,7 +114,25 @@ export const fakeDocument = (): FakeDocument => {
   return doc;
 };
 
-export const settleKeyEvents = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true });
+export const waitUntil = Effect.fnUntraced(function* (condition: () => boolean, description: string) {
+  const deadline = performance.now() + 2000;
+  while (!condition()) {
+    if (performance.now() >= deadline) return yield* Effect.die(new Error(`待機期限: ${description}`));
+    yield* Effect.yieldNow;
+  }
+});
+
+export const waitForKeyStream = (doc: FakeDocument, fiber: Fiber.Fiber<void, unknown>) =>
+  waitUntil(() => doc.listenerCount("keydown") > 0 || fiber.pollUnsafe() !== undefined, "key stream の登録");
+
+export const waitForKeyEvent = <A>(event: FakeKeyEvent, collected: readonly A[], before: number) =>
+  waitUntil(() => collected.length > before || !event.defaultPrevented, `key event ${event.type}:${event.key} の処理`);
+
+export const fireKeyEvent = Effect.fnUntraced(function* <A>(doc: FakeDocument, event: FakeKeyEvent, collected: readonly A[], before: number) {
+  const wasPrevented = event.defaultPrevented;
+  doc.fire(event);
+  if (!wasPrevented) yield* waitForKeyEvent(event, collected, before);
+});
 
 export const pressEach = <A>(makeStream: (target: EventTarget) => Stream.Stream<A>, events: readonly FakeKeyEvent[]): Promise<{ perEvent: A[][]; doc: FakeDocument; listenersAfter: number }> =>
   Effect.runPromise(
@@ -122,12 +140,11 @@ export const pressEach = <A>(makeStream: (target: EventTarget) => Stream.Stream<
       const doc = fakeDocument();
       const collected: A[] = [];
       const fiber = yield* Effect.forkChild(Stream.runForEach(makeStream(doc as unknown as EventTarget), (m) => Effect.sync(() => void collected.push(m))));
-      yield* settleKeyEvents;
+      yield* waitForKeyStream(doc, fiber);
       const perEvent: A[][] = [];
       for (const event of events) {
         const before = collected.length;
-        doc.fire(event);
-        yield* settleKeyEvents;
+        yield* fireKeyEvent(doc, event, collected, before);
         perEvent.push(collected.slice(before));
       }
       yield* Fiber.interrupt(fiber);

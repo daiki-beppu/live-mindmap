@@ -122,14 +122,25 @@ describe("見返しの 10 秒のタイマー: キーの一覧の開閉での計�
 });
 
 describe("見返しの 10 秒のタイマー: stream", () => {
-  const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true });
+  const waitUntil = Effect.fnUntraced(function* (condition: () => boolean, description: string) {
+    const deadline = performance.now() + 2000;
+    while (!condition()) {
+      if (performance.now() >= deadline) return yield* Effect.die(new Error(`待機期限: ${description}`));
+      yield* Effect.yieldNow;
+    }
+  });
   const run = (deps: { isWaiting: boolean; stamp: number }, body: (collected: Array<typeof Message.Type>, fiber: Fiber.Fiber<void, unknown>) => Effect.Effect<void>) =>
     Effect.runPromise(
       Effect.gen(function* () {
         const collected: Array<typeof Message.Type> = [];
+        const clock = yield* TestClock.testClockWith((testClock) => Effect.succeed(testClock));
         const stream = Stream.map(idleElapsedStream({ isWaiting: deps.isWaiting, afterMs: REVIEW_IDLE_MS }), (message) => message);
         const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m))));
-        yield* settle;
+        if (deps.isWaiting) {
+          yield* waitUntil(() => clock.stateUnsafe().sleeps.some(([at]) => at === REVIEW_IDLE_MS), "idle timer の登録");
+        } else {
+          yield* waitUntil(() => fiber.pollUnsafe() !== undefined, "待たない stream の完了");
+        }
         yield* body(collected, fiber);
         yield* Fiber.interrupt(fiber);
       }).pipe(Effect.provide(TestClock.layer())),
@@ -139,13 +150,10 @@ describe("見返しの 10 秒のタイマー: stream", () => {
     await run({ isWaiting: true, stamp: 1 }, (collected) =>
       Effect.gen(function* () {
         yield* TestClock.adjust(REVIEW_IDLE_MS - 1);
-        yield* settle;
         expect(collected).toEqual([]);
         yield* TestClock.adjust(1);
-        yield* settle;
         expect(collected).toEqual([idleMessage()]);
         yield* TestClock.adjust(REVIEW_IDLE_MS * 3);
-        yield* settle;
         expect(collected).toEqual([idleMessage()]);
       }),
     );
@@ -155,7 +163,6 @@ describe("見返しの 10 秒のタイマー: stream", () => {
     await run({ isWaiting: false, stamp: 1 }, (collected) =>
       Effect.gen(function* () {
         yield* TestClock.adjust(REVIEW_IDLE_MS * 6);
-        yield* settle;
         expect(collected).toEqual([]);
       }),
     );
@@ -167,7 +174,6 @@ describe("見返しの 10 秒のタイマー: stream", () => {
         yield* TestClock.adjust(REVIEW_IDLE_MS - 1);
         yield* Fiber.interrupt(fiber);
         yield* TestClock.adjust(REVIEW_IDLE_MS * 3);
-        yield* settle;
         expect(collected).toEqual([]);
       }),
     );
