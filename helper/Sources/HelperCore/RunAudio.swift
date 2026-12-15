@@ -199,6 +199,29 @@ final class RunAudio {
         CapturedAudio(buffer: try silentBuffer(frames: Int(item.buffer.frameLength), format: item.buffer.format), hostTime: item.hostTime)
     }
 
+
+    static func combinedInstruction(_ finals: [TranscriptionResult], fallback: TranscriptionResult?) -> TranscriptionResult? {
+        guard let first = finals.first else {
+            guard var fallback else { return nil }
+            fallback.isFinal = true
+            fallback.instruction = true
+            return fallback
+        }
+        var text = ""
+        var wordTimes: [WordTime] = []
+        var utf16Offset = 0
+        for result in finals {
+            text += result.text
+            wordTimes.append(contentsOf: result.wordTimes.map {
+                WordTime(utf16Offset: $0.utf16Offset + utf16Offset, utf16Length: $0.utf16Length, start: $0.start, end: $0.end)
+            })
+            utf16Offset += result.text.utf16.count
+        }
+        return TranscriptionResult(
+            text: text, isFinal: true, start: first.start, end: finals.last?.end ?? first.end,
+            wordTimes: wordTimes, instruction: true)
+    }
+
     private func mySegmentedResults(
         microphone: AudioStream, first: Transcriber, recording: AudioStream.Continuation?, recordingOutput: AudioStream?, origin: UInt64
     ) -> ResultStream {
@@ -224,10 +247,23 @@ final class RunAudio {
                     do {
                         let stream = try await transcriber.transcribe(audio, origin: origin)
                         try await before?.value
+                        var instructionFinals: [TranscriptionResult] = []
+                        var instructionPartial: TranscriptionResult?
                         for try await result in stream {
                             var tagged = result
                             tagged.instruction = instruction
-                            output.yield(tagged)
+                            if instruction {
+                                if tagged.isFinal { instructionFinals.append(tagged) }
+                                else {
+                                    instructionPartial = tagged
+                                    output.yield(tagged)
+                                }
+                            } else {
+                                output.yield(tagged)
+                            }
+                        }
+                        if instruction, let combined = Self.combinedInstruction(instructionFinals, fallback: instructionPartial) {
+                            output.yield(combined)
                         }
                     } catch {
                         output.finish(throwing: error)

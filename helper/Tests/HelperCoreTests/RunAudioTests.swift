@@ -100,6 +100,7 @@ private struct RunTranscriber: Transcriber {
     var transcribeFailure: AudioFailure?
     var stall: Latch?
     var alignsToTimeline = false
+    var splitFinal = false
 
     func prepare() async throws {
         observations.append(.prepared(track))
@@ -124,6 +125,9 @@ private struct RunTranscriber: Transcriber {
             else {
                 let result = runResult(track, instance: instance)
                 continuation.yield(alignsToTimeline ? timeline.align(result) : result)
+                if splitFinal {
+                    continuation.yield(TranscriptionResult(text: "後半", isFinal: true, start: 2, end: 3))
+                }
                 continuation.finish()
             }
         }
@@ -200,6 +204,7 @@ private final class RunAudioFixture {
     var myRecordingOutputFails = false
     var microphoneScript: MicrophoneScript?
     var alignsMyTranscriberToTimeline = false
+    var splitMySecondFinal = false
     var requestPause: @Sendable (Bool, UInt64) -> Void = { _, _ in }
     let reframeVoice = ReframeVoice()
     let transcriberCounts = TranscriberCounts()
@@ -217,7 +222,8 @@ private final class RunAudioFixture {
                     prepareFailure: self.prepareFailure, recognitionFailure: self.recognitionFailure,
                     transcribeFailure: track == .相手 ? self.theirTranscribeFailure : nil,
                     stall: track == .自分 ? self.stallMyTranscriber : nil,
-                    alignsToTimeline: track == .自分 && self.alignsMyTranscriberToTimeline
+                    alignsToTimeline: track == .自分 && self.alignsMyTranscriberToTimeline,
+                    splitFinal: track == .自分 && self.splitMySecondFinal
                 )
             },
             startAudio: { track, origin in
@@ -716,6 +722,7 @@ struct RunAudioTests {
     @Test("音声指示の間だけ別の Transcriber へ分け、出てきた結果に instruction=true を付ける。前後の発言は false のまま")
     func reframeVoiceMarksOnlyInstructionSegments() async throws {
         let fixture = RunAudioFixture()
+        fixture.splitMySecondFinal = true
         fixture.microphoneScript = MicrophoneScript([
             .audio(4, at: 100), .requestVoice(true, at: 150), .audio(5, at: 200), .requestVoice(false, at: 250), .audio(6, at: 300),
         ])
@@ -727,7 +734,7 @@ struct RunAudioTests {
         let events = fixture.observations.values
         let mine = forwardedMine(events)
 
-        #expect(mine.map(\.text) == ["自分", "自分1", "自分2"])
+        #expect(mine.map(\.text) == ["自分", "自分1後半", "自分2"])
         #expect(mine.map(\.instruction) == [false, true, false])
         #expect(events.contains(.segmentHeard(.自分, 0, 4)))
         #expect(events.contains(.segmentHeard(.自分, 1, 5)))
