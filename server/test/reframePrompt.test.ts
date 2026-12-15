@@ -17,10 +17,10 @@ describe("reframePrompt", () => {
       snapshot: {
         nodes: [
           node("root", null, "会議", "技術選定"),
-          node("n1", "root", "議題", "フロントエンドの技術"),
+          { ...node("n1", "root", "議題", "フロントエンドの技術"), talkStatus: "済み" },
           { ...node("n2", "n1", "論点", "どの技術を選ぶか"), pointStatus: "未決" },
           { ...node("n3", "n2", "案", "A を使う"), planStatus: "検討中", proposer: "相手 A" },
-          { ...node("n4", "n3", "要点", "移行が早い"), evidence: ["r1"] },
+          { ...node("n4", "n3", "要点", "移行が早い"), evidence: ["r1"], digression: true },
         ],
         round: 1,
         changes: [],
@@ -30,10 +30,10 @@ describe("reframePrompt", () => {
 
     expect(prompt).toContain("# 利用者の指示\n派ごとに、利点と欠点を並べて");
     expect(prompt).toContain("会議: 技術選定");
-    expect(prompt).toContain("- [議題] フロントエンドの技術");
+    expect(prompt).toContain("- [議題] フロントエンドの技術（状態: 済み）");
     expect(prompt).toContain("  - [論点（未決）] どの技術を選ぶか");
     expect(prompt).toContain("    - [案（検討中）] A を使う（出した人: 相手 A）");
-    expect(prompt).toContain("      - [要点] 移行が早い（根拠: r1）");
+    expect(prompt).toContain("      - [要点] 移行が早い（脱線: はい / 根拠: r1）");
     expect(prompt).toContain("- r1 [相手 A] A なら移行が早い");
   });
 

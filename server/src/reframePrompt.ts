@@ -32,6 +32,8 @@ const label = (node: SnapshotNode) => {
     ...(node.assigneeSpeaker === undefined ? [] : [`担当の話者: ${node.assigneeSpeaker}`]),
     ...(node.due === undefined ? [] : [`期限: ${node.due}`]),
     ...(node.criteria?.length ? [`判断軸: ${node.criteria.join("、")}`] : []),
+    ...(node.talkStatus === undefined ? [] : [`状態: ${node.talkStatus}`]),
+    ...(node.digression === true ? ["脱線: はい"] : []),
     ...(node.kind === "補足" ? [`出どころ: ${node.origin}`] : []),
     ...(node.evidence.length === 0 ? [] : [`根拠: ${node.evidence.join("、")}`]),
   ];
