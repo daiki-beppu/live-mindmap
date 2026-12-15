@@ -622,6 +622,23 @@ describe("差分更新の呼び出し", () => {
       expect(diffs[1]).not.toHaveProperty("error");
     }));
 
+  it.effect("freshLimit が判断軸で変わる updater では、判断軸付きなら発言をまとめて渡す", () =>
+    Effect.gen(function* () {
+      const calls: DiffInput[] = [];
+      const update = (input: DiffInput): Effect.Effect<DiffResult, UpdateFailure> => Effect.sync(() => {
+        calls.push(input);
+        return { ops: [] };
+      });
+      const session = yield* makeSession({ title: "定例", criteria: ["運用負荷"] }).pipe(Effect.provide(Layer.merge(
+        Layer.succeed(DiffUpdater, DiffUpdater.of({ update, freshLimit: (criteria) => criteria?.length ? undefined : 1 })), collectLog([]))));
+      const [first, second] = [remark("一"), remark("二")];
+
+      yield* session.pushMany([{ remark: first }, { remark: second }]);
+      yield* session.flush;
+
+      expect(calls.map((input) => freshIds(input))).toEqual([[first.id, second.id]]);
+    }));
+
   it.effect("失敗の error は、タグ付きの失敗なら「<_tag>: <message>」、defect なら「defect: …」の形で残り、どちらも次の呼び出しへ進む", () =>
     Effect.gen(function* () {
       const steps: Effect.Effect<DiffResult, UpdateFailure>[] = [

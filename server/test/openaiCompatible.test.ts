@@ -78,6 +78,15 @@ describe("OpenAI互換の要求とv5変換（C02・C03）", () => {
     expect(body.messages.find((m) => m.role === "system")!.content).toMatch(/会議[^\n]*誤り[^\n]*だけ/);
   }));
 
+  it.effect("判断軸なしでは発言単位の抽出に合わせて1件、判断軸ありでは複数件を許可する", () => Effect.gen(function* () {
+    const updater = yield* open(model).pipe(Effect.provideService(HttpClient.HttpClient, fakeClient(() => none).client));
+    expect(typeof updater.freshLimit).toBe("function");
+    if (typeof updater.freshLimit === "function") {
+      expect(updater.freshLimit(undefined)).toBe(1);
+      expect(updater.freshLimit(["運用負荷"])).toBeUndefined();
+    }
+  }));
+
   it.effect("判断軸がある通常モードは追加・更新の差分操作を受け取り、後続入力にも軸を渡す", () => Effect.gen(function* () {
     const criteria = ["採用のしやすさ", "運用負荷"];
     const ops: Op[] = [{ op: "update", node: "n1", evidence: ["r1"], criteria: [criteria[1]!] }];
