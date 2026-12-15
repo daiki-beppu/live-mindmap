@@ -367,6 +367,7 @@ const recordPlayback = Effect.fn("recordPlayback")(function* (
   const dir = yield* createSessionDir(sessionsDir).pipe(Effect.mapError((e) => new CommandFailed({ message: describe(e) })));
   const carriedTerms = input.vocabulary?.flatMap((line) => line.words.filter((word) => word.source === "carried").map((word) => word.surface)) ?? [];
   const { session, appendLog } = yield* openLoggedSession({ dir, title: input.title, criteria: input.criteria, send, model, carriedTerms });
+  if (send !== undefined) yield* send({ type: "session-mode", local: model.local, session: basename(dir) });
   const replaying = input.vocabulary === undefined
     ? session
     : yield* withReplayCorrection(session, {
@@ -444,7 +445,6 @@ const play = Command.make(
           return yield* viewers.forSession;
         }).pipe(Effect.provide(listener));
         const remarks = recorded ? recorded.remarks : yield* readTranscriptRemarks(transcript);
-        yield* send({ type: "session-mode", local: selected.local });
         yield* recordPlayback({
           title: recorded ? recorded.title : basename(transcript).replace(/\.transcript\.json$/, ""),
           remarks, screens, realtime, pause: "wait", writePaths: true, ...(recorded ? { vocabulary: recorded.vocabulary, criteria: recorded.criteria } : {}),
