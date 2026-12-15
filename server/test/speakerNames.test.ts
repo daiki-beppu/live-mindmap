@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { acceptInferredNames, nameSpeaker, restoreSpeakerName, type InferredSpeakerName, type Remark } from "../src/core/index.ts";
 
-const table = (...rows: Array<[string, string, "推定" | "手入力"]>) => new Map(rows.map(([label, name, source]) => [label, { name, source }] as const));
+const table = (...rows: Array<[string, string, "推定" | "手入力" | "引き継ぎ"]>) => new Map(rows.map(([label, name, source]) => [label, { name, source }] as const));
 
 describe("restoreSpeakerName", () => {
   it("保存行をラベルごとの後勝ちで畳み、名前と出どころをそのまま戻す。別ラベルと入力表は保つ", () => {
@@ -82,6 +82,29 @@ describe("nameSpeaker", () => {
     const current = table(["相手 B", "田中", "手入力"]);
 
     expect(nameSpeaker(current, { label: "相手 B", name: "田中", source: "手入力" })).toBeUndefined();
+  });
+
+  it("引き継ぎの名前が付き、手入力で替わり、呼びかけへの応答の推定では替わらない", () => {
+    const inherited = nameSpeaker(table(), { label: "相手 B", name: "田中", source: "引き継ぎ" })!;
+    expect(inherited.get("相手 B")).toEqual({ name: "田中", source: "引き継ぎ" });
+
+    expect(nameSpeaker(inherited, { label: "相手 B", name: "鈴木", source: "引き継ぎ" })).toBeUndefined();
+    expect(nameSpeaker(inherited, { label: "相手 B", name: "鈴木", source: "推定", basis: "呼びかけへの応答" })).toBeUndefined();
+    expect(nameSpeaker(inherited, { label: "相手 B", name: "鈴木", source: "手入力" })!.get("相手 B")).toEqual({ name: "鈴木", source: "手入力" });
+  });
+
+  it("引き継ぎの名前は本人の名乗りの推定では替わり、推定の名前は引き継ぎで替わる", () => {
+    const inherited = table(["相手 B", "田中", "引き継ぎ"]);
+    expect(nameSpeaker(inherited, { label: "相手 B", name: "鈴木", source: "推定", basis: "名乗り" })!.get("相手 B")).toEqual({ name: "鈴木", source: "推定" });
+
+    const inferred = table(["相手 B", "田中", "推定"]);
+    expect(nameSpeaker(inferred, { label: "相手 B", name: "鈴木", source: "引き継ぎ" })!.get("相手 B")).toEqual({ name: "鈴木", source: "引き継ぎ" });
+  });
+
+  it("手入力の名前は引き継ぎでも替えない", () => {
+    const current = table(["相手 B", "田中", "手入力"]);
+
+    expect(nameSpeaker(current, { label: "相手 B", name: "鈴木", source: "引き継ぎ" })).toBeUndefined();
   });
 });
 

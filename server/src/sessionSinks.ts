@@ -1,11 +1,11 @@
-import { Context, DateTime, Effect, FileSystem, Layer, type Scope } from "effect";
+import { Cause, Console, Context, DateTime, Effect, Fiber, FileSystem, Layer, Queue, type Scope } from "effect";
 import { dirname } from "node:path";
 import { MapCapture } from "./capture.ts";
 import { COMMON_WORDS_PATH, loadCommonWords } from "./commonWords.ts";
 import type { UpdaterUnavailable } from "./updaterUnavailable.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { createSessionDir, ExportFilesFailed, openLoggedSession, openLoggedTranscriptSession, writeExportsAndCapture } from "./sessionFiles.ts";
-import { type EmptyTitle, type SessionWriteFailed, DiffUpdater, DiffUpdateReason, type HelperPartial, type IntakeLogEvent, type SelfPauseLogEvent, type SettledRemark, type SpeakerLogEvent, wordsForKatakana, type Track } from "./core/index.ts";
+import { type EmptyTitle, type SessionWriteFailed, DiffUpdater, DiffUpdateReason, emptySpeakerVoiceStore, type HelperPartial, type IntakeLogEvent, type SelfPauseLogEvent, type SettledRemark, type SpeakerLogEvent, type SpeakerNameLogEvent, uniqueSpeakerVoiceMatch, wordsForKatakana, type Track } from "./core/index.ts";
 import { startPoolSession, updatePoolFromSession } from "./vocabularyPool.ts";
 import { AudioMix } from "./audioMix.ts";
 import { Readings } from "./readings.ts";
@@ -17,6 +17,7 @@ import type { DiffUpdateStatusReport } from "./core/diffUpdate.ts";
 import { ReviewBuild } from "./review.ts";
 import { SpeakerNameRejected } from "./sessionFailure.ts";
 import { errorMessage, fileReason } from "./truthFile.ts";
+import { readSpeakerVoices, rememberSpeakerVoice, speakerVoicesPath, speakerVoicesUnavailableMessage } from "./speakerVoices.ts";
 import type { NotIntakeFrame, SendFrame } from "./viewers.ts";
 
 type Written = {
@@ -76,6 +77,10 @@ type DiffUpdatePauseReason = typeof DiffUpdateReason["Type"];
 
 const TRACKS: Track[] = ["相手", "自分"];
 
+type SpeakerVoiceWork =
+  | { readonly kind: "voice"; readonly label: string; readonly centroid: readonly number[] }
+  | { readonly kind: "name"; readonly event: SpeakerNameLogEvent };
+
 export const audioFileNames = (attempt: number): string[] => TRACKS.map((track) => (attempt > 1 ? `${track}-${attempt}.m4a` : `${track}.m4a`));
 
 export class SessionSinks extends Context.Service<SessionSinks, {
@@ -102,6 +107,9 @@ export class SessionSinks extends Context.Service<SessionSinks, {
           const updaterContext = args.noMap === true ? undefined : yield* Layer.build(Layer.fresh(args.updaterLayer)).pipe(Effect.orDie);
           const baseUpdater = updaterContext === undefined ? undefined : Context.get(updaterContext, DiffUpdater);
           const started = yield* startPoolSession(dirname(dir)).pipe(Effect.provideContext(exportServices));
+          const voicePath = yield* speakerVoicesPath.pipe(Effect.orDie);
+          const voiceWork = yield* Queue.unbounded<SpeakerVoiceWork, Cause.Done>();
+          const unmatchedVoices = new Map<string, readonly number[]>();
           let observe: RecordedFeed["observe"] | undefined;
           const loggedOptions = {
             dir,
@@ -114,6 +122,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
               if ("type" in frame && frame.type === "diff-update" && observe !== undefined) yield* observe(frame);
             }),
             onDiff: Effect.suspend((): Effect.Effect<void> => flow.captionsChanged),
+            onSpeakerName: (event: SpeakerNameLogEvent) => Effect.asVoid(Queue.offer(voiceWork, { kind: "name", event })),
           };
           const { session, appendLog: appendRecordedLog, writeFailure, writeError } = yield* (args.noMap === true
             ? openLoggedTranscriptSession(loggedOptions)
@@ -130,15 +139,65 @@ export class SessionSinks extends Context.Service<SessionSinks, {
             } } : {}),
           });
           yield* vocabulary.addUser(vocab ?? []).pipe(Effect.asVoid);
+          const applyInheritedNames = Effect.suspend(() => {
+            const entries = [...unmatchedVoices];
+            unmatchedVoices.clear();
+            if (entries.length === 0) return Effect.void;
+            return Effect.gen(function* () {
+              const store = yield* readSpeakerVoices(voicePath).pipe(
+                Effect.catch((error) => Effect.as(Console.error(speakerVoicesUnavailableMessage(error)), emptySpeakerVoiceStore)),
+                Effect.provideContext(exportServices),
+              );
+              yield* Effect.forEach(entries, ([label, centroid]) => {
+                const match = uniqueSpeakerVoiceMatch(store, centroid);
+                return match === undefined ? Effect.void : session.nameSpeaker({ label, name: match.voice.name, source: "引き継ぎ" });
+              }, { discard: true });
+            });
+          });
           const flow = yield* makeRemarkFlow({
-            session, correct: vocabulary.correct, speak: send,
+            session: {
+              push: (remark, original, wordTimes) => Effect.andThen(applyInheritedNames, session.push(remark, original, wordTimes)),
+              pushScreen: session.pushScreen,
+              pushScreenOff: session.pushScreenOff,
+              unreflectedRemarks: session.unreflectedRemarks,
+            },
+            correct: vocabulary.correct, speak: send,
             captions,
+            speakers: {
+              onVoice: (label, centroid) => {
+                unmatchedVoices.set(label, centroid);
+                Queue.offerUnsafe(voiceWork, { kind: "voice", label, centroid });
+              },
+            },
             feed: (inlet) => Effect.gen(function* () {
               const feed = yield* makeFeed(session, inlet);
               observe = feed.observe;
               return feed;
             }),
           });
+          const rememberVoice = (name: string, centroid: readonly number[]) =>
+            rememberSpeakerVoice(voicePath, name, centroid).pipe(
+              Effect.catch((error) => Console.error(speakerVoicesUnavailableMessage(error))),
+              Effect.provideContext(exportServices),
+            );
+          const processVoiceWork = (work: SpeakerVoiceWork): Effect.Effect<void> =>
+            work.kind === "name"
+              ? Effect.suspend(() => {
+                  const centroid = flow.centroidOfLabel(work.event.label);
+                  return centroid === undefined ? Effect.void : rememberVoice(work.event.name, centroid);
+                })
+              : Effect.gen(function* () {
+                  const exported = yield* session.exportJson;
+                  const existing = exported.speakerNames?.[work.label];
+                  if (existing !== undefined) yield* rememberVoice(existing, work.centroid);
+                });
+          const voiceWorker = yield* Effect.forkScoped(Effect.gen(function* () {
+            for (;;) yield* processVoiceWork(yield* Queue.take(voiceWork));
+          }).pipe(Effect.catchIf(Cause.isDone, () => Effect.void)), { startImmediately: true });
+          yield* Effect.addFinalizer(() => Effect.gen(function* () {
+            yield* Queue.end(voiceWork);
+            yield* Fiber.join(voiceWorker);
+          }));
           const sink: SinkBase = {
             diffUpdateStatus: args.noMap === true ? Effect.succeed(undefined) : session.diffUpdateStatus,
             writeFailure, writeError,

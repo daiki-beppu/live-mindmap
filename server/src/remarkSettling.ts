@@ -28,6 +28,7 @@ export const createRemarkSettling = Effect.fnUntraced(function* <E = never>({ sp
         drain: unlessStopped(Effect.suspend(() => emitAll([...attribution.remarks(settler.drain(), 0), ...attribution.drain()]))),
         preview,
         labels: attribution.labels,
+        centroidOfLabel: attribution.centroidOfLabel,
         stop: gate.stop,
       };
     },

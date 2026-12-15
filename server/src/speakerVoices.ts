@@ -1,0 +1,68 @@
+import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { Config, DateTime, Effect, FileSystem, Schema } from "effect";
+import { emptySpeakerVoiceStore, forgetSpeakerVoice, SpeakerVoiceStore, upsertSpeakerVoice } from "./core/index.ts";
+import { withFileLock } from "./fileLock.ts";
+import { errorMessage } from "./truthFile.ts";
+
+const SPEAKER_VOICES_FILE = "speakers.json";
+
+const homeConfig = Config.String("HOME").pipe(Config.withDefault(homedir()));
+
+export const speakerVoicesPath = Effect.gen(function* () {
+  const configured = yield* Config.String("LIVE_MINDMAP_SPEAKER_VOICES").pipe(Config.withDefault(""));
+  if (configured.trim() !== "") return configured;
+  const home = yield* homeConfig;
+  return join(home, ".live-mindmap", SPEAKER_VOICES_FILE);
+});
+
+const decodeStore = Schema.decodeUnknownEffect(Schema.fromJsonString(SpeakerVoiceStore));
+
+export const readSpeakerVoices = Effect.fnUntraced(function* (path: string) {
+  const fs = yield* FileSystem.FileSystem;
+  if (!(yield* fs.exists(path))) return emptySpeakerVoiceStore;
+  return yield* decodeStore(yield* fs.readFileString(path));
+});
+
+export const writeSpeakerVoices = Effect.fnUntraced(function* (path: string, store: SpeakerVoiceStore) {
+  const fs = yield* FileSystem.FileSystem;
+  // 0700 は新規作成時だけ指定し、既存の親ディレクトリの権限は変えない。
+  yield* fs.makeDirectory(dirname(path), { recursive: true, mode: 0o700 });
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  yield* Effect.addFinalizer(() => fs.remove(temporary, { force: true }).pipe(Effect.orDie));
+  yield* fs.writeFileString(temporary, JSON.stringify(store), { flag: "wx", mode: 0o600 });
+  yield* fs.rename(temporary, path);
+  yield* fs.chmod(path, 0o600);
+}, Effect.scoped);
+
+export const rememberSpeakerVoice = Effect.fnUntraced(function* (path: string, name: string, centroid: readonly number[]) {
+  yield* withFileLock(path, Effect.gen(function* () {
+    const store = yield* readSpeakerVoices(path);
+    yield* writeSpeakerVoices(path, upsertSpeakerVoice(store, {
+      id: randomUUID(),
+      name,
+      centroid,
+      updatedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+    }));
+  }));
+});
+
+export const forgetStoredSpeakerVoice = Effect.fnUntraced(function* (path: string, target: string) {
+  return yield* withFileLock(path, Effect.gen(function* () {
+    const store = yield* readSpeakerVoices(path);
+    const matches = store.speakers.filter((voice) =>
+      target !== "" && (voice.name === target || voice.id.startsWith(target))
+    );
+    if (matches.length > 1) return "ambiguous" as const;
+    const voice = matches[0];
+    if (voice === undefined) return undefined;
+    const forgotten = forgetSpeakerVoice(store, voice.id);
+    if (forgotten === undefined) return undefined;
+    yield* writeSpeakerVoices(path, forgotten);
+    return voice;
+  }));
+});
+
+export const speakerVoicesUnavailableMessage = (reason: unknown): string =>
+  `話者の声の特徴を使えません（${SPEAKER_VOICES_FILE}）: ${errorMessage(reason)}`;

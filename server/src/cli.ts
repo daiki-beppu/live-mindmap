@@ -28,6 +28,7 @@ import {
   SHARE_OPEN_OUTCOME_HEADER,
   ShareOpenOutcome,
   formatPoolTable,
+  formatSpeakerVoiceTable,
   formatTable,
   forgetPoolWord,
   DiffEvent,
@@ -79,6 +80,7 @@ import { withReplayCorrection } from "./replayCorrection.ts";
 import { openListener, serveFeed } from "./http.ts";
 import { resolveHelperPath } from "./helperPath.ts";
 import { poolUnavailableMessage, readPool, updatePoolFromLog, vocabularyPoolPath, writePool } from "./vocabularyPool.ts";
+import { forgetStoredSpeakerVoice, readSpeakerVoices, speakerVoicesPath, speakerVoicesUnavailableMessage } from "./speakerVoices.ts";
 import { accountSubdomain, CloudflareFailed, deleteWorker, deployWorker, describeCloudflareFailure, listWorkerNames, newWorkerName, workerUrl, type CloudflareCredentials } from "./cloudflareWorkers.ts";
 import { appendPublishRecord, markRecordStatus, readPublishRecords } from "./publishRecords.ts";
 import { renderReviewPages, ReviewBuild, type ReviewVariant, writeReviewPages } from "./review.ts";
@@ -1213,6 +1215,34 @@ const vocab = Command.make("vocab").pipe(Command.withSubcommands([
   ).pipe(Command.withDescription("語を語彙の溜まりから消す（表記の完全一致）。効くのは次のセッションから。今のセッションの語彙と字幕は変わらない。サーバーは要らない。消した語も、次のセッションで話されるか --vocab で足されれば溜まりに戻る")),
 ]));
 
+const readSpeakerVoicesOrFail = (path: string) =>
+  readSpeakerVoices(path).pipe(Effect.mapError((e) => new CommandFailed({ message: speakerVoicesUnavailableMessage(e) })));
+
+const speakerCommand = Command.make("speaker").pipe(
+  Command.withDescription("次のセッションに名前を引き継ぐために残している声の特徴を見る・消す。サーバーは要らない"),
+  Command.withSubcommands([
+    Command.make(
+      "list",
+      {},
+      Effect.fn("speaker list")(function* () {
+        const path = yield* speakerVoicesPath;
+        yield* write(formatSpeakerVoiceTable(yield* readSpeakerVoicesOrFail(path)));
+      }),
+    ).pipe(Command.withDescription("残している話者の声の特徴と名前を表で出す（声の特徴そのものは出さない）。サーバーは要らない。ファイルは変えない")),
+    Command.make(
+      "forget",
+      { target: Argument.String("target").pipe(Argument.withDescription("消す話者の id（list の表示）または名前（同じ名前が 1 人だけのとき）")) },
+      Effect.fn("speaker forget")(function* ({ target }) {
+        const path = yield* speakerVoicesPath;
+        const forgotten = yield* forgetStoredSpeakerVoice(path, target).pipe(Effect.mapError((e) => new CommandFailed({ message: speakerVoicesUnavailableMessage(e) })));
+        if (forgotten === "ambiguous") return yield* new CommandFailed({ message: `複数の話者に当たります。list の id で指定してください: ${target}` });
+        if (forgotten === undefined) return yield* new CommandFailed({ message: `残っている声の特徴にはありません: ${target}` });
+        yield* write(`声の特徴を消しました: ${forgotten.name}`);
+      }),
+    ).pipe(Command.withDescription("残している話者の声の特徴と名前を消す（id は list の表示。名前は同じ名前が 1 人だけのとき）。効くのは次の照合から。サーバーは要らない")),
+  ]),
+);
+
 const MISSING_CREDENTIALS_MESSAGE = [
   "CLOUDFLARE_ACCOUNT_ID と CLOUDFLARE_API_TOKEN の両方を環境変数に設定してください。",
   "API トークンは Cloudflare のダッシュボードで、Workers Admin（Workers の編集）の権限を 1 つだけ付けて作ります。",
@@ -1448,7 +1478,7 @@ const root = Command.make("live-mindmap").pipe(
       + "  会議の文字起こし・ライブのセッションから、議論のマインドマップを組み立てる（ADR 0003）。"
       + "exit code 3 = 開始に要るものが未導入。exit code 4 = 発言の文字・録音を含む公開で、利用者の確認（--confirmed）が無い",
   ),
-  Command.withSubcommands([login, logout, vocab, play, apps, start, solo, recorded, stop, status, titleCommand, share, resume, exportCommand, restore, review, publish, evaluate, models, checkCommand, installCommand, updateCommand, serverCommand, skillCommand]),
+  Command.withSubcommands([login, logout, vocab, speakerCommand, play, apps, start, solo, recorded, stop, status, titleCommand, share, resume, exportCommand, restore, review, publish, evaluate, models, checkCommand, installCommand, updateCommand, serverCommand, skillCommand]),
 );
 
 export const runCli = Command.runWith(root, { version: VERSION });

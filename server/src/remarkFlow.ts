@@ -1,5 +1,5 @@
 import { Effect, Ref, type Scope } from "effect";
-import type { SessionWriteFailed, CaptionsFrame, ScreenEvent, HelperPartial, Replacement, Session, SpeakerLogEvent, WordTime } from "./core/index.ts";
+import type { SessionWriteFailed, CaptionsFrame, ScreenEvent, HelperPartial, Replacement, Session, SpeakerAttributionOptions, SpeakerLogEvent, WordTime } from "./core/index.ts";
 import type { CorrectedRemark, SessionVocabulary } from "./sessionVocabulary.ts";
 import { createRemarkSettling } from "./remarkSettling.ts";
 import { createSpeakingRelay, type CaptionContext } from "./speakingRelay.ts";
@@ -25,10 +25,11 @@ export const makeRemarkFlow = Effect.fnUntraced(function* <F extends Feed>(optio
   speak: (frame: CaptionsFrame) => Effect.Effect<void>;
   captions: "途中結果から" | "入れた発言だけ";
   feed: (inlet: Inlet) => Effect.Effect<F, never, Scope.Scope>;
+  speakers?: SpeakerAttributionOptions;
 }) {
   const { session, correct, speak, captions } = options;
   const captionTexts = yield* Ref.make<ReadonlyMap<string, { readonly text: string; readonly wordTimes: readonly WordTime[]; readonly replacements: readonly Replacement[] }>>(new Map());
-  const { preview, emitTo } = yield* createRemarkSettling<SessionWriteFailed>();
+  const { preview, emitTo } = yield* createRemarkSettling<SessionWriteFailed>({ ...(options.speakers === undefined ? {} : { speakers: options.speakers }) });
   const relay = yield* createSpeakingRelay({
     context: Effect.zipWith(session.unreflectedRemarks, Ref.get(captionTexts), (remarks, texts): CaptionContext => ({
         unreflected: remarks.map(({ id, ...remark }) => {
@@ -93,6 +94,7 @@ export const makeRemarkFlow = Effect.fnUntraced(function* <F extends Feed>(optio
     clearSpeaking: relay.clear,
     stop,
     labels: settling.labels,
+    centroidOfLabel: settling.centroidOfLabel,
     feed,
   };
 });

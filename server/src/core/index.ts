@@ -12,6 +12,7 @@ export * from "./meetingTabNotice.ts";
 export * from "./screenVocabulary.ts";
 export * from "./selfPause.ts";
 export * from "./speakerNames.ts";
+export * from "./speakerVoices.ts";
 export * from "./tapNotice.ts";
 export * from "./trackMerge.ts";
 export * from "./sessionMode.ts";

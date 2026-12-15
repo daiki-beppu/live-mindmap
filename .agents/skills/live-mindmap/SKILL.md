@@ -1,6 +1,6 @@
 ---
 name: live-mindmap
-description: "live-mindmap: turn a meeting into a live mind map through the `live-mindmap` CLI. Use when asked to start, check or stop a live meeting; build a map from a recording or a past session; review, export, share or publish a map; or set up or repair live-mindmap."
+description: "live-mindmap: turn a meeting into a live mind map through the `live-mindmap` CLI. Use when asked to start, check or stop a live meeting; build a map from a recording or a past session; review, export, share or publish a map; list or forget carried speaker voices; or set up or repair live-mindmap."
 ---
 
 # live-mindmap
@@ -24,10 +24,14 @@ Stop and ask only when an action goes beyond what the user asked for:
 
 | Tier | Operations |
 |---|---|
-| Proceed on your own | `check` (including `--for share`), `status`, `apps`, `models`, `export`, `vocab list`, `publish list`, `review`, `resume` from a stopped intake state, starting the server |
-| Proceed when asked (no extra confirmation) | `start`, `solo`, `title`, `recorded`, `play`, `stop`, `restore`, `review --self-only`, `vocab forget`, `logout chatgpt`, `share --stop`, `publish withdraw`, `server stop`, default `publish` (`--content map` with passphrase), `skill install`, `skill uninstall` |
+| Proceed on your own | `check` (including `--for share`), `status`, `apps`, `models`, `export`, `vocab list`, `speaker list`, `publish list`, `review`, `resume` from a stopped intake state, starting the server |
+| Proceed when asked (no extra confirmation) | `start`, `solo`, `title`, `recorded`, `play`, `stop`, `restore`, `review --self-only`, `vocab forget`, `speaker forget`, `logout chatgpt`, `share --stop`, `publish withdraw`, `server stop`, default `publish` (`--content map` with passphrase), `skill install`, `skill uninstall` |
 | Confirm scope or contents even when asked | `install` and `update` (unless the user named the item), `share` (viewer scope), `publish --content remarks` or `audio`, `--anyone` on `publish` or `share` (unless explicitly requested) |
 | Ask before proposing (agent-initiated) | Re-running `recorded` or `play`, changing `--local`, `--model`, `--judge`, `--no-screen`, or `--no-audio` |
+
+## Speaker voice carryover
+
+When asked to inspect or delete carried speaker voices, use `speaker`. `speaker list` is read-only. Run `speaker forget` only for the target the user named. If the CLI reports ambiguity, list the entries and ask which id to delete; never guess or delete more than one.
 
 ## Exit codes
 

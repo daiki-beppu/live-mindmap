@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import type { Remark } from "./remark.ts";
 
-export type SpeakerNameSource = "推定" | "手入力";
+export type SpeakerNameSource = "推定" | "手入力" | "引き継ぎ";
 
 export type SpeakerNameEntry = { readonly name: string; readonly source: SpeakerNameSource };
 
@@ -17,7 +17,7 @@ export const SpeakerNameLogEvent = Schema.Struct({
   type: Schema.Literal("speaker-name"),
   label: Schema.String,
   name: Schema.String,
-  source: Schema.Literals(["推定", "手入力"]),
+  source: Schema.Literals(["推定", "手入力", "引き継ぎ"]),
 });
 export type SpeakerNameLogEvent = typeof SpeakerNameLogEvent["Type"];
 
@@ -35,14 +35,15 @@ export const InferredSpeakerName = Schema.Struct({
 });
 export type InferredSpeakerName = typeof InferredSpeakerName["Type"];
 
-export type SpeakerNameChange = { label: string; name: string } & ({ source: "手入力" } | { source: "推定"; basis: SpeakerNameBasis });
+export type SpeakerNameChange = { label: string; name: string } & ({ source: "手入力" } | { source: "引き継ぎ" } | { source: "推定"; basis: SpeakerNameBasis });
 export const nameSpeaker = (current: SpeakerNameTable, change: SpeakerNameChange): SpeakerNameTable | undefined => {
   const name = change.name.trim();
   if (name === "") return undefined;
   const existing = current.get(change.label);
-  if (existing?.source === "手入力" && change.source === "推定") return undefined;
+  if (existing?.source === "手入力" && change.source !== "手入力") return undefined;
   if (existing?.name === name && existing.source === change.source) return undefined;
-  if (existing?.source === "推定" && change.source === "推定" && change.basis !== "名乗り") return undefined;
+  if (existing?.source === "引き継ぎ" && change.source === "引き継ぎ") return undefined;
+  if ((existing?.source === "引き継ぎ" || existing?.source === "推定") && change.source === "推定" && change.basis !== "名乗り") return undefined;
   return new Map(current).set(change.label, { name, source: change.source });
 };
 

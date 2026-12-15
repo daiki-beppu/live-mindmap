@@ -19,6 +19,7 @@ import {
   type InvalidLogEvent,
   type Session,
   type Snapshot,
+  type SpeakerNameLogEvent,
 } from "./core/index.ts";
 import { errorMessage, fileReason, formatIssues, oneLine } from "./truthFile.ts";
 import { supportsImages, type ExecutableModel } from "./modelSelection.ts";
@@ -234,9 +235,10 @@ export type LoggedSessionOptions = {
   carriedTerms?: readonly string[];
   send?: SendFrame<NotIntakeFrame>;
   onDiff?: Effect.Effect<void>;
+  onSpeakerName?: (event: SpeakerNameLogEvent) => Effect.Effect<void>;
 };
 
-const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, logShiftMs = 0, carriedTerms, send, onDiff, model }: Omit<LoggedSessionOptions, "model"> & { model: ExecutableModel | undefined }, updater: DiffUpdater["Service"] | undefined) {
+const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, logShiftMs = 0, carriedTerms, send, onDiff, onSpeakerName, model }: Omit<LoggedSessionOptions, "model"> & { model: ExecutableModel | undefined }, updater: DiffUpdater["Service"] | undefined) {
   const fs = yield* FileSystem.FileSystem;
   const failed = yield* Deferred.make<SessionWriteFailed>();
   const writeFailure = Deferred.await(failed);
@@ -275,6 +277,7 @@ const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, logShift
             const json = yield* session.exportJson;
             yield* send({ type: "speaker-names", names: Object.entries(json.speakerNames ?? {}).map(([label, name]) => ({ label, name })) });
           }
+          if (event.type === "speaker-name" && onSpeakerName !== undefined) yield* onSpeakerName(event);
           if (send && event.type === "discussion-notice") yield* send({ type: "discussion-notice", text: event.text });
           if (send && event.type === "title") yield* Effect.flatMap(session.snapshot, (snapshot) => send({ type: "snapshot", snapshot }));
         })),
