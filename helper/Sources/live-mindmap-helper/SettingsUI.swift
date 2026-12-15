@@ -239,22 +239,6 @@ private struct NativeSettingsView: View {
                     ProgressView()
                         .controlSize(.small)
                 }
-                if let status = model.status {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(status.path)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                        if !status.exists {
-                            Text("保存すると作ります")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: 390, alignment: .leading)
-                }
                 Spacer()
                 Button(model.saving ? "保存しています…" : "保存する") { model.saveTapped() }
                     .keyboardShortcut(.defaultAction)
