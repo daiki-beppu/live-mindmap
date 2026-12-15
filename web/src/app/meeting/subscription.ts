@@ -1,6 +1,7 @@
 import { Option } from "effect";
 import { listenerStream } from "../listenerStream.ts";
 import { Subscription } from "effect/ui";
+import { halfWidthKeyOf } from "../../imeKey.ts";
 import { isFromEditable, keySubscription } from "../keys/subscription.ts";
 import { subscriptions as liveFeedSubscriptions } from "../liveFeed/subscription.ts";
 import { subscriptions as mapSurfaceSubscriptions } from "../mapSurface/subscription.ts";
@@ -8,16 +9,30 @@ import { MeetingMessage } from "./message.ts";
 import { reframeSnapshot } from "./reframeMap.ts";
 import type { MeetingModel } from "./main.ts";
 
+const isReframeVoiceKey = (event: KeyboardEvent): boolean => {
+  if (event.key.toLowerCase() === "r") return true;
+  const halfWidth = halfWidthKeyOf({
+    key: event.key,
+    code: event.code,
+    shiftKey: event.shiftKey,
+    ctrlKey: event.ctrlKey,
+    altKey: event.altKey,
+    metaKey: event.metaKey,
+    isComposing: event.isComposing,
+  });
+  return halfWidth?.key.toLowerCase() === "r";
+};
+
 const reframeVoiceStream = listenerStream<MeetingMessage>((offer) => {
   const starts = (raw: Event) => {
     const event = raw as KeyboardEvent;
-    if (event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.key.toLowerCase() !== "r" || isFromEditable(event)) return;
+    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || !isReframeVoiceKey(event) || isFromEditable(event)) return;
     event.preventDefault();
     offer(MeetingMessage.StartedReframeVoice({ at: Date.now() }));
   };
   const ends = (raw: Event) => {
     const event = raw as KeyboardEvent;
-    if (event.key.toLowerCase() !== "r") return;
+    if (!isReframeVoiceKey(event)) return;
     event.preventDefault();
     offer(MeetingMessage.EndedReframeVoice({ at: Date.now() }));
   };

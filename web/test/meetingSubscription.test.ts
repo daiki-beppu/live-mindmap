@@ -121,6 +121,14 @@ describe("会議中の Subscription の reframeVoice", () => {
     expect(result.listenersAfter).toBe(0);
   });
 
+  it("日本語入力で全角や Process として届く R でも始められる", async () => {
+    const fullWidth = await pressVoiceOn(shown(), [keydown({ key: "Ｒ", code: "KeyR" }), keyup({ key: "Ｒ", code: "KeyR" })]);
+    expect(fullWidth.perEvent.map((events) => events.map((event) => event._tag))).toEqual([["StartedReframeVoice"], ["EndedReframeVoice"]]);
+
+    const process = await pressVoiceOn(shown(), [keydown({ key: "Process", code: "KeyR", isComposing: true }), keyup({ key: "Process", code: "KeyR", isComposing: true })]);
+    expect(process.perEvent.map((events) => events.map((event) => event._tag))).toEqual([["StartedReframeVoice"], ["EndedReframeVoice"]]);
+  });
+
   it("入力欄の中の R では始めず、修飾キー付きでも始めない。セッションが無ければ Subscription 自体が無い", async () => {
     const editable = element("input");
     const result = await pressVoiceOn(shown(), [keydown({ key: "r", target: editable }), keydown({ key: "r", metaKey: true })]);
