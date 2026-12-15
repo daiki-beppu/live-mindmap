@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { Effect, Fiber, Stream } from "effect";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ReleaseFocus, ReleaseFocusAfterMenuClose } from "../src/app/review/command.ts";
@@ -60,12 +61,8 @@ describe("ObserveSeekPointer（Mount）: ポインタの位置をシークバー
     const got: Array<{ _tag: string; fraction?: number }> = [];
     const runMount = (ObserveSeekPointer() as unknown as { run: (node: unknown, args: unknown, changes: unknown, send: (m: { _tag: string; fraction?: number }) => Effect.Effect<void>) => Effect.Effect<void> }).run;
     const fiber = Effect.runFork(runMount(root, {}, Stream.empty, (message) => Effect.sync(() => { got.push(message); })));
-    let closed = false;
-    const close = async () => {
-      if (closed) return;
-      closed = true;
-      await Effect.runPromise(Fiber.interrupt(fiber));
-    };
+    let closing: Promise<void> | undefined;
+    const close = () => closing ??= Effect.runPromise(Fiber.interrupt(fiber));
     onTestFinished(close);
     await flush();
     return { got, close };
@@ -127,6 +124,9 @@ describe("ObserveSeekPointer（Mount）: ポインタの位置をシークバー
     const root = new FakeSeekRoot();
     const { got, close } = await observe(root);
     await close();
+    for (const type of ["pointermove", "pointerleave"]) {
+      expect(getEventListeners(root, type), type).toHaveLength(0);
+    }
     root.dispatchEvent(at("pointermove", 300));
     root.dispatchEvent(at("mousemove", 300));
     root.dispatchEvent(at("pointerleave", 0));
