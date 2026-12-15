@@ -322,6 +322,64 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       expect(stored.speakers[0]).toMatchObject({ id: "voice-tanaka", name: "鈴木", centroid: [0, 1] });
     })).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
+
+  it.effect("引き継いだあと centroid が離れても、訂正がなければ保存済みの声を更新しない", () => {
+    const { updaterLayer } = recordingAi();
+    return Effect.scoped(Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-drift-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      );
+      const voicePath = join(root, "speakers.json");
+      writeVoices(voicePath, [{ id: "voice-tanaka", name: "田中", centroid: [1, 0] }]);
+      const voiceConfig = ConfigProvider.fromEnvRecord({ LIVE_MINDMAP_SPEAKER_VOICES: voicePath });
+
+      yield* Effect.scoped(Effect.gen(function* () {
+        const session = yield* openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
+        yield* session.sink.speaker(centroidAt(5, [0.99, 0.01]));
+        yield* session.say(1, 5, 10);
+        yield* settleUntil(() => nameLines(session.dir).some((line) => line.source === "引き継ぎ"));
+        yield* session.sink.speaker(centroidAt(5, [0, 1]));
+      }));
+
+      const stored = JSON.parse(readFileSync(voicePath, "utf8"));
+      expect(stored.speakers).toHaveLength(1);
+      expect(stored.speakers[0]).toMatchObject({ id: "voice-tanaka", name: "田中", centroid: [1, 0] });
+    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+  });
+
+  it.effect("会議中に作った登録では照合を打ち切らず、後の centroid で保存済みの声へ当たる", () => {
+    const { updaterLayer } = namingAi([claim("相手 A", "鈴木", "r1", "呼びかけへの応答")]);
+    return Effect.scoped(Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-provisional-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      );
+      const voicePath = join(root, "speakers.json");
+      writeVoices(voicePath, [{ id: "voice-tanaka", name: "田中", centroid: [1, 0] }]);
+      const voiceConfig = ConfigProvider.fromEnvRecord({ LIVE_MINDMAP_SPEAKER_VOICES: voicePath });
+
+      const unit = (degrees: number) => {
+        const radian = degrees * Math.PI / 180;
+        return [Math.cos(radian), Math.sin(radian)];
+      };
+      const session = yield* openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
+      yield* session.sink.speaker(centroidAt(5, unit(30)));
+      yield* session.say(1, 5, 10);
+      yield* settleUntil(() => nameLines(session.dir).some((line) => line.source === "推定"));
+      yield* settleUntil(() => (JSON.parse(readFileSync(voicePath, "utf8")).speakers as unknown[]).length === 2);
+
+      yield* session.sink.speaker(centroidAt(5, unit(28)));
+      yield* session.say(2, 5, 20);
+      yield* session.sink.speaker(centroidAt(5, unit(5)));
+      yield* session.say(3, 5, 30);
+
+      expect(nameLines(session.dir).map(({ label, name, source }) => ({ label, name, source }))).toEqual([
+        { label: "相手 A", name: "鈴木", source: "推定" },
+        { label: "相手 A", name: "田中", source: "引き継ぎ" },
+      ]);
+    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+  });
 });
 
 describe("話者の名前の推定（実物の SessionSinks + 偽の AI が names を返す）", () => {
