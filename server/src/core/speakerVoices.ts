@@ -40,8 +40,8 @@ export const upsertSpeakerVoice = (
   excludedIds?: ReadonlySet<string>,
 ): SpeakerVoiceStore => {
   if (updateId !== undefined && !store.speakers.some((voice) => voice.id === updateId)) return store;
-  const matchable = excludedIds === undefined ? store : { ...store, speakers: store.speakers.filter((voice) => !excludedIds.has(voice.id)) };
-  const matchedVoice = (updateId === undefined ? undefined : store.speakers.find((voice) => voice.id === updateId)) ?? uniqueSpeakerVoiceMatch(matchable, entry.centroid)?.voice;
+  const excludedMatch = excludedIds !== undefined && speakerVoiceMatches(store, entry.centroid).some((match) => excludedIds.has(match.voice.id));
+  const matchedVoice = (updateId === undefined ? undefined : store.speakers.find((voice) => voice.id === updateId)) ?? (excludedMatch ? undefined : uniqueSpeakerVoiceMatch(store, entry.centroid)?.voice);
   if (matchedVoice === undefined) {
     return { version: 1, speakers: [...store.speakers, { id: entry.id, name: entry.name, centroid: [...entry.centroid], updatedAt: entry.updatedAt }] };
   }
