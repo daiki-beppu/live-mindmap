@@ -73,18 +73,16 @@ describe("設定ファイルの読み書き", () => {
     const configPath = join(dir, "config.json");
     const layer = layerFor(configPath);
 
-    yield* Effect.tryPromise(() => writeFile(join(dir, "vocab.txt"), "港南店\n"));
-    yield* Effect.tryPromise(() => writeFile(join(dir, "criteria.txt"), "運用負荷\n"));
     const saved = yield* saveSettings({
       default: "apple",
       judge: "off",
-      start: { app: "us.zoom.xos", vocab: join(dir, "vocab.txt"), criteria: join(dir, "criteria.txt"), audio: false, screen: false },
+      start: { app: "us.zoom.xos", vocab: "港南店\nZendesk\tゼンデスク", criteria: "運用負荷\n品質", audio: false, screen: false },
     }).pipe(Effect.provide(layer));
-    expect(saved.start).toEqual({ app: "us.zoom.xos", vocab: join(dir, "vocab.txt"), criteria: join(dir, "criteria.txt"), audio: false, screen: false });
+    expect(saved.start).toEqual({ app: "us.zoom.xos", vocab: "港南店\nZendesk\tゼンデスク", criteria: "運用負荷\n品質", audio: false, screen: false });
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
       default: "apple",
       judge: "off",
-      start: { app: "us.zoom.xos", vocab: join(dir, "vocab.txt"), criteria: join(dir, "criteria.txt"), audio: false, screen: false },
+      start: { app: "us.zoom.xos", vocab: "港南店\nZendesk\tゼンデスク", criteria: "運用負荷\n品質", audio: false, screen: false },
     });
 
     yield* saveSettings({ default: "claude", judge: "jev", start: { app: "us.zoom.xos", vocab: "", criteria: "", audio: true, screen: true } }).pipe(Effect.provide(layer));
@@ -103,17 +101,17 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "apple", judge: "off", start: { app: "us.zoom.xos", audio: false } });
   })));
 
-  it.live("会議開始の既定は送った項目だけを変え、空文字でパスを外す", () => withTempDir((dir) => Effect.gen(function* () {
+  it.live("会議開始の既定は送った項目だけを変え、空文字で本文を外す", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
-      start: { app: "keep.app", vocab: "keep-vocab.txt", criteria: "keep-criteria.txt", audio: false, screen: false },
+      start: { app: "keep.app", vocab: "残す語", criteria: "残す軸", audio: false, screen: false },
     })));
     const layer = layerFor(configPath);
 
     const saved = yield* saveSettings({ default: "claude", judge: "jev", start: { app: "", audio: true } }).pipe(Effect.provide(layer));
-    expect(saved.start).toEqual({ vocab: "keep-vocab.txt", criteria: "keep-criteria.txt", audio: true, screen: false });
+    expect(saved.start).toEqual({ vocab: "残す語", criteria: "残す軸", audio: true, screen: false });
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
-      start: { vocab: "keep-vocab.txt", criteria: "keep-criteria.txt", screen: false },
+      start: { vocab: "残す語", criteria: "残す軸", screen: false },
     });
   })));
 
@@ -151,24 +149,6 @@ describe("設定ファイルの読み書き", () => {
       expect(saved.failure._tag).toBe("SettingsSelectionInvalid");
       if (saved.failure._tag === "SettingsSelectionInvalid") expect(saved.failure.message).toContain("一緒に送って");
     }
-  })));
-
-  it.live("読めない語彙・判断軸ファイルは書かずに断る", () => withTempDir((dir) => Effect.gen(function* () {
-    const configPath = join(dir, "config.json");
-    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ default: "claude", judge: "jev" })));
-    const layer = layerFor(configPath);
-
-    const saved = yield* Effect.result(saveSettings({
-      default: "apple",
-      judge: "off",
-      start: { vocab: join(dir, "missing-vocab.txt") },
-    }).pipe(Effect.provide(layer)));
-    expect(Result.isFailure(saved)).toBe(true);
-    if (Result.isFailure(saved)) {
-      expect(saved.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
-      expect(saved.failure.message).toContain("語彙ファイルが読めません");
-    }
-    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "claude", judge: "jev" });
   })));
 
   it.live("編集対象外の models・judges を保持し、環境変数の上書きを返す", () => withTempDir((dir) => Effect.gen(function* () {

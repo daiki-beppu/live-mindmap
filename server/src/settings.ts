@@ -1,4 +1,3 @@
-import { dirname, resolve } from "node:path";
 import { Effect, FileSystem, Result, Schema } from "effect";
 import { withFileLock, writeFileAtomically } from "./fileLock.ts";
 import { listJudges } from "./judgeSelection.ts";
@@ -6,7 +5,7 @@ import { loadModelConfig, modelConfigLocation } from "./modelConfig.ts";
 import { listModels } from "./modelSelection.ts";
 import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
 import { mergeStartPatch, sparseStartConfig, startDefaultsFrom } from "./startConfig.ts";
-import { describe, fileReason } from "./truthFile.ts";
+import { describe } from "./truthFile.ts";
 
 export class SettingsRefused extends Schema.TaggedError<SettingsRefused>()("SettingsRefused", { message: Schema.String }) {}
 export class SettingsSelectionInvalid extends Schema.TaggedError<SettingsSelectionInvalid>()("SettingsSelectionInvalid", { message: Schema.String }) {}
@@ -91,20 +90,6 @@ export const readSettings = Effect.fnUntraced(function* () {
 const isSettingsError = (error: { readonly _tag: string }): error is SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed =>
   error._tag === "SettingsRefused" || error._tag === "SettingsSelectionInvalid" || error._tag === "SettingsWriteFailed";
 
-const validateReadableFile = Effect.fnUntraced(function* (label: string, path: string, configPath: string) {
-  const resolved = resolve(dirname(configPath), path);
-  const result = yield* Effect.result((yield* FileSystem.FileSystem).readFileString(resolved));
-  if (Result.isFailure(result)) {
-    return yield* new SettingsSelectionInvalid({ message: `${label}が読めません: ${path}
-${fileReason(result.failure)}` });
-  }
-});
-
-const validateStartFiles = Effect.fnUntraced(function* (start: SettingsSaveBody["start"], configPath: string) {
-  if (start?.vocab !== undefined && start.vocab !== "") yield* validateReadableFile("語彙ファイル", start.vocab, configPath);
-  if (start?.criteria !== undefined && start.criteria !== "") yield* validateReadableFile("判断軸のファイル", start.criteria, configPath);
-});
-
 const invalidSelection = (current: SettingsStatus, body: SettingsSaveBody): SettingsSelectionInvalid | undefined => {
   if ((body.default === undefined) !== (body.judge === undefined)) {
     return new SettingsSelectionInvalid({ message: "default と judge は一緒に送ってください" });
@@ -157,7 +142,6 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
     if (!current.valid) return yield* new SettingsRefused({ message: current.error ?? "設定ファイルが不正です" });
     const invalid = invalidSelection(current, body);
     if (invalid !== undefined) return yield* invalid;
-    yield* validateStartFiles(body.start, writePath);
     yield* writeFileAtomically(writePath, `${JSON.stringify(mergedConfig(loaded.config, body), null, 2)}\n`);
   })).pipe(
     Effect.mapError((error) => isSettingsError(error) ? error : new SettingsWriteFailed({

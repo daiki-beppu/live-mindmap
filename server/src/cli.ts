@@ -499,10 +499,17 @@ const noAudioFlag = Flag.Boolean("no-audio").pipe(
   Flag.withDefault(false),
 );
 const titleFlag = Flag.String("title").pipe(Flag.withDescription("会議の名前（省略するとセッションの開始時刻）"), Flag.optional);
+const lineList = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+
 const readLineFile = Effect.fnUntraced(function* (vocab: Option.Option<string>) {
   if (Option.isNone(vocab)) return [];
   const text = yield* readTextFile(vocab.value).pipe(Effect.mapError((e) => new CommandFailed({ message: `${vocab.value} が読めません: ${fileReason(e)}` })));
-  return text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+  return lineList(text);
+});
+
+const configuredLines = Effect.fnUntraced(function* (flag: Option.Option<string>, configured: string | undefined) {
+  if (Option.isSome(flag)) return yield* readLineFile(flag);
+  return configured === undefined ? [] : lineList(configured);
 });
 
 const criteriaField = (criteria: readonly string[]) => criteria.length ? { criteria } : {};
@@ -531,25 +538,13 @@ type LiveStartTarget =
   | { readonly kind: "meeting"; readonly app: Option.Option<string>; readonly noScreen: boolean }
   | { readonly kind: "solo" };
 
-const configuredPath = (flag: Option.Option<string>, configured: string | undefined, configPath: string): Option.Option<string> =>
-  Option.isSome(flag) ? flag : configured === undefined ? Option.none() : Option.some(resolve(dirname(configPath), configured));
-
-const configPathForRelativeFiles = Effect.fnUntraced(function* (configPath: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const real = yield* Effect.result(fs.realPath(configPath));
-  if (Result.isFailure(real)) return configPath;
-  const stat = yield* Effect.result(fs.stat(real.success));
-  return Result.isSuccess(stat) && stat.success.type === "File" ? real.success : configPath;
-});
-
 const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, target: LiveStartTarget) {
   const location = yield* Effect.orDie(modelConfigLocation);
-  const configPath = yield* configPathForRelativeFiles(location.configPath);
-  const loaded = yield* loadModelConfig(configPath);
+  const loaded = yield* loadModelConfig(location.configPath);
   const plan = yield* resolvePlanFrom(loaded, { model: Option.getOrUndefined(flags.model), judge: Option.getOrUndefined(flags.judge), local: flags.local });
   const defaults = startDefaultsFrom(loaded.config);
-  const vocabulary = yield* readLineFile(configuredPath(flags.vocab, defaults.vocab, configPath));
-  const axes = yield* readLineFile(configuredPath(flags.criteria, defaults.criteria, configPath));
+  const vocabulary = yield* configuredLines(flags.vocab, defaults.vocab);
+  const axes = yield* configuredLines(flags.criteria, defaults.criteria);
   const targetBody: { readonly solo: true } | { readonly app: string; readonly screen: boolean } = yield* Effect.gen(function* () {
     if (target.kind === "solo") return { solo: true as const };
     const app = Option.getOrUndefined(target.app) ?? defaults.app;

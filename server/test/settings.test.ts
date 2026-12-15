@@ -40,11 +40,11 @@ describe("設定画面の状態", () => {
   it("会議開始の既定を返し、未指定では音声と共有画面を使う", () => {
     const status = inspectSettings({
       ...location,
-      config: { start: { app: "us.zoom.xos", vocab: "/tmp/vocab.txt", criteria: "/tmp/criteria.txt", audio: false, screen: false } },
+      config: { start: { app: "us.zoom.xos", vocab: "港南店\nZendesk", criteria: "運用負荷", audio: false, screen: false } },
       exists: true,
     });
     expect(status.valid).toBe(true);
-    expect(status.start).toEqual({ app: "us.zoom.xos", vocab: "/tmp/vocab.txt", criteria: "/tmp/criteria.txt", audio: false, screen: false });
+    expect(status.start).toEqual({ app: "us.zoom.xos", vocab: "港南店\nZendesk", criteria: "運用負荷", audio: false, screen: false });
   });
 
   it("会議開始の既定の形が不正なら設定全体を不正として返す", () => {

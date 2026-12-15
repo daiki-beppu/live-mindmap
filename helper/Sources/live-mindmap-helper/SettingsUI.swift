@@ -60,29 +60,6 @@ private final class SettingsViewModel: ObservableObject {
         selectedApp = identifier
     }
 
-    func chooseVocab() {
-        if let path = chooseFile(message: "語彙ファイルを選んでください") {
-            selectedVocab = path
-        }
-    }
-
-    func chooseCriteria() {
-        if let path = chooseFile(message: "判断軸のファイルを選んでください") {
-            selectedCriteria = path
-        }
-    }
-
-    private func chooseFile(message: String) -> String? {
-        let panel = NSOpenPanel()
-        panel.prompt = "選ぶ"
-        panel.message = message
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK else { return nil }
-        return panel.url?.path
-    }
-
     private func optionalText(_ value: String) -> String? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
@@ -93,12 +70,17 @@ private final class SettingsViewModel: ObservableObject {
         return value == saved ? nil : (value ?? "")
     }
 
+    private func multilinePatch(_ selected: String, saved: String?) -> String? {
+        if selected == (saved ?? "") { return nil }
+        return optionalText(selected) == nil ? "" : selected
+    }
+
     private func startPatch() -> SettingsStartPatch? {
         guard let loadedStart else { return nil }
         let patch = SettingsStartPatch(
             app: textPatch(selectedApp, saved: loadedStart.app),
-            vocab: textPatch(selectedVocab, saved: loadedStart.vocab),
-            criteria: textPatch(selectedCriteria, saved: loadedStart.criteria),
+            vocab: multilinePatch(selectedVocab, saved: loadedStart.vocab),
+            criteria: multilinePatch(selectedCriteria, saved: loadedStart.criteria),
             audio: selectedAudio == loadedStart.audio ? nil : selectedAudio,
             screen: selectedScreen == loadedStart.screen ? nil : selectedScreen
         )
@@ -283,26 +265,24 @@ private struct NativeSettingsView: View {
 
                 rowDivider()
 
-                fileRow(
-                    title: "語彙ファイル",
-                    detail: "1 行 1 語。開始時に読む",
+                textAreaRow(
+                    title: "語彙",
+                    detail: "1 行 1 語。表記\t読み で読みを指定できる",
+                    placeholder: "港南店\nZendesk\tゼンデスク",
                     text: $model.selectedVocab,
-                    accessibility: "語彙ファイル",
-                    disabled: model.saving || !status.valid,
-                    choose: { model.chooseVocab() },
-                    clear: { model.selectedVocab = "" }
+                    accessibility: "語彙",
+                    disabled: model.saving || !status.valid
                 )
 
                 rowDivider()
 
-                fileRow(
-                    title: "判断軸のファイル",
+                textAreaRow(
+                    title: "判断軸",
                     detail: "1 行 1 軸。記載順が優先順",
+                    placeholder: "運用負荷\n品質",
                     text: $model.selectedCriteria,
-                    accessibility: "判断軸のファイル",
-                    disabled: model.saving || !status.valid,
-                    choose: { model.chooseCriteria() },
-                    clear: { model.selectedCriteria = "" }
+                    accessibility: "判断軸",
+                    disabled: model.saving || !status.valid
                 )
 
                 rowDivider()
@@ -382,29 +362,40 @@ private struct NativeSettingsView: View {
         controlRow(title: title, detail: detail, control: picker)
     }
 
-    private func fileRow(
+    private func textAreaRow(
         title: String,
         detail: String,
+        placeholder: String,
         text: Binding<String>,
         accessibility: String,
-        disabled: Bool,
-        choose: @escaping () -> Void,
-        clear: @escaping () -> Void
+        disabled: Bool
     ) -> some View {
-        controlRow(title: title, detail: detail) {
-            HStack(spacing: 8) {
-                TextField("選ばれていません", text: text)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 210)
+        HStack(alignment: .top, spacing: 16) {
+            rowLabel(title: title, detail: detail)
+                .padding(.top, 5)
+            Spacer()
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: text)
+                    .scrollContentBackground(.hidden)
+                    .font(.body)
+                    .padding(4)
+                    .frame(width: 246, height: 76)
                     .disabled(disabled)
                     .accessibilityLabel(accessibility)
-                Button("選ぶ…", action: choose)
-                    .disabled(disabled)
-                if !text.wrappedValue.isEmpty {
-                    Button("外す", action: clear)
-                        .disabled(disabled)
+                if text.wrappedValue.isEmpty {
+                    Text(placeholder)
+                        .font(.body)
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 12)
+                        .padding(.leading, 9)
+                        .allowsHitTesting(false)
                 }
             }
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+            )
         }
     }
 
