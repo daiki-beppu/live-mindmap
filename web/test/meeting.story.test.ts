@@ -322,7 +322,7 @@ describe("会議中の update: 観点でまとめ直す", () => {
     expect(Option.getOrThrow(late.session).reframe.result).toEqual(Option.none());
   });
 
-  it("空や実行中の送信は Command を出さない", () => {
+  it("空や実行中の送信は Command を出さず、実行中の状態を保つ", () => {
     const shown = run([snapshotMessage(FIRST)]).model;
     const empty = update(update(shown, MeetingMessage.ChangedReframeDraft({ draft: "  " })).model, MeetingMessage.SubmittedReframe());
     expect(empty.commands ?? []).toEqual([]);
@@ -331,5 +331,25 @@ describe("会議中の update: 観点でまとめ直す", () => {
     const running = update(typed, MeetingMessage.SubmittedReframe()).model;
     const repeated = update(running, MeetingMessage.SubmittedReframe());
     expect(repeated.commands ?? []).toEqual([]);
+    expect(repeated.model).toBe(running);
+  });
+
+  it("セッションが none を挟んで次の会議に入ると、前の会議の下書きと結果を残さない", () => {
+    const shown = run([snapshotMessage(FIRST)]).model;
+    const typed = update(shown, MeetingMessage.ChangedReframeDraft({ draft: "派ごとに" })).model;
+    const running = update(typed, MeetingMessage.SubmittedReframe()).model;
+    const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
+    const withResult = update(running, MeetingMessage.ReceivedReframeResult({ result })).model;
+
+    const ended = update(withResult, frameMessage({ type: "intake", status: "none" })).model;
+    expect(Option.getOrThrow(ended.session).reframe.result).toEqual(Option.some(result));
+    const restarted = update(ended, frameMessage({ type: "intake", status: "running" })).model;
+    expect(Option.getOrThrow(restarted.session).reframe).toEqual({
+      draft: "",
+      instruction: Option.none(),
+      running: false,
+      result: Option.none(),
+      error: Option.none(),
+    });
   });
 });

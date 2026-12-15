@@ -104,9 +104,11 @@ const received = (model: MeetingModel, feed: LiveFeedModel): Return => {
     const created = UiStruct.evolve(withFeed, { session: Option.some(session) });
     return applyLayout(created, LayoutMessage.ReceivedIntakeStatus({ status: feed.intake }));
   }
+  const sessionRestarted = before.intake === "none" && feed.intake !== "none";
+  const base = sessionRestarted ? withReframe(model, () => initialReframe()) : model;
   const reflected = Option.isSome(before.snapshot) && Option.isSome(feed.snapshot) && before.snapshot.value !== feed.snapshot.value
-    ? applySurface(model, MapSurfaceMessage.ChangedSnapshot({ snapshot: feed.snapshot.value }))
-    : { model };
+    ? applySurface(base, MapSurfaceMessage.ChangedSnapshot({ snapshot: feed.snapshot.value }))
+    : { model: base };
   const next = { ...reflected.model, feed };
   if (before.intake === feed.intake) return { ...reflected, model: next };
   const intake = applyLayout(next, LayoutMessage.ReceivedIntakeStatus({ status: feed.intake }));
