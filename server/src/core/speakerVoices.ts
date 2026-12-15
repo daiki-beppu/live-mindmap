@@ -42,7 +42,7 @@ export const upsertSpeakerVoice = (
   if (updateId !== undefined && !store.speakers.some((voice) => voice.id === updateId)) return store;
   const excludedMatch = excludedIds !== undefined && speakerVoiceMatches(store, entry.centroid).some((match) => excludedIds.has(match.voice.id));
   const matchedVoice = (updateId === undefined ? undefined : store.speakers.find((voice) => voice.id === updateId)) ?? (excludedMatch ? undefined : uniqueSpeakerVoiceMatch(store, entry.centroid)?.voice);
-  if (matchedVoice === undefined || excludedIds?.has(matchedVoice.id)) {
+  if (matchedVoice === undefined || excludedIds?.has(matchedVoice.id) || (updateId === undefined && matchedVoice.name !== entry.name)) {
     return { version: 1, speakers: [...store.speakers, { id: entry.id, name: entry.name, centroid: [...entry.centroid], updatedAt: entry.updatedAt }] };
   }
   return {

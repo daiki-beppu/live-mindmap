@@ -27,14 +27,16 @@ describe("話者の声の特徴の表", () => {
     expect(uniqueSpeakerVoiceMatch(store, [1, 0])).toBeUndefined();
   });
 
-  it("近い保存済みの声を新しい名前と centroid で更新し、遠い声は別に足す", () => {
+  it("近い保存済みの声は同じ名前なら centroid を更新し、別名なら上書きせず別に足す", () => {
     const first = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("a", "田中", [1, 0]));
-    const renamed = upsertSpeakerVoice(first, entry("b", "鈴木", [0.99, 0.01]));
-    expect(renamed.speakers).toHaveLength(1);
-    expect(renamed.speakers[0]).toMatchObject({ id: "a", name: "鈴木", centroid: [0.99, 0.01] });
+    const updated = upsertSpeakerVoice(first, entry("b", "田中", [0.99, 0.01]));
+    expect(updated.speakers).toHaveLength(1);
+    expect(updated.speakers[0]).toMatchObject({ id: "a", name: "田中", centroid: [0.99, 0.01] });
 
-    const added = upsertSpeakerVoice(renamed, entry("c", "佐藤", [0, 1]));
-    expect(added.speakers.map((voice) => voice.name)).toEqual(["鈴木", "佐藤"]);
+    const added = upsertSpeakerVoice(updated, entry("c", "鈴木", [0.995, 0.005]));
+    expect(added.speakers).toHaveLength(2);
+    expect(added.speakers[0]).toMatchObject({ id: "a", name: "田中", centroid: [0.99, 0.01] });
+    expect(added.speakers[1]).toMatchObject({ id: "c", name: "鈴木" });
   });
 
   it("引き継ぎに使った id を指定した更新は、centroid が照合範囲から外れていても同じ登録を直す", () => {

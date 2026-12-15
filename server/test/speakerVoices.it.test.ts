@@ -21,10 +21,10 @@ describe("話者の声の特徴のファイル", () => {
       expect(statSync(path).mode & 0o777).toBe(0o600);
       expect(statSync(join(root, "new")).mode & 0o777).toBe(0o700);
 
-      yield* rememberSpeakerVoice(path, "鈴木", [0.99, 0.01]);
-      const renamed = yield* readSpeakerVoices(path);
-      expect(renamed.speakers).toHaveLength(1);
-      expect(renamed.speakers[0]).toMatchObject({ name: "鈴木", centroid: [0.99, 0.01] });
+      yield* rememberSpeakerVoice(path, "田中", [0.99, 0.01]);
+      const updated = yield* readSpeakerVoices(path);
+      expect(updated.speakers).toHaveLength(1);
+      expect(updated.speakers[0]).toMatchObject({ name: "田中", centroid: [0.99, 0.01] });
     }).pipe(
       Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
       Effect.provide(NodeServices.layer),
@@ -56,7 +56,14 @@ describe("話者の声の特徴のファイル", () => {
         yield* writeSpeakerVoices(path, { version: 1, speakers: [entry("a", "旧名", [1, 0])] });
         yield* rememberSpeakerVoices(path, entries);
         const stored = yield* readSpeakerVoices(path);
-        expect(stored.speakers).toMatchObject([{ id: "a", name: a.name }, { name: b.name }]);
+        if (entries.some((voice) => "updateId" in voice && voice.updateId !== undefined)) {
+          expect(stored.speakers).toMatchObject([{ id: "a", name: a.name }, { name: b.name }]);
+        } else {
+          expect(stored.speakers).toHaveLength(3);
+          expect(stored.speakers).toContainEqual(expect.objectContaining({ id: "a", name: "旧名" }));
+          expect(stored.speakers).toContainEqual(expect.objectContaining({ name: a.name }));
+          expect(stored.speakers).toContainEqual(expect.objectContaining({ name: b.name }));
+        }
       }
     }).pipe(
       Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
@@ -97,6 +104,33 @@ describe("話者の声の特徴のファイル", () => {
       expect(stored.speakers).toContainEqual(expect.objectContaining({ id: "existing", name: "佐藤" }));
       expect(stored.speakers).toContainEqual(expect.objectContaining({ name: "田中" }));
       expect(stored.speakers).toContainEqual(expect.objectContaining({ name: "鈴木" }));
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
+      Effect.provide(NodeServices.layer),
+    );
+  });
+
+  it.effect("会議中に曖昧だった声を、訂正で一件に減った候補の別人へ重ねない", () => {
+    const root = mkdtempSync(join(tmpdir(), "speaker-voices-test-"));
+    return Effect.gen(function* () {
+      const path = join(root, "speakers.json");
+      yield* writeSpeakerVoices(path, {
+        version: 1,
+        speakers: [
+          entry("alice", "Alice", [0.9659258262890683, 0.25881904510252074]),
+          entry("bob", "Bob", [0.9659258262890683, -0.25881904510252074]),
+        ],
+      });
+      yield* rememberSpeakerVoices(path, [
+        { name: "Dave", centroid: [0, 1], updateId: "alice" },
+        { name: "Carol", centroid: [1, 0] },
+      ]);
+
+      const stored = yield* readSpeakerVoices(path);
+      expect(stored.speakers).toHaveLength(3);
+      expect(stored.speakers).toContainEqual(expect.objectContaining({ id: "alice", name: "Dave" }));
+      expect(stored.speakers).toContainEqual(expect.objectContaining({ id: "bob", name: "Bob", centroid: [0.9659258262890683, -0.25881904510252074] }));
+      expect(stored.speakers).toContainEqual(expect.objectContaining({ name: "Carol" }));
     }).pipe(
       Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
       Effect.provide(NodeServices.layer),
