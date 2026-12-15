@@ -37,6 +37,9 @@ private let helperEventExamples: [HelperEvent] = {
             .remark(track: track, start: 1.5, end: 3, text: "こんにちは𠮷", duplicate: false, words: fixedWords,
                 wordTimes: [WordTime(utf16Offset: 0, utf16Length: 5, start: 1.5, end: 2.25)]),
             .partial(track: track, start: 4, end: 4.5, text: "はい", duplicate: true, words: [], wordTimes: []),
+            .instructionRemark(track: track, start: 1.5, end: 3, text: "こんにちは𠮷", duplicate: false, words: fixedWords,
+                wordTimes: [WordTime(utf16Offset: 0, utf16Length: 5, start: 1.5, end: 2.25)]),
+            .instructionPartial(track: track, start: 4, end: 4.5, text: "はい", duplicate: true, words: [], wordTimes: []),
             .speaker(track: track, start: 1.5, end: 2.75, slot: 2, isFinal: true),
             .speakerSettled(track: track, to: 14.5),
             .speakerMixed(track: track, slot: 2, start: 95.5),
@@ -101,6 +104,17 @@ struct EventsTests {
         #expect(json["text"] as? String == "こんにちは")
         #expect(json["duplicate"] as? Bool == false)
         #expect(NSArray(array: try wordsOf(json)).isEqual(to: fixedWordsJSON))
+    }
+
+    @Test("instruction=true の結果は発言ではなく指示イベントになる")
+    func instructionResultBecomesInstructionEvent() throws {
+        let final = event(from: TranscriptionResult(text: "派ごとに", isFinal: true, start: 1, end: 2, instruction: true), track: .自分, words: { _ in [] })
+        #expect(final == .instructionRemark(track: .自分, start: 1, end: 2, text: "派ごとに", duplicate: false, words: [], wordTimes: []))
+        #expect(try decode(final)["type"] as? String == "instruction-remark")
+
+        let partial = event(from: TranscriptionResult(text: "派", isFinal: false, start: 1, end: 1.5, instruction: true), track: .自分, words: { _ in [] })
+        #expect(partial == .instructionPartial(track: .自分, start: 1, end: 1.5, text: "派", duplicate: false, words: [], wordTimes: []))
+        #expect(try decode(partial)["type"] as? String == "instruction-partial")
     }
 
     @Test("途中結果は発言とは別のイベントになり、トラック・開始・終了・本文・重複の印を持つ（event(from:) の印は false）")

@@ -137,6 +137,43 @@ describe("現在のセッションの状態による操作の許可", () => {
     yield* sessions.stop;
   }).pipe(Effect.scoped));
 
+  it.effect("音声指示の有効・無効をヘルパーへ送る", () => Effect.gen(function* () {
+    const helper = yield* makeFakeHelpers([{}]);
+    const fake = yield* makeFakeSessionSinks();
+    const { sessions } = yield* bootSessions(Layer.succeed(Helpers, helper.helpers), Layer.succeed(SessionSinks, fake.sinks));
+    yield* sessions.start(start({ audio: false, screen: false }));
+
+    yield* sessions.setReframeVoice({ active: true, at: 10 });
+    yield* sessions.setReframeVoice({ active: false, at: 20 });
+    yield* sessions.setReframeVoice({ active: true, at: 15 });
+
+    expect(helper.sentInstructions).toEqual([
+      { attempt: 0, instruction: { type: "reframe-voice", active: true } },
+      { attempt: 0, instruction: { type: "reframe-voice", active: false } },
+    ]);
+    yield* sessions.stop;
+  }).pipe(Effect.scoped));
+
+  it.effect("instruction-remark は発言に入れず、まとめ直しの状態を viewer へ送る", () => Effect.gen(function* () {
+    const helper = yield* makeFakeHelpers([{}]);
+    const fake = yield* makeFakeSessionSinks();
+    const { sessions, viewers } = yield* bootSessions(Layer.succeed(Helpers, helper.helpers), Layer.succeed(SessionSinks, fake.sinks));
+    const watcher = yield* viewerClient();
+    yield* Effect.forkChild(viewers.connect(watcher.socket));
+    yield* sessions.start(start({ audio: false, screen: false }));
+
+    helper.send(0, { type: "instruction-partial", track: "自分", start: 1, end: 2, text: "派ごとに" });
+    helper.send(0, { type: "instruction-remark", track: "自分", start: 1, end: 2, text: "派ごとに" });
+    yield* settleUntil(() => fake.reframeCalls.length === 1);
+
+    expect(fake.reframeCalls).toEqual(["派ごとに"]);
+    expect(fake.finals).toEqual([]);
+    expect(fake.partials).toEqual([]);
+    const frames = (yield* watcher.allFrames).filter((frame): frame is { type: "reframe"; status: string } => typeof frame === "object" && frame !== null && (frame as { type?: unknown }).type === "reframe");
+    expect(frames.map((frame) => frame.status)).toEqual(["running", "done"]);
+    yield* sessions.stop;
+  }).pipe(Effect.scoped));
+
   it.effect("録画の stop は書き出しの警告を応答へ渡す", () => Effect.gen(function* () {
     const warnings = ["map.png を書き出せませんでした: 撮影に失敗"];
     const helper = yield* makeFakeHelpers([{}]);
@@ -995,12 +1032,13 @@ const viewerClient = Effect.fnUntraced(function* () {
       () => Effect.void,
     ),
   });
-  const intakeStatuses = Effect.gen(function* () {
+  const drainFrames = Effect.gen(function* () {
     for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
     const received: unknown[] = [];
     while ((yield* Queue.size(frames)) > 0) received.push(yield* Queue.take(frames));
-    return received.filter((f): f is { type: "intake"; status: string } => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "intake").map((f) => f.status);
+    return received;
   });
+  const intakeStatuses = Effect.map(drainFrames, (received) => received.filter((f): f is { type: "intake"; status: string } => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "intake").map((f) => f.status));
   const screenNotices = Effect.gen(function* () {
     for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
     const received: unknown[] = [];
@@ -1029,7 +1067,7 @@ const viewerClient = Effect.fnUntraced(function* () {
     for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
     return yield* Ref.get(modes);
   });
-  return { socket, intakeStatuses, screenNotices, tapNotices, selfPauses, selfPauseFrames, sessionModes };
+  return { socket, allFrames: drainFrames, intakeStatuses, screenNotices, tapNotices, selfPauses, selfPauseFrames, sessionModes };
 });
 
 const collectingStderr = () => {

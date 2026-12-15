@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
 import { ReframeResult } from "../../../../server/src/core/index.ts";
-import type { ReframeBody, SelfPauseBody } from "../../../../server/src/serverProtocol.ts";
+import type { ReframeBody, ReframeVoiceBody, SelfPauseBody } from "../../../../server/src/serverProtocol.ts";
 import { postJsonToServer, postToServer } from "../serverRequest.ts";
 import { MeetingMessage } from "./message.ts";
 
@@ -20,6 +20,16 @@ const failureText = (error: { readonly _tag: string; readonly message?: string; 
   if (error._tag === "ServerRejected") return error.message ?? `サーバーが HTTP ${error.status} を返しました`;
   return error.message ?? "まとめ直しに失敗しました";
 };
+
+export const RequestReframeVoice = Command.make(
+  "RequestReframeVoice",
+  { args: { active: Schema.Boolean, at: Schema.Finite } },
+  ({ active, at }) =>
+    postToServer("/session/reframe-voice", { active, at } satisfies typeof ReframeVoiceBody["Encoded"]).pipe(
+      Effect.ignore({ log: "Debug", message: "音声でのまとめ直し指示を server に送れない" }),
+      Effect.as(MeetingMessage.CompletedRequestReframeVoice()),
+    ),
+);
 
 export const RequestReframe = Command.make(
   "RequestReframe",

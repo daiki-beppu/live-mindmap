@@ -158,6 +158,7 @@ export const makeUpdate = (context: Context) => {
     Home: reviewKey("start"),
     End: reviewKey("end"),
     M: reviewKey("mute"),
+    R: (model) => ({ model }),
   };
   const updateOwn = (model: ReviewModel, message: ReviewMessage): Return => {
     if (!isReviewControl(message)) return isMapSurfaceEvent(message) ? applySurface(model, message) : applyLayout(model, message);

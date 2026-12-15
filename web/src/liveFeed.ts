@@ -25,6 +25,7 @@ export function applyFrame(state: FeedState, frame: ViewerFrame, now: number): F
       "diff-update": (frame) => ({ ...state, diffUpdate: frame.state }),
       "session-mode": (frame) => ({ ...state, local: frame.local, session: frame.session === undefined ? (state.session ?? null) : frame.session }),
       "speaker-names": (frame) => ({ ...state, speakerNames: Object.fromEntries(frame.names.map(({ label, name }) => [label, name])) }),
+      reframe: () => state,
     }),
   )(frame);
 }

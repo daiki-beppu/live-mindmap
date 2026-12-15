@@ -334,6 +334,38 @@ describe("会議中の update: 観点でまとめ直す", () => {
     expect(repeated.model).toBe(running);
   });
 
+  it("音声キーの押下・解放で server への Command を出し、重複した押下では出さない", () => {
+    const shown = run([snapshotMessage(FIRST)]).model;
+    const started = update(shown, MeetingMessage.StartedReframeVoice({ at: 10 }));
+    expect(names(started)).toEqual(["RequestReframeVoice"]);
+    expect((started.commands?.[0] as { args: unknown }).args).toEqual({ active: true, at: 10 });
+    expect(Option.getOrThrow(started.model.session).reframe.voice).toBe(true);
+
+    const repeated = update(started.model, MeetingMessage.StartedReframeVoice({ at: 10 }));
+    expect(repeated.commands ?? []).toEqual([]);
+    const ended = update(started.model, MeetingMessage.EndedReframeVoice({ at: 20 }));
+    expect(names(ended)).toEqual(["RequestReframeVoice"]);
+    expect((ended.commands?.[0] as { args: unknown }).args).toEqual({ active: false, at: 20 });
+    expect(Option.getOrThrow(ended.model.session).reframe.voice).toBe(false);
+  });
+
+  it("server から届いた音声指示の状態を、まとめ直しの表示状態にする", () => {
+    const shown = run([snapshotMessage(FIRST)]).model;
+    const running = update(shown, frameMessage({ type: "reframe", status: "running", instruction: "派ごとに" })).model;
+    expect(Option.getOrThrow(running.session).reframe).toMatchObject({
+      draft: "派ごとに",
+      running: true,
+      instruction: Option.some("派ごとに"),
+    });
+
+    const result = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
+    const done = update(running, frameMessage({ type: "reframe", status: "done", instruction: "派ごとに", result })).model;
+    const state = Option.getOrThrow(done.session).reframe;
+    expect(state.running).toBe(false);
+    expect(state.result).toEqual(Option.some(result));
+    expect(Option.isSome(state.surface)).toBe(true);
+  });
+
   it("次のセッションに入ると、前の会議の下書きと結果を残さない", () => {
     const shown = run([frameMessage({ type: "session-mode", local: false, session: "first" }), snapshotMessage(FIRST)]).model;
     const typed = update(shown, MeetingMessage.ChangedReframeDraft({ draft: "派ごとに" })).model;
@@ -348,6 +380,7 @@ describe("会議中の update: 観点でまとめ直す", () => {
       draft: "",
       instruction: Option.none(),
       running: false,
+      voice: false,
       result: Option.none(),
       surface: Option.none(),
       error: Option.none(),

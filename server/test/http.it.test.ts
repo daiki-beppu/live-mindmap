@@ -18,7 +18,7 @@ import { ConfigProvider, Console, Deferred, Effect, Exit, Fiber, FileSystem, Lay
 import { TestClock } from "effect/testing";
 import { MapCapture } from "../src/capture.ts";
 import { AgentSdk, layerClaude } from "../src/claude.ts";
-import { Helpers, HelperLaunchFailure, type HelperLaunchOptions, type HelperExitInfo } from "../src/helpers.ts";
+import { Helpers, HelperLaunchFailure, type HelperLaunchOptions, type HelperExitInfo, type HelperMessage } from "../src/helpers.ts";
 import { reportFailure, runCli } from "../src/cli.ts";
 import { WS_CLOSE_TIMEOUT_MS } from "../src/httpServing.ts";
 import { requestWithHost, upgradeWithHost } from "./fixtures/hostRequest.ts";
@@ -58,6 +58,7 @@ const makeFakeHelpers = (attempts: AttemptScript[], permission: { microphone: "a
   const stopped: number[] = [];
   const consumed: string[] = [];
   const sent: boolean[] = [];
+  const sentVoice: boolean[] = [];
   const check = ({ screen }: { readonly screen: boolean }) => Effect.sync(() => {
     return { microphone: permission.microphone, ...(screen ? { screenCapture: permission.screenCapture } : {}), speechJa: { status: "installed" as const, installedLocales: ["ja-JP"] } };
   });
@@ -94,14 +95,17 @@ const makeFakeHelpers = (attempts: AttemptScript[], permission: { microphone: "a
         yield* Deferred.succeed(exitDeferred, script.exitAfterStop ?? { code: null, signal: "SIGTERM" });
       });
       yield* Effect.addFinalizer(() => Effect.ignore(stop));
-      return { events: (Stream.fromQueue(queue) as Stream.Stream<string>).pipe(Stream.tap((event) => Effect.sync(() => { consumed.push(event); }))), stop, exit: Deferred.await(exitDeferred), stderrTail: Effect.succeed(script.stderrTail ?? []), send: (instruction: { type: string; paused: boolean }) => Effect.sync(() => { if (instruction.type === "self-pause") sent.push(instruction.paused); }) };
+      return { events: (Stream.fromQueue(queue) as Stream.Stream<string>).pipe(Stream.tap((event) => Effect.sync(() => { consumed.push(event); }))), stop, exit: Deferred.await(exitDeferred), stderrTail: Effect.succeed(script.stderrTail ?? []), send: (instruction: HelperMessage) => Effect.sync(() => {
+        if (instruction.type === "self-pause") sent.push(instruction.paused);
+        if (instruction.type === "reframe-voice") sentVoice.push(instruction.active);
+      }) };
     });
   const service = { apps: Effect.succeed(apps), check, creationDate: () => Effect.succeed(null), launch };
   const emit = (event: unknown) => Effect.suspend(() => {
     const queue = queues.at(-1);
     return queue === undefined ? Effect.die("ヘルパーが起動していません") : Queue.offer(queue, JSON.stringify(event));
   });
-  return { helpers: Helpers.of({ ...service, installSpeechJa: Stream.die("このテストでは日本語モデルを導入しない") }), calls, sent, stopped, consumed, emit };
+  return { helpers: Helpers.of({ ...service, installSpeechJa: Stream.die("このテストでは日本語モデルを導入しない") }), calls, sent, sentVoice, stopped, consumed, emit };
 };
 
 const resourceWithFakeHelpers = Effect.fnUntraced(function* (attempts: AttemptScript[], options: { managedDeps?: Layer.Layer<ManagedDeps>; updaterLayer?: () => Layer.Layer<DiffUpdater>; permission?: { microphone: "authorized" | "denied" | "notDetermined"; screenCapture: boolean }; viewing?: ServerLayers["viewing"]; writeOutStarted?: Deferred.Deferred<void> } & Pick<ExportServicesOptions, "capture" | "build" | "mix" | "fileSystem" | "readings"> = {}) {
@@ -130,7 +134,7 @@ const resourceWithFakeHelpers = Effect.fnUntraced(function* (attempts: AttemptSc
     { helpers: Layer.succeed(Helpers)(fakeHelpers.helpers), startupChecks, sessionSinks: sessionSinksLayer, managedDeps: options.managedDeps ?? readyManagedDeps, ...(options.viewing === undefined ? {} : { viewing: options.viewing }) },
   );
   return {
-    server, calls: fakeHelpers.calls, sent: fakeHelpers.sent, stopped: fakeHelpers.stopped, consumed: fakeHelpers.consumed, emit: fakeHelpers.emit, sessionsDir,
+    server, calls: fakeHelpers.calls, sent: fakeHelpers.sent, sentVoice: fakeHelpers.sentVoice, stopped: fakeHelpers.stopped, consumed: fakeHelpers.consumed, emit: fakeHelpers.emit, sessionsDir,
     request: (method: string, path: string, body: string | undefined, origin: string | undefined) => fetch(
       `http://127.0.0.1:${server.port}${path}`,
       { method, headers: { "content-type": "application/json", ...(origin === undefined ? {} : { origin }) }, ...(body === undefined ? {} : { body }) },
@@ -1295,6 +1299,17 @@ describe("新しい入口（偽の Helpers・SessionSinks を受け取れるサ�
       Effect.gen(function* () {
         const r = yield* resourceWithFakeHelpers([{}]);
         expect((yield* reframe(r, JSON.stringify({ instruction: "派ごとに" }))).status).toBe(409);
+      }));
+  });
+
+  describe("音声での観点指示（POST /session/reframe-voice）", () => {
+    it.live("有効・無効をヘルパーへ渡す", () =>
+      Effect.gen(function* () {
+        const r = yield* resourceWithFakeHelpers([{}]);
+        yield* Effect.tryPromise(() => r.request("POST", "/session/start", '{"app":"us.zoom.xos","audio":false}', undefined));
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/reframe-voice", '{"active":true,"at":10}', undefined))).status).toBe(204);
+        expect((yield* Effect.tryPromise(() => r.request("POST", "/session/reframe-voice", '{"active":false,"at":20}', undefined))).status).toBe(204);
+        expect(r.sentVoice).toEqual([true, false]);
       }));
   });
 

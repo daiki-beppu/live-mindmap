@@ -27,6 +27,7 @@ private enum MicrophoneStep {
     case audio(Float, at: UInt64)
     case sizedAudio(Float, frames: Int, at: UInt64)
     case requestPause(Bool, at: UInt64)
+    case requestVoice(Bool, at: UInt64)
     case waitFor(AudioObservation)
 }
 
@@ -200,6 +201,7 @@ private final class RunAudioFixture {
     var microphoneScript: MicrophoneScript?
     var alignsMyTranscriberToTimeline = false
     var requestPause: @Sendable (Bool, UInt64) -> Void = { _, _ in }
+    let reframeVoice = ReframeVoice()
     let transcriberCounts = TranscriberCounts()
 
     func makeAudio() -> RunAudio {
@@ -228,12 +230,14 @@ private final class RunAudioFixture {
                 if let script = self.microphoneScript, track == .自分 {
                     let observations = self.observations
                     let requestPause = self.requestPause
+                    let reframeVoice = self.reframeVoice
                     return AudioStream(unfolding: {
                         while let step = script.next() {
                             switch step {
                             case .audio(let value, let hostTime): return runSample(value, hostTime: hostTime)
                             case .sizedAudio(let value, let frames, let hostTime): return runSample(value, frames: frames, hostTime: hostTime)
                             case .requestPause(let paused, let hostTime): requestPause(paused, hostTime)
+                            case .requestVoice(let active, let hostTime): _ = reframeVoice.request(active, at: hostTime)
                             case .waitFor(let expected):
                                 var waited = 0
                                 while !observations.values.contains(expected) {
@@ -305,6 +309,7 @@ private final class RunAudioFixture {
                 }
             },
             selfPause: SelfPause(paused: initiallySelfPaused),
+            reframeVoice: reframeVoice,
             makeDiarizer: {
                 guard self.diarizerEnabled else { return nil }
                 return FakeDiarizer(
@@ -706,6 +711,28 @@ struct RunAudioTests {
         #expect(events.contains(.heard(.相手, 1)))
         #expect(events.contains(.recorded(.相手, 1)))
         #expect(events.contains(.forwarded(.相手, runResult(.相手))))
+    }
+
+    @Test("音声指示の間だけ別の Transcriber へ分け、出てきた結果に instruction=true を付ける。前後の発言は false のまま")
+    func reframeVoiceMarksOnlyInstructionSegments() async throws {
+        let fixture = RunAudioFixture()
+        fixture.microphoneScript = MicrophoneScript([
+            .audio(4, at: 100), .requestVoice(true, at: 150), .audio(5, at: 200), .requestVoice(false, at: 250), .audio(6, at: 300),
+        ])
+        let audio = fixture.makeAudio()
+        try await audio.prepare()
+        try await audio.run(origin: 123, marksDuplicates: false, relay: fixture.relay)
+        audio.stop()
+        try await audio.finish()
+        let events = fixture.observations.values
+        let mine = forwardedMine(events)
+
+        #expect(mine.map(\.text) == ["自分", "自分1", "自分2"])
+        #expect(mine.map(\.instruction) == [false, true, false])
+        #expect(events.contains(.segmentHeard(.自分, 0, 4)))
+        #expect(events.contains(.segmentHeard(.自分, 1, 5)))
+        #expect(events.contains(.segmentHeard(.自分, 2, 6)))
+        #expect(recordedMine(events) == [4, 0, 6])
     }
 
     @Test("C9: 休止のまま始めると、最初の音は STT に届かず（録音には無音が入り）、再開した後の音が STT と録音に届く（起動し直しで休止が続く）")

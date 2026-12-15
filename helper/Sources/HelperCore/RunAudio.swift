@@ -34,6 +34,7 @@ final class RunAudio {
     private var myTranscriber: Transcriber?
     private var recordings: [Task<Void, Error>] = []
     private let selfPause: SelfPause
+    private let reframeVoice: ReframeVoice
 
     init(
         requestMicrophonePermission: @escaping () async throws -> Void,
@@ -45,6 +46,7 @@ final class RunAudio {
         splitAudio: @escaping (AudioStream) -> (AudioStream, AudioStream),
         echoCancelled: @escaping (AudioStream, AudioStream) throws -> AudioStream,
         selfPause: SelfPause,
+        reframeVoice: ReframeVoice = ReframeVoice(),
         emitSpeaker: @escaping (HelperEvent) -> Void,
         now: @escaping () -> UInt64 = { AudioGetCurrentHostTime() }
     ) {
@@ -57,6 +59,7 @@ final class RunAudio {
         self.splitAudio = splitAudio
         self.echoCancelled = echoCancelled
         self.selfPause = selfPause
+        self.reframeVoice = reframeVoice
         self.emitSpeaker = emitSpeaker
         self.now = now
     }
@@ -200,6 +203,7 @@ final class RunAudio {
         microphone: AudioStream, first: Transcriber, recording: AudioStream.Continuation?, recordingOutput: AudioStream?, origin: UInt64
     ) -> ResultStream {
         let selfPause = selfPause
+        let reframeVoice = reframeVoice
         let makeTranscriber = makeTranscriber
         let (results, output) = ResultStream.makeStream(of: TranscriptionResult.self, throwing: Error.self)
 
@@ -207,7 +211,7 @@ final class RunAudio {
             var unused: Transcriber? = first
             var previous: Task<Void, Error>?
             var segment: AudioStream.Continuation?
-            func open() async throws -> AudioStream.Continuation {
+            func open(instruction: Bool) async throws -> AudioStream.Continuation {
                 let transcriber: Transcriber
                 if let ready = unused { transcriber = ready; unused = nil }
                 else {
@@ -220,7 +224,11 @@ final class RunAudio {
                     do {
                         let stream = try await transcriber.transcribe(audio, origin: origin)
                         try await before?.value
-                        for try await result in stream { output.yield(result) }
+                        for try await result in stream {
+                            var tagged = result
+                            tagged.instruction = instruction
+                            output.yield(tagged)
+                        }
                     } catch {
                         output.finish(throwing: error)
                         throw error
@@ -232,7 +240,8 @@ final class RunAudio {
             do {
                 for try await item in microphone {
                     let state = selfPause.resolve(at: item.hostTime)
-                    if state.enteredPause {
+                    let voice = reframeVoice.resolve(at: item.hostTime)
+                    if state.enteredPause || voice.changed {
                         segment?.finish()
                         segment = nil
                     }
@@ -244,8 +253,9 @@ final class RunAudio {
                         }
                         continue
                     }
-                    if segment == nil { segment = try await open() }
-                    if case .dropped = recording?.yield(item) {
+                    if segment == nil { segment = try await open(instruction: voice.active) }
+                    let recorded = voice.active ? try Self.silence(like: item) : item
+                    if case .dropped = recording?.yield(recorded) {
                         throw TranscriberError.backlogExceeded(limit: downstreamBacklogLimit)
                     }
                     if case .dropped = segment?.yield(item) {
@@ -282,6 +292,11 @@ final class RunAudio {
     func requestSelfPause(_ paused: Bool, at hostTime: UInt64) -> Bool {
         guard hasMyTrack else { return false }
         return selfPause.request(paused, at: hostTime)
+    }
+
+    func requestReframeVoice(_ active: Bool, at hostTime: UInt64) -> Bool {
+        guard hasMyTrack else { return false }
+        return reframeVoice.request(active, at: hostTime)
     }
 
     func stop() {

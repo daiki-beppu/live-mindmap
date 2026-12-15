@@ -184,6 +184,12 @@ const SessionRoutes = HttpRouter.addAll([
     const sessions = yield* Sessions;
     return yield* jsonOf(ServerRoutes.sessionReframe.response)(yield* sessions.reframe(instruction));
   })),
+  HttpRouter.route(ServerRoutes.sessionReframeVoice.method, ServerRoutes.sessionReframeVoice.path, Effect.gen(function* () {
+    const body = yield* bodyOf(ServerRoutes.sessionReframeVoice.body, { onExcessProperty: "error" });
+    const sessions = yield* Sessions;
+    yield* sessions.setReframeVoice(body);
+    return HttpServerResponse.empty({ status: 204 });
+  })),
   HttpRouter.route(ServerRoutes.shareOpen.method, ServerRoutes.shareOpen.path, Effect.gen(function* () {
     const body = yield* bodyOf(ServerRoutes.shareOpen.body, { onExcessProperty: "error" });
     const share = yield* ViewingShare;

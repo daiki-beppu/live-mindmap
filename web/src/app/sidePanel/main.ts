@@ -12,6 +12,7 @@ export type ReframePanelState = {
   readonly draft: string;
   readonly instruction: Option.Option<string>;
   readonly running: boolean;
+  readonly voice: boolean;
   readonly result: Option.Option<ReframeResult>;
   readonly error: Option.Option<string>;
 };
@@ -47,11 +48,12 @@ function reframePanel<Msg>(h: Html.H<Msg>, input: ReframePanelInput<Msg>): View.
             .attr("placeholder", "例: 派ごとに、利点と欠点を並べて"),
           h.button.attr("type", "submit").class("reframe__submit").children(model.running ? "作成中" : "作成"),
         ),
+      model.voice ? h.p.class("reframe__status").attr("role", "status").children("声の指示を聞いています") : null,
       model.running ? h.p.class("reframe__status").attr("role", "status").children("まとめ直しています") : null,
       error === null ? null : h.p.class("reframe__error").attr("role", "alert").children(error),
       instruction === null ? null : h.p.class("reframe__instruction").children(`観点: ${instruction}`),
       result === null
-        ? h.p.class("reframe__empty").children("観点を入れると、元のマップを変えずに別の見え方を作ります")
+        ? h.p.class("reframe__empty").children("観点を入れると、元のマップを変えずに別の見え方を作ります。R を押している間は声でも指示できます")
         : h.div.class("reframe__result").children(
             h.h3.class("reframe__title").children(result.title),
             h.p.class("reframe__point").children("作成時点のマップを中央に表示しています"),

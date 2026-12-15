@@ -388,6 +388,21 @@ describe("取り込みの試行", () => {
     yield* r.running.end;
   }));
 
+  it.effect("reframe-voiceが有効なまま再接続すると次の回へ有効を送り直す", () => Effect.gen(function* () {
+    const gate = yield* Deferred.make<void>();
+    const r = yield* setup([crashed(1), { connectGate: gate }]);
+    yield* r.intake.send({ type: "reframe-voice", active: true });
+    yield* TestClock.adjust(1);
+    yield* Deferred.succeed(gate, undefined);
+    yield* waitFor(() => r.fake.sentInstructions.length === 2, "再接続直後のreframe-voiceの再送");
+    expect(r.fake.sentInstructions).toEqual([
+      { attempt: 0, instruction: { type: "reframe-voice", active: true } },
+      { attempt: 1, instruction: { type: "reframe-voice", active: true } },
+    ]);
+    yield* r.intake.stop;
+    yield* r.running.end;
+  }));
+
   it.effect("一時停止のまま再接続するとイベントを読む前にreading-pauseを送り直す", () => Effect.gen(function* () {
     const gate = yield* Deferred.make<void>();
     let sentBeforeApply = false;
@@ -395,7 +410,7 @@ describe("取り込みの試行", () => {
     const r = yield* setup([crashed(1), { connectGate: gate, events: [JSON.stringify(remark)] }], {
       apply: () => Effect.sync(() => { sentBeforeApply = isPaused(); }),
     });
-    isPaused = () => r.fake.sentInstructions.some(({ attempt, instruction }) => attempt === 1 && instruction.paused);
+    isPaused = () => r.fake.sentInstructions.some(({ attempt, instruction }) => attempt === 1 && "paused" in instruction && instruction.paused);
     yield* r.intake.send({ type: "reading-pause", paused: true });
     yield* TestClock.adjust(1);
     yield* Deferred.succeed(gate, undefined);
