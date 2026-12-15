@@ -104,8 +104,8 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .changes ul { margin: 0; padding: 0; list-style: none; }
 
 .reframe h2 { margin: 0 0 8px; font-size: 14px; }
-.reframe .reframe__close { display: block; float: right; padding: 2px 8px; font: inherit; font-size: 12px; color: var(--color-gray-700); background: var(--color-gray-50); border: 1px solid var(--color-gray-200); border-radius: 6px; cursor: pointer; }
-.reframe__form { display: flex; gap: 6px; margin-bottom: 8px; clear: both; }
+.reframe .reframe__close { display: inline-block; margin-top: 6px; padding: 2px 8px; font: inherit; font-size: 12px; color: var(--color-gray-700); background: var(--color-gray-50); border: 1px solid var(--color-gray-200); border-radius: 6px; cursor: pointer; }
+.reframe__form { display: flex; gap: 6px; margin-bottom: 8px; }
 .reframe__input { flex: 1; min-width: 0; box-sizing: border-box; padding: 5px 7px; border: 1px solid var(--color-gray-200); border-radius: 6px; font: inherit; }
 .reframe__submit { flex: none; padding: 5px 9px; border: 1px solid var(--color-gray-200); border-radius: 6px; background: var(--color-gray-50); color: inherit; font: inherit; cursor: pointer; }
 .reframe__empty, .reframe__status, .reframe__instruction, .reframe__point { margin: 0; color: var(--color-gray-500); }

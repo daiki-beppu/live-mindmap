@@ -41,7 +41,6 @@ function reframePanel<Msg>(h: Html.H<Msg>, input: ReframePanelInput<Msg>): View.
     .attr("aria-labelledby", "reframe-heading")
     .children(
       h.h2.id("reframe-heading").children("観点でまとめ直す"),
-      result === null ? null : h.button.attr("type", "button").class("reframe__close").attr("aria-label", "まとめ直しを閉じる").on("click", input.onClose).children("閉じる"),
       h.form
         .class("reframe__form")
         .on("submit", input.onSubmit, { preventDefault: true })
@@ -72,6 +71,7 @@ function reframePanel<Msg>(h: Html.H<Msg>, input: ReframePanelInput<Msg>): View.
                   .children(line.text),
               ),
             ),
+            h.button.attr("type", "button").class("reframe__close").attr("aria-label", "まとめ直しを閉じる").on("click", input.onClose).children("閉じる"),
           ),
     );
 }
