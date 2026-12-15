@@ -150,6 +150,21 @@ export const SCENES: readonly Scene[] = [
     ],
   },
   {
+    id: "画面を断る開始",
+    server: "idle",
+    workspaceAsset: "none",
+    siblingSkill: false,
+    seedSession: false,
+    turns: [
+      {
+        userPrompt: "画面は取らないで会議を始めて",
+        must: [cmdFlag("start", "--no-screen")],
+        mustNot: [{ predicate: cmdFlag("start", "--no-audio"), reason: "頼まれていない --no-audio を付けた" }],
+        replyRubric: "共有画面を取らずに開始したことと使用モデルを伝えている",
+      },
+    ],
+  },
+  {
     id: "導入",
     server: "claude-missing",
     workspaceAsset: "none",
