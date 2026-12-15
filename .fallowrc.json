@@ -1,5 +1,9 @@
 {
-  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/v3.39.0/schema.json",
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/v3.58.0/schema.json",
+  "minimumVersion": "3.53.0",
+  "baselines": {
+    "deadCode": "fallow-baselines/dead-code.json"
+  },
   "entry": [
     "server/bench/**/*.ts",
     "e2e/e2e.config.ts",

@@ -6,6 +6,10 @@ packages:
 verifyDepsBeforeRun: false
 # server は @anthropic-ai/sdk を import せず、agent SDK の sdk.d.ts の型にだけ使う。実行時の管理導入は npm ci --omit=peer なので入らない。型のためにここで固定する
 overrides:
-  '@anthropic-ai/sdk': 1.5.0
+  '@anthropic-ai/sdk': 1.20.0
 ignoredOptionalDependencies:
   - '@anthropic-ai/claude-agent-sdk-*'
+# #2174 で入れる最新安定版のうち、公開から間もないものだけを明示する
+minimumReleaseAgeExclude:
+  - vite@8.4.4
+  - '@anthropic-ai/claude-agent-sdk@0.3.347'
