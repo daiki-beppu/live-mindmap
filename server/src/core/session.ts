@@ -314,10 +314,17 @@ export function snapshotOf(state: SessionState): Snapshot {
   };
 }
 
+export type SessionPushInput = {
+  readonly remark: Remark;
+  readonly original?: { readonly raw: string; readonly words: readonly Word[] };
+  readonly wordTimes?: readonly WordTime[];
+};
+
 export type Session = {
   readonly nameSpeaker: (change: SpeakerNameChange) => Effect.Effect<void, SessionWriteFailed>;
   readonly retitle: (title: string) => Effect.Effect<void, EmptyTitle | SessionWriteFailed>;
   readonly push: (remark: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) => Effect.Effect<void, SessionWriteFailed>;
+  readonly pushMany: (remarks: ReadonlyArray<SessionPushInput>) => Effect.Effect<void, SessionWriteFailed>;
   readonly idle: Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreen: (change: ScreenChange & Pick<typeof ScreenEvent.Type, "ocrFailed">, lines?: ReadonlyArray<string>) => Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreenOff: (off: Pick<typeof ScreenOffEvent["Type"], "start" | "reason">) => Effect.Effect<void, SessionWriteFailed>;
@@ -633,17 +640,23 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
     }
   });
 
+  const writeRemark = (r: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) =>
+    Effect.gen(function* () {
+      yield* Ref.update(ref, (s) => ({ ...s, remarks: [...s.remarks, r] }));
+      const extra = { ...(original === undefined ? {} : { raw: original.raw, words: original.words }), ...(wordTimes === undefined ? {} : { wordTimes }) };
+      const noContent = !r.duplicate && !hasContent(r.text);
+      yield* log.write({ type: "remark", remark: r, ...(noContent ? { noContent: true } : {}), ...extra });
+      yield* notifyDiscussionIfIdle;
+      if (r.duplicate || noContent) return;
+      yield* Ref.update(ref, (s) => ({ ...s, pending: [...s.pending, r], catchUpUntil: s.diffUpdate.status === "paused" ? r.id : s.catchUpUntil }));
+    });
+
   return {
-    push: (r, original, wordTimes) =>
+    push: (r, original, wordTimes) => Effect.andThen(writeRemark(r, original, wordTimes), startDiffIfReady()),
+    pushMany: (remarks) =>
       Effect.gen(function* () {
-        yield* Ref.update(ref, (s) => ({ ...s, remarks: [...s.remarks, r] }));
-        const extra = { ...(original === undefined ? {} : { raw: original.raw, words: original.words }), ...(wordTimes === undefined ? {} : { wordTimes }) };
-        const noContent = !r.duplicate && !hasContent(r.text);
-        yield* log.write({ type: "remark", remark: r, ...(noContent ? { noContent: true } : {}), ...extra });
-        yield* notifyDiscussionIfIdle;
-        if (r.duplicate || noContent) return;
-        yield* Ref.update(ref, (s) => ({ ...s, pending: [...s.pending, r], catchUpUntil: s.diffUpdate.status === "paused" ? r.id : s.catchUpUntil }));
-        yield* startDiffIfReady();
+        for (const { remark, original, wordTimes } of remarks) yield* writeRemark(remark, original, wordTimes);
+        if (remarks.length > 0) yield* startDiffIfReady();
       }),
     idle,
     pushScreen: (change, lines) =>

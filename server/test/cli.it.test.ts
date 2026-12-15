@@ -53,8 +53,10 @@ vi.mock("../src/http.ts", async (importOriginal) => {
 const fixture = join(import.meta.dirname, "fixtures/short.transcript.json");
 
 const script: Op[][] = [
-  [{ op: "add", ref: "t1", parent: "root", kind: "議題", text: "採用", evidence: ["r1"] }],
-  [{ op: "add", ref: "t2", parent: "n1", kind: "論点", text: "面接は何回か", evidence: ["r2"] }],
+  [
+    { op: "add", ref: "t1", parent: "root", kind: "議題", text: "採用", evidence: ["r1"] },
+    { op: "add", ref: "t2", parent: "t1", kind: "論点", text: "面接は何回か", evidence: ["r2"] },
+  ],
   [{ op: "add", ref: "t3", parent: "n2", kind: "決定", text: "2 回にする", evidence: ["r3"] }],
 ];
 
@@ -154,7 +156,7 @@ describe("ChatGPT の CLI（Issue #669）", () => {
     expect(states[paused]).toEqual({ status: "paused", reason: "ChatGPT の利用上限" });
     expect(states.slice(paused)).toContainEqual({ status: "running" });
     expect(states.at(-1)).toBeNull();
-    expect(http.requests).toHaveLength(5);
+    expect(http.requests).toHaveLength(4);
     expect(http.requests.map((r) => jsonRequestBody(r).model)).toEqual(http.requests.map(() => CHATGPT_MODEL.model));
     expect(external.openClaudeUpdater).not.toHaveBeenCalled();
     const log = readFileSync(join(dirname(deps.stdout.join("").trim().split("\n")[0]!), "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { type: string });
@@ -732,8 +734,8 @@ describe("CLI", () => {
       const { calls } = scripted();
       const judged = judgeClient();
       yield* runCli(["play", fixture]).pipe(Effect.provideService(HttpClient.HttpClient, judged.client), Effect.provide(deps.layer));
-      expect(calls).toHaveLength(3);
-      expect(judged.urls).toHaveLength(3);
+      expect(calls).toHaveLength(2);
+      expect(judged.urls).toHaveLength(2);
       expect(judged.urls.every((u) => u.startsWith("https://api.typesafe.ai/"))).toBe(true);
       expect(external.openClaudeUpdater).toHaveBeenCalledTimes(2);
     }));
@@ -744,7 +746,7 @@ describe("CLI", () => {
       const { calls } = scripted();
       const judged = judgeClient();
       yield* runCli(["play", fixture, "--model", "claude"]).pipe(Effect.provideService(HttpClient.HttpClient, judged.client), Effect.provide(deps.layer));
-      expect(calls).toHaveLength(3);
+      expect(calls).toHaveLength(2);
       expect(judged.urls).toEqual([]);
       expect(external.openClaudeUpdater).toHaveBeenCalledOnce();
     }));
@@ -786,8 +788,8 @@ describe("CLI", () => {
       const { calls } = scripted();
       const judged = judgeClient();
       yield* runCli(["play", fixture, "--judge", "clef-flash"]).pipe(Effect.provideService(HttpClient.HttpClient, judged.client), Effect.provide(deps.layer));
-      expect(calls).toHaveLength(3);
-      expect(judged.urls).toHaveLength(3);
+      expect(calls).toHaveLength(2);
+      expect(judged.urls).toHaveLength(2);
       expect(judged.urls.every((u) => u === "https://api.cloudflare.com/client/v4/accounts/acct-123/ai/run/@cf/cloudflare/clef-flash")).toBe(true);
       expect(external.openClaudeUpdater).toHaveBeenCalledTimes(2);
     }));
@@ -798,7 +800,7 @@ describe("CLI", () => {
       const { calls } = scripted();
       const judged = judgeClient();
       yield* runCli(["play", fixture, "--judge", "clef"]).pipe(Effect.provideService(HttpClient.HttpClient, judged.client), Effect.provide(deps.layer));
-      expect(calls).toHaveLength(3);
+      expect(calls).toHaveLength(2);
       expect(judged.urls).toEqual([]);
       expect(external.openClaudeUpdater).toHaveBeenCalledOnce();
     }));
@@ -841,7 +843,7 @@ describe("CLI", () => {
     const { calls } = scripted();
 
     yield* runCli(["play", fixture]).pipe(Effect.provide(deps.layer));
-    expect(calls.map((c) => c.fresh.map((u) => u.id))).toEqual([["r1"], ["r2"], ["r3"]]);
+    expect(calls.map((c) => c.fresh.map((u) => u.id))).toEqual([["r1", "r2"], ["r3"]]);
 
     deps.stdout.length = 0;
     yield* runCli(["export", "--format", "json"]).pipe(Effect.provide(deps.layer));
@@ -931,7 +933,7 @@ describe("CLI", () => {
 
     expect(deps.captures).toHaveLength(1);
     expect(deps.captures[0]!.nodes.map((x) => x.text)).toEqual(["short", "採用", "面接は何回か", "2 回にする"]);
-    expect(deps.captures[0]!.round).toBe(3);
+    expect(deps.captures[0]!.round).toBe(2);
     expect(paths).toHaveLength(5);
   }));
 
@@ -1027,7 +1029,7 @@ describe("CLI", () => {
     external.openClaudeUpdater.mockReturnValue({
       update: () => Effect.suspend(() => {
         const ops = script[calls++] ?? [];
-        if (calls === 3) {
+        if (calls === 2) {
           Deferred.doneUnsafe(reachedThird, Effect.void);
           return Deferred.await(release).pipe(Effect.as({ ops }));
         }
@@ -1077,7 +1079,7 @@ describe("CLI", () => {
       yield* runCli(["play", fixture]).pipe(Effect.provide(deps.layer));
 
       expect(external.openClaudeUpdater).toHaveBeenCalledTimes(1);
-      expect(calls).toHaveLength(3);
+      expect(calls).toHaveLength(2);
       expect(close).toHaveBeenCalledTimes(1);
     }));
 
@@ -2022,24 +2024,21 @@ describe("CLI", () => {
         { type: "session-mode", local: false }, { type: "session-mode", local: false },
       ]);
 
-      expect(received.map((s) => s.nodes.length)).toEqual([1, 2, 3, 4]);
+      expect(received.map((s) => s.nodes.length)).toEqual([1, 3, 4]);
       expect(received[0]!.nodes.map((x) => x.kind)).toEqual(["会議"]);
       const last = received.at(-1)!;
       expect(last.nodes.map((x) => x.text)).toEqual(["short", "採用", "面接は何回か", "2 回にする"]);
       expect(last.nodes.find((x) => x.kind === "論点")).toMatchObject({ pointStatus: "決定済み" });
-      expect(received.map((s) => s.round)).toEqual([0, 1, 2, 3]);
+      expect(received.map((s) => s.round)).toEqual([0, 1, 2]);
       expect(received[0]!.changes).toEqual([]);
       expect(received[1]!.changes).toEqual([
-        { round: 1, at: 9.8, change: "追加", node: "n1", kind: "議題", text: "採用" },
-      ]);
-      expect(received[2]!.changes).toEqual([
-        ...received[1]!.changes,
-        { round: 2, at: 19.2, change: "追加", node: "n2", kind: "論点", text: "面接は何回か" },
+        { round: 1, at: 19.2, change: "追加", node: "n1", kind: "議題", text: "採用" },
+        { round: 1, at: 19.2, change: "追加", node: "n2", kind: "論点", text: "面接は何回か" },
       ]);
       expect(last.changes).toEqual([
-        ...received[2]!.changes,
-        { round: 3, at: 28, change: "決定済み化", node: "n2", kind: "論点", text: "面接は何回か" },
-        { round: 3, at: 28, change: "追加", node: "n3", kind: "決定", text: "2 回にする" },
+        ...received[1]!.changes,
+        { round: 2, at: 28, change: "決定済み化", node: "n2", kind: "論点", text: "面接は何回か" },
+        { round: 2, at: 28, change: "追加", node: "n3", kind: "決定", text: "2 回にする" },
       ]);
       const n1 = last.nodes.find((x) => x.id === "n1")!;
       const r1 = last.remarks.find((r) => r.id === n1.evidence[0])!;
@@ -2063,9 +2062,9 @@ describe("CLI", () => {
 
       yield* runCli(["play", fixture]).pipe(Effect.provide(deps.layer));
 
-      expect(n).toBe(3);
-      expect(fake.published.map((s) => s.nodes.length)).toEqual([1, 1, 1]);
-      expect(fake.published.map((s) => s.round)).toEqual([0, 1, 2]);
+      expect(n).toBe(2);
+      expect(fake.published.map((s) => s.nodes.length)).toEqual([1, 1]);
+      expect(fake.published.map((s) => s.round)).toEqual([0, 1]);
     }));
 
     it.effect("再生が終わると配信を閉じる", () => Effect.gen(function* () {

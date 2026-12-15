@@ -85,7 +85,7 @@ const scriptB: Op[][] = [
 
 const play = (script: Op[][], file = fixture, usages: DiffUsage[] = []) =>
   Effect.gen(function* () {
-    const steps: Op[][] = [[], ...script];
+    const steps: Op[][] = script;
     const sessionsDir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "live-mindmap-run-")));
     let n = 0;
     external.openClaudeUpdater.mockReturnValue({
@@ -175,7 +175,7 @@ describe("play・eval --model の差分更新の一時停止", () => {
       close: () => {},
     });
     yield* runToEnd(runCli(["play", fixture]).pipe(Effect.provide(deps.layer)));
-    expect(calls).toEqual([["r1"], ["r1"], ["r2"], ["r3"]]);
+    expect(calls).toEqual([["r1", "r2"], ["r1", "r2"], ["r3"]]);
     expect(deps.stdout.join("")).toContain("map.md");
   }));
 
@@ -312,17 +312,18 @@ describe("再生で推定した名前", () => {
         { type: "start", title: "名前の再生" },
         { type: "speaker-name", label: "相手 A", name: "保存済みの推定名", source: "推定" },
         { type: "speaker-name", label: "相手 A", name: "保存済みの手入力名", source: "手入力" },
-        ...["田中です", "田中太郎です"].map((text, i) => ({ type: "remark", remark: { id: `r${i + 1}`, track: "相手", start: i + 1, end: i + 2, text, speaker: "相手 A" } })),
+        ...["田中です", "田中です", "田中太郎です"].map((text, i) => ({ type: "remark", remark: { id: `r${i + 1}`, track: "相手", start: i + 1, end: i + 2, text, speaker: "相手 A" } })),
       ];
       writeFileSync(join(source, "log.jsonl"), events.map((event) => JSON.stringify({ at: "2026-10-01T00:00:00Z", ...event })).join("\n") + "\n");
       const inputs: DiffInput[] = [];
       external.openClaudeUpdater.mockReturnValue({
         update: (input: DiffInput) => Effect.sync((): DiffResult => {
           inputs.push(input);
+          const introductions = inputs.length === 1 ? input.fresh.slice(0, 1) : input.fresh;
           return { ops: inputs.length === 1 ? [
             { op: "add", ref: "topic", parent: "root", kind: "議題", text: "運用", evidence: ["r1"] },
             { op: "add", ref: "plan", parent: "topic", kind: "案", text: "週次で確認する", evidence: ["r1"] },
-          ] : [], names: input.fresh.filter((remark) => remark.text.endsWith("です")).map((remark) => ({
+          ] : [], names: introductions.filter((remark) => remark.text.endsWith("です")).map((remark) => ({
             label: remark.speaker!, name: remark.text.slice(0, -2), evidence: remark.id, basis: "名乗り",
           })) };
         }),
@@ -412,7 +413,7 @@ describe("eval: 開始前の依存確認", () => {
     );
     const deps = dependencies(sessionsDir);
     const managed = evalManagedDeps("ready", "missing");
-    const steps: Op[][] = [[], ...scriptA];
+    const steps: Op[][] = scriptA;
     let step = 0;
     let warningsAtFirstUpdate: string | undefined;
     external.openClaudeUpdater.mockReturnValue({

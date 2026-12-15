@@ -151,6 +151,20 @@ describe("replayCorrection", () => {
     expect(h.readings.calls).toEqual([]);
   }));
 
+
+  it.effect("pushMany も各発言を raw から直し、まとめて差分更新へ渡す", () => Effect.gen(function* () {
+    const h = yield* setup([{ type: "vocab", words: [{ surface: "Zendesk", romaji: "zendesuku", source: "user" }] }]);
+    const replay = yield* h.wrap(h.appendLog);
+    yield* replay.pushMany([
+      { remark: remark("r1", 0, 5, zendesk), original: zendesk },
+      { remark: remark("r2", 5, 9, zendesk), original: zendesk },
+    ]);
+    yield* replay.flush;
+    expect(h.remarks().map((line) => line.remark.text)).toEqual([corrected, corrected]);
+    expect(h.calls.map((input) => input.fresh.map((r) => r.id))).toEqual([["r1", "r2"]]);
+    expect(h.calls[0]!.fresh.map((r) => r.text)).toEqual([corrected, corrected]);
+  }));
+
   it.effect("初期user語彙の記録完了を待ち、最初の発言を補正済みtextではなくrawから直してログと差分更新へ渡す", () => Effect.gen(function* () {
     const h = yield* setup([{ type: "vocab", words: [{ surface: "Zendesk", romaji: "zendesuku", source: "user" }] }]);
     const logging = yield* Deferred.make<void>();

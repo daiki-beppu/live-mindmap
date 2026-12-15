@@ -25,7 +25,7 @@ node src/cli.ts eval [--model <設定名>] [--truth <正解.json>] [--screen-tru
 - `play` は終わると、`map.md`・`map.json`・`map.drawnix`・`map.png`・`map.html` のパスを 1 行ずつ出す。
 - `--screen` は共有画面の `slides.tsv`（1 行目は見出し、列は `start end slide image`）。
 - `eval` の入力: セッションのフォルダを 1 つ以上。各フォルダの `export.json` は必須、`log.jsonl` は任意。
-- `eval` は `--model` なしでは、環境変数や設定のdefaultに関係なく保存済み結果を集計するだけで、モデルを呼ばない。`--model` を明示すると、元の `log.jsonl`（共有画面があれば `screens/` も）をそのモデルで待ち時間なしに再生し、新しいランを作って評価する。再生中に差分更新が利用上限で一時停止したときは、欠けたマップを採点せず exit 1 で終わる。`eval --model apple` は使えるが `eval --local` は無い。この再評価は等速再生の遅れの測定には使わない。
+- `eval` は `--model` なしでは、環境変数や設定のdefaultに関係なく保存済み結果を集計するだけで、モデルを呼ばない。`--model` を明示すると、元の `log.jsonl`（共有画面があれば `screens/` も）をそのモデルで待ち時間なしに再生し、新しいランを作って評価する。待ち時間なしの再生では、画面の変化を挟まない連続した発言をライブの追いつきと同じ 2 件ずつ差分更新へ渡す。再生中に差分更新が利用上限で一時停止したときは、欠けたマップを採点せず exit 1 で終わる。`eval --model apple` は使えるが `eval --local` は無い。この再評価は等速再生の遅れの測定には使わない。
 - 正解ファイルの形の正本は `server/src/core/evaluate.ts` の `Truth`（必須キーは `決定`・`TODO`、任意キーは `補足`）と `ScreenTruth`（キーは `指す発言`・`話だけ`・`出てはいけない`）。
 - `eval` の出力: 1 ラン 1 行の Markdown の表。
   - 基本の列: ラン・会議・ノード・深さ・種別ごとの数・ログの指標（`log.jsonl` が無いランは `-`）。

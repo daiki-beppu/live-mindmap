@@ -205,7 +205,7 @@ describe("選択したモデルの実行と記録（Issue #663）", () => {
     yield* runCli(["play", fixture, "--model", "fast"]).pipe(Effect.provide(deps.layer));
 
     expect(sdk.created.map((query) => query.model)).toEqual(["claude-haiku-5-5"]);
-    expect(sdk.created[0]!.messages).toHaveLength(3);
+    expect(sdk.created[0]!.messages).toHaveLength(2);
     const session = dirname(deps.stdout.join("").trim().split("\n")[0]!);
     expect(starts(session)).toEqual([expect.objectContaining({ type: "start", model: { name: "fast", route: "claude", local: false } })]);
     expect(sdk.created.map((query) => query.closed)).toEqual([1]);
@@ -291,7 +291,7 @@ describe("選択したモデルの実行と記録（Issue #663）", () => {
 
     expect(sdk.created.length).toBeGreaterThan(0);
     expect([...new Set(sdk.created.map((query) => query.model))]).toEqual(["claude-haiku-5-5"]);
-    expect(sdk.created[0]!.messages).toHaveLength(3);
+    expect(sdk.created[0]!.messages).toHaveLength(2);
     expect(sdk.created[0]!.messages[0]!.message.content).toContain("今日は採用の進め方を決めます");
     const after = Object.fromEntries(readdirSync(source).map((name) => [name, readFileSync(join(source, name), "utf8")]));
     expect(after).toEqual(before);

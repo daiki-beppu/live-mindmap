@@ -334,9 +334,9 @@ describe("CLI の Effect 境界", () => {
     external.openListener.mockImplementation(open);
     yield* runCli(["play", fixture]).pipe(Effect.provide(deps.layer));
 
-    expect(update).toHaveBeenCalledTimes(3);
-    expect(published.map((snapshot) => snapshot.round)).toEqual([0, 1, 2]);
-    expect(deps.captures.map((snapshot) => snapshot.round)).toEqual([2]);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(published.map((snapshot) => snapshot.round)).toEqual([0, 1]);
+    expect(deps.captures.map((snapshot) => snapshot.round)).toEqual([1]);
     expect(close).toHaveBeenCalledTimes(1);
     const log = readFileSync(join(deps.stdout.join("").split("\n")[0]!, "..", "log.jsonl"), "utf8");
     expect(log).toContain("更新に失敗");
