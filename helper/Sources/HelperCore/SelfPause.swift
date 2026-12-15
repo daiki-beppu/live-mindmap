@@ -71,11 +71,11 @@ public final class SelfPause: @unchecked Sendable {
         return SelfPausePress(paused: paused, seq: seq)
     }
 
-    fileprivate static func instructedState(in message: String, type: String, token: String) -> Bool? {
+    static func instructedState(in message: String, type: String, token: String) -> Bool? {
         authenticated(message, type: type, token: token).flatMap { boolean($0["paused"]) }
     }
 
-    fileprivate static func authenticated(_ message: String, type: String, token: String) -> [String: Any]? {
+    static func authenticated(_ message: String, type: String, token: String) -> [String: Any]? {
         guard !token.isEmpty,
               let object = try? JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: Any],
               object["type"] as? String == type,
@@ -85,7 +85,7 @@ public final class SelfPause: @unchecked Sendable {
         return object
     }
 
-    fileprivate static func boolean(_ value: Any?) -> Bool? {
+    static func boolean(_ value: Any?) -> Bool? {
         guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
         return number.boolValue
     }
