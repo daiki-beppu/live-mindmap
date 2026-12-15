@@ -100,6 +100,11 @@ ${fileReason(result.failure)}` });
   }
 });
 
+const validateStartFiles = Effect.fnUntraced(function* (start: SettingsSaveBody["start"], configPath: string) {
+  if (start?.vocab !== undefined && start.vocab !== "") yield* validateReadableFile("語彙ファイル", start.vocab, configPath);
+  if (start?.criteria !== undefined && start.criteria !== "") yield* validateReadableFile("判断軸のファイル", start.criteria, configPath);
+});
+
 const writePathFor = Effect.fnUntraced(function* (configPath: string) {
   const fs = yield* FileSystem.FileSystem;
   const real = yield* Effect.result(fs.realPath(configPath));
@@ -125,8 +130,7 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
     if (!current.judges.some((judge) => judge.name === body.judge)) {
       return yield* new SettingsSelectionInvalid({ message: `判定のモデル ${body.judge} は設定にありません` });
     }
-    if (body.start?.vocab !== undefined && body.start.vocab !== "") yield* validateReadableFile("語彙ファイル", body.start.vocab, writePath);
-    if (body.start?.criteria !== undefined && body.start.criteria !== "") yield* validateReadableFile("判断軸のファイル", body.start.criteria, writePath);
+    yield* validateStartFiles(body.start, writePath);
     const next: Record<string, unknown> = { ...(loaded.config as Record<string, unknown>) };
     if (body.default === "claude") delete next.default;
     else next.default = body.default;
