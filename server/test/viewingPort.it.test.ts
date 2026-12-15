@@ -3,7 +3,7 @@ import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { HttpServer } from "effect/http";
 import { WebSocket } from "ws";
 import { openListener, serveFeed } from "../src/http.ts";
-import { portOf } from "../src/httpServing.ts";
+import { FEED_PING_INTERVAL_MS, portOf } from "../src/httpServing.ts";
 import { openViewingPort } from "../src/viewingPort.ts";
 import { ReviewBuild } from "../src/review.ts";
 import { Viewers } from "../src/viewers.ts";
@@ -166,6 +166,8 @@ describe("閲覧の口（Issue #832）", () => {
 
   describe("ping（Issue #833）", () => {
     const SHORT_MS = 30;
+    const spyOnTimer = <K extends "setInterval" | "clearInterval">(name: K) =>
+      Effect.acquireRelease(Effect.sync(() => vi.spyOn(globalThis, name)), (spy) => Effect.sync(() => spy.mockRestore()));
 
     it.live("閲覧の口の /ws へ、server から制御フレームの ping が繰り返し届く。アプリのフレームは増えない", () => Effect.gen(function* () {
       const p = yield* ports(SHORT_MS);
@@ -204,10 +206,8 @@ describe("閲覧の口（Issue #832）", () => {
     }));
 
     it.live("クライアントが切れると、その接続の ping の周期タイマーが解除される（接続中は解除されない）", () => Effect.gen(function* () {
-      const spyOn = <K extends "setInterval" | "clearInterval">(name: K) =>
-        Effect.acquireRelease(Effect.sync(() => vi.spyOn(globalThis, name)), (spy) => Effect.sync(() => spy.mockRestore()));
-      const setSpy = yield* spyOn("setInterval");
-      const clearSpy = yield* spyOn("clearInterval");
+      const setSpy = yield* spyOnTimer("setInterval");
+      const clearSpy = yield* spyOnTimer("clearInterval");
       const p = yield* ports(SHORT_MS);
       const client = yield* connect(p.viewingPort, "/ws", ALLOWED);
       yield* Effect.tryPromise(() => vi.waitFor(() => expect(client.pings()).toBeGreaterThanOrEqual(1)));
@@ -220,11 +220,19 @@ describe("閲覧の口（Issue #832）", () => {
       yield* Effect.tryPromise(() => vi.waitFor(() => expect(clearSpy.mock.calls.filter(([t]) => t === timer)).toHaveLength(1)));
     }));
 
-    it.live("間隔を渡さない既定では、短い間に ping は来ない（既定は 30 秒）", () => Effect.gen(function* () {
+    it.live("間隔を渡さない既定では、viewing と operation の両方に 30,000ms の ping タイマーが登録される", () => Effect.gen(function* () {
+      const setSpy = yield* spyOnTimer("setInterval");
       const p = yield* ports();
+      const defaultTimers = () => setSpy.mock.calls.filter((call) => call[1] === FEED_PING_INTERVAL_MS);
+
+      expect(defaultTimers()).toHaveLength(0);
       const viewing = yield* connect(p.viewingPort, "/ws", ALLOWED);
+      expect(viewing.isOpen()).toBe(true);
+      expect(defaultTimers()).toHaveLength(1);
+
       const operation = yield* connect(p.operationPort, "/ws", undefined);
-      yield* Effect.sleep("300 millis");
+      expect(operation.isOpen()).toBe(true);
+      expect(defaultTimers()).toHaveLength(2);
       expect([viewing.pings(), operation.pings()]).toEqual([0, 0]);
     }));
   });
