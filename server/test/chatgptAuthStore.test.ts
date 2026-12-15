@@ -31,6 +31,24 @@ describe("認証ストア（C02）", () => {
     expect(files.writes).toEqual([]);
   }));
 
+  it.effect.each([
+    { name: "invalid_grant", status: 400, body: { error: "invalid_grant" }, login: true, expected: "トークンが期限切れ" },
+    { name: "server_error", status: 500, body: { error: "server_error", error_description: "try later" }, login: false, expected: "server_error: try later" },
+    { name: "秘密を含む説明", status: 500, body: { error: "server_error", error_description: "retry\nBearer private-value" }, login: false, expected: "server_error: retry [認証情報を伏せました]" },
+    { name: "invalid_request", status: 400, body: { error: "invalid_request" }, login: false, expected: "invalid_request" },
+  ])("トークン更新の $name は認証失敗だけ login chatgpt を案内する", ({ status, body, login, expected }) => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials(0));
+    const http = fakeChatgptHttp(() => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
+    const error = yield* Effect.flip(accessToken(files.authPath)).pipe(
+      Effect.provideService(FileSystem.FileSystem, files.fs), Effect.provideService(HttpClient.HttpClient, http.client),
+    );
+    expect(error.message).toContain(expected);
+    expect(error.message).not.toContain("private-value");
+    if (login) expect(error.message).toContain("login chatgpt");
+    else expect(error.message).not.toContain("login chatgpt");
+    expect(files.writes).toEqual([]);
+  }));
+
   it.effect("期限切れのトークンを更新すると、saved_at に更新した時刻を UTC の ISO 8601（ミリ秒つき）で保存する", () => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials(0));
     const http = fakeChatgptHttp(() => new Response(JSON.stringify({ access_token: "rotated-access", expires_in: 3600 })));

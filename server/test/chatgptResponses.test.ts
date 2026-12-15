@@ -4,13 +4,13 @@ import { describe, expect, it } from "@effect/vitest";
 import { Clock, ConfigProvider, Context, Effect, FileSystem, Layer, Result, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
-import { applyOps, DiffUpdater, emptyMap, makeSession, type DiffInput, type LogEvent } from "../src/core/index.ts";
+import { applyOps, DiffUpdater, emptyMap, makeSession, restoreSession, type DiffInput, type LogEvent } from "../src/core/index.ts";
 import { buildPrompt, STATELESS_DIFF_SYSTEM } from "../src/claudePrompt.ts";
 import { prepareUpdaterLayer } from "../src/diffUpdater.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
 import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
 import { CHATGPT_HOME, CHATGPT_MODEL, chatgptCredentials, classification, completedSse, encodedRequestBody, fakeChatgptFiles, fakeChatgptHttp, jsonRequestBody, sseEvent } from "./fixtures/chatgpt.ts";
-import { collectLog } from "./fixtures/sessionLayers.ts";
+import { collectLog, forbiddenUpdater, silentLog } from "./fixtures/sessionLayers.ts";
 
 const input: DiffInput = { map: emptyMap("定例"), recent: [], fresh: [{ id: "r1", track: "相手", start: 0, end: 1, text: "面接官は3人です。求人票を直します！" }] };
 const probe = classification([{ 種類: "なし" }]);
@@ -235,6 +235,129 @@ describe("ChatGPT Responses（C03）", () => {
     }), files, http);
   }));
 
+  it.effect("ストリーム失敗の理由を diff の error と status の最後の失敗に残し、login chatgpt は案内しない", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const http = fakeChatgptHttp((_request, call) => response(call === 1
+      ? completedSse(probe)
+      : sseEvent({ type: "error", error: { type: "server_error", code: "backend_error", message: "upstream failed\nretry later" } })));
+    yield* provide(Effect.gen(function* () {
+      const layer = yield* prepareUpdaterLayer(CHATGPT_MODEL);
+      const events: LogEvent[] = [];
+      const session = yield* makeSession({ title: "定例" }).pipe(Effect.provide(Layer.merge(layer, collectLog(events))));
+      yield* session.push(input.fresh[0]!);
+      yield* session.idle;
+      const diffs = events.filter((event) => event.type === "diff");
+      expect(diffs).toHaveLength(1);
+      for (const text of [(diffs[0] as { error?: string }).error!, (yield* session.diffUpdateStatus).lastFailure!]) {
+        expect(text).toContain("event: error");
+        expect(text).toContain("type: server_error");
+        expect(text).toContain("code: backend_error");
+        expect(text).toContain("message: upstream failed retry later");
+        expect(text).not.toContain("login chatgpt");
+      }
+      const restored = yield* restoreSession(events.map((event) => JSON.parse(JSON.stringify(event)) as unknown)).pipe(
+        Effect.provide(Layer.merge(forbiddenUpdater, silentLog)),
+      );
+      expect((yield* restored.diffUpdateStatus).lastFailure).toContain("code: backend_error");
+    }), files, http);
+  }));
+
+  it.effect("response.incomplete の理由を残し、生成済みの本文と login chatgpt の案内は含めない", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const generated = "生成済みの発言要約";
+    const http = fakeChatgptHttp((_request, call) => response(call === 1 ? completedSse(probe)
+      : sseEvent({ type: "response.output_text.delta", delta: JSON.stringify(diffResponse([addOp({ ref: "t1", parent: "root", kind: "議題", text: generated, evidence: ["r1"] })])) })
+        + sseEvent({ type: "response.incomplete", response: { incomplete_details: { reason: "max_output_tokens" } } })));
+    yield* provide(Effect.gen(function* () {
+      const updater = yield* open({});
+      const error = yield* Effect.flip(updater.update(input));
+      expect(error.message).toContain("event: response.incomplete");
+      expect(error.message).toContain("reason: max_output_tokens");
+      expect(error.message).not.toContain(generated);
+      expect(error.message).not.toContain("login chatgpt");
+    }), files, http);
+  }));
+
+  it.effect.each([
+    {
+      name: "省略記号を含めて500文字のメッセージ",
+      terminal: { type: "error", message: "あ".repeat(499) + "😀続き" },
+      expected: ["message: " + "あ".repeat(499) + "…）"],
+      login: false,
+    },
+    {
+      name: "イベント直下の code と message",
+      terminal: { type: "error", code: "server_error", message: "upstream failed" },
+      expected: ["event: error", "code: server_error", "message: upstream failed"],
+      login: false,
+    },
+    {
+      name: "認証失敗",
+      terminal: { type: "error", error: { type: "authentication_error", message: "token expired" } },
+      expected: ["type: authentication_error", "message: token expired"],
+      login: true,
+    },
+    {
+      name: "無効な鍵",
+      terminal: { type: "error", error: { code: "invalid_api_key", message: "key rejected" } },
+      expected: ["code: invalid_api_key", "message: key rejected"],
+      login: true,
+    },
+  ])("error イベントの $name を残し、認証失敗だけ login chatgpt を案内する", ({ terminal, expected, login }) => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const http = fakeChatgptHttp((_request, call) => response(call === 1 ? completedSse(probe) : sseEvent(terminal)));
+    yield* provide(Effect.gen(function* () {
+      const updater = yield* open({});
+      const error = yield* Effect.flip(updater.update(input));
+      for (const text of expected) expect(error.message).toContain(text);
+      if (login) expect(error.message).toContain("login chatgpt");
+      else expect(error.message).not.toContain("login chatgpt");
+    }), files, http);
+  }));
+
+  it.effect("ストリーム内の利用上限は DiffUpdatePaused になり、理由を残して login chatgpt は案内しない", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const http = fakeChatgptHttp((_request, call) => response(call === 1 ? completedSse(probe)
+      : sseEvent({ type: "response.failed", response: { error: { type: "usage_limit", code: "subscription_sharing_usage_limit_exceeded", message: "usage limit reached" } } })));
+    yield* provide(Effect.gen(function* () {
+      const updater = yield* open({});
+      const error = yield* Effect.flip(updater.update(input));
+      expect(error).toMatchObject({ _tag: "DiffUpdatePaused", reason: "ChatGPT の利用上限" });
+      expect(error.message).toContain("type: usage_limit");
+      expect(error.message).toContain("code: subscription_sharing_usage_limit_exceeded");
+      expect(error.message).toContain("message: usage limit reached");
+      expect(error.message).not.toContain("login chatgpt");
+    }), files, http);
+  }));
+
+  it.effect("ストリーム内の利用上限は一時停止イベントと復元後の status に理由と次回時刻を残す", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const http = fakeChatgptHttp((_request, call) => response(call === 1
+      ? completedSse(probe)
+      : sseEvent({ type: "response.failed", response: { error: { type: "usage_limit", code: "subscription_sharing_usage_limit_exceeded", message: "usage limit reached" } } })));
+    yield* provide(Effect.gen(function* () {
+      const layer = yield* prepareUpdaterLayer(CHATGPT_MODEL);
+      const events: LogEvent[] = [];
+      const session = yield* makeSession({ title: "定例" }).pipe(Effect.provide(Layer.merge(layer, collectLog(events))));
+      yield* session.push(input.fresh[0]!);
+      yield* session.idle;
+      const report = yield* session.diffUpdateStatus;
+      expect(report).toMatchObject({ status: "paused", reason: "ChatGPT の利用上限", nextRetryAt: expect.any(Number) });
+      expect(report.lastFailure).toContain("code: subscription_sharing_usage_limit_exceeded");
+      const paused = events.find((event) => event.type === "diff-update-paused");
+      expect(paused).toMatchObject({
+        reason: "ChatGPT の利用上限",
+        error: expect.stringContaining("message: usage limit reached"),
+      });
+      const restored = yield* restoreSession(events.map((event) => JSON.parse(JSON.stringify(event)) as unknown)).pipe(
+        Effect.provide(Layer.merge(forbiddenUpdater, silentLog)),
+      );
+      const restoredReport = yield* restored.diffUpdateStatus;
+      expect(restoredReport).toMatchObject({ status: "paused", reason: "ChatGPT の利用上限", nextRetryAt: expect.any(Number) });
+      expect(restoredReport.lastFailure).toContain("code: subscription_sharing_usage_limit_exceeded");
+    }), files, http);
+  }));
+
   it.effect.each([
     { condition: "未定義の操作", payload: diffResponse([{ op: "unknown" }]) },
     { condition: "必須属性の欠落", payload: diffResponse([{ op: "add", ref: "t1", parent: "root", kind: "議題", text: "採用", evidence: ["r1"] }]) },
@@ -319,6 +442,19 @@ describe("ChatGPT Responses（C03）", () => {
     const error = yield* provide(Effect.flip(open({})), files, http);
     expect(error.message).toContain("400");
     expect(error.message).not.toContain("login chatgpt");
+  }));
+
+  it.effect.each([
+    { status: 401, login: true, expected: "トークンが期限切れ" },
+    { status: 403, login: false, expected: "対象プラン" },
+    { status: 500, login: false, expected: "HTTP 500" },
+  ])("HTTP $status の login chatgpt 案内の有無が認証失敗だけに限定される", ({ status, login, expected }) => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const http = fakeChatgptHttp(() => new Response("error", { status, headers: { "content-type": "text/plain" } }));
+    const error = yield* provide(Effect.flip(open({})), files, http);
+    expect(error.message).toContain(expected);
+    if (login) expect(error.message).toContain("login chatgpt");
+    else expect(error.message).not.toContain("login chatgpt");
   }));
 });
 

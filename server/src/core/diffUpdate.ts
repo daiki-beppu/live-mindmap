@@ -31,7 +31,7 @@ export class DiffUpdateStopped extends Schema.TaggedError<DiffUpdateStopped>()("
 export type DiffUpdateLifecycle = { readonly status: "running" | "restarting" } | DiffUpdateStopped;
 export const DiffUpdateStateEvent = Schema.Struct({ type: Schema.Literal("diff-update-state"), state: DiffUpdateState });
 
-export const DiffUpdatePausedEvent = Schema.Struct({ type: Schema.Literal("diff-update-paused"), reason: DiffUpdateReason });
+export const DiffUpdatePausedEvent = Schema.Struct({ type: Schema.Literal("diff-update-paused"), reason: DiffUpdateReason, error: Schema.optionalKey(Schema.String) });
 export const DiffUpdateRetryEvent = Schema.Struct({ type: Schema.Literal("diff-update-retry"), reason: DiffUpdateReason });
 export const DiffUpdateResumedEvent = Schema.Struct({ type: Schema.Literal("diff-update-resumed") });
 export const DIFF_UPDATE_RETRY_MS = 5 * 60_000;

@@ -279,7 +279,7 @@ describe("ChatGPT の CLI（Issue #669）", () => {
     { condition: "未サインイン", reason: /サインイン.*(してい|ありません|必要)|未.*サインイン/ },
     { condition: "更新不能の期限切れ", reason: /期限|トークン.*(切れ|更新)|再.*サインイン/ },
     { condition: "対象外プラン", reason: /Plus|Pro|プラン|対象外|利用資格/ },
-  ])("invChatgptNeedsSignIn・invRefusedIsInert: start は $condition を2行で拒否し、認証後は同じ入口で開始する", ({ condition, reason }) => Effect.gen(function* () {
+  ])("invChatgptNeedsSignIn・invRefusedIsInert: start は $condition を拒否し、認証後は同じ入口で開始する", ({ condition, reason }) => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
     const sessions = join(root, "sessions");
     const home = join(root, "home");
@@ -325,9 +325,10 @@ describe("ChatGPT の CLI（Issue #669）", () => {
     expect(Result.isFailure(result)).toBe(true);
     if (Result.isSuccess(result)) throw new Error("利用不能な ChatGPT で開始しました");
     const lines = String(result.failure).split("\n");
-    expect(lines).toHaveLength(2);
+    const needsSignIn = condition !== "対象外プラン";
+    expect(lines).toHaveLength(needsSignIn ? 2 : 1);
     expect(lines[0]).toMatch(reason);
-    expect(lines[1]).toContain("live-mindmap login chatgpt");
+    if (needsSignIn) expect(lines[1]).toContain("live-mindmap login chatgpt");
     expect(launches).toEqual([]);
     expect(existsSync(sessions)).toBe(false);
     expect(snapshots).toEqual([]);
