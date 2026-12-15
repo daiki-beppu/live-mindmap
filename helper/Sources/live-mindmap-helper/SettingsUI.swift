@@ -163,7 +163,9 @@ private struct NativeSettingsView: View {
     var body: some View {
         ZStack {
             Rectangle().fill(.regularMaterial)
+                .ignoresSafeArea()
             Color(nsColor: .systemGray).opacity(0.16)
+                .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 ScrollView {
@@ -197,7 +199,7 @@ private struct NativeSettingsView: View {
                             .padding(.vertical, 32)
                         }
                     }
-                    .padding(EdgeInsets(top: 44, leading: 24, bottom: 24, trailing: 24))
+                    .padding(EdgeInsets(top: 16, leading: 24, bottom: 24, trailing: 24))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollContentBackground(.hidden)
@@ -206,7 +208,6 @@ private struct NativeSettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea()
         .onAppear { model.start() }
     }
 
