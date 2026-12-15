@@ -15,7 +15,7 @@ const rule = (selector: string) => {
 const WIDTH_FORMULA = /min\(\s*720px\s*,\s*calc\(\s*100vw\s*-\s*2\s*\*\s*316px\s*\)\s*\)/;
 
 describe("styles.css: 色のトークンと点滅", () => {
-  it("今の色 13 種を、今の hex のまま --color-* の token にする", () => {
+  it("今の色 12 種を、今の hex のまま --color-* の token にする", () => {
     expect(Object.fromEntries(colorTokens)).toEqual({
       "--color-white": "#fff",
       "--color-gray-50": "#f9fafb",
@@ -29,7 +29,6 @@ describe("styles.css: 色のトークンと点滅", () => {
       "--color-yellow-400": "#facc15",
       "--color-green-800": "#166534",
       "--color-orange-700": "#c2410c",
-      "--color-red-700": "#b91c1c",
     });
   });
 
