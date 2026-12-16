@@ -1,6 +1,6 @@
 import { topicOf, type MeetingMap, type Snapshot, type SpeakerNames } from "../../server/src/core/index.ts";
 import { combinedTarget } from "./relocation.ts";
-import { timelineEvidenceIds, timelineEvidenceOf, timelineSectionsFromEntries, type TimelineEntry, type TimelineSection } from "./reviewTimeline.ts";
+import { timelineEvidenceIds, timelineEvidenceOf, timelineSectionsFromEntries, type TimelineEntry, type TimelineSection } from "../../server/src/core/reviewTimeline.ts";
 
 const parentAware = (snapshot: Snapshot): boolean =>
   snapshot.changes.every((change) => (change.change !== "追加" && change.change !== "移動") || change.parent !== undefined);

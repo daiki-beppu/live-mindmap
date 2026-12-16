@@ -21,7 +21,7 @@ import { VERIFY_SKILL_FIXTURE_MD, type Scene, type ServerSetup } from "./skillEv
 import type { WrapperConfig } from "./skillEvalWrapper.ts";
 
 const repoRoot = join(import.meta.dirname, "../..");
-const e2eDir = join(repoRoot, "e2e");
+const serverDir = join(repoRoot, "server");
 const liveMindmapSkillDir = join(repoRoot, ".agents/skills/live-mindmap");
 const cliEntry = join(repoRoot, "server/src/cli.ts");
 const wrapperEntry = join(import.meta.dirname, "skillEvalWrapper.ts");
@@ -105,7 +105,7 @@ const bootServe = (
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const webPort = yield* unusedPort();
-    const runInfoPath = join(e2eDir, ".run", `${webPort}.json`);
+    const runInfoPath = join(serverDir, ".run", `${webPort}.json`);
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       LIVE_MINDMAP_VERIFY_DISCUSSION: "0",
@@ -115,8 +115,8 @@ const bootServe = (
     };
     yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(runInfoPath, { force: true })));
     const handle = yield* spawner.spawn(
-      ChildProcess.make(process.execPath, [join(e2eDir, "scripts/serve.ts"), "--web-port", String(webPort), "--events", "2"], {
-        cwd: e2eDir,
+      ChildProcess.make(process.execPath, [join(serverDir, "test/fixtures/e2eServe.ts"), "--web-port", String(webPort), "--events", "2"], {
+        cwd: serverDir,
         env,
         extendEnv: false,
         stdin: "ignore",

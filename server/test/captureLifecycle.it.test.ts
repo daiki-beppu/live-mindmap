@@ -73,6 +73,7 @@ describe("撮影 scope の資源所有権", () => {
     const path = join(dir, "map.png");
     yield* capture(path);
     expect(events).toEqual(["browser.acquire", "vite.acquire", "listen", "screenshot", "vite.close", "browser.close"]);
+    expect(resources.createServer).toHaveBeenCalledWith(expect.objectContaining({ configFile: false }));
     expect(resources.screenshot).toHaveBeenCalledWith(expect.objectContaining({ path, type: "png" }));
     expect(resources.addInitScript.mock.calls[0]?.[1]).toMatchObject({ value: snapshot });
     expect(resources.closeBrowser).toHaveBeenCalledTimes(1);

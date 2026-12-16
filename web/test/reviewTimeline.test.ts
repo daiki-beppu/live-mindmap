@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Effect } from "effect";
 import { mapOnlyReviewEvents, reviewSnapshot } from "../../server/src/core/index.ts";
-import { buildReviewTimeline, captionBubblesAt, chapterNameAt, formatHms, reviewChapters, reviewMarks, reviewTimelineSections, snapshotAt, topicNameOf } from "../src/reviewTimeline.ts";
+import { buildReviewTimeline, captionBubblesAt, chapterNameAt, formatHms, reviewChapters, reviewMarks, reviewTimelineSections, snapshotAt, topicNameOf } from "../../server/src/core/reviewTimeline.ts";
 import { supplementLog } from "../../server/test/fixtures/supplement.ts";
 
 const remark = (id: string, track: "自分" | "相手", start: number, end: number, text: string, speaker?: string) => ({

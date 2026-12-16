@@ -1,7 +1,7 @@
 import { Option } from "effect";
 import type { Screen } from "../keys/table.ts";
 import { AUDIO_RATES, PLAYBACK_RATES, type PlaybackContext } from "../../reviewPlayback.ts";
-import { buildReviewTimeline, reviewChapters, reviewMarks, reviewTimelineSections, type Chapter, type Mark, type ReviewTimeline, type TimelineSection } from "../../reviewTimeline.ts";
+import { buildReviewTimeline, reviewChapters, reviewMarks, reviewTimelineSections, type Chapter, type Mark, type ReviewTimeline, type TimelineSection } from "../../../../server/src/core/reviewTimeline.ts";
 
 export type Context = { timeline: ReviewTimeline; playback: PlaybackContext; isMac: boolean; maybeAudioUrl: Option.Option<string>; chapters: readonly Chapter[]; marks: readonly Mark[]; timelineSections: readonly TimelineSection[] };
 

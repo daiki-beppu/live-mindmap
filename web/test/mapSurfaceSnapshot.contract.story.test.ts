@@ -13,7 +13,7 @@ import { MeetingMessage } from "../src/app/meeting/message.ts";
 import { LiveFeedMessage as FeedMessage } from "../src/app/liveFeed/message.ts";
 import type { KeyId } from "../src/app/keys/table.ts";
 import type { MapSurfaceStored as Stored } from "../src/app/mapSurface/main.ts";
-import { snapshotAt } from "../src/reviewTimeline.ts";
+import { snapshotAt } from "../../server/src/core/reviewTimeline.ts";
 import { spokenFrame } from "./fixtures/captions.ts";
 import { plainContext, settleNotice, stateAt } from "./reviewHarness.ts";
 

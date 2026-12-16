@@ -11,7 +11,7 @@ import { init, ReviewModel as Model, makeUpdate, snapshotOf, surfaceOf } from ".
 import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { initialPlayback, PLAYBACK_RATES } from "../src/reviewPlayback.ts";
-import { snapshotAt, topicNameOf } from "../src/reviewTimeline.ts";
+import { snapshotAt, topicNameOf } from "../../server/src/core/reviewTimeline.ts";
 import { MapSurfaceModel, displayedPositions as mapSurfaceDisplayedPositions, update as mapSurfaceUpdate } from "../src/app/mapSurface/main.ts";
 import { cameraFocus, fitViewport, screenPoint, USER_MAX_ZOOM } from "../src/camera.ts";
 import { NODE_WIDTH } from "../src/layout.ts";

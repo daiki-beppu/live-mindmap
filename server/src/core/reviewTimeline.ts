@@ -1,4 +1,12 @@
-import { forEachReviewChange, reviewSnapshot, SpeakerNameLogEvent, SupplementEvent, topicOf, type CaptionBubble, type LogEvent, type MeetingMap, type Remark, type Snapshot, type SpeakerNames } from "../../server/src/core/index.ts";
+import { forEachReviewChange, reviewSnapshot } from "./review.ts";
+import { SupplementEvent, type LogEvent } from "./session.ts";
+import { SpeakerNameLogEvent } from "./speakerNames.ts";
+import { topicOf } from "./topic.ts";
+import type { CaptionBubble } from "./captions.ts";
+import type { MeetingMap } from "./map.ts";
+import type { Remark } from "./remark.ts";
+import type { Snapshot } from "./snapshot.ts";
+import type { SpeakerNames } from "./personLine.ts";
 import { Schema } from "effect";
 
 export const CAPTION_SECONDS = 8;

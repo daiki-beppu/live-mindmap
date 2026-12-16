@@ -1,5 +1,5 @@
 import { parseSync, Visitor, type ESTree } from "vite";
-import { readSources, reportViolations, type SourceFile } from "./sourceFiles.ts";
+import { readSources, reportViolations, type SourceFile } from "../../scripts/sourceFiles.ts";
 
 export type Violation = { path: string; line: number; message: string };
 
