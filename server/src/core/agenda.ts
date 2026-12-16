@@ -24,18 +24,18 @@ export type AgendaParseResult =
   | { readonly ok: false; readonly reason: string };
 
 const PURPOSE = /^目的\s*[:：]\s*(.+?)\s*$/;
-const ORDER_PREFIX = /^(?:\d+\s*[.．、)]|[-*•])\s+/;
-const PLANNED_MINUTES = /[（(]\s*(\d+)\s*分\s*[)）]\s*$/;
+const ORDER_PREFIX = /^(?:\d+\s*[.．、)]|[-*•])(?:\s+|$)/;
+const PLANNED_MINUTES = /[（(]\s*(-?\d+(?:\.\d+)?)\s*分\s*[)）]\s*$/;
 
 export function parseAgendaText(input: string): AgendaParseResult {
-  const lines = input.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
-  const purpose = lines[0]?.match(PURPOSE)?.[1]?.trim();
+  const lines = input.split(/\r?\n/).map((line, index) => ({ text: line.trim(), line: index + 1 })).filter(({ text }) => text !== "");
+  const purpose = lines[0]?.text.match(PURPOSE)?.[1]?.trim();
   if (purpose === undefined || purpose === "") return { ok: false, reason: "1 行目は `目的: <会議の目的>` の形にしてください" };
   const rows = lines.slice(1);
   if (rows.length === 0) return { ok: false, reason: "目的の後に 1 行以上の議題を書いてください" };
   const items: AgendaItem[] = [];
-  for (const [index, row] of rows.entries()) {
-    const item = parseAgendaItem(row, index + 2);
+  for (const { text, line } of rows) {
+    const item = parseAgendaItem(text, line);
     if (!item.ok) return item;
     items.push(item.item);
   }

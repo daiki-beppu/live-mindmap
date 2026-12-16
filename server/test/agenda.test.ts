@@ -37,6 +37,9 @@ describe("--agenda のファイル形式", () => {
   it.each([
     ["目的がない", "現状確認\n導入案の比較", "1 行目"],
     ["議題がない", "目的: 決める", "1 行以上の議題"],
+    ["番号のみ", "目的: 決める\n1. ", "議題名が空"],
+    ["空行後の負の時間", "目的: 決める\n\n比較 (-5分)", "3 行目の予定時間"],
+    ["小数の時間", "目的: 決める\n比較 (1.5分)", "1 分以上"],
     ["予定時間が0分", "目的: 決める\n現状確認 (0分)", "1 分以上"],
   ])("%sは理由を付けて断る", (_, input, reason) => {
     const parsed = parseAgendaText(input);
@@ -103,6 +106,28 @@ describe("事前の目的と議題", () => {
     yield* restored.push(spoken(1200));
     yield* restored.idle;
     expect(agendaNotices(restoredEvents)).toHaveLength(0);
+  }));
+
+  it.effect("進行中の議題を削除した時刻から次の議題を計測し、復元後も通知する", () => Effect.gen(function* () {
+    const events: LogEvent[] = [];
+    const timed = { ...agenda, items: [agenda.items[0]!, agenda.items[2]!] };
+    const session = yield* makeSession({ title: "合成会議", agenda: timed }).pipe(Effect.provide(Layer.merge(
+      collectLog(events),
+      updaterLayer(() => Effect.succeed({ ops: [{ op: "delete", node: "n1" }] })),
+    )));
+    yield* session.push(spoken(100));
+    yield* session.idle;
+    const resumed: LogEvent[] = [];
+    const restored = yield* restoreSession(events).pipe(Effect.provide(Layer.merge(
+      collectLog(resumed),
+      updaterLayer(() => Effect.succeed({ ops: [] })),
+    )));
+    yield* restored.push(spoken(999));
+    yield* restored.idle;
+    expect(agendaNotices(resumed)).toHaveLength(0);
+    yield* restored.push(spoken(1000));
+    yield* restored.idle;
+    expect(agendaNotices(resumed)).toEqual([expect.objectContaining({ agendaId: "n2", at: 1000 })]);
   }));
 
   it.effect("予定時間のない議題だけなら、長く続いても通知しない", () => Effect.gen(function* () {

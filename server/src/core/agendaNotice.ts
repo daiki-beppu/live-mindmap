@@ -47,7 +47,7 @@ export function observeAgendaNotice(state: AgendaNoticeState, map: MeetingMap, a
   const current = state.active;
   const currentNode = current === undefined ? undefined : map.nodes[current.id];
   const touched = latestTouched(rows);
-  if (current !== undefined && currentNode?.talkStatus === undefined) {
+  if (current !== undefined && currentNode !== undefined && currentNode.talkStatus === undefined) {
     if (touched !== undefined && touched.id !== current.id && touched.touchedAt! > current.since) {
       return { ...state, active: activate(touched, touched.touchedAt!) };
     }
