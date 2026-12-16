@@ -6,10 +6,24 @@ import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { ChildProcessSpawner, type ChildProcess } from "effect/process";
 import { TestClock } from "effect/testing";
 import { WebSocketServer } from "ws";
-import { HELPER_CONTROL_TOKEN_ENV, HELPER_STOP_TIMEOUT_MS, Helpers } from "../src/helpers.ts";
+import { CreatePortProbe, HELPER_CONTROL_TOKEN_ENV, HELPER_STOP_TIMEOUT_MS, Helpers } from "../src/helpers.ts";
 import { plainArgs, plainEnv } from "./fixtures/fakeSpawner.ts";
 
 const realDelay = (ms: number) => Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+const createObservedProbe = () => {
+  const server = createServer();
+  const listening = Promise.withResolvers<() => void>();
+  const create = () => ({
+    once: (event: "error", listener: (error: Error) => void) => server.once(event, listener),
+    listen: (port: number, host: string, onListening: () => void) => {
+      server.listen(port, host, () => listening.resolve(onListening));
+    },
+    address: () => server.address(),
+    close: (callback?: () => void) => server.close(() => callback?.()),
+  });
+  return { create, server, listening: listening.promise };
+};
 
 const countingSpawner = (counter: { connections: number; spawned?: ChildProcess.StandardCommand[]; kills?: unknown[] }) =>
   Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(
@@ -144,13 +158,24 @@ describe("Helpers の起動の引数・停止・中断（base server.heavy.test.
       yield* Fiber.interrupt(fiber);
     }));
 
-  it.effect("空きポートを選んでいる間に中断されたら、ヘルパーを起動しない（base:699）", () =>
+  it.effect("空きポートの待受けを始めた後に中断されたら、ヘルパーを起動しない（base:699）", () =>
     Effect.gen(function* () {
       const counter = { connections: 0, spawned: [] as ChildProcess.StandardCommand[], kills: [] as unknown[] };
-      const helpers = yield* boot(counter);
+      const probe = yield* Effect.acquireRelease(
+        Effect.sync(createObservedProbe),
+        ({ server }) => Effect.sync(() => { if (server.listening) server.close(); }),
+      );
+      const helpers = yield* boot(counter).pipe(Effect.provideService(CreatePortProbe, probe.create));
       const fiber = yield* Effect.forkChild(Effect.scoped(helpers.launch({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }, yield* Deferred.make<void>())));
+      const deliverListening = yield* Effect.raceFirst(
+        Effect.promise(() => probe.listening),
+        Effect.andThen(Fiber.join(fiber), Effect.die("listen の観測前に launch が完了した")),
+      );
+      expect(probe.server.listening).toBe(true);
       yield* Fiber.interrupt(fiber);
-      yield* realDelay(100);
+      expect(probe.server.listening).toBe(false);
+      deliverListening();
+      expect(probe.server.listening).toBe(false);
 
       expect(counter.spawned).toHaveLength(0);
     }));

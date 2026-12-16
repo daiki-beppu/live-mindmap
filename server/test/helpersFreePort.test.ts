@@ -8,9 +8,11 @@ class FakeProbe {
   listening = false;
   closeCalls = 0;
   onListening: (() => void) | undefined;
+  readonly started = Promise.withResolvers<void>();
   once() {}
   listen(_port: number, _host: string, onListening: () => void) {
     this.onListening = onListening;
+    this.started.resolve();
   }
   address() {
     return { port: 54321 };
@@ -26,23 +28,19 @@ class FakeProbe {
   }
 }
 
-const probes: FakeProbe[] = [];
-const createFakeProbe = () => {
-  const probe = new FakeProbe();
-  probes.push(probe);
-  return probe;
-};
-
 const neverSpawner = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(
   ChildProcessSpawner.make(() => Effect.die("空きポートが決まる前に子プロセスは起動しない")),
 );
 
 const launchWhilePortPending = Effect.gen(function* () {
-  const helpers = yield* Helpers.pipe(Effect.provide(Helpers.layer({ command: "fake", args: [] }).pipe(Layer.provide(neverSpawner))), Effect.provideService(CreatePortProbe, createFakeProbe));
+  const probe = new FakeProbe();
+  const helpers = yield* Helpers.pipe(Effect.provide(Helpers.layer({ command: "fake", args: [] }).pipe(Layer.provide(neverSpawner))), Effect.provideService(CreatePortProbe, () => probe));
   const stopRequested = yield* Deferred.make<void>();
   const fiber = yield* Effect.forkChild(Effect.scoped(helpers.launch({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }, stopRequested)));
-  yield* Effect.yieldNow;
-  const probe = probes.at(-1)!;
+  yield* Effect.raceFirst(
+    Effect.promise(() => probe.started.promise),
+    Effect.andThen(Fiber.join(fiber), Effect.die("listen の観測前に launch が完了した")),
+  );
   return { fiber, probe };
 });
 
@@ -70,11 +68,15 @@ const spawnedCommand = Effect.fnUntraced(function* (options: HelperLaunchOptions
     yield* Deferred.succeed(spawned, command);
     return yield* Effect.never;
   })));
-  const helpers = yield* Helpers.pipe(Effect.provide(Helpers.layer({ command: "server-helper", args: ["fixed-arg"] }).pipe(Layer.provide(spawner))), Effect.provideService(CreatePortProbe, createFakeProbe));
+  const probe = new FakeProbe();
+  const helpers = yield* Helpers.pipe(Effect.provide(Helpers.layer({ command: "server-helper", args: ["fixed-arg"] }).pipe(Layer.provide(spawner))), Effect.provideService(CreatePortProbe, () => probe));
   const stopRequested = yield* Deferred.make<void>();
   const fiber = yield* Effect.forkChild(Effect.scoped(helpers.launch(options, stopRequested)));
-  yield* Effect.yieldNow;
-  probes.at(-1)!.assign();
+  yield* Effect.raceFirst(
+    Effect.promise(() => probe.started.promise),
+    Effect.andThen(Fiber.join(fiber), Effect.die("listen の観測前に launch が完了した")),
+  );
+  probe.assign();
   return yield* Effect.raceFirst(Deferred.await(spawned), Effect.andThen(Fiber.join(fiber), Effect.die("spawn の観測前に launch が完了した"))).pipe(Effect.ensuring(Fiber.interrupt(fiber)));
 });
 
