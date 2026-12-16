@@ -25,6 +25,8 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 
 - **Share meeting criteria** (`start --criteria <file>`, `recorded --criteria <file>`) and relate proposals, questions and decisions to them.
 
+- **Prepare the meeting purpose and agenda** (`start --agenda <file>`, `solo --agenda <file>`, `recorded --agenda <file>`). The initial map lists them before speech, digression checks use the purpose from the first update, and a timed agenda item reports when it runs 10 minutes over.
+
 - **Spot digressions.** The AI marks topics unrelated to the meeting's purpose and clears the mark when their relevance becomes clear; live and review maps use dashed, slightly faded borders.
 
 - **Map a meeting live** (`cli start`).

@@ -21,6 +21,7 @@ import type { ExecutableModel } from "./modelSelection.ts";
 import { MODEL_TRANSFER_HEADER, readModelTransferToken } from "./modelTransferToken.ts";
 import { startDefaultsFrom } from "./startConfig.ts";
 import {
+  parseAgendaText,
   formatIntakeStatus,
   isScreenBrowser,
   formatShareAlreadyOpen,
@@ -76,6 +77,7 @@ import {
   type IntakeStatusReport,
   type Run,
 } from "./core/index.ts";
+import type { Agenda } from "./core/index.ts";
 import { COMMON_WORDS_PATH, loadCommonWords } from "./commonWords.ts";
 import { withReplayCorrection } from "./replayCorrection.ts";
 import { openListener, serveFeed } from "./http.ts";
@@ -315,7 +317,7 @@ const recordedScreen = (fs: FileSystem.FileSystem, dir: string, decoded: (typeof
 
 const loadSessionLog = Effect.fn("loadSessionLog")(function* (dir: string) {
   const log = yield* readSessionLog(dir).pipe(orFileFailed);
-  const { title, criteria } = yield* startOf(log);
+  const { title, criteria, agenda } = yield* startOf(log);
   const fs = yield* FileSystem.FileSystem;
   const remarks: PlaybackRemark[] = [];
   const vocabulary: (typeof VocabEvent)["Type"][] = [];
@@ -336,7 +338,7 @@ const loadSessionLog = Effect.fn("loadSessionLog")(function* (dir: string) {
         break;
     }
   }
-  return { title, criteria, remarks, screens, vocabulary };
+  return { title, criteria, agenda, remarks, screens, vocabulary };
 });
 
 const readTranscriptRemarks = Effect.fn("readTranscriptRemarks")(function* (transcript: string) {
@@ -360,14 +362,14 @@ const modelFlag = Flag.String("model").pipe(Flag.withDescription("設定した�
 const localFlag = Flag.Boolean("local").pipe(Flag.withDescription("ローカルモードを求める（Apple Intelligence の子プロセスだけを使い、会議の中身を Mac の外に出さない。--model は apple だけ組み合わせられる）"), Flag.withDefault(false));
 
 const recordPlayback = Effect.fn("recordPlayback")(function* (
-  input: { title: string; criteria?: readonly string[]; remarks: Iterable<PlaybackRemark>; screens: Iterable<PlaybackScreen<CommandFailed>>; realtime: boolean; vocabulary?: ReadonlyArray<(typeof VocabEvent)["Type"]>; pause?: "wait" | "fail"; writePaths?: boolean },
+  input: { title: string; criteria?: readonly string[]; agenda?: Agenda; remarks: Iterable<PlaybackRemark>; screens: Iterable<PlaybackScreen<CommandFailed>>; realtime: boolean; vocabulary?: ReadonlyArray<(typeof VocabEvent)["Type"]>; pause?: "wait" | "fail"; writePaths?: boolean },
   model: ExecutableModel,
   send?: SendFrame,
 ) {
   const sessionsDir = yield* sessionsDirConfig;
   const dir = yield* createSessionDir(sessionsDir).pipe(Effect.mapError((e) => new CommandFailed({ message: describe(e) })));
   const carriedTerms = input.vocabulary?.flatMap((line) => line.words.filter((word) => word.source === "carried").map((word) => word.surface)) ?? [];
-  const { session, appendLog } = yield* openLoggedSession({ dir, title: input.title, criteria: input.criteria, send, model, carriedTerms });
+  const { session, appendLog } = yield* openLoggedSession({ dir, title: input.title, criteria: input.criteria, agenda: input.agenda, send, model, carriedTerms });
   if (send !== undefined) yield* send({ type: "session-mode", local: model.local, session: basename(dir) });
   const replaying = input.vocabulary === undefined
     ? session
@@ -448,7 +450,7 @@ const play = Command.make(
         const remarks = recorded ? recorded.remarks : yield* readTranscriptRemarks(transcript);
         yield* recordPlayback({
           title: recorded ? recorded.title : basename(transcript).replace(/\.transcript\.json$/, ""),
-          remarks, screens, realtime, pause: "wait", writePaths: true, ...(recorded ? { vocabulary: recorded.vocabulary, criteria: recorded.criteria } : {}),
+          remarks, screens, realtime, pause: "wait", writePaths: true, ...(recorded ? { vocabulary: recorded.vocabulary, criteria: recorded.criteria, agenda: recorded.agenda } : {}),
         }, selected, send);
       }).pipe(Effect.provide(updaterLayer));
     },
@@ -502,6 +504,7 @@ const liveCriteriaFlag = Flag.File("criteria", { mustExist: true }).pipe(
   Flag.withDescription("判断軸のファイル（1 行に 1 軸、記載順が優先順）。省略すると設定の start.criteria の本文。開始時だけ指定できる"),
   Flag.optional,
 );
+const agendaFlag = Flag.File("agenda", { mustExist: true }).pipe(Flag.withDescription("会議の目的と議題のファイル（1 行目は `目的: ...`、2 行目から 1 行 1 議題、末尾に `(15分)` で予定時間）。開始時だけ指定できる"), Flag.optional);
 const noAudioFlag = Flag.Boolean("no-audio").pipe(
   Flag.withDescription("トラックごとの録音（相手.m4a・自分.m4a）をセッションのフォルダに残さない（省略すると設定の start.audio、なければ残す）"),
   Flag.withDefault(false),
@@ -521,6 +524,15 @@ const configuredLines = Effect.fnUntraced(function* (flag: Option.Option<string>
 });
 
 const criteriaField = (criteria: readonly string[]) => criteria.length ? { criteria } : {};
+const agendaField = (agenda: Agenda | undefined) => agenda === undefined ? {} : { agenda };
+
+const readAgendaFile = Effect.fnUntraced(function* (path: Option.Option<string>) {
+  if (Option.isNone(path)) return undefined;
+  const text = yield* readTextFile(path.value).pipe(Effect.mapError((e) => new CommandFailed({ message: `${path.value} が読めません: ${fileReason(e)}` })));
+  const parsed = parseAgendaText(text);
+  if (!parsed.ok) return yield* new CommandFailed({ message: `${path.value}: ${parsed.reason}` });
+  return parsed.agenda;
+});
 
 const modelTransferHeaders = Effect.fnUntraced(function* (plan: UpdatePlan, port: number) {
   if (!needsTransferToken(plan)) return undefined;
@@ -540,6 +552,7 @@ type LiveStartFlags = {
   readonly noAudio: boolean;
   readonly vocab: Option.Option<string>;
   readonly criteria: Option.Option<string>;
+  readonly agenda: Option.Option<string>;
 };
 
 type LiveStartTarget =
@@ -553,6 +566,7 @@ const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, tar
   const defaults = startDefaultsFrom(loaded.config);
   const vocabulary = yield* configuredLines(flags.vocab, defaults.vocab);
   const axes = yield* configuredLines(flags.criteria, defaults.criteria);
+  const agenda = yield* readAgendaFile(flags.agenda);
   const targetBody: { readonly solo: true } | { readonly app: string; readonly screen: boolean } = yield* Effect.gen(function* () {
     if (target.kind === "solo") return { solo: true as const };
     const app = Option.getOrUndefined(target.app) ?? defaults.app;
@@ -569,6 +583,7 @@ const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, tar
     audio: flags.noAudio ? false : defaults.audio,
     ...(vocabulary.length > 0 ? { vocab: vocabulary } : {}),
     ...criteriaField(axes),
+    ...agendaField(agenda),
     ...planBody(plan),
   }, headers });
   yield* writeWarnings(warnings ?? []);
@@ -591,6 +606,7 @@ const start = Command.make(
     ),
     vocab: liveVocabFlag,
     criteria: liveCriteriaFlag,
+    agenda: agendaFlag,
   },
   Effect.fn("start")(function* ({ app, noScreen, ...flags }) {
     const dir = yield* requestLiveStart(flags, { kind: "meeting", app, noScreen });
@@ -613,6 +629,7 @@ const solo = Command.make(
     noAudio: noAudioFlag,
     vocab: liveVocabFlag,
     criteria: liveCriteriaFlag,
+    agenda: agendaFlag,
   },
   Effect.fn("solo")(function* (flags) {
     const dir = yield* requestLiveStart(flags, { kind: "solo" });
@@ -714,17 +731,19 @@ const recorded = Command.make(
     judge: judgeFlag,
     vocab: vocabFlag,
     criteria: criteriaFlag,
+    agenda: agendaFlag,
     realtime: Flag.Boolean("realtime").pipe(
       Flag.withDescription("発言と共有画面の変化を、音声の時刻どおりに等速で入れる（既定は待ち時間なし）"),
       Flag.withDefault(false),
     ),
   },
-  Effect.fn("recorded")(function* ({ file, self, model, judge, local, title, vocab, criteria, realtime, noMap }) {
+  Effect.fn("recorded")(function* ({ file, self, model, judge, local, title, vocab, criteria, agenda: agendaPath, realtime, noMap }) {
     if (noMap && (Option.isSome(model) || Option.isSome(judge) || local || realtime)) {
       return yield* new CommandFailed({ message: "--no-map と --model・--judge・--local・--realtime は併用できません" });
     }
     const vocabulary = yield* readLineFile(vocab);
     const axes = yield* readLineFile(criteria);
+    const agenda = yield* readAgendaFile(agendaPath);
     const plan = noMap ? undefined : yield* resolvePlan({ model: Option.getOrUndefined(model), judge: Option.getOrUndefined(judge), local });
     const port = yield* portConfig;
     const headers = plan === undefined ? undefined : yield* modelTransferHeaders(plan, port);
@@ -737,6 +756,7 @@ const recorded = Command.make(
           title: Option.getOrUndefined(title),
           ...(vocabulary.length > 0 ? { vocab: vocabulary } : {}),
           ...criteriaField(axes),
+          ...agendaField(agenda),
           ...(realtime ? { realtime } : {}),
           ...(plan === undefined ? { noMap: true } : planBody(plan)),
         }, headers }));

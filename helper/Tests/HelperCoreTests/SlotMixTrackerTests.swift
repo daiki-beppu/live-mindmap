@@ -53,6 +53,18 @@ struct SlotMixTrackerTests {
         #expect(embedder.calls.map(\.count) == [2 * rate])
     }
 
+    @Test("開始が 0.01 秒でも最初の 2 秒の窓で重心を返す")
+    func firstWindowAtFractionalStart() {
+        let embedder = FakeSpeakerEmbedder()
+        let tracker = SlotMixTracker(embedder: embedder)
+        tracker.append(samples16k: audio([(0, 3, 0.1)]))
+
+        let result = tracker.update(finalized: [final(2, 0.01, 2.01)])
+
+        #expect(embedder.calls.map(\.count) == [2 * rate])
+        #expect(result.centroids.map { $0.slot } == [2])
+    }
+
     @Test("仮の区間は埋め込みにしない（確定した区間だけ）")
     func tentativeSegmentsAreSkipped() {
         let embedder = FakeSpeakerEmbedder()
@@ -209,8 +221,8 @@ struct SlotMixTrackerTests {
         var timeline = SpeakerSegmentTimeline()
         let predictions: [Float] = (0..<600).flatMap { frame in (0..<8).map { slot in slot == 1 && (100..<340).contains(frame) ? Float(1) : Float(0) } }
         let update = timeline.append(probabilities: predictions, frameCount: 600)
-        let segment = try #require(update.segments.first)
-        #expect(Double(segment.end) - Double(segment.start) >= 2)
+        let embeddingWindow = try #require(update.embeddingWindows.first)
+        #expect(Double(embeddingWindow.end) - Double(embeddingWindow.start) >= 2)
 
         let stream = AsyncThrowingStream<SpeakerDiarization, Error> { continuation in
             Nemotron3SpeakerDiarizer.yield(update, shift: shift, mixing: tracker, to: continuation)
@@ -231,7 +243,7 @@ struct SlotMixTrackerTests {
         let mixed = try #require(received.first { if case .mixed = $0 { true } else { false } })
         guard case .mixed(let slot, let at) = mixed else { return }
         #expect(slot == 1)
-        #expect(abs(at - (Double(segment.end) + shift)) < 1e-6)
+        #expect(abs(at - (Double(embeddingWindow.end) + shift)) < 1e-6)
     }
 
     @Test("更新の流し方は、区間 → 重心 → 混入 → 確定済みの位置の順。重心は混入より先、確定済みの位置より前。重心の値はそのまま、シフトを足さない")
@@ -276,8 +288,8 @@ struct SlotMixTrackerTests {
         #expect(centroid[2] > 0.99)
     }
 
-    @Test("塊をまたぐ長い発話は、確定位置が先に進んでも閉じるまで音声を保持し、閉じた時に通しの区間を埋め込む")
-    func multiChunkUtteranceRetainsAudioUntilClosed() async throws {
+    @Test("塊をまたぐ長い発話は、2 秒の単独音声が揃った時点で閉じる前に埋め込む")
+    func multiChunkUtteranceEmbedsFirstTwoSecondsBeforeClosed() async throws {
         let embedder = FakeSpeakerEmbedder()
         let tracker = SlotMixTracker(embedder: embedder)
         tracker.append(samples16k: audio([(0, 4, 0.2)]))
@@ -299,7 +311,7 @@ struct SlotMixTrackerTests {
         var received: [SpeakerDiarization] = []
         for try await element in stream { received.append(element) }
 
-        #expect(embedder.calls.map(\.count) == [3 * rate])
+        #expect(embedder.calls.map(\.count) == [2 * rate])
         #expect(Set(embedder.calls[0]) == [0.2])
         let settled = received.compactMap { element -> Double? in
             if case .settled(let to) = element { return to }
@@ -336,7 +348,7 @@ struct SlotMixTrackerTests {
         }
         for try await _ in stream {}
 
-        #expect(embedder.calls.map(\.count) == [Int(2.5 * Double(rate)), Int(2.5 * Double(rate))])
+        #expect(embedder.calls.map(\.count) == [2 * rate, 2 * rate])
         #expect(Set(embedder.calls[0]) == [0.1])
         #expect(Set(embedder.calls[1]) == [0.2])
     }

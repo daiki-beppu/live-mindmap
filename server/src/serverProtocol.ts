@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { IntakeStatusReport } from "./core/intake.ts";
 import { OcrSummary, RecordedEvent } from "./core/recordedProgress.ts";
+import { Agenda } from "./core/agenda.ts";
 import { ReframeResult } from "./core/reframe.ts";
 import { OpenShareStatus, ShareMail, ShareStatus } from "./core/viewingShare.ts";
 import { TransferredJudge } from "./judgeSelection.ts";
@@ -17,6 +18,7 @@ const SessionStartCommon = {
   audio: TrueByDefault,
   vocab: Vocabulary,
   criteria: Schema.optionalKey(Schema.Array(Schema.String)),
+  agenda: Schema.optionalKey(Agenda),
   model: Schema.optionalKey(TransferredModel),
   judge: Schema.optionalKey(TransferredJudge),
 };
@@ -34,6 +36,7 @@ export const SessionRecordedBody = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
   vocab: Vocabulary,
   criteria: Schema.optionalKey(Schema.Array(Schema.String)),
+  agenda: Schema.optionalKey(Agenda),
   realtime: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   model: Schema.optionalKey(TransferredModel),
   judge: Schema.optionalKey(TransferredJudge),

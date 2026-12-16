@@ -321,6 +321,21 @@ describe("cli recorded <file>", () => {
     expect(logLines(onlySession(r.sessionsDir)).find((line) => line.type === "start")).toHaveProperty("criteria", criteria);
   }).pipe(Effect.scoped));
 
+  it.live("recorded --agenda は目的・順序付きの議題・予定時間を最初のモデル入力と開始ログへ渡す", () => Effect.gen(function* () {
+    const calls: DiffInput[] = [];
+    const r = yield* resource(THREE, fakeUpdater((input) => Effect.sync(() => { calls.push(input); })));
+    const file = join(r.root, "agenda.txt");
+    writeFileSync(file, "目的: 導入方針を決める\n1. 現状確認 (5分)\n2. 導入案の比較\n");
+    yield* r.cli(["recorded", r.file, "--agenda", file]);
+    const agenda = { purpose: "導入方針を決める", items: [{ text: "現状確認", plannedMinutes: 5 }, { text: "導入案の比較" }] };
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[0]!.map.nodes.root).toHaveProperty("purpose", agenda.purpose);
+    expect(calls[0]!.map.order).toEqual(["root", "n1", "n2"]);
+    expect(calls[0]!.map.nodes.n1).toMatchObject({ kind: "議題", text: "現状確認", agendaIndex: 1, plannedMinutes: 5 });
+    expect(calls[0]!.map.nodes.n2).toMatchObject({ kind: "議題", text: "導入案の比較", agendaIndex: 2 });
+    expect(logLines(onlySession(r.sessionsDir)).find((line) => line.type === "start")).toHaveProperty("agenda", agenda);
+  }).pipe(Effect.scoped));
+
   it.live("ファイルを渡すと、進み具合の行と、フォルダとmap.*のパスが出る", () => Effect.gen(function* () {
     const r = yield* resource(THREE);
     yield* r.cli(["recorded", relative(process.cwd(), r.file)]);
