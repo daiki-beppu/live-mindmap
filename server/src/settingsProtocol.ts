@@ -1,0 +1,47 @@
+import { Schema } from "effect";
+import { ModelRoute } from "./managedDepsProtocol.ts";
+
+export const SettingsModelChoice = Schema.Struct({
+  name: Schema.NonEmptyString,
+  route: ModelRoute,
+  local: Schema.Boolean,
+});
+export const SettingsJudgeChoice = Schema.Struct({
+  name: Schema.NonEmptyString,
+  timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+});
+export const SettingsStart = Schema.Struct({
+  app: Schema.optionalKey(Schema.NonEmptyString),
+  vocab: Schema.optionalKey(Schema.NonEmptyString),
+  criteria: Schema.optionalKey(Schema.NonEmptyString),
+  audio: Schema.Boolean,
+  screen: Schema.Boolean,
+});
+export const SettingsStartPatch = Schema.Struct({
+  app: Schema.optionalKey(Schema.String),
+  vocab: Schema.optionalKey(Schema.String),
+  criteria: Schema.optionalKey(Schema.String),
+  audio: Schema.optionalKey(Schema.Boolean),
+  screen: Schema.optionalKey(Schema.Boolean),
+});
+export const SettingsStatus = Schema.Struct({
+  path: Schema.String,
+  exists: Schema.Boolean,
+  valid: Schema.Boolean,
+  error: Schema.optionalKey(Schema.String),
+  default: Schema.NonEmptyString,
+  judge: Schema.NonEmptyString,
+  start: SettingsStart,
+  envModel: Schema.optionalKey(Schema.String),
+  envJudge: Schema.optionalKey(Schema.String),
+  models: Schema.Array(SettingsModelChoice),
+  judges: Schema.Array(SettingsJudgeChoice),
+});
+export const SettingsSaveBody = Schema.Struct({
+  default: Schema.optionalKey(Schema.NonEmptyString),
+  judge: Schema.optionalKey(Schema.NonEmptyString),
+  start: Schema.optionalKey(SettingsStartPatch),
+});
+
+export type SettingsStatus = typeof SettingsStatus.Type;
+export type SettingsSaveBody = typeof SettingsSaveBody.Type;

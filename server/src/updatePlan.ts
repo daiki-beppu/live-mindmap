@@ -1,7 +1,7 @@
 import { Config, Effect, Option } from "effect";
 import { prepareRoutedLayer, prepareUpdaterLayer } from "./diffUpdater.ts";
 import { judgeCandidate, judgeEnvs, missingKeyNotice, type JudgeFlags, type JudgeModel } from "./judgeSelection.ts";
-import { loadModelConfig, reject, resolveModelFrom } from "./modelConfig.ts";
+import { loadModelConfig, reject, resolveModelFrom, type LoadedModelConfig } from "./modelConfig.ts";
 import { acceptTransferredModel, defaultClaude, type ExecutableModel, type ModelFlags, type TransferredModel } from "./modelSelection.ts";
 
 export type UpdatePlan =
@@ -24,8 +24,7 @@ const namedByUser = (flags: ModelFlags, envModel: string | undefined, config: un
   flags.model !== undefined || envModel !== undefined
   || (typeof config === "object" && config !== null && "default" in config && config.default !== undefined);
 
-export const resolvePlan = Effect.fn("resolvePlan")(function* (flags: ModelFlags & JudgeFlags) {
-  const loaded = yield* loadModelConfig();
+export const resolvePlanFrom = Effect.fn("resolvePlanFrom")(function* (loaded: LoadedModelConfig, flags: ModelFlags & JudgeFlags) {
   const model = yield* resolveModelFrom(loaded, flags);
   const candidate = judgeCandidate({ flags, envJudge: loaded.envJudge, config: loaded.config, configPath: loaded.configPath, local: model.local });
   if (!candidate.ok) return yield* reject(candidate.lines);
@@ -33,6 +32,10 @@ export const resolvePlan = Effect.fn("resolvePlan")(function* (flags: ModelFlags
     return single(model);
   }
   return routed(candidate.judge);
+});
+
+export const resolvePlan = Effect.fn("resolvePlan")(function* (flags: ModelFlags & JudgeFlags) {
+  return yield* resolvePlanFrom(yield* loadModelConfig(), flags);
 });
 
 type PlanBody = { readonly model?: typeof TransferredModel["Type"]; readonly judge?: JudgeModel };

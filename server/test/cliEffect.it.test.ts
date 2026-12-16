@@ -135,6 +135,47 @@ describe("CLI の Effect 境界", () => {
     expect(deps.stdout.join("")).toBe(join(dir, "run") + "\n");
   }));
 
+  it.effect("start は設定ファイルの会議開始の既定を本文に使う", () => Effect.gen(function* () {
+    const dir = yield* directory;
+    const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });
+    writeFileSync(join(dir, "absent.config.json"), JSON.stringify({ start: { app: "config.app", vocab: " 港南店 \n\nZendesk\tゼンデスク\n", criteria: "運用負荷\n", audio: false, screen: false } }));
+    const deps = dependencies(dir, String(server.port));
+    yield* runCli(["start"]).pipe(Effect.provide(deps.layer));
+
+    expect(server.requests).toHaveLength(1);
+    expect(JSON.parse(server.requests[0]!.body)).toEqual({
+      app: "config.app", audio: false, screen: false, vocab: ["港南店", "Zendesk\tゼンデスク"], criteria: ["運用負荷"], model: defaultClaude,
+    });
+  }));
+
+  it.effect("start のフラグは設定ファイルの会議開始の既定より優先する", () => Effect.gen(function* () {
+    const dir = yield* directory;
+    const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });
+    const flagVocab = join(dir, "flag-vocab.txt");
+    const flagCriteria = join(dir, "flag-criteria.txt");
+    writeFileSync(flagVocab, "フラグの語\n");
+    writeFileSync(flagCriteria, "フラグの軸\n");
+    writeFileSync(join(dir, "absent.config.json"), JSON.stringify({ start: { app: "config.app", vocab: "設定の語\n", criteria: "設定の軸\n" } }));
+    const deps = dependencies(dir, String(server.port));
+    yield* runCli(["start", "--app", "flag.app", "--no-audio", "--no-screen", "--vocab", flagVocab, "--criteria", flagCriteria]).pipe(Effect.provide(deps.layer));
+
+    expect(JSON.parse(server.requests[0]!.body)).toEqual({
+      app: "flag.app", audio: false, screen: false, vocab: ["フラグの語"], criteria: ["フラグの軸"], model: defaultClaude,
+    });
+  }));
+
+  it.effect("solo は設定ファイルの音声・語彙・判断軸の既定を使い、app・screen は使わない", () => Effect.gen(function* () {
+    const dir = yield* directory;
+    const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });
+    writeFileSync(join(dir, "absent.config.json"), JSON.stringify({ start: { app: "config.app", vocab: "港南店\n", criteria: "運用負荷\n", audio: false, screen: false } }));
+    const deps = dependencies(dir, String(server.port));
+    yield* runCli(["solo"]).pipe(Effect.provide(deps.layer));
+
+    expect(JSON.parse(server.requests[0]!.body)).toEqual({
+      solo: true, audio: false, vocab: ["港南店"], criteria: ["運用負荷"], model: defaultClaude,
+    });
+  }));
+
   it.effect("--no-screen を付けると開始の本文は screen: false になり、録音の指定とは独立している", () => Effect.gen(function* () {
     const dir = yield* directory;
     const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });

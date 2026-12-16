@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { inspectSettings } from "../src/settings.ts";
+
+const configPath = "/test/config.json";
+const location = { configPath, envModel: undefined, envJudge: undefined };
+
+describe("設定画面の状態", () => {
+  it("設定ファイルがなくても組み込みの初期値と選択肢を返す", () => {
+    const status = inspectSettings({ ...location, config: {}, exists: false });
+    expect(status).toMatchObject({
+      path: configPath,
+      exists: false,
+      valid: true,
+      default: "claude",
+      judge: "jev",
+      start: { audio: true, screen: true },
+    });
+    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple"]);
+    expect(status.judges.map((judge) => judge.name)).toEqual(["jev", "clef-flash", "clef", "off"]);
+  });
+
+  it("モデルと判定の定義を選択肢に出し、環境変数の上書きを示す", () => {
+    const status = inspectSettings({
+      configPath,
+      envModel: "careful",
+      envJudge: "off",
+      exists: true,
+      config: {
+        default: "fast",
+        models: { fast: { route: "claude", model: "claude-haiku-5-5" }, careful: { route: "chatgpt", model: "gpt-test" } },
+        judge: "slow",
+        judges: { slow: { route: "system-one", apiKeyEnv: "SLOW_JUDGE_KEY", timeoutMs: 1500 } },
+      },
+    });
+    expect(status).toMatchObject({ valid: true, default: "fast", judge: "slow", envModel: "careful", envJudge: "off" });
+    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple", "fast", "careful"]);
+    expect(status.judges).toContainEqual({ name: "slow", timeoutMs: 1500 });
+  });
+
+  it("会議開始の既定を返し、未指定では音声と共有画面を使う", () => {
+    const status = inspectSettings({
+      ...location,
+      config: { start: { app: "us.zoom.xos", vocab: "港南店\nZendesk", criteria: "運用負荷", audio: false, screen: false } },
+      exists: true,
+    });
+    expect(status.valid).toBe(true);
+    expect(status.start).toEqual({ app: "us.zoom.xos", vocab: "港南店\nZendesk", criteria: "運用負荷", audio: false, screen: false });
+  });
+
+  it("会議開始の既定の形が不正なら設定全体を不正として返す", () => {
+    const status = inspectSettings({ ...location, config: { start: { audio: "no" } }, exists: true });
+    expect(status.valid).toBe(false);
+    expect(status.error).toContain("設定ファイルが不正です");
+    expect(status.start).toEqual({ audio: true, screen: true });
+  });
+
+  it("default の local 別名は apple として表示する", () => {
+    const status = inspectSettings({ ...location, config: { default: "local" }, exists: true });
+    expect(status.default).toBe("apple");
+    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple"]);
+  });
+
+  it("local という名前のカスタムモデルは default に保存できない選択肢から外す", () => {
+    const status = inspectSettings({
+      ...location,
+      config: { models: { local: { route: "chatgpt", model: "gpt-test" }, fast: { route: "claude", model: "claude-haiku-5-5" } } },
+      exists: true,
+    });
+    expect(status.valid).toBe(true);
+    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple", "fast"]);
+  });
+
+  it("default や judge が選べない名前なら不正として理由を返す", () => {
+    const missingModel = inspectSettings({ ...location, config: { default: "missing" }, exists: true });
+    expect(missingModel.valid).toBe(false);
+    expect(missingModel.error).toContain("モデル missing が設定にありません");
+
+    const missingJudge = inspectSettings({ ...location, config: { judge: "missing" }, exists: true });
+    expect(missingJudge.valid).toBe(false);
+    expect(missingJudge.error).toContain("判定のモデル missing が設定にありません");
+  });
+
+  it("不正な設定では理由を返し、組み込みの初期値だけを表示する", () => {
+    const status = inspectSettings({ ...location, config: { models: { bad: { route: "unknown" } } }, exists: true });
+    expect(status.valid).toBe(false);
+    expect(status.error).toContain("設定ファイルが不正です");
+    expect(status.error).toContain(configPath);
+    expect(status.default).toBe("claude");
+    expect(status.judge).toBe("jev");
+  });
+});

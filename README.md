@@ -49,7 +49,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 - **Export and review** (`cli stop`, `cli review`). Export Markdown, JSON, Drawnix, PNG, and a seekable `map.html` with map and timeline views (with audio: `map-audio.html`).
 - **Build from a recording** (`cli recorded`). Turn a recorded meeting into a session, or save corrected, speaker-labelled remarks without a model using `--no-map` and build the map later with `cli play`.
 - **Replay** (`cli play`, `cli restore`). Replay transcripts or past sessions, or restore the map from its log.
-- **Choose the model.** Use Claude (your Anthropic API key), a ChatGPT subscription, Antigravity (`agy` CLI), or Apple Intelligence in local mode; judges (Jev or Clef) route updates by complexity.
+- **Choose the model.** Use Claude (your Anthropic API key), a ChatGPT subscription, Antigravity (`agy` CLI), or Apple Intelligence in local mode; judges (Jev or Clef) route updates by complexity. While `pnpm dev` is running, `helper/.build/release/live-mindmap-helper settings` opens a native settings window for meeting-start defaults and the default diff-update and judge models, including no judge.
 - **Use through an AI agent** (`.agents/skills/live-mindmap/`, `cli skill install` / `cli skill uninstall`). Link the skill and `live-mindmap` command without a server, or remove only the skill links; the skill guides your agent on when to proceed and when to stop and ask.
 - **Evaluate** (`cli eval` and bench tools). Measure map shape, recognition accuracy and latency, score proposers, assignees and inferred speaker names, and compare AEC3 settings on recorded audio. See [評価](README.ja.md#できること).
 
@@ -75,6 +75,7 @@ pnpm dev            # builds the helper, starts the server and the view
 In another terminal, from the same repository directory:
 
 ```sh
+helper/.build/release/live-mindmap-helper settings   # optional: native settings window
 bash helper/scripts/fetch-speaker-models.sh    # once: speaker-diarization models
 pnpm cli install claude
 pnpm cli install speech-ja       # Japanese speech recognition

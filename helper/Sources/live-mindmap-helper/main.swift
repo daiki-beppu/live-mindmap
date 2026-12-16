@@ -20,6 +20,7 @@ usage:
   live-mindmap-helper creation-date --file <path>
   live-mindmap-helper mix --session <dir> --out <path> [--track 自分]
   live-mindmap-helper readings <語>...
+  live-mindmap-helper settings [--port <n>]
 """
 
 private func listApps() throws {
@@ -299,6 +300,24 @@ private func main() async -> Int32 {
     } catch {
         printError("error: \(error)")
         return exitCode(for: error)
+    }
+}
+
+private func runSettingsUIOnMainActor(args: SettingsArguments) {
+    MainActor.assumeIsolated {
+        runSettingsUI(client: SettingsClient.live(port: args.port))
+    }
+}
+
+// SwiftUI は通常の Cocoa の main runloop として動かすため、async main に入る前に振り分ける。
+if CommandLine.arguments.dropFirst().first == "settings" {
+    switch parseSettingsArguments(Array(CommandLine.arguments.dropFirst(2)), environment: ProcessInfo.processInfo.environment) {
+    case .failure(let error):
+        printError("\(error.message)\n\(usage)")
+        exit(2)
+    case .success(let args):
+        runSettingsUIOnMainActor(args: args)
+        exit(0)
     }
 }
 

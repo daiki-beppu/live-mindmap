@@ -99,6 +99,8 @@ describe("経路の記述", () => {
         "GET /deps/check",
         "POST /deps/install",
         "POST /update",
+        "GET /settings/config",
+        "POST /settings/config",
         "GET /ws",
       ].sort(),
     );

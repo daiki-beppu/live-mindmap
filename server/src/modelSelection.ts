@@ -1,5 +1,6 @@
 import { Predicate, Result, Schema, SchemaIssue } from "effect";
 import type { ModelRoute } from "./managedDepsProtocol.ts";
+import { StartConfig } from "./startConfig.ts";
 
 const options = {
   images: Schema.optionalKey(Schema.Boolean),
@@ -24,6 +25,7 @@ const ModelConfig = Schema.Struct({
   models: Schema.optionalKey(Schema.Record(Schema.NonEmptyString, ModelDefinition)),
   judge: Schema.optionalKey(Schema.Unknown),
   judges: Schema.optionalKey(Schema.Unknown),
+  start: Schema.optionalKey(StartConfig),
 });
 
 export type ExecutableModel = ((typeof ClaudeDefinition.Type | typeof CompatibleDefinition.Type | typeof ChatGPTDefinition.Type | typeof AntigravityDefinition.Type) & { readonly name: string; readonly local: false })

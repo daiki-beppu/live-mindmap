@@ -68,7 +68,7 @@ AIは毎回マップを作り直さず、既存の構造に次の操作を加え
 
 - **やり直す**（`cli play`・`cli restore`）: `cli restore` は `supplement` 行を含むログから、添える先の下に補足ノードも復元する。見返しにも補足を表示する。会議の外の知識は薄い色と斜体で区別し、選ぶと「この語が話された発言」を示す。文字起こしや過去のセッションを流し直す、ログからマップを戻す。`cli restore` はログに保存した話者の名前（推定・手入力・引き継ぎ）も戻し、`export.json` と、その後の `cli export --format json` に同じ名前を残す。`cli play` と `cli eval --model` は再生前に同じ依存確認を通り、Chromium の不足・版違いを警告する。claude 経路で Claude SDK がなければ再生を始めず exit 3 で止まる。`cli play` でも AI が相手の名乗りから名前を推定して付け、`log.jsonl` の `speaker-name`（推定）に残す。以後の差分更新の入力とブラウザの字幕・話者の表示にも名前が出る。終了時の md・html の書き出しにも、その再生で推定した名前が出る。再生は空の名前表から始まり、元のログの名前（推定・手入力・引き継ぎ）は流し直さず、声の特徴の引き継ぎも行わない。`cli eval --model` も元の名前を引き継がず、そのランで推定した名前を保存して以後の差分更新の入力に使うが、ブラウザには送らない。`cli play` は差分更新が利用上限で一時停止しても、解けるまで待って残りの発言を反映してから終える（待っている間の Ctrl-C はそこまでの分で書き出す）。`cli eval --model` は一時停止した時点で欠けたマップを採点せず、0 以外で終わる
   差分更新にはマップ上の補足も見せ、会議の中で誤りを指摘された補足だけを消すよう伝える。補足は差分更新では作らず、子や根拠も足さない。消した語もその会議の説明済みとして保持する。
-- **モデルを選ぶ**: 差分更新は Claude・ChatGPT のサブスク・Antigravity（`agy` CLI）・Apple Intelligence（ローカルモード）。判定（Jev・Clef）で重さに応じてモデルを振り分ける。ライブ・録画からのセッションの開始前は、claude 以外の経路なら Claude SDK の不足を警告しない
+- **モデルを選ぶ**: 差分更新は Claude・ChatGPT のサブスク・Antigravity（`agy` CLI）・Apple Intelligence（ローカルモード）。判定（Jev・Clef）で重さに応じてモデルを振り分ける。`pnpm dev` の起動中は `helper/.build/release/live-mindmap-helper settings` のネイティブ設定画面で、会議開始の既定と既定の差分更新モデル・判定モデル（判定なしを含む）を保存できる。ライブ・録画からのセッションの開始前は、claude 以外の経路なら Claude SDK の不足を警告しない
 - **エージェント向け skill**（`.agents/skills/live-mindmap/`・`cli skill install` / `cli skill uninstall`）: 利用者の AI エージェントが、`--help` と CLI の出力をもとに、会議の開始・録画からの作成・見返し・共有・公開やセットアップを進められる。頼まれた操作の既定の振る舞いは確認なしで進め、依存の導入・外に出す範囲の拡大・モデルの追加呼び出し・送り先の変更など、頼まれた範囲を超えるときだけ止めて聞く。`pnpm cli skill install` はサーバーなしで `~/.agents/skills/live-mindmap`・`~/.claude/skills/live-mindmap` と `~/.local/bin/live-mindmap` の symlink を作り（skill の実パスも出す）、`live-mindmap skill uninstall` で skill のリンクだけを外せる
 - **評価**（`cli eval` ほか）: マップの形・音声認識の精度と遅れを測る。`mapShape`・`edgeJudge`・`siblingJudge`・`cli eval`の既存指標から補足を除く。`supplementJudge`は合成会議の補足1件ずつを5ラベルで判定し、件数・割合を前後各2回の合算で比べる。`cli eval`は補足の量・場面の再現率・追加までの秒数・使用トークンを別の列で集計する（[bench README](server/bench/README.md)）。`peopleAccuracy` は保存済みセッションの案の出した人・TODO の担当・推定名を本文なしの表で採点する。`timelineReplay` で台本から正しい話者付きの発言を作り、認識・話者分離を通した場合と比べられる。`speakerAccuracy` はAIを呼ばず、話者分離の精度、混入検出の当たり・誤検出・遅れ、再起動後のつなぎ直しの内訳を本文なしの表で出す（つなぎ直しは `--restart-at` で実際に再起動したときだけ）。同期済みの実録音で、AEC3 の設定候補ごとの毎分の漏れと二音量の発話の残り方を比べる（[helper README](helper/README.md#aec3-の実録音での比較)）
 
@@ -104,7 +104,7 @@ cli check --for recorded [--no-map]        # 録画からの開始前に確認�
 cli install <名前>                        # 常駐サーバーに chromium・claude・cloudflared・speech-ja の導入を依頼し、進捗と結果を出す
 cli update [<名前>]                       # 版違いの管理依存だけを固定版へそろえる（省略時は Chromium・Claude SDK。speech-ja は OS が更新するので不要）
 cli apps                                  # 会議アプリの一覧（JSON）。bundle id を調べる
-cli start --app us.zoom.xos [--title 週次] [--no-audio] [--no-screen] [--vocab <file>] [--criteria <file>] [--agenda <file>] [--model 名前] [--local] [--judge 名前]  # サーバーがヘルパーを子プロセスで起動する。セッションのフォルダを出す。既定では、トラックごとの録音を、そのフォルダに残す（--no-audio で録音しない）。共有画面は既定で取り込む（--no-screen で取り込まない。ログには screen-off（指定）を 1 件残す。画面収録の許可が無いときは、音声だけで続けて screen-off（許可なし）を残し、画面に一文を 1 回出す）。--vocab は語のファイル（1 行に 1 語、空行は無視。読みが誤判定される固有名詞や英字の語は `表記\t読み` のタブ区切りで読みを指定できる）で、足した語の読みをヘルパーの readings で作り、崩れた発言を直した表記にする（字幕・マップ・ログの remark の text。直す前の本文は raw に残る）。足した語は log.jsonl の vocab の行に残る。足せるのは開始時だけ（resume では受け取らない）。--model・--local・--judge は下の「差分更新のモデルを選ぶ」を参照
+cli start [--app us.zoom.xos] [--title 週次] [--no-audio] [--no-screen] [--vocab <file>] [--criteria <file>] [--agenda <file>] [--model 名前] [--local] [--judge 名前]  # サーバーがヘルパーを子プロセスで起動する。セッションのフォルダを出す。既定では、トラックごとの録音を、そのフォルダに残す（--no-audio で録音しない）。共有画面は既定で取り込む（--no-screen で取り込まない。ログには screen-off（指定）を 1 件残す。画面収録の許可が無いときは、音声だけで続けて screen-off（許可なし）を残し、画面に一文を 1 回出す）。--vocab は語のファイル（1 行に 1 語、空行は無視。読みが誤判定される固有名詞や英字の語は `表記\t読み` のタブ区切りで読みを指定できる）で、足した語の読みをヘルパーの readings で作り、崩れた発言を直した表記にする（字幕・マップ・ログの remark の text。直す前の本文は raw に残る）。足した語は log.jsonl の vocab の行に残る。足せるのは開始時だけ（resume では受け取らない）。--criteria は判断軸のファイル（1 行に 1 軸、記載順が優先順）。--app を省くと設定ファイルの start.app を使い、--vocab・--criteria を省くと start.vocab・start.criteria の本文をファイルと同じ 1 行ごとの値として使う。録音と共有画面は start.audio・start.screen が false なら最初から止める（フラグは設定より優先）。--model・--local・--judge は下の「差分更新のモデルを選ぶ」を参照
 cli solo [--title 名前] [--no-audio] [--vocab <file>] [--criteria <file>] [--agenda <file>] [--model 名前] [--judge 名前] [--local]   # 会議アプリを指定せず、自分のマイクだけのセッションを常駐サーバーで始め、セッションのフォルダを出す。共有画面は取らない。停止は cli stop、状態は cli status、再開は cli resume。フラグの意味は cli start と同じ
 cli recorded <file> [--no-map] [--self 自分用のファイル] [--title 名前] [--vocab 語のファイル] [--agenda <file>] [--model 名前] [--judge 名前] [--local] [--realtime]   # 音声（動画）1 本の録画から、常駐サーバーでセッションを組む。終わるまで待ち、進み具合（入れた位置 / 全体の長さ・マップの更新回数）を標準エラーに出し、終わったらセッションのフォルダと map.* のパスを出す。フォルダには渡したファイルの音声を 相手.m4a として書く（動画からは音声だけ。元のファイルはコピーしない。音声のトラックが 2 本以上あれば最初の 1 本だけを使い、そのことと、分けたいときは --self を使えることを標準エラーに知らせる）。動画に映像があれば、自動で共有画面として使う（止めるフラグは無い。ライブと同じ変化の判定・画像・OCR で、時刻は音声と同じ。映像が読めなければ、そのことを標準エラーに知らせて音声だけで続ける。音声だけのファイルは共有画面なし）ので、map-audio.html もできる。フォルダ名と log.jsonl の時刻は、ファイルに記録された作成日時を基準にする（取れないときは流し始めた時刻。同じ名前のフォルダがあれば -2、-3… を付けた新しいフォルダに書く）。--title を省くとファイル名（拡張子なし）が題名になる。--realtime を付けると、発言と共有画面の変化を音声の時刻どおりに等速で入れる（play --realtime と同じ意味。発言の列は待ち時間なしと同じ）。差分更新の終わりは待たずに入れるが、処理を待つ発言が 1 回分（2 件）に達したら、減るまで次の発言を入れない。差分更新が利用上限で一時停止している間は、発言を入れず、ヘルパーにも録画を読み進めさせずに待ち（いくらでも待ち、自動では諦めない）、進み具合の行に上限待ちの理由と次に試す時刻を出す。再開したら続きから入れる。Ctrl-C ではそこまでの分で終えて書き出す（待っている間も同じ）。ヘルパーだけが落ちたとき（0 以外の終了コード、またはシグナル）は、ライブと同じ自動の起動し直し（60 秒・3 回）で、サーバーが最後に作った発言の end（溜めていてまだ入れていない発言も含む。2 本のときはトラックごとの end。発言を作っていないトラックは頭から）から読み直し、そのトラックでそれより前の結果は捨てる（発言は重ならず、抜けもない。起動し直しでは音声を書き直さない）。起動し直すと話者の枠は振り直されるが、ライブと同じに、声で同じ人と分かればその人を同じラベルで呼び続け、分かるまでの発言はラベルなしで出し、ラベルは会議全体で数える（起動し直しで新しい人が増えたようには数えない）。起動し直しを諦めたら Ctrl-C と同じく終えて map.* を書き出し、どこまで組めたか（`47:12 / 2:00:00`）とヘルパーの標準エラーの末尾を出して失敗で返る。サーバーとの接続が切れたら続けず、途中までのセッションのフォルダと、もう一度 cli recorded を呼べば頭から組み直せることを出して失敗で返る。ライブの最中は断る。resume は使えない。--self で自分用の録音（音声または動画）を足すと、<file> を 相手、--self を 自分 の 2 トラックで組む（ライブと同じに、2 本を同じ音声の時刻に揃えて読み、自分の発言に重複の印を付け、自分.m4a もフォルダに書く。発言は音声の時刻の順に入る。共有画面は、<file> に映像があればその映像、なければ --self の映像を使う。--self だけでは使えない）。--self が無いときは、<file> の 1 本を 相手 として話者分離にかけ、「相手 A」のようなラベルで呼ぶ（読む速さは、STT と話者分離の遅いほう（話者分離）に抑える。話者分離のモデルが無いなど使えないときは、抑えを外して話者なしで続け、そのことを標準エラーに知らせる）。話者のラベルは会議全体で 8 人（自分を含む）まで。1 本の録音では自分の声も 1 人に数える。確実に分けたいときは --self を使う（--self の 2 本は 相手 の話者分離の速さで読み、話者分離は 相手 にだけかける）。呼び名は、ライブと同じ POST /session/speaker-name（字幕の「相手 B」の欄）で変えられる。--no-map はマップを作らず log.jsonl に発言を保存し、終了時・Ctrl-C・ヘルパーの再起動断念時もフォルダだけを出す。--self と話者分離・語彙補正は維持する。モデル（語彙の読み生成を含む）の準備・鍵確認・呼び出しは行わない。日本語・略語・読みを指定した語・保存済みの読みがある語は補正に使い、読みを指定していない新しい英単語は読みなしで記録し、その回の補正対象から外したことを標準エラーに知らせる。--model・--judge（off も含む）・--local・--realtime との併用は開始前に断る。生成したフォルダは cli play <フォルダ> でマップに組み直せる
 cli stop                                  # ヘルパーを止め、map.md・map.json・map.drawnix・map.png・map.html を書き出して、そのパスを出す（録音が残っていれば、その後に音声つきの map-audio.html も）
@@ -142,7 +142,7 @@ cli review [/Users/<名前>/.live-mindmap/sessions/<開始時刻>] [--self-only]
 
 ### 初回の準備
 
-CI と同じ Node.js 26（`.nvmrc` に指定）を用意してください。別の major では `pnpm bootstrap` が止まります。clone したら一度だけ `pnpm bootstrap` を流し、続けて `pnpm cli skill install` を実行してから `pnpm dev` を起動します。`pnpm bootstrap` は Node・pnpm の確認とパッケージのインストール、WebRTC の音声処理ライブラリのビルド、Swift パッケージの取得を並行して行い、最後に pre-push hook を有効にします。パッケージのインストールは、前回成功時から lockfile が変わっていなければ省略します。
+CI と同じ Node.js 26（`.nvmrc` に指定）を用意してください。別の major では `pnpm bootstrap` が止まります。clone したら一度だけ `pnpm bootstrap` を流し、続けて `pnpm cli skill install` を実行してから `pnpm dev` を起動します。設定画面は、`pnpm dev` で常駐サーバーを起動したまま別のターミナルで `helper/.build/release/live-mindmap-helper settings` を実行すると開けます（`LIVE_MINDMAP_PORT` を変えているときは `--port` に同じ番号を渡します）。`pnpm bootstrap` は Node・pnpm の確認とパッケージのインストール、WebRTC の音声処理ライブラリのビルド、Swift パッケージの取得を並行して行い、最後に pre-push hook を有効にします。パッケージのインストールは、前回成功時から lockfile が変わっていなければ省略します。
 
 `pnpm cli skill install` はサーバーなしで実行でき、`~/.agents/skills/live-mindmap`・`~/.claude/skills/live-mindmap` と `~/.local/bin/live-mindmap` に symlink を作って skill の実パスを表示します（`~/.local/bin` が `PATH` にあれば、どのディレクトリからも `live-mindmap` を呼べます）。skill のリンクだけを外したいときは `live-mindmap skill uninstall` を実行します（`~/.local/bin/live-mindmap` は残ります）。
 
@@ -212,6 +212,22 @@ pnpm cli play <文字起こし.transcript.json> --model apple --realtime
 `start` と `play` の通常時の選択順は、`--model <名前>` → 環境変数 `LIVE_MINDMAP_MODEL` → 設定ファイルの `default` → 組み込みの `claude` です。`--local` は `apple` を選び、別モデルの `--model` との併用を拒否します。`--model apple` でもローカルモードになります。組み込みは `claude` と `apple`。それ以外は設定に付けた名前で選びます。
 
 設定は `~/.live-mindmap/config.json` の JSON で、`LIVE_MINDMAP_CONFIG` でファイルの場所を変更できます。`LIVE_MINDMAP_MODEL` はモデル名の選択用で、設定ファイルの場所とは別です。`models` は組み込みと設定したモデルの名前・経路・ローカル可否・現在の利用可否を表示します。Apple の可用性は調べますが、ほかの経路の認証や宛先への接続成功を保証する一覧ではありません。
+
+`pnpm dev` の起動中は `helper/.build/release/live-mindmap-helper settings` のネイティブ設定画面で、CLI と同じ設定ファイルの `default`（差分更新）・`judge`（判定。`off` は判定なし）と、会議開始の既定（`start.app`・`start.vocab`・`start.criteria`・`start.audio`・`start.screen`）を確認・保存できます。`start` は次の形です。
+
+```json
+{
+  "start": {
+    "app": "us.zoom.xos",
+    "vocab": "港南店\nZendesk\tゼンデスク",
+    "criteria": "運用負荷\n品質",
+    "audio": false,
+    "screen": false
+  }
+}
+```
+
+`app`・`vocab`・`criteria` は書かなければ既定なし、`audio`・`screen` は書かなければ true です。`vocab`・`criteria` はパスではなく本文そのもので、1 行ごとに読み、前後の空白と空行を落とします。`--vocab`・`--criteria` のファイル指定はその回だけ設定より優先します。`start.app` は `start` だけに使い、`solo` では `app`・`screen` を無視します。`LIVE_MINDMAP_CONFIG` で変えた保存先も同じように使い、`models`・`judges` の定義は消さずに残します。`LIVE_MINDMAP_MODEL`・`LIVE_MINDMAP_JUDGE` で上書きされているときは画面に表示します。`models`・`judges` の定義そのものは今までどおり JSON で書きます。
 
 `eval` は別の入口です。`--model <名前>` を明示したときだけ元ログをそのモデルで再生し、新しいランを評価します。再生中に差分更新が利用上限で一時停止したときは再試行を待たず、欠けたマップを採点せず exit 1 で終わります。再生前には `play` と同じく Chromium の不足・版違いを警告し、claude 経路で Claude SDK がなければ差分更新を始めず exit 3 で止まります。helper・日本語の音声認識モデル・マイク・画面収録の許可は確認しません。開始せず確認するには `cli check --for play` を使います。モデル指定なしなら、環境変数や `default` に関係なく依存を確認せず保存済み結果を集計します。`eval` に `--local` はありません。評価の手順は [bench README](server/bench/README.md) を参照してください。
 

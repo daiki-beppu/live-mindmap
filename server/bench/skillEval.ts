@@ -213,7 +213,7 @@ export function createSkillEvalCommand<ET, RT, RJ>(deps: SkillEvalDeps<ET, RT, R
     {
       scenes: Flag.String("scene").pipe(
         Flag.atLeast(0),
-        Flag.withDescription("実行する場面名（複数指定可、省略時は全 14 場面）"),
+        Flag.withDescription("実行する場面名（複数指定可、省略時は全 15 場面）"),
       ),
       runs: Flag.Int("runs").pipe(
         Flag.withDefault(3),
@@ -260,7 +260,7 @@ export function createSkillEvalCommand<ET, RT, RJ>(deps: SkillEvalDeps<ET, RT, R
           yield* write(report);
         }),
       ),
-  ).pipe(Command.withDescription("live-mindmap skill の操作と返事を 14 場面で測る（手で回す eval）"));
+  ).pipe(Command.withDescription("live-mindmap skill の操作と返事を 15 場面で測る（手で回す eval）"));
 }
 
 if (import.meta.main) {

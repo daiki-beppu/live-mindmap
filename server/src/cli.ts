@@ -14,11 +14,12 @@ import { missingItems } from "./startupItems.ts";
 import { StdoutIsTty, withoutFinalNewline } from "./consoleText.ts";
 import { loginChatgpt } from "./chatgptAuth.ts";
 import { logoutChatgpt, ChatgptUnavailable } from "./chatgptAuthStore.ts";
-import { needsTransferToken, planBody, planLayer, planModel, resolvePlan, type UpdatePlan } from "./updatePlan.ts";
+import { needsTransferToken, planBody, planLayer, planModel, resolvePlan, resolvePlanFrom, type UpdatePlan } from "./updatePlan.ts";
 import { UpdaterUnavailable } from "./updaterUnavailable.ts";
-import { configuredModels, ModelRefused, resolveModelCandidate } from "./modelConfig.ts";
+import { configuredModels, loadModelConfig, modelConfigLocation, ModelRefused, resolveModelCandidate } from "./modelConfig.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { MODEL_TRANSFER_HEADER, readModelTransferToken } from "./modelTransferToken.ts";
+import { startDefaultsFrom } from "./startConfig.ts";
 import {
   parseAgendaText,
   formatIntakeStatus,
@@ -495,16 +496,31 @@ const vocabFlag = Flag.File("vocab", { mustExist: true }).pipe(
   Flag.optional,
 );
 const criteriaFlag = Flag.File("criteria", { mustExist: true }).pipe(Flag.withDescription("判断軸のファイル（1 行に 1 軸、記載順が優先順）。開始時だけ指定できる"), Flag.optional);
+const liveVocabFlag = Flag.File("vocab", { mustExist: true }).pipe(
+  Flag.withDescription("利用者が足す語のファイル（1 行 1 語、表記\\t読み で読み指定可、空行は無視）。省略すると設定の start.vocab の本文。足せるのは開始時だけ"),
+  Flag.optional,
+);
+const liveCriteriaFlag = Flag.File("criteria", { mustExist: true }).pipe(
+  Flag.withDescription("判断軸のファイル（1 行に 1 軸、記載順が優先順）。省略すると設定の start.criteria の本文。開始時だけ指定できる"),
+  Flag.optional,
+);
 const agendaFlag = Flag.File("agenda", { mustExist: true }).pipe(Flag.withDescription("会議の目的と議題のファイル（1 行目は `目的: ...`、2 行目から 1 行 1 議題、末尾に `(15分)` で予定時間）。開始時だけ指定できる"), Flag.optional);
 const noAudioFlag = Flag.Boolean("no-audio").pipe(
-  Flag.withDescription("トラックごとの録音（相手.m4a・自分.m4a）をセッションのフォルダに残さない（既定は残す）"),
+  Flag.withDescription("トラックごとの録音（相手.m4a・自分.m4a）をセッションのフォルダに残さない（省略すると設定の start.audio、なければ残す）"),
   Flag.withDefault(false),
 );
 const titleFlag = Flag.String("title").pipe(Flag.withDescription("会議の名前（省略するとセッションの開始時刻）"), Flag.optional);
+const lineList = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+
 const readLineFile = Effect.fnUntraced(function* (vocab: Option.Option<string>) {
   if (Option.isNone(vocab)) return [];
   const text = yield* readTextFile(vocab.value).pipe(Effect.mapError((e) => new CommandFailed({ message: `${vocab.value} が読めません: ${fileReason(e)}` })));
-  return text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+  return lineList(text);
+});
+
+const configuredLines = Effect.fnUntraced(function* (flag: Option.Option<string>, configured: string | undefined) {
+  if (Option.isSome(flag)) return yield* readLineFile(flag);
+  return configured === undefined ? [] : lineList(configured);
 });
 
 const criteriaField = (criteria: readonly string[]) => criteria.length ? { criteria } : {};
@@ -539,23 +555,39 @@ type LiveStartFlags = {
   readonly agenda: Option.Option<string>;
 };
 
-const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, target: { readonly app: string; readonly screen: boolean } | { readonly solo: true }) {
-  const vocabulary = yield* readLineFile(flags.vocab);
-  const axes = yield* readLineFile(flags.criteria);
+type LiveStartTarget =
+  | { readonly kind: "meeting"; readonly app: Option.Option<string>; readonly noScreen: boolean }
+  | { readonly kind: "solo" };
+
+const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, target: LiveStartTarget) {
+  const location = yield* Effect.orDie(modelConfigLocation);
+  const loaded = yield* loadModelConfig(location.configPath);
+  const plan = yield* resolvePlanFrom(loaded, { model: Option.getOrUndefined(flags.model), judge: Option.getOrUndefined(flags.judge), local: flags.local });
+  const defaults = startDefaultsFrom(loaded.config);
+  const vocabulary = yield* configuredLines(flags.vocab, defaults.vocab);
+  const axes = yield* configuredLines(flags.criteria, defaults.criteria);
   const agenda = yield* readAgendaFile(flags.agenda);
-  const plan = yield* resolvePlan({ model: Option.getOrUndefined(flags.model), judge: Option.getOrUndefined(flags.judge), local: flags.local });
+  const targetBody: { readonly solo: true } | { readonly app: string; readonly screen: boolean } = yield* Effect.gen(function* () {
+    if (target.kind === "solo") return { solo: true as const };
+    const app = Option.getOrUndefined(target.app) ?? defaults.app;
+    if (app === undefined) {
+      return yield* new CommandFailed({ message: "会議アプリの bundle id がありません\n--app で指定するか、設定ファイルの start.app に書いてください" });
+    }
+    return { app, screen: target.noScreen ? false : defaults.screen };
+  });
   const port = yield* portConfig;
   const headers = yield* modelTransferHeaders(plan, port);
   const { dir, warnings } = yield* requestServer(port, ServerRoutes.sessionStart, { body: {
-    ...target,
+    ...targetBody,
     title: Option.getOrUndefined(flags.title),
-    audio: !flags.noAudio,
+    audio: flags.noAudio ? false : defaults.audio,
     ...(vocabulary.length > 0 ? { vocab: vocabulary } : {}),
     ...criteriaField(axes),
     ...agendaField(agenda),
     ...planBody(plan),
   }, headers });
   yield* writeWarnings(warnings ?? []);
+  if ("app" in targetBody && isScreenBrowser(targetBody.app)) yield* Console.error("マップの表示は、会議のページと別のウィンドウで開いてください");
   return dir;
 });
 
@@ -565,20 +597,19 @@ const start = Command.make(
     model: modelFlag,
     judge: judgeFlag,
     local: localFlag,
-    app: Flag.String("app").pipe(Flag.withDescription("会議アプリの bundle id（例 us.zoom.xos）")),
+    app: Flag.String("app").pipe(Flag.withDescription("会議アプリの bundle id（例 us.zoom.xos。省略すると設定の start.app）"), Flag.optional),
     title: titleFlag,
     noAudio: noAudioFlag,
     noScreen: Flag.Boolean("no-screen").pipe(
-      Flag.withDescription("共有画面を AI に渡さない（取り込まない）"),
+      Flag.withDescription("共有画面を AI に渡さない（取り込まない。省略すると設定の start.screen、なければ取り込む）"),
       Flag.withDefault(false),
     ),
-    vocab: vocabFlag,
-    criteria: criteriaFlag,
+    vocab: liveVocabFlag,
+    criteria: liveCriteriaFlag,
     agenda: agendaFlag,
   },
   Effect.fn("start")(function* ({ app, noScreen, ...flags }) {
-    const dir = yield* requestLiveStart(flags, { app, screen: !noScreen });
-    if (isScreenBrowser(app)) yield* Console.error("マップの表示は、会議のページと別のウィンドウで開いてください");
+    const dir = yield* requestLiveStart(flags, { kind: "meeting", app, noScreen });
     yield* write(`${dir}\n`);
   }),
 ).pipe(
@@ -596,12 +627,12 @@ const solo = Command.make(
     local: localFlag,
     title: titleFlag,
     noAudio: noAudioFlag,
-    vocab: vocabFlag,
-    criteria: criteriaFlag,
+    vocab: liveVocabFlag,
+    criteria: liveCriteriaFlag,
     agenda: agendaFlag,
   },
   Effect.fn("solo")(function* (flags) {
-    const dir = yield* requestLiveStart(flags, { solo: true });
+    const dir = yield* requestLiveStart(flags, { kind: "solo" });
     yield* write(`${dir}\n`);
   }),
 ).pipe(

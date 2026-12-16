@@ -1,9 +1,8 @@
-import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Config, Effect, FileSystem, Schema } from "effect";
 import { diffFailureMessage } from "./core/diffFailureMessage.ts";
-import { withFileLock } from "./fileLock.ts";
+import { withFileLock, writeFileAtomically } from "./fileLock.ts";
 
 export class ChatgptUnavailable extends Schema.TaggedError<ChatgptUnavailable>()("ChatgptUnavailable", {
   message: Schema.String,
@@ -33,13 +32,7 @@ export const readCredentials = Effect.fnUntraced(function* (path: string) {
   return yield* Schema.decodeEffect(Schema.fromJsonString(Credentials), { onExcessProperty: "error" })(text);
 });
 
-export const writeAuthFile = Effect.fnUntraced(function* (path: string, text: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const pending = `${path}.${randomUUID()}.tmp`;
-  yield* Effect.addFinalizer(() => fs.remove(pending, { force: true }).pipe(Effect.orDie));
-  yield* fs.writeFileString(pending, text, { mode: 0o600, flag: "wx" });
-  yield* fs.rename(pending, path);
-}, Effect.scoped);
+export const writeAuthFile = writeFileAtomically;
 
 export const logoutChatgpt = Effect.gen(function* () {
   const path = yield* authPath;
