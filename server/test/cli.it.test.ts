@@ -2053,13 +2053,13 @@ describe("CLI", () => {
       expect(received.map((s) => s.round)).toEqual([0, 1, 2]);
       expect(received[0]!.changes).toEqual([]);
       expect(received[1]!.changes).toEqual([
-        { round: 1, at: 19.2, change: "追加", node: "n1", kind: "議題", text: "採用" },
-        { round: 1, at: 19.2, change: "追加", node: "n2", kind: "論点", text: "面接は何回か" },
+        { round: 1, at: 19.2, change: "追加", node: "n1", kind: "議題", text: "採用", parent: "root" },
+        { round: 1, at: 19.2, change: "追加", node: "n2", kind: "論点", text: "面接は何回か", parent: "n1" },
       ]);
       expect(last.changes).toEqual([
         ...received[1]!.changes,
         { round: 2, at: 28, change: "決定済み化", node: "n2", kind: "論点", text: "面接は何回か" },
-        { round: 2, at: 28, change: "追加", node: "n3", kind: "決定", text: "2 回にする" },
+        { round: 2, at: 28, change: "追加", node: "n3", kind: "決定", text: "2 回にする", parent: "n2" },
       ]);
       const n1 = last.nodes.find((x) => x.id === "n1")!;
       const r1 = last.remarks.find((r) => r.id === n1.evidence[0])!;

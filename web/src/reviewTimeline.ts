@@ -170,10 +170,18 @@ export const timelineEvidenceIds = (map: MeetingMap, change: Snapshot["changes"]
   return [...new Set([...direct, ...decided])];
 };
 
-const evidenceSpeaker = (remark: Remark, names: SpeakerNames): string => {
+export const timelineEvidenceSpeaker = (remark: Remark, names: SpeakerNames): string => {
   const label = remark.speaker ?? remark.track;
   return label === "相手" ? label : (names[label] ?? label);
 };
+
+export const timelineEvidenceOf = (ids: readonly string[], remarksById: ReadonlyMap<string, Remark>, names: SpeakerNames, at?: number): TimelineEvidence[] =>
+  ids.flatMap((id) => {
+    const remark = remarksById.get(id);
+    return remark === undefined || (at !== undefined && remark.end > at)
+      ? []
+      : [{ id, start: remark.start, end: remark.end, track: remark.track, speaker: timelineEvidenceSpeaker(remark, names), text: remark.text }];
+  });
 
 export function reviewTimelineSections(timeline: ReviewTimeline): TimelineSection[] {
   const remarksById = new Map(timeline.remarks.map(({ remark }) => [remark.id, remark]));
@@ -185,17 +193,15 @@ export function reviewTimelineSections(timeline: ReviewTimeline): TimelineSectio
     if (change.kind === "会議") return;
     const explicitTopic = topicOf(map, change.node);
     if (explicitTopic !== undefined) currentTopic = explicitTopic;
-    const evidence = timelineEvidenceIds(map, change).flatMap((id): TimelineEvidence[] => {
-      const remark = remarksById.get(id);
-      return remark === undefined
-        ? []
-        : [{ id, start: remark.start, end: remark.end, track: remark.track, speaker: evidenceSpeaker(remark, timeline.speakerNames), text: remark.text }];
-    });
+    const evidence = timelineEvidenceOf(timelineEvidenceIds(map, change), remarksById, timeline.speakerNames);
     const topicName = currentTopic === undefined ? undefined : map.nodes[currentTopic]?.text;
     entries.push({ ...change, at: atByRound.get(change.round) ?? change.at, key: `${change.round}-${change.node}-${change.change}-${entries.length}`, topic: currentTopic, topicName, evidence });
   });
-  if (entries.length === 0) return [];
+  return timelineSectionsFromEntries(entries, timeline.duration);
+}
 
+export function timelineSectionsFromEntries(entries: readonly TimelineEntry[], duration: number): TimelineSection[] {
+  if (entries.length === 0) return [];
   const groups: { topic: string; name: string; start: number; entries: TimelineEntry[] }[] = [];
   for (const entry of entries) {
     const topic = entry.topic ?? "";
@@ -207,6 +213,6 @@ export function reviewTimelineSections(timeline: ReviewTimeline): TimelineSectio
   return groups.map((group, index) => ({
     ...group,
     start: index === 0 ? 0 : group.start,
-    end: groups[index + 1]?.start ?? timeline.duration,
+    end: groups[index + 1]?.start ?? duration,
   }));
 }

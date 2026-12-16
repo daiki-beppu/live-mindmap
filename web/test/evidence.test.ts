@@ -32,6 +32,18 @@ describe("evidenceOf: 選んだノードの表示内容", () => {
     expect(e.remarks[0]).toMatchObject({ start: 10, end: 15, track: "相手", text: "一" });
   });
 
+  it("決定済みの論点では、子の決定に付いた根拠も返す", () => {
+    const decided: Snapshot = {
+      ...snapshot,
+      nodes: [
+        ...snapshot.nodes.map((n) => n.id === "n1" ? { ...n, pointStatus: "決定済み" as const } : n),
+        { id: "d1", parent: "n1", kind: "決定", text: "2 回にする", evidence: ["r2"] },
+      ],
+    };
+    const e = evidenceOf(decided, "n1", undefined)!;
+    expect(e.remarks.map((r) => r.id)).toEqual(["r1", "r2", "r3"]);
+  });
+
   it("案は状態（planStatus）を保ったまま返す。他のノードの根拠は混ざらない", () => {
     const e = evidenceOf(snapshot, "n2", undefined)!;
     expect(e.node.planStatus).toBe("却下");

@@ -6,8 +6,12 @@ import { UiSchema } from "effect/ui";
 import { ReframeResult } from "../../../../server/src/core/index.ts";
 import { pressedKeyFields } from "../keys/message.ts";
 
+export const LiveViewMode = Schema.Literals(["map", "timeline"]);
+export type LiveViewMode = typeof LiveViewMode.Type;
+
 const controls = {
   ClosedKeyList: {},
+  SelectedViewMode: { viewMode: LiveViewMode },
   PressedKey: pressedKeyFields,
   CompletedRequestSelfPause: {},
   StartedReframeVoice: { at: Schema.Finite },

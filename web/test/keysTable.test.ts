@@ -14,6 +14,7 @@ const KEY_LIST = [
   { group: "キー", keys: "E", action: "右の列（変わったこと・根拠）を出す・隠す" },
   { group: "キー", keys: "C", action: "字幕を出す・隠す" },
   { group: "キー", keys: "?", action: "このキー一覧を開閉する" },
+  { group: "キー", keys: "T", action: "マップとタイムラインを切り替える" },
   { group: "キー", keys: "R を押している間", action: "声で観点を指示する" },
   { group: "キー", keys: "M", action: "自分を休止・再開" },
   { group: "マウス・トラックパッド", keys: "スクロール", action: "縦横に移動する" },
@@ -40,7 +41,7 @@ const AUDIO_KEY_LIST = [{ group: "キー", keys: "M", action: "ミュート・�
 const SCREENS: readonly Screen[] = ["live", "review", "reviewAudio"];
 const keyRows = KEY_LIST.filter((row) => row.group === "キー");
 const liveOnlyRows = keyRows.filter((row) => row.keys === "M");
-const sharedKeyRows = keyRows.filter((row) => row.keys !== "M" && row.keys !== "R を押している間");
+const sharedKeyRows = keyRows.filter((row) => row.keys !== "M" && row.keys !== "T" && row.keys !== "R を押している間");
 const mouseRows = KEY_LIST.filter((row) => row.group !== "キー");
 const pair = (rows: ReadonlyArray<{ keys: string; action: string }>) => rows.map(({ keys, action }) => ({ keys, action }));
 
@@ -111,7 +112,8 @@ describe("キーの表: 一覧の 1 行が受けるバインディング", () =>
     }
   });
 
-  it("会議中の R の行は R のバインディングを持つ", () => {
+  it("会議中の T・R の行は、そのキーのバインディングを持つ", () => {
+    expect(keyListRows("live").find((row) => row.keys === "T")?.bindings.map((binding) => binding.keys)).toEqual(["T"]);
     expect(keyListRows("live").find((row) => row.keys === "R を押している間")?.bindings.map((binding) => binding.keys)).toEqual(["R"]);
   });
 
@@ -136,8 +138,10 @@ describe("キーの表: 一覧の 1 行が受けるバインディング", () =>
     expect(keysOf("live")).not.toContain("Space");
     expect(keysOf("live")).not.toContain("J");
     expect(keysOf("live")).toContain("M");
+    expect(keysOf("live")).toContain("T");
     expect(keysOf("review")).toContain("Space");
     expect(keysOf("review")).not.toContain("M");
+    expect(keysOf("review")).not.toContain("T");
     expect(keysOf("reviewAudio")).toContain("M");
   });
 

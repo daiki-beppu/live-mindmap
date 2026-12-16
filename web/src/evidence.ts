@@ -9,7 +9,8 @@ export function evidenceOf(snapshot: Snapshot, nodeId: string, humanFolds: Human
     const summary = foldView(snapshot, humanFolds, nodeId).nodes.find((n) => n.id === nodeId);
     return summary ? { node: summary, remarks: [] } : null;
   }
-  const ids = new Set(node.evidence);
+  const decided = node.kind === "論点" ? snapshot.nodes.filter((n) => n.parent === node.id && n.kind === "決定").flatMap((n) => n.evidence) : [];
+  const ids = new Set([...node.evidence, ...decided]);
   const remarks = snapshot.remarks.filter((r) => ids.has(r.id)).sort((a, b) => a.start - b.start);
   return { node, remarks };
 }

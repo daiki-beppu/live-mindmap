@@ -5,7 +5,7 @@ import { bindingsOf } from "../src/app/keys/table.ts";
 import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { subscriptions } from "../src/app/meeting/subscription.ts";
 import { element, eventOfBinding, fakeDocument, keydown, keyup, settleKeyEvents, type FakeKeyEvent, type KeyInit } from "./keysHarness.ts";
-import { FIRST, HEIGHTS, init, Message, SIZE, snapshotMessage, surfaceMessage, update, type Model } from "./meetingHarness.ts";
+import { FIRST, frameMessage, HEIGHTS, init, Message, SIZE, snapshotMessage, surfaceMessage, update, type Model } from "./meetingHarness.ts";
 
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
 const pressed = (key: string) => Message.PressedKey({ key: key as never, ...NO_MODIFIERS });
@@ -102,6 +102,15 @@ describe("会議中の Subscription の keys", () => {
     const inCircle: KeyInit[] = [{ key: "Enter", target: element("button", ["map-node__button"]) }];
     expect((await pressEachOn(shown(), inCircle)).perEvent).toEqual([[]]);
     expect((await pressEachOn(selected(), inCircle)).perEvent).toEqual([[pressed("Enter")]]);
+  });
+
+  it("並べ替えたマップからタイムラインに切り替えると元のマップの選択を参照する", () => {
+    const result = { title: "整理", lines: [{ indent: 0, text: "採用" }] };
+    const done = frameMessage({ type: "reframe", status: "done", instruction: "分類", result });
+    const reframed = update(selected(), done).model;
+    expect(keysSubOf(reframed)?.key).toEqual(keysSubOf(shown())?.key);
+    const timeline = (model: Model) => update(model, pressed("T")).model;
+    expect(keysSubOf(timeline(reframed))?.key).toEqual(keysSubOf(timeline(selected()))?.key);
   });
 
   it("セッションの有無で keys Subscription が開閉する", () => {

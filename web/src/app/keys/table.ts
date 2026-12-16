@@ -31,6 +31,7 @@ export const KeyId = Schema.Literals([
   "End",
   "M",
   "R",
+  "T",
 ]);
 export type KeyId = typeof KeyId.Type;
 
@@ -85,6 +86,7 @@ export const KEY_ROWS: readonly KeyRow[] = [
   { keys: "E", action: "右の列（変わったこと・根拠）を出す・隠す", screens: ALL, bindings: bind("E", "E") },
   { keys: "C", action: "字幕を出す・隠す", screens: ALL, bindings: bind("C", "C") },
   { keys: "?", action: "このキー一覧を開閉する", screens: ALL, bindings: bind("?", "?", "Shift+?") },
+  { keys: "T", action: "マップとタイムラインを切り替える", screens: LIVE, bindings: bind("T", "T") },
   { keys: "R を押している間", action: "声で観点を指示する", screens: LIVE, bindings: bind("R", "R") },
   { keys: "M", action: "自分を休止・再開", screens: LIVE, bindings: bind("M", "M") },
   { keys: "Space・K", action: "進める・止める", screens: REVIEW, bindings: [...bind("Space", "Space"), ...bind("K", "K")] },

@@ -26,7 +26,7 @@ export const mapSurfaceEvents = {
   ClickedMapSurfaceWithModifier: { x: Schema.Finite, y: Schema.Finite, ctrlKey: Schema.Boolean, metaKey: Schema.Boolean, altKey: Schema.Boolean },
   StartedMapSurfaceGesture: {},
   ChangedMapSurfaceGesture: { cumulativeScale: Schema.Finite, x: Schema.Finite, y: Schema.Finite },
-  ClickedChangeItem: { nodeId: Schema.String },
+  ClickedChangeItem: { nodeId: Schema.String, focus: Schema.optional(Schema.Boolean) },
   ClickedEvidenceClose: {},
   ToggledSide: { isOpen: Schema.Boolean },
   ChangedSnapshot: { snapshot: Snapshot },
