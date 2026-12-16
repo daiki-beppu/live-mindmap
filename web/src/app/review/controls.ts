@@ -6,7 +6,7 @@ import { KIND_COLOR } from "../../kinds.ts";
 import { rateItemLabel } from "../../reviewPlayback.ts";
 import { chapterNameAt, formatHms, type Chapter } from "../../reviewTimeline.ts";
 import type { Context } from "./context.ts";
-import { CaptionsOffIcon, CaptionsOnIcon, CheckIcon, PauseIcon, PlayIcon, SideIcon, SpeedIcon, StepIcon, VolumeHighIcon, VolumeLowIcon, VolumeOffIcon } from "./icons.ts";
+import { CaptionsOffIcon, CaptionsOnIcon, CheckIcon, MapIcon, PauseIcon, PlayIcon, SideIcon, SpeedIcon, StepIcon, TimelineIcon, VolumeHighIcon, VolumeLowIcon, VolumeOffIcon } from "./icons.ts";
 import type { ReviewModel } from "./main.ts";
 import { ReviewMessage, type TooltipKey } from "./message.ts";
 import { ObserveSeekPointer } from "./mount.ts";
@@ -169,7 +169,7 @@ const viewModeButton = (model: ReviewModel, h: H): View.Content<ReviewMessage, H
     "end",
     timeline ? "マップを表示" : "タイムラインを表示",
     ReviewMessage.SelectedViewMode({ viewMode: timeline ? "map" : "timeline" }),
-    h.span.class("review-bar__view-icon").children(timeline ? "図" : "時"),
+    timeline ? MapIcon(h) : TimelineIcon(h),
     timeline ? "マップに戻す" : "タイムラインで見る",
     { pressed: timeline, id: "view-mode-button" },
   );

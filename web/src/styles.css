@@ -207,7 +207,6 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .timeline__evidence-button { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; width: 100%; padding: 4px 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .timeline__speaker { flex: none; color: var(--color-gray-600); font-size: 12px; }
 .timeline__quote { flex: 1 1 260px; color: var(--color-gray-600); overflow-wrap: anywhere; }
-.review-bar__view-icon { font-size: 14px; font-weight: 600; line-height: 1; }
 .review-bar__button[aria-pressed="true"] { background: rgb(255 255 255 / 0.14); }
 
 .key-list__anchor { position: absolute; top: 12px; right: 12px; width: 0px; height: 0px; }
