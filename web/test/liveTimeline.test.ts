@@ -122,6 +122,37 @@ describe("liveTimelineSections", () => {
     ]);
   });
 
+  it("parent つきの snapshot では、同じ round に追加した統合先へ移った子の後の反映を統合先の議題で追う", () => {
+    const combined: Snapshot = {
+      nodes: [
+        node("root", null, "会議", "定例"),
+        node("A", "root", "議題", "採用"),
+        node("B", "root", "議題", "予算"),
+        node("P1", "A", "論点", "面接は何回か"),
+        node("D", "P1", "決定", "2 回にする"),
+      ],
+      round: 5,
+      changes: [
+        { round: 1, at: 10, change: "追加", node: "A", kind: "議題", text: "採用", parent: "root" },
+        { round: 2, at: 20, change: "追加", node: "B", kind: "議題", text: "予算", parent: "root" },
+        { round: 2, at: 20, change: "追加", node: "P2", kind: "論点", text: "面接の回数", parent: "B" },
+        { round: 2, at: 20, change: "追加", node: "D", kind: "決定", text: "2 回にする", parent: "P2" },
+        { round: 3, at: 30, change: "追加", node: "P1", kind: "論点", text: "面接は何回か", parent: "A" },
+        { round: 3, at: 30, change: "統合", node: "P1", kind: "論点", text: "面接は何回か", parent: "A", from: ["P2"] },
+        { round: 4, at: 40, change: "更新", node: "D", kind: "決定", text: "2 回にする" },
+      ],
+      remarks: [],
+      currentTopic: "A",
+      now: 40,
+    };
+    const sections = liveTimelineSections(combined, {});
+    expect(sections.map((section) => [section.name, section.entries.map((entry) => `${entry.node}:${entry.change}`)])).toEqual([
+      ["採用", ["A:追加"]],
+      ["予算", ["B:追加", "P2:追加", "D:追加"]],
+      ["採用", ["P1:追加", "P1:統合", "D:更新"]],
+    ]);
+  });
+
   it("反映時点より後に終わる発言は根拠に出さない", () => {
     const later: Snapshot = {
       ...snapshot,

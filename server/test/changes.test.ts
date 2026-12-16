@@ -158,6 +158,17 @@ describe("diffMaps: 反映の前後のマップと、反映で記録した統合
     expect(got).toEqual([{ change: "統合", node: "n4", kind: "課題", text: "面接官が足りない", from: ["n5"] }]);
   });
 
+  it("統合: 同じ反映で追加したノードが統合先なら「追加」と「統合」の両方を出す", () => {
+    const got = changesOf([
+      { op: "add", ref: "t7", parent: "n1", kind: "課題", text: "面接の担当が偏る", evidence: ["r4"] },
+      { op: "combine", from: "n5", into: "t7" },
+    ]);
+    expect(got).toEqual([
+      { change: "追加", node: "n7", kind: "課題", text: "面接の担当が偏る", parent: "n1" },
+      { change: "統合", node: "n7", kind: "課題", text: "面接の担当が偏る", parent: "n1", from: ["n5"] },
+    ]);
+  });
+
   it("統合: 統合先の本文も同時に変われば「更新」と「統合」の両方を、この順で出す", () => {
     const got = changesOf([
       { op: "combine", from: "n5", into: "n4" },

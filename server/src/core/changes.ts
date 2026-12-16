@@ -58,7 +58,7 @@ export function diffMaps(before: MeetingMap, applied: CombineRecord): Change[] {
     if (id === ROOT_ID) continue;
     const n = applied.map.nodes[id]!;
     const old = before.nodes[id];
-    const types: ChangeType[] = old ? changeTypesOf(id, old, n, kids, applied) : ["追加"];
+    const types: ChangeType[] = old ? changeTypesOf(id, old, n, kids, applied) : applied.combined.has(id) ? ["追加", "統合"] : ["追加"];
     const body = { node: id, kind: n.kind, text: n.text, ...(types.some((change) => change === "追加" || change === "移動") ? { parent: n.parent! } : {}) };
     for (const change of types) changes.push(change === "統合" ? { change, ...body, from: [...applied.combined.get(id)!] } : { change, ...body });
   }
