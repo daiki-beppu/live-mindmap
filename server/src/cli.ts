@@ -705,6 +705,7 @@ const writeRecordedResult = Effect.fnUntraced(function* (
   finished: Extract<RecordedEvent, { type: "finished" }>,
   lastProgress: RecordedProgress | undefined,
 ) {
+  yield* writeWarnings((finished.warnings ?? []).map(oneLine));
   if (finished.ocrSummary.failed > 0) yield* Console.error(formatOcrSummary(finished.ocrSummary));
   yield* write([...(dir === undefined ? [] : [dir]), ...finished.paths].map((line) => `${line}\n`).join(""));
   if (finished.failure !== undefined) {

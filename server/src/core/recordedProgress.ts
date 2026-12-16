@@ -22,6 +22,7 @@ export const RecordedEvent = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("finished"),
     paths: Schema.Array(Schema.String),
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
     ocrSummary: OcrSummary,
     failure: Schema.optionalKey(Schema.Struct({
       code: Schema.NullOr(Schema.Finite),

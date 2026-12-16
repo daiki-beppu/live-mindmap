@@ -134,6 +134,14 @@ describe("会議の要約", () => {
       expect(written.paths.map((path) => path.split("/").pop())).toEqual(["map.md", "map.json", "map.drawnix", "map.png", "map-summary.svg", "map-summary.png", "map.html"]);
       expect(written.warnings).toEqual([]);
     }
+    for (const invalid of ["{", '{"summary":{"style":"invalid"}}']) {
+      writeFileSync(configPath, invalid);
+      const skipped = yield* writeExportsAndCapture(dir, snapshot, format, new Map(), { summarize }).pipe(Effect.provide(layer));
+      expect(skipped.warnings).toEqual([expect.stringContaining("要約の設定を読めません")]);
+      expect(skipped.paths).toContain(join(dir, "map.html"));
+      const off = yield* writeExportsAndCapture(dir, snapshot, format, new Map(), { summarize, summary: "off" }).pipe(Effect.provide(layer));
+      expect(off.warnings).toEqual([]);
+    }
     expect(asked).toEqual([{ style: "alerts", note: "やることを上に" }, { style: "brief", note: "" }]);
   })));
 

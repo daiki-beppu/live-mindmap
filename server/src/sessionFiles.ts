@@ -28,7 +28,7 @@ import { errorMessage, fileReason, formatIssues, oneLine } from "./truthFile.ts"
 import { supportsImages, type ExecutableModel } from "./modelSelection.ts";
 import type { NotIntakeFrame, SendFrame } from "./viewers.ts";
 import { loadModelConfig } from "./modelConfig.ts";
-import { summaryDefaultsFrom, type SummaryDefaults } from "./summaryConfig.ts";
+import { SummaryConfig, summaryDefaultsFrom } from "./summaryConfig.ts";
 import { renderMeetingSummarySvg } from "./summarySvg.ts";
 
 export const EXPORT_FILE = "export.json";
@@ -241,18 +241,22 @@ export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, 
   );
   if (captured) paths.push(png);
 
-  const configuredSummary = yield* loadModelConfig().pipe(
-    Effect.map(({ config }) => summaryDefaultsFrom(config)),
-    Effect.orElseSucceed((): SummaryDefaults => ({ style: "detail" })),
+  // 設定が読めないときは off の可能性があるため、既定値で会議内容を送らない。
+  const configuredSummary = options.summary === "off" || options.summarize === undefined ? undefined : yield* orWarn(
+    loadModelConfig().pipe(
+      Effect.flatMap(({ config }) => Schema.decodeUnknownEffect(Schema.Struct({ summary: Schema.optionalKey(SummaryConfig) }))(config)),
+      Effect.map(summaryDefaultsFrom),
+    ),
+    (reason) => summaryWarning("map-summary.svg", `要約の設定を読めません: ${reason}`),
   );
-  const summaryStyle = options.summary ?? configuredSummary.style;
-  if (summaryStyle !== "off" && options.summarize !== undefined) {
+  const summaryStyle = options.summary ?? configuredSummary?.style;
+  if (summaryStyle !== undefined && summaryStyle !== "off" && options.summarize !== undefined) {
     const svgPath = join(dir, "map-summary.svg");
     const pngPath = join(dir, "map-summary.png");
     const writeSummary = Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const title = snapshot.nodes.find((node) => node.id === ROOT_ID)?.text ?? basename(dir);
-      const note = options.summaryNote ?? configuredSummary.note;
+      const note = options.summaryNote ?? configuredSummary?.note;
       const summary = yield* options.summarize!({
         style: summaryStyle,
         ...(note === undefined ? {} : { note }),

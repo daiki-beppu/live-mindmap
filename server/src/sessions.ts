@@ -481,7 +481,7 @@ export class Sessions extends Context.Service<Sessions, {
       const finishRecorded = (recorded: Recorded, writeOut: Effect.Success<ReturnType<RecordedSink["end"]>>["writeOut"], failure: { code: number | null; signal: string | null; stderrTail: ReadonlyArray<string> } | undefined) =>
         Effect.gen(function* () {
           const { paths, ocrSummary, warnings } = yield* writeOut;
-          yield* Queue.offer(recorded.events, { type: "finished", paths, ocrSummary, ...(failure === undefined ? {} : { failure }) });
+          yield* Queue.offer(recorded.events, { type: "finished", paths, ocrSummary, ...(warnings.length ? { warnings } : {}), ...(failure === undefined ? {} : { failure }) });
           return { paths, ocrSummary, warnings };
         });
 
