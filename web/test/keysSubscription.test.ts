@@ -51,6 +51,17 @@ describe("表のすべてのバインディングで Message が届く（押し�
     expect(audio.perEvent).toEqual([[pressed("M")]]);
   });
 
+  it("ライブのタイムラインでは上下キーをブラウザのスクロールに残し、T は切り替えキーとして受ける", async () => {
+    const up = keydown({ key: "ArrowUp" });
+    const down = keydown({ key: "ArrowDown" });
+    const toggle = keydown({ key: "t" });
+    const { perEvent } = await pressEach((target) => keyPressStream({ screen: "live", hasSelection: () => false, target, liveTimeline: true }), [up, down, toggle]);
+    expect(perEvent).toEqual([[], [], [pressed("T")]]);
+    expect(up.preventDefault).not.toHaveBeenCalled();
+    expect(down.preventDefault).not.toHaveBeenCalled();
+    expect(toggle.preventDefault).toHaveBeenCalledTimes(1);
+  });
+
   it("走り終えると、document の keydown の listener が残らない", async () => {
     const { listenersAfter } = await press("review", [keydown({ key: "f" })]);
     expect(listenersAfter).toBe(0);

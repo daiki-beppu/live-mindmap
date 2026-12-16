@@ -8,7 +8,7 @@ import { shortcutsFor } from "./match.ts";
 import { KeysMessage } from "./message.ts";
 import { bindingsOf, type Binding, type KeyId, type Screen } from "./table.ts";
 
-export type KeyPressConfig = { screen: Screen; hasSelection: () => boolean; target?: EventTarget };
+export type KeyPressConfig = { screen: Screen; hasSelection: () => boolean; target?: EventTarget; liveTimeline?: boolean };
 
 type Modifiers = { metaKey: boolean; ctrlKey: boolean; altKey: boolean };
 
@@ -29,7 +29,9 @@ export const isFromEditable = (event: KeyboardEvent): boolean =>
 const yields = (binding: Binding, focused: Focused, hasSelection: boolean): boolean =>
   binding.key === "Enter" ? !enterFoldsSelection(focused, hasSelection) : binding.key === "Space" && reviewHotkeyYieldsToFocus(focused);
 
-export const keyPressStream = ({ screen, hasSelection, target }: KeyPressConfig): Stream.Stream<KeysMessage> => {
+const LIVE_TIMELINE_KEYS = new Set<KeyId>(["T", "C", "?", "M", "E", "Escape"]);
+
+export const keyPressStream = ({ screen, hasSelection, target, liveTimeline = false }: KeyPressConfig): Stream.Stream<KeysMessage> => {
   // onDocument の KeyPayload には target と composedPath がないため、
   // Enter・Space の委譲と IME を含む全キーを一つのリスナーで判定する。
   const match = shortcutsFor(bindingsOf(screen));
@@ -41,7 +43,7 @@ export const keyPressStream = ({ screen, hasSelection, target }: KeyPressConfig)
       const direct = event.isComposing ? undefined : match(event, event.repeat);
       const half = direct === undefined ? halfWidthKeyOf(event) : null;
       const binding = half === null ? direct : match(half, event.repeat);
-      if (binding === undefined || yields(binding, focusedOf(event), hasSelection())) return;
+      if (binding === undefined || (liveTimeline && screen === "live" && !LIVE_TIMELINE_KEYS.has(binding.key)) || yields(binding, focusedOf(event), hasSelection())) return;
       event.preventDefault();
       offer(pressedKey(binding.key, event));
     };
@@ -50,5 +52,7 @@ export const keyPressStream = ({ screen, hasSelection, target }: KeyPressConfig)
   });
 };
 
-export const keySubscription = (screen: Screen, hasSelection: boolean) =>
-  Subscription.make("keys", hasSelection, (selected) => keyPressStream({ screen, hasSelection: () => selected }));
+export const keySubscription = (screen: Screen, hasSelection: boolean, liveTimeline?: boolean) =>
+  liveTimeline === undefined
+    ? Subscription.make("keys", hasSelection, (selected) => keyPressStream({ screen, hasSelection: () => selected }))
+    : Subscription.make("keys", [hasSelection, liveTimeline] as const, ([selected, timeline]) => keyPressStream({ screen, hasSelection: () => selected, liveTimeline: timeline }));
