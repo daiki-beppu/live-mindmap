@@ -141,6 +141,16 @@ describe("設定ファイルの読み書き", () => {
     });
   })));
 
+  it.live("apple と明示的なクラウド判定の組み合わせは保存前に断る", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const original = JSON.stringify({ judge: "clef" });
+    yield* Effect.tryPromise(() => writeFile(configPath, original));
+    const saved = yield* Effect.result(saveSettings({ default: "apple", judge: "clef", start: { audio: false } }).pipe(Effect.provide(layerFor(configPath))));
+    expect(saved._tag).toBe("Failure");
+    if (saved._tag === "Failure") expect(saved.failure._tag).toBe("SettingsSelectionInvalid");
+    expect(yield* Effect.tryPromise(() => readFile(configPath, "utf8"))).toBe(original);
+  })));
+
   it.live("default・judge の片方だけの更新は断る", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     const saved = yield* Effect.result(saveSettings({ default: "apple" }).pipe(Effect.provide(layerFor(configPath))));

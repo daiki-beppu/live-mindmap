@@ -319,7 +319,7 @@ private struct NativeSettingsView: View {
 
                 rowDivider()
 
-                pickerRow(title: "判定のモデル", detail: "重さに応じた振り分け") {
+                pickerRow(title: "判定のモデル", detail: model.selectedDefault == "apple" ? "apple では判定なし。off または jev（既定）を選択" : "重さに応じた振り分け") {
                     Picker("", selection: $model.selectedJudge) {
                         ForEach(status.judges) { choice in
                             Text(judgeLabel(choice)).tag(choice.name)

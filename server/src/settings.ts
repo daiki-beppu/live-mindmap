@@ -1,6 +1,6 @@
 import { Effect, FileSystem, Result, Schema } from "effect";
 import { withFileLock, writeFileAtomically } from "./fileLock.ts";
-import { listJudges } from "./judgeSelection.ts";
+import { judgeCandidate, listJudges } from "./judgeSelection.ts";
 import { loadModelConfig, modelConfigLocation } from "./modelConfig.ts";
 import { listModels } from "./modelSelection.ts";
 import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
@@ -142,7 +142,13 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
     if (!current.valid) return yield* new SettingsRefused({ message: current.error ?? "設定ファイルが不正です" });
     const invalid = invalidSelection(current, body);
     if (invalid !== undefined) return yield* invalid;
-    yield* writeFileAtomically(writePath, `${JSON.stringify(mergedConfig(loaded.config, body), null, 2)}\n`);
+    const next = mergedConfig(loaded.config, body);
+    if (body.default === "apple") {
+      // 設定ファイル単体で開始できるか、組み込み値の省略後に確認する。
+      const choice = judgeCandidate({ config: next, configPath: location.configPath, flags: {}, envJudge: undefined, local: true });
+      if (!choice.ok) return yield* new SettingsSelectionInvalid({ message: "apple では判定のモデルに off または jev（既定）を選んでください。判定は行いません。" });
+    }
+    yield* writeFileAtomically(writePath, `${JSON.stringify(next, null, 2)}\n`);
   })).pipe(
     Effect.mapError((error) => isSettingsError(error) ? error : new SettingsWriteFailed({
       message: `設定ファイルを保存できませんでした: ${location.configPath}\n${describe(error)}`,
