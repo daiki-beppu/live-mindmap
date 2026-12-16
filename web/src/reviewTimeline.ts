@@ -1,4 +1,4 @@
-import { reviewSnapshot, SpeakerNameLogEvent, SupplementEvent, topicOf, type CaptionBubble, type LogEvent, type Remark, type Snapshot, type SpeakerNames } from "../../server/src/core/index.ts";
+import { reviewSnapshot, SpeakerNameLogEvent, SupplementEvent, topicOf, type CaptionBubble, type LogEvent, type MeetingMap, type Remark, type Snapshot, type SpeakerNames } from "../../server/src/core/index.ts";
 import { Schema } from "effect";
 
 export const CAPTION_SECONDS = 8;
@@ -166,19 +166,29 @@ export function reviewTimelineSections(timeline: ReviewTimeline): TimelineSectio
   const finalSnapshot = snapshotAt(timeline, timeline.duration);
   const finalMap = { nodes: Object.fromEntries(finalSnapshot.nodes.map((n) => [n.id, n])), order: finalSnapshot.nodes.map((n) => n.id), nextId: 0 };
   const entries: TimelineEntry[] = [];
+  const snapshots = new Map<number, { snapshot: Snapshot; map: MeetingMap }>();
+  const atTime = (at: number) => {
+    const cached = snapshots.get(at);
+    if (cached) return cached;
+    const snapshot = snapshotAt(timeline, at);
+    const value = { snapshot, map: { nodes: Object.fromEntries(snapshot.nodes.map((n) => [n.id, n])), order: snapshot.nodes.map((n) => n.id), nextId: 0 } };
+    snapshots.set(at, value);
+    return value;
+  };
   let currentTopic: string | undefined;
   finalSnapshot.changes.forEach((change, index) => {
     if (change.kind === "会議") return;
-    const explicitTopic = topicOf(finalMap, change.node);
+    const { snapshot, map } = atTime(change.at);
+    const explicitTopic = topicOf(map, change.node);
     if (explicitTopic !== undefined) currentTopic = explicitTopic;
-    const node = finalSnapshot.nodes.find((n) => n.id === change.node);
+    const node = snapshot.nodes.find((n) => n.id === change.node);
     const evidence = (node?.evidence ?? []).flatMap((id): TimelineEvidence[] => {
       const remark = remarksById.get(id);
       return remark === undefined
         ? []
         : [{ id, start: remark.start, end: remark.end, track: remark.track, speaker: evidenceSpeaker(remark, timeline.speakerNames), text: remark.text }];
     });
-    const topicName = currentTopic === undefined ? undefined : finalMap.nodes[currentTopic]?.text;
+    const topicName = currentTopic === undefined ? undefined : (map.nodes[currentTopic]?.text ?? finalMap.nodes[currentTopic]?.text);
     entries.push({ ...change, key: `${change.round}-${change.node}-${change.change}-${index}`, topic: currentTopic, topicName, evidence });
   });
   if (entries.length === 0) return [];

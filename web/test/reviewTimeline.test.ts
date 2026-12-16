@@ -477,6 +477,21 @@ describe("reviewTimelineSections（時系列の一覧）", () => {
     expect(sections[0]?.entries[0]?.evidence).toEqual([{ id: "r1", start: 0, end: 10, track: "相手", speaker: "相手", text: "発言。" }]);
   });
 
+  it("後の反映で増えた根拠は、前の項目に出さない", () => {
+    const tl = meeting(
+      [
+        { at: 10, ops: [addNode("a", "root", "議題", "A")] },
+        { at: 100, ops: [updateNode("n1", {})] },
+      ],
+      160,
+    );
+    const sections = reviewTimelineSections(tl);
+    expect(sections[0]?.entries.map((entry) => [entry.at, entry.evidence.map((remark) => remark.id)])).toEqual([
+      [10, ["r1"]],
+      [100, ["r1", "r2"]],
+    ]);
+  });
+
   it("同じ反映で 2 つの議題が増えても、並んだ順に章を分ける", () => {
     const tl = meeting([{ at: 10, ops: [addNode("a", "root", "議題", "A"), addNode("b", "root", "議題", "B")] }], 60);
     const sections = reviewTimelineSections(tl);
