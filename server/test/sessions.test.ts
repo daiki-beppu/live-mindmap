@@ -1735,7 +1735,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* Effect.forkChild(viewers.connect(watcher.socket));
         yield* sessions.start(start());
         fakeHelpers.send(0, { type: "tap-silent", start: 10 });
-        yield* settleUntil(() => fakeSinks.appended.length === 1);
+        yield* waitForCondition(() => fakeSinks.appended.length === 1, "後続イベントの記録");
         expect(fakeSinks.screenOffs).toEqual([]);
         const frames = yield* watcher.screenNotices();
         expect(frames).toEqual([]);
@@ -1750,7 +1750,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
           yield* sessions.start(start());
           fakeHelpers.send(0, { type: "tap-silent", start: "10" });
           fakeHelpers.send(0, { type: "tap-silent", start: 10 });
-          yield* settleUntil(() => fakeSinks.appended.length === 1);
+          yield* waitForCondition(() => fakeSinks.appended.length === 1, "後続イベントの記録");
           expect(fakeSinks.appended).toEqual([{ type: "tap-silent", start: 10 }]);
           expect(yield* watcher.tapNotices(1)).toEqual([TAP_NOTICE_TEXT]);
         })));
@@ -2479,7 +2479,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         fakeHelpers.send(1, { type: "screen-off", start: 0, reason: "許可なし" });
         fakeHelpers.send(1, { type: "remark", track: "相手", start: 0, end: 1, text: "再開後" });
         yield* TestClock.adjust(NOTICE_MS * 2);
-        yield* settleUntil(() => fakeSinks.finals.some((r) => r.text === "再開後"));
+        yield* waitForCondition(() => fakeSinks.finals.some((r) => r.text === "再開後"), "再開後の発言の記録");
         expect(yield* watcher.screenNotices()).toEqual([]);
       }));
 

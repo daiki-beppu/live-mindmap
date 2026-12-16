@@ -1,4 +1,4 @@
-import { Effect, Fiber, Logger, Stream } from "effect";
+import { Clock, Effect, Fiber, Logger, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../../server/src/core/index.ts";
@@ -54,6 +54,14 @@ const waitUntil = Effect.fnUntraced(function* (condition: () => boolean, descrip
   }
 });
 
+const waitForReconnectTimer = Effect.gen(function* () {
+  const clock = yield* TestClock.testClockWith(Effect.succeed);
+  const deadline = (yield* Clock.currentTimeMillis) + RECONNECT_MS;
+  const pending = () => clock.stateUnsafe().sleeps.some(([at]) => at === deadline);
+  yield* waitUntil(pending, "再接続タイマーの登録");
+  return pending;
+});
+
 const waitForMessages = (collected: ReadonlyArray<unknown>, count: number) => waitUntil(() => collected.length === count, `${count} 件の Message`);
 
 const run = <A>(body: (collected: Array<typeof Message.Type>, fiber: Fiber.Fiber<void, unknown>) => Effect.Effect<A>) =>
@@ -97,6 +105,7 @@ describe("事実を Message にする", () => {
         expect(collected).toEqual([Message.ConnectedLiveFeed()]);
         sockets()[0]!.drop();
         yield* waitForMessages(collected, 2);
+        yield* waitForReconnectTimer;
         expect(collected).toEqual([Message.ConnectedLiveFeed(), Message.DisconnectedLiveFeed()]);
       }),
     );
@@ -308,6 +317,7 @@ describe("読めない frame の警告", () => {
         const before = [...logs];
         first.drop();
         yield* waitUntil(() => messages.some((m) => m._tag === "DisconnectedLiveFeed") && first.close.mock.calls.length > 0, "切断の通知と解放");
+        yield* waitForReconnectTimer;
         yield* TestClock.adjust(RECONNECT_MS);
         yield* waitUntil(() => sockets().length === 2, "再接続");
         const second = sockets()[1]!;
@@ -360,6 +370,7 @@ describe("1 秒後のつなぎ直し", () => {
         sockets()[0]!.open();
         sockets()[0]!.drop();
         yield* waitForMessages(collected, 2);
+        yield* waitForReconnectTimer;
         expect(sockets()).toHaveLength(1);
 
         yield* TestClock.adjust(RECONNECT_MS - 1);
@@ -387,11 +398,13 @@ describe("1 秒後のつなぎ直し", () => {
       Effect.gen(function* () {
         sockets()[0]!.drop();
         yield* waitForMessages(collected, 1);
+        yield* waitForReconnectTimer;
         yield* TestClock.adjust(RECONNECT_MS);
         yield* waitUntil(() => sockets().length === 2, "1 回目の再接続");
 
         sockets()[1]!.drop();
         yield* waitForMessages(collected, 2);
+        yield* waitForReconnectTimer;
         yield* TestClock.adjust(RECONNECT_MS - 1);
         expect(sockets()).toHaveLength(2);
         yield* TestClock.adjust(1);
@@ -434,7 +447,9 @@ describe("止めたとき", () => {
       Effect.gen(function* () {
         sockets()[0]!.drop();
         yield* waitForMessages(collected, 1);
+        const pending = yield* waitForReconnectTimer;
         yield* Fiber.interrupt(fiber);
+        expect(pending()).toBe(false);
 
         yield* TestClock.adjust(RECONNECT_MS * 5);
         expect(sockets()).toHaveLength(1);
@@ -451,7 +466,7 @@ describe("字幕の期限", () => {
         const clock = yield* TestClock.testClockWith((testClock) => Effect.succeed(testClock));
         const fiber = yield* Effect.forkChild(Stream.runForEach(captionDeadlineStream(deadline), (m) => Effect.sync(() => void collected.push(m))));
         if (deadline === null) {
-          yield* waitUntil(() => fiber.pollUnsafe() !== undefined, "期限なし stream の完了");
+          yield* Fiber.join(fiber);
         } else {
           yield* waitUntil(() => clock.stateUnsafe().sleeps.some(([at]) => at === deadline), "字幕期限の登録");
         }

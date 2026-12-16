@@ -139,7 +139,7 @@ describe("見返しの 10 秒のタイマー: stream", () => {
         if (deps.isWaiting) {
           yield* waitUntil(() => clock.stateUnsafe().sleeps.some(([at]) => at === REVIEW_IDLE_MS), "idle timer の登録");
         } else {
-          yield* waitUntil(() => fiber.pollUnsafe() !== undefined, "待たない stream の完了");
+          yield* Fiber.join(fiber);
         }
         yield* body(collected, fiber);
         yield* Fiber.interrupt(fiber);
