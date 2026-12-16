@@ -27,9 +27,11 @@ export function cameraFocus(snapshot: Snapshot): { ids: string[]; center: string
   }
   for (const n of snapshot.nodes) if (isUnder(byId, n.id, topic)) ids.add(n.id);
 
-  const normalChanges = [...changedNodeIds(snapshot)].filter((id) => byId.has(id) && byId.get(id)!.kind !== "補足");
-  const center = snapshot.lastChanged !== undefined && byId.get(snapshot.lastChanged)?.kind !== "補足" ? snapshot.lastChanged : normalChanges.at(-1) ?? topic;
-  if (byId.has(center)) ids.add(center);
+  const isNormal = (id: string) => byId.has(id) && byId.get(id)!.kind !== "補足";
+  const center = snapshot.lastChanged !== undefined && isNormal(snapshot.lastChanged)
+    ? snapshot.lastChanged
+    : snapshot.changes.findLast((c) => c.round === snapshot.round && isNormal(c.node))?.node ?? topic;
+  ids.add(center);
   return { ids: [...ids], center };
 }
 

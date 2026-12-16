@@ -94,6 +94,19 @@ describe("cameraFocus: 寄せ先", () => {
     expect(focus.ids).toContain("Z");
   });
 
+  it("lastChanged が存在しないノードなら、今の反映で最後に残った通常ノードを使う", () => {
+    const focus = cameraFocus(snap({ round: 2, changes: [change("Z", 2), change("gone", 2)], lastChanged: "gone" }))!;
+    expect(focus.center).toBe("Z");
+    expect(focus.ids).toContain("Z");
+  });
+
+  it("lastChanged が無く同じノードが再度変わったときも、最後の変更順を使う", () => {
+    const changes = [change("Z", 2), change("D1", 2), change("Z", 2), change("P", 1)];
+    const focus = cameraFocus(snap({ round: 2, changes }))!;
+    expect(focus.center).toBe("Z");
+    expect(focus.ids).toContain("Z");
+  });
+
   it("寄せ先が下限でも収まらないときは、最後に変わったノードが 0.75 倍で画面の中央に来る", () => {
     const target: Record<string, { x: number; y: number }> = {
       A: { x: 0, y: 0 }, B: { x: 0, y: 0 }, C: { x: 0, y: 0 }, D: { x: 0, y: 0 }, D1: { x: 0, y: 0 }, D2: { x: 8000, y: 5000 },

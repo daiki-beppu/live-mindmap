@@ -727,8 +727,13 @@ describe("反映で寄せる: 自動のとき今の議題へ寄せる・今の�
       node("Y", "root", "要点"),
     ];
     const spaced = () => snap(spacedNodes(), { currentTopic: "A" });
-    const reflected = (nodes: SnapshotNode[], id: string, round = 2): Snapshot =>
-      snap(nodes, { round, currentTopic: "A", changes: [change(id, round)], lastChanged: id });
+    const reflected = (nodes: SnapshotNode[], id: string, round = 2, action: "更新" | "追加" = "更新"): Snapshot => {
+      const text = action === "更新" ? id + " の更新後" : id;
+      return snap(nodes.map((n) => n.id === id ? { ...n, text } : n), {
+        round, currentTopic: "A", lastChanged: id,
+        changes: [{ change: action, node: id, kind: "要点", text, round, at: round }],
+      });
+    };
     const reflect = (start: MapSurfaceModel, snapshot: Snapshot, id: string) => {
       const m = update(start, changed(snapshot)).model;
       expect(m.camera.mode).toBe("auto");
@@ -742,12 +747,12 @@ describe("反映で寄せる: 自動のとき今の議題へ寄せる・今の�
 
     it("別の枝に新しいノードが追加されると、そのノードを画面に入れる", () => {
       const nodes = [...spacedNodes(), node("Z1", "Z", "要点")];
-      reflect(settle(spaced()), reflected(nodes, "Z1"), "Z1");
+      reflect(settle(spaced()), reflected(nodes, "Z1", 2, "追加"), "Z1");
     });
 
     it("複数の枝が続けて更新されると、そのつど最後に更新されたノードを画面に入れる", () => {
       const first = reflect(settle(spaced()), reflected(spacedNodes(), "Z"), "Z");
-      reflect(first, reflected(spacedNodes(), "Y", 3), "Y");
+      reflect(first, reflected(first.snapshot.nodes, "Y", 3), "Y");
     });
   });
 
