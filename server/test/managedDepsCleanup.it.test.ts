@@ -104,7 +104,7 @@ describe("712: 管理実体の削除", () => {
       expect((yield* Effect.tryPromise(() => readFile(join(external, "payload")))).byteLength).toBe(5_000_000);
       expect(existsSync(join(root, "chromium", names[0]!))).toBe(false);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("起動時に current が壊れていれば警告し、保護先が不明な実体を削除しない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -120,7 +120,7 @@ describe("712: 管理実体の削除", () => {
     expect(existsSync(join(root, "chromium", names[0]!))).toBe(true);
     expect(existsSync(join(root, "claude"))).toBe(false);
     expect(output.errors.some((line) => line.startsWith("警告:"))).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["install", "update"] as const)("%s は未読込だけを消し、同じ所有者が読み込んだ全実体と current を保持する", (operation) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -156,7 +156,7 @@ describe("712: 管理実体の削除", () => {
       const remaining = (yield* Effect.tryPromise(() => readdir(join(root, "chromium")))).filter((name) => /^\d.*-[0-9a-f-]{36}$/.test(name)).sort();
       expect(remaining).toEqual([...names.slice(0, 2), basename(current)].sort());
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["install", "update"] as const)("CLI %s は削除を result 前の progress で受け、指定の一行と items と exit 0 を返す", (operation) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -185,7 +185,7 @@ describe("712: 管理実体の削除", () => {
       expect(Number(notice![1])).toBeGreaterThanOrEqual(2);
       expect(Number(notice![1])).toBeLessThanOrEqual(3);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("削除エラーに到達しても警告だけを出し、新 current と ready items と exit 0 を保持する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -222,7 +222,7 @@ describe("712: 管理実体の削除", () => {
       expect.soft(existsSync(join(root, "chromium", names[1]!))).toBe(false);
       expect(result.stderr.split("\n").some((line) => /警告|消せません|削除.*失敗/.test(line))).toBe(true);
     }).pipe(Effect.provide(layer));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("登録前の load と差し替えが競合しても読み込んだ実体を消さない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -261,7 +261,7 @@ describe("712: 管理実体の削除", () => {
       expect(existsSync(old)).toBe(true);
       expect(yield* deps.check(["chromium"])).toEqual([installed]);
     }).pipe(Effect.provide(ManagedDeps.layer({ root, npm }).pipe(Layer.provide(Layer.merge(NodeServices.layer, fsLayer)))));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("CLI check の Layer 構築と状態確認は正式な旧実体を削除しない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -277,7 +277,7 @@ describe("712: 管理実体の削除", () => {
       expect(JSON.parse(result.stdout).items.find((item: { name: string }) => item.name === "chromium")).toMatchObject({ state: "outdated" });
       expect(yield* Effect.tryPromise(() => readdir(join(root, "chromium")))).toEqual(before);
     }).pipe(Effect.provide(managedLayer(root)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("実サーバーを起動し直すと読込済み Chromium の旧実体を消し current と browsers を保持する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -304,7 +304,7 @@ describe("712: 管理実体の削除", () => {
       expect.soft(yield* Effect.tryPromise(() => readFile(join(root, "chromium/browsers/keep"), "utf8"))).toBe("browser data");
       expect(existsSync(join(root, "chromium", names[0]!))).toBe(false);
     }).pipe(Effect.provide(managedLayer(root)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("起動時に導入 lock を取れなければ警告して起動し、他の導入の実体と lock を保持する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -323,5 +323,5 @@ describe("712: 管理実体の削除", () => {
     expect(existsSync(join(root, "chromium", names[1]!))).toBe(true);
     expect(yield* Effect.tryPromise(() => readFile(join(root, "chromium/install.lock"), "utf8"))).toBe(String(process.pid));
     expect(output.errors.some((line) => /警告|導入中|消せません|削除.*失敗/.test(line))).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 });

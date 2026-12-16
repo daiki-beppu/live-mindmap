@@ -91,6 +91,6 @@ describe("管理 Chromium と stop", () => {
         expect(unmanaged.launch).not.toHaveBeenCalled();
         expect(captureWarnings[0]?.split("pnpm cli install chromium")).toHaveLength(2);
       }
-    }).pipe(Effect.provideService(Console.Console, warnings.service), Effect.scoped);
+    }).pipe(Effect.provideService(Console.Console, warnings.service));
   });
 });

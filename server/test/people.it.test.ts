@@ -42,7 +42,7 @@ describe("案の出した人と TODO の担当の話者（実物の SessionSinks
         { op: "combine", from: "n3", into: "n4" },
       ],
     ]);
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const sinks = yield* SessionSinks;
       const dir = yield* sinks.createDir(yield* Effect.acquireRelease(Effect.promise(() => mkdtemp(join(tmpdir(), "people-it-"))), (d) => Effect.promise(() => rm(d, { recursive: true, force: true }))));
       const published: Snapshot[] = [];
@@ -72,12 +72,12 @@ describe("案の出した人と TODO の担当の話者（実物の SessionSinks
       expect(diffs[1].ops.find((op: Op) => op.op === "add" && op.ref === "t3")).toMatchObject({ proposer: "相手 B" });
       expect(diffs[1].ops.find((op: Op) => op.op === "update")).not.toHaveProperty("proposer");
       expect(diffs[2].ops.find((op: Op) => op.op === "add" && op.ref === "t4")).toMatchObject({ proposer: "自分" });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("話者なしの相手の発言から出た案の出した人は「相手」になる", () => {
     const { updaterLayer } = scripted([[{ op: "add", ref: "t1", parent: "root", kind: "案", text: "案", evidence: ["r1"] }]]);
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const sinks = yield* SessionSinks;
       const dir = yield* sinks.createDir(yield* Effect.acquireRelease(Effect.promise(() => mkdtemp(join(tmpdir(), "people-it-"))), (d) => Effect.promise(() => rm(d, { recursive: true, force: true }))));
       const published: Snapshot[] = [];
@@ -89,7 +89,7 @@ describe("案の出した人と TODO の担当の話者（実物の SessionSinks
       yield* settle;
       expect(published.at(-1)!.nodes.find((n) => n.kind === "案")?.proposer).toBe("相手");
       expect(logEvents(dir).find((e) => e.type === "diff").ops[0]).toMatchObject({ proposer: "相手" });
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
   it.effect("TODO の担当の話者: セッションにいる話者は担当者になり、いない話者は捨てる。名前があれば名前が優先。log.jsonl には検査後の値だけが残る", () => {
@@ -99,7 +99,7 @@ describe("案の出した人と TODO の担当の話者（実物の SessionSinks
       { op: "add", ref: "t3", parent: "root", kind: "TODO", text: "いない話者", evidence: ["r1"], assigneeSpeaker: "相手 Z" },
       { op: "add", ref: "t4", parent: "root", kind: "TODO", text: "名前優先", evidence: ["r1"], assignee: "田中", assigneeSpeaker: "相手 A" },
     ]]);
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const sinks = yield* SessionSinks;
       const dir = yield* sinks.createDir(yield* Effect.acquireRelease(Effect.promise(() => mkdtemp(join(tmpdir(), "people-it-"))), (d) => Effect.promise(() => rm(d, { recursive: true, force: true }))));
       const published: Snapshot[] = [];
@@ -123,7 +123,7 @@ describe("案の出した人と TODO の担当の話者（実物の SessionSinks
       expect(ops[0]).toMatchObject({ assigneeSpeaker: "相手 A" });
       expect(ops[1]).toMatchObject({ assigneeSpeaker: "自分" });
       expect(ops[2]).not.toHaveProperty("assigneeSpeaker");
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 });
 
@@ -134,7 +134,7 @@ describe("書き出しの話者と名前（実物の SessionSinks + 偽の AI）
       [{ op: "add", ref: "t2", parent: "root", kind: "TODO", text: "資料を送る", evidence: ["r2"], assigneeSpeaker: "相手 B", due: "10/15" }],
       [{ op: "add", ref: "t3", parent: "root", kind: "案", text: "隔週", evidence: ["r3"] }],
     ]);
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const sinks = yield* SessionSinks;
       const dir = yield* sinks.createDir(yield* Effect.acquireRelease(Effect.promise(() => mkdtemp(join(tmpdir(), "people-it-"))), (d) => Effect.promise(() => rm(d, { recursive: true, force: true }))));
       const sink = yield* sinks.open({ updaterLayer: (yield* TestUpdaterLayer), model: defaultClaude, dir, title: "週次",
@@ -179,6 +179,6 @@ describe("書き出しの話者と名前（実物の SessionSinks + 偽の AI）
       expect(byText("資料を送る")).toMatchObject({ assigneeSpeaker: "相手 B", due: "10/15", evidence: [{ id: "r2", speaker: "相手 B" }] });
       expect(byText("隔週")).toMatchObject({ proposer: "自分" });
       expect(readFileSync(join(dir, "map.drawnix"), "utf8")).toContain(" → 高橋 · 10/15");
-    })).pipe(Effect.provide(sinksLayer(updaterLayer)));
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 });

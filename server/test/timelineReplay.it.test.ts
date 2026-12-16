@@ -17,5 +17,5 @@ describe("台本変換CLI", () => {
     const items = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(ReplayItem)))(stdout);
     expect(items).toHaveLength(2);
     expect(items.map(({ track, speaker }) => [track, speaker])).toEqual([["自分", undefined], ["相手", "相手 A"]]);
-  }).pipe(Effect.scoped));
+  }));
 });

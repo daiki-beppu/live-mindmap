@@ -29,7 +29,7 @@ describe("sttAccuracy の Command", () => {
     const fromKanary = yield* runCommand(command, [timeline, kanary, "--terms", terms]);
     expect(fromKanary.stdout).toContain("| 5 | 20.0% | 0 | 1 | 0 |");
     expect(fromKanary.stdout).toContain("| OJT | 0 | 0 | 1 | ot（1） |");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("発言のファイルの形が違えば、パス付きのタグ付きの失敗にする", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -39,7 +39,7 @@ describe("sttAccuracy の Command", () => {
     writeFileSync(broken, "{\"text\": 1}\n");
     const { result } = yield* runCommand(command, [timeline, broken]);
     expect(taggedFailure(result)).toMatchObject({ _tag: "InvalidInputFile", path: broken });
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--settle は途中結果と確定結果を settle に通した発言で採点し、全文の送り直しが重ならない", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -59,7 +59,7 @@ describe("sttAccuracy の Command", () => {
     const settled = yield* runCommand(command, [timeline, jsonl, "--settle"]);
     expect(settled.result._tag).toBe("Success");
     expect(settled.stdout).toContain("| 5 | 0.0% | 0 | 0 | 0 |");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--settle は確定結果の end が静かな間の期限の前か後かで採点が変わる（到着の時刻ではなく end で測る）", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -79,7 +79,7 @@ describe("sttAccuracy の Command", () => {
     expect(before.stdout).toContain("| 3 | 0.0% | 0 | 0 | 0 |");
     const after = yield* run("after", 2 + quietSec, 5);
     expect(after.stdout).toContain("| 3 | 33.3% | 0 | 1 | 0 |");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--settle は到着の時刻の間隔に依らない: 同じ結果の列を詰めても延ばしても、採点は同じ", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -99,7 +99,7 @@ describe("sttAccuracy の Command", () => {
 
     expect(compressed.stdout).toContain("| 3 | 0.0% | 0 | 0 | 0 |");
     expect(stretched.stdout).toBe(compressed.stdout);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--settle は確定結果が来ない途中結果からも発言を作って採点する（付けなければ脱落になる）", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -115,7 +115,7 @@ describe("sttAccuracy の Command", () => {
     expect(finalOnly.stdout).toContain("| 6 | 50.0% | 0 | 3 | 0 |");
     const settled = yield* runCommand(command, [timeline, jsonl, "--settle"]);
     expect(settled.stdout).toContain("| 6 | 0.0% | 0 | 0 | 0 |");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("kanary の JSON に --settle を付けると、パス付きのタグ付きの失敗にする", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -125,5 +125,5 @@ describe("sttAccuracy の Command", () => {
     writeFileSync(kanary, JSON.stringify({ transcript: { segments: [{ track: "speaker", start_seconds: 0, end_seconds: 3, text: "OTです" }] } }));
     const { result } = yield* runCommand(command, [timeline, kanary, "--settle"]);
     expect(taggedFailure(result)).toMatchObject({ _tag: "InvalidInputFile", path: kanary });
-  }).pipe(Effect.scoped));
+  }));
 });

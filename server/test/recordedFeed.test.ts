@@ -92,7 +92,7 @@ describe("recordedFeed", () => {
     for (const c of [remark(2), remark(6), remark(4, "自分"), remark(6.2, "自分")]) yield* r.feed.remark(c);
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@2", "自分@4", "相手@6", "自分@6.2"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("片方のトラックだけでもfinishで全部入る", () => Effect.gen(function* () {
     const r = yield* makeFeed({ selfTrack: true });
@@ -100,7 +100,7 @@ describe("recordedFeed", () => {
     yield* r.feed.remark(remark(5));
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@2", "相手@5"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("発言のendより前の画面だけを、その発言の前に入れる", () => Effect.gen(function* () {
     const r = yield* makeFeed();
@@ -111,7 +111,7 @@ describe("recordedFeed", () => {
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["screen@1", "相手@2", "screen@2", "screen@3", "screen-off@3.5", "相手@4"]);
     expect(r.arrivals.filter((a) => a.kind === "screen").map((a) => a.value)).toEqual([screen(1), screen(2), screen(3)]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("文字のみは更新完了を待たず、保存した順にprogressを知らせる", () => Effect.gen(function* () {
     const r = yield* makeFeed({ noMap: true, idle: Effect.die("文字のみで更新完了を待った") });
@@ -120,7 +120,7 @@ describe("recordedFeed", () => {
     expect(labels(r)).toEqual(["相手@2", "相手@4", "相手@6"]);
     expect(r.order).toEqual(["remark", "progress", "remark", "progress", "remark", "progress"]);
     expect(r.progress).toEqual([{ position: 2, rounds: 0 }, { position: 4, rounds: 0 }, { position: 6, rounds: 0 }]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("待ち時間なしは1件ずつidleを待ってからprogressを知らせる", () => Effect.gen(function* () {
     const gate = yield* Deferred.make<void>();
@@ -136,7 +136,7 @@ describe("recordedFeed", () => {
     expect(labels(r)).toEqual(["相手@600", "相手@660", "相手@750"]);
     expect(r.order).toEqual(["remark", "idle", "progress", "remark", "idle", "progress", "remark", "idle", "progress"]);
     expect(r.progress).toEqual([600, 660, 750].map((position) => ({ position, rounds: 3 })));
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("等速は発言のendと画面のstartに投入し、idleを待たない", () => withClock((pending) => Effect.gen(function* () {
     const r = yield* makeFeed({ realtime: true, idle: Effect.never });
@@ -152,7 +152,7 @@ describe("recordedFeed", () => {
     expect(r.times).toEqual([2000, 6000, 8000, 12000]);
     expect(r.progress).toEqual([{ position: 2, rounds: 0 }, { position: 12, rounds: 0 }]);
     expect(r.order).not.toContain("idle");
-  })).pipe(Effect.scoped));
+  })));
 
   it.effect("過ぎた時刻は待たず、時計を戻さず次の差だけ待つ", () => withClock((pending) => Effect.gen(function* () {
     const r = yield* makeFeed({ realtime: true });
@@ -163,7 +163,7 @@ describe("recordedFeed", () => {
     yield* r.feed.finish;
     expect(r.times).toEqual([5000, 5000, 7000]);
     expect(labels(r)).toEqual(["自分@5", "自分@3", "自分@7"]);
-  })).pipe(Effect.scoped));
+  })));
 
   it.effect("最後の発言より後の画面もfinishでその時刻に入る", () => withClock((pending) => Effect.gen(function* () {
     const r = yield* makeFeed({ realtime: true });
@@ -175,7 +175,7 @@ describe("recordedFeed", () => {
     yield* Fiber.join(finishing);
     expect(labels(r)).toEqual(["相手@2", "screen@20"]);
     expect(r.times).toEqual([2000, 20000]);
-  })).pipe(Effect.scoped));
+  })));
 
   it.effect("等速と待ち時間なしでInletへの到着列が同じになる", () => withClock((pending) => Effect.gen(function* () {
     const input = [remark(2), { ...remark(12), original: { raw: "補正前", words: [] } }, remark(22, "自分"), remark(32)];
@@ -196,7 +196,7 @@ describe("recordedFeed", () => {
     yield* realtime.feed.finish;
     expect(labels(immediate)).toEqual(["相手@2", "screen@6", "screen-off@8", "相手@12", "screen@15", "自分@22", "相手@32"]);
     expect(realtime.arrivals).toEqual(immediate.arrivals);
-  })).pipe(Effect.scoped));
+  })));
 
   it.effect("上限の2件で待ち、未反映数が減ると続きから1回ずつ入る", () => Effect.gen(function* () {
     const r = yield* makeFeed({ realtime: true });
@@ -210,7 +210,7 @@ describe("recordedFeed", () => {
     yield* r.observe;
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@0", "相手@0"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("上限で待っていてもstoppedになると残りが入る", () => Effect.gen(function* () {
     const r = yield* makeFeed({ realtime: true });
@@ -222,7 +222,7 @@ describe("recordedFeed", () => {
     yield* r.observe;
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@0"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("上限で待つ1件をdiscardし、その後に待ちを解いても入らずfinishが戻る", () => Effect.gen(function* () {
     const r = yield* makeFeed({ realtime: true });
@@ -238,7 +238,7 @@ describe("recordedFeed", () => {
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@0"]);
     expect(yield* virtualNow).toBe(0);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("時刻待ちのdiscardは時計を進めず戻り、時刻が来ても入らない", () => withClock((pending) => Effect.gen(function* () {
     const r = yield* makeFeed({ realtime: true });
@@ -251,7 +251,7 @@ describe("recordedFeed", () => {
     expect(yield* virtualNow).toBe(2000);
     yield* TestClock.adjust(12000);
     expect(labels(r)).toEqual(["相手@2"]);
-  })).pipe(Effect.scoped));
+  })));
 
   it.effect("discardは投入中の1件を待たず、finishがその完了を待つ", () => Effect.gen(function* () {
     const entered = yield* Deferred.make<void>();
@@ -266,7 +266,7 @@ describe("recordedFeed", () => {
     yield* Deferred.succeed(gate, undefined);
     yield* Fiber.join(finishing);
     expect(labels(r)).toEqual(["相手@1"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("discardした並べ替えの保留をfinishで復活させない", () => Effect.gen(function* () {
     const r = yield* makeFeed({ selfTrack: true });
@@ -275,7 +275,7 @@ describe("recordedFeed", () => {
     yield* r.feed.discard;
     yield* r.feed.finish;
     expect(r.arrivals).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("作った発言が無いうちは再起動位置は空", () => Effect.gen(function* () {
     const r = yield* makeFeed();
@@ -283,7 +283,7 @@ describe("recordedFeed", () => {
     expect(yield* r.feed.prepareRestart).toEqual({});
     yield* r.feed.finish;
     expect(r.arrivals).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("溜まりの未投入分も再起動位置に数え、後で1回ずつ入る", () => Effect.gen(function* () {
     const gate = yield* Deferred.make<void>();
@@ -296,7 +296,7 @@ describe("recordedFeed", () => {
     yield* Deferred.succeed(gate, undefined);
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@600", "相手@660", "相手@750"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("並べ替えの保留を出さずにトラック別の最大endを返す", () => Effect.gen(function* () {
     const r = yield* makeFeed({ selfTrack: true });
@@ -308,7 +308,7 @@ describe("recordedFeed", () => {
     yield* r.feed.remark(remark(14));
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["自分@6", "相手@10", "相手@14"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each([false, true])("再起動で最大end以上の画面とscreen-offを刈り、再送分だけが1回入る（selfTrack=%s）", (selfTrack) => Effect.gen(function* () {
     const r = yield* makeFeed({ selfTrack });
@@ -329,7 +329,7 @@ describe("recordedFeed", () => {
       ? ["screen@5", "自分@6", "screen@7", "相手@10", "screen@10", "screen-off@10", "相手@14"]
       : ["screen@5", "screen@7", "相手@10", "screen@10", "screen-off@10", "相手@14"]);
     expect(r.arrivals.filter((a) => a.kind === "screen").filter((a) => a.value.start === 10).map((a) => a.value.lines)).toEqual([["再送した画面"]]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("投入済みのscreen-offは再送されても重ならない", () => Effect.gen(function* () {
     const r = yield* makeFeed();
@@ -341,7 +341,7 @@ describe("recordedFeed", () => {
     yield* r.feed.remark(remark(4));
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["screen-off@1", "相手@2", "相手@4"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("holdが解けるまで入れず、解けたら溜まった順に1回ずつ入る", () => Effect.gen(function* () {
     const r = yield* makeFeed();
@@ -353,7 +353,7 @@ describe("recordedFeed", () => {
     yield* r.observe;
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@1", "相手@2", "相手@3"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("holdを1件ごとに見直し、同じfeedで再停止と再開に追従する", () => Effect.gen(function* () {
     const r = yield* makeFeed({ afterRemark: (c, state) => c.rest.end === 1 ? Ref.set(state, pausedState) : Effect.void });
@@ -366,7 +366,7 @@ describe("recordedFeed", () => {
     yield* r.observe;
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@1", "相手@2", "相手@3"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("frameの合図は一時停止の通知callbackの完了を待たない", () => Effect.gen(function* () {
     const entered = yield* Deferred.make<void>();
@@ -387,7 +387,7 @@ describe("recordedFeed", () => {
     yield* Fiber.join(resuming);
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@1"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("hold中のdiscardは待たず戻り、解除しても入らずfinishも戻る", () => Effect.gen(function* () {
     const r = yield* makeFeed();
@@ -402,7 +402,7 @@ describe("recordedFeed", () => {
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@1"]);
     expect(yield* virtualNow).toBe(0);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("holdがなければ時計を進めず全部入る", () => Effect.gen(function* () {
     const r = yield* makeFeed();
@@ -410,7 +410,7 @@ describe("recordedFeed", () => {
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@1", "相手@2", "相手@3"]);
     expect(yield* virtualNow).toBe(0);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("等速もholdを先に待ち、音声の時刻を過ぎてもpausedなら入らない", () => withClock((pending) => Effect.gen(function* () {
     const r = yield* makeFeed({ realtime: true });
@@ -426,7 +426,7 @@ describe("recordedFeed", () => {
     if (pending.length > 0) yield* TestClock.adjust(pending[0]! - (yield* virtualNow));
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@2"]);
-  })).pipe(Effect.scoped));
+  })));
 
   it.effect("時刻待ち中にpausedへ変わるとframeが届く前でも入れない", () => withClock((pending) => Effect.gen(function* () {
     const r = yield* makeFeed({ realtime: true });
@@ -443,7 +443,7 @@ describe("recordedFeed", () => {
     yield* r.observe;
     yield* r.feed.finish;
     expect(labels(r)).toEqual(["相手@2"]);
-  })).pipe(Effect.scoped));
+  })));
 
   it.effect("再停止の新しい理由と時刻を知らせ直し、再開まで保留を入れない", () => Effect.gen(function* () {
     const r = yield* makeFeed();
@@ -464,7 +464,7 @@ describe("recordedFeed", () => {
     yield* r.feed.finish;
     expect(r.notices).toEqual([{ reason: "ChatGPT の利用上限", retryAt: 100_000 }, { reason: "Claude の利用上限", retryAt: 400_000 }, undefined]);
     expect(labels(r)).toEqual(["相手@1"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("再開後に同じ理由で一時停止しても、その都度知らせて保留を止める", () => Effect.gen(function* () {
     const r = yield* makeFeed();
@@ -492,5 +492,5 @@ describe("recordedFeed", () => {
       { reason: pausedState.reason, retryAt: 100_000 }, undefined,
     ]);
     expect(labels(r)).toEqual(["相手@1", "相手@2"]);
-  }).pipe(Effect.scoped));
+  }));
 });

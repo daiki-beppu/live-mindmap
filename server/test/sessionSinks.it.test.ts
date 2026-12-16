@@ -147,7 +147,7 @@ describe("SessionSinks（実物 Layer）", () => {
       DiffUpdater,
       DiffUpdater.of({ update: (input) => Effect.sync(() => { inputs.push(input); return { ops: [] }; }) }),
     );
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const sessionsDir = yield* withTmpSessionsDir();
       const sinks = yield* SessionSinks;
       const dir = yield* sinks.createDir(sessionsDir);
@@ -176,11 +176,11 @@ describe("SessionSinks（実物 Layer）", () => {
       expect(log.map((e) => e.type).filter((t) => t.includes("restart") || t.includes("renumber"))).toEqual([]);
       expect(log.map((e) => e.type).filter((t) => t === "start" || t === "speaker" || t === "speaker-off" || t === "remark")).toEqual(["start", "speaker", "speaker", "speaker-off", "remark"]);
       for (const input of inputs) expect(JSON.stringify(input)).not.toContain("speaker");
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer })));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer })));
   });
 
   it.effect("writeOut は書き出した 5 パスを返す（4 つ目が map.png、5 つ目が map.html）", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const sessionsDir = yield* withTmpSessionsDir();
       const sinks = yield* SessionSinks;
       const dir = yield* sinks.createDir(sessionsDir);
@@ -195,11 +195,11 @@ describe("SessionSinks（実物 Layer）", () => {
       expect(paths.map((p) => p.split("/").pop())).toEqual(["map.md", "map.json", "map.drawnix", "map.png", "map.html"]);
       expect(ocrSummary).toEqual({ images: 1, failed: 1 });
       for (const path of paths) expect(existsSync(path)).toBe(true);
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer }))));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer }))));
 
   it.effect("録音（相手.m4a・自分.m4a）があるセッションの writeOut は 6 パスを返し、map.html の後に map-audio.html が並ぶ。map-audio.html には mix の出力が入る", () => {
     const mix = fakeAudioMix();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const sessionsDir = yield* withTmpSessionsDir();
       const sinks = yield* SessionSinks;
       const dir = yield* sinks.createDir(sessionsDir);
@@ -216,12 +216,12 @@ describe("SessionSinks（実物 Layer）", () => {
       expect(mix.calls.map((c) => c.session)).toEqual([dir]);
       expect(embeddedAudio(readFileSync(join(dir, "map-audio.html"), "utf8"))).toEqual(FAKE_MIX_BYTES);
       expect(embeddedAudio(readFileSync(join(dir, "map.html"), "utf8"))).toBeNull();
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, mix })));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, mix })));
   });
 
   it.effect("録音が無いセッションの writeOut は 5 パスだけで、mix を呼ばず、標準エラーに map-audio の理由を出さない", () => {
     const mix = fakeAudioMix();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const warnings = collectingConsole();
       const sessionsDir = yield* withTmpSessionsDir();
       const sinks = yield* SessionSinks;
@@ -239,12 +239,12 @@ describe("SessionSinks（実物 Layer）", () => {
       expect(mix.calls).toEqual([]);
       expect(existsSync(join(dir, "map-audio.html"))).toBe(false);
       expect(warnings.errors.join("")).not.toContain("map-audio");
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, mix })));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, mix })));
   });
 
   it.effect("mix が失敗しても writeOut は map.html までの 5 パスを返し、標準エラーに「map-audio.html を書き出せませんでした: <理由>」を残す", () => {
     const mix = fakeAudioMix();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const warnings = collectingConsole();
       const sessionsDir = yield* withTmpSessionsDir();
       const sinks = yield* SessionSinks;
@@ -263,11 +263,11 @@ describe("SessionSinks（実物 Layer）", () => {
       expect(paths.map((p) => p.split("/").pop())).toEqual(["map.md", "map.json", "map.drawnix", "map.png", "map.html"]);
       expect(existsSync(join(dir, "map-audio.html"))).toBe(false);
       expect(warnings.errors.some((s) => s.includes("map-audio.html を書き出せませんでした: 録音を混ぜられない"))).toBe(true);
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, mix })));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, mix })));
   });
 
   it.effect("撮影が失敗しても writeOut は map.html を含む 4 パスを返し、標準エラーに理由を残す", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const warnings = collectingConsole();
       const sessionsDir = yield* withTmpSessionsDir();
       const sinks = yield* SessionSinks;
@@ -284,10 +284,10 @@ describe("SessionSinks（実物 Layer）", () => {
       expect(paths.map((p) => p.split("/").pop())).toEqual(["map.md", "map.json", "map.drawnix", "map.html"]);
       expect(existsSync(join(dir, "map.png"))).toBe(false);
       expect(warnings.errors.some((s) => s.includes("map.png を書き出せませんでした: 撮影に失敗"))).toBe(true);
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, capture: failingCapture() }))));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, capture: failingCapture() }))));
 
   it.effect("map.html の書き出しが失敗しても writeOut はほかの 4 パスを返し、標準エラーに理由を残す", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const warnings = collectingConsole();
       const sessionsDir = yield* withTmpSessionsDir();
       const sinks = yield* SessionSinks;
@@ -304,7 +304,7 @@ describe("SessionSinks（実物 Layer）", () => {
       expect(paths.map((p) => p.split("/").pop())).toEqual(["map.md", "map.json", "map.drawnix", "map.png"]);
       expect(existsSync(join(dir, "map.html"))).toBe(false);
       expect(warnings.errors.some((s) => s.includes("map.html を書き出せませんでした: ビルドに失敗"))).toBe(true);
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, build: failingBuild() }))));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, build: failingBuild() }))));
 
   const openWithRemark = Effect.gen(function* () {
     const sessionsDir = yield* withTmpSessionsDir();
@@ -317,7 +317,7 @@ describe("SessionSinks（実物 Layer）", () => {
   });
 
   it.effect("撮影の後始末の defect は警告に変えず伝える", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const warnings = collectingConsole();
       const { sink } = yield* openWithRemark;
       const { writeOut } = yield* sink.end({ kind: "入れ切る" });
@@ -325,13 +325,13 @@ describe("SessionSinks（実物 Layer）", () => {
       expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
       if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toMatchObject({ message: "後始末に失敗" });
       expect(warnings.errors).toEqual([]);
-    })).pipe(Effect.provide(sinksLayer({
+    }).pipe(Effect.provide(sinksLayer({
       updaterLayer: makeFakeUpdater().updaterLayer,
       capture: () => Effect.scoped(Effect.acquireRelease(Effect.void, () => Effect.die(new Error("後始末に失敗")))),
     }))));
 
   it.effect("map.html のビルドの defect は警告に変えず伝える", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const warnings = collectingConsole();
       const { dir, sink } = yield* openWithRemark;
       const { writeOut } = yield* sink.end({ kind: "入れ切る" });
@@ -340,23 +340,23 @@ describe("SessionSinks（実物 Layer）", () => {
       if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toMatchObject({ message: "ビルドが落ちた" });
       expect(existsSync(join(dir, "map.html"))).toBe(false);
       expect(warnings.errors).toEqual([]);
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, build: Effect.die(new Error("ビルドが落ちた")) }))));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, build: Effect.die(new Error("ビルドが落ちた")) }))));
 
   it.effect("撮影の通常失敗と後始末の defect が混在しても defect を失わない", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const warnings = collectingConsole();
       const { sink } = yield* openWithRemark;
       const { writeOut } = yield* sink.end({ kind: "入れ切る" });
       const exit = yield* writeOut.pipe(Effect.provideService(Console.Console, warnings.service), Effect.exit);
       expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
       expect(warnings.errors).toEqual([]);
-    })).pipe(Effect.provide(sinksLayer({
+    }).pipe(Effect.provide(sinksLayer({
       updaterLayer: makeFakeUpdater().updaterLayer,
       capture: () => failingCapture()().pipe(Effect.ensuring(Effect.die(new Error("後始末に失敗")))),
     }))));
 
   it.effect("撮影が中断されたときは、警告にせず中断のまま伝える", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const warnings = collectingConsole();
       const { sink } = yield* openWithRemark;
 
@@ -365,10 +365,10 @@ describe("SessionSinks（実物 Layer）", () => {
 
       expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true);
       expect(warnings.errors).toEqual([]);
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, capture: () => Effect.interrupt }))));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, capture: () => Effect.interrupt }))));
 
   it.effect("サーバーの警告は、撮影の失敗の理由の改行を残す", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const warnings = collectingConsole();
       const { sink } = yield* openWithRemark;
 
@@ -377,21 +377,21 @@ describe("SessionSinks（実物 Layer）", () => {
       expect(warnings.errors).toHaveLength(1);
       expect(warnings.errors[0]).toContain("map.png を書き出せませんでした: 撮影に失敗\n詳細");
       expect(warnings.errors[0]).not.toContain("pnpm cli install");
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, capture: failingCapture("撮影に失敗\n詳細") }))));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, capture: failingCapture("撮影に失敗\n詳細") }))));
 
   it.effect("サーバーの警告は、map.html の失敗の理由の改行を残す", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const warnings = collectingConsole();
       const { sink } = yield* openWithRemark;
 
       yield* (yield* sink.end({ kind: "入れ切る" })).writeOut.pipe(Effect.provideService(Console.Console, warnings.service));
 
       expect(warnings.errors).toContain("map.html を書き出せませんでした: ビルドに失敗\n詳細");
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, build: failingBuild("ビルドに失敗\n詳細") }))));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, build: failingBuild("ビルドに失敗\n詳細") }))));
 
   it.effect("endの後もwriteOutを実行するまで書き出さず、実行ごとに撮影する", () => {
     let captured = 0;
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const sessionsDir = yield* withTmpSessionsDir();
       const sinks = yield* SessionSinks;
       const dir = yield* sinks.createDir(sessionsDir);
@@ -403,14 +403,14 @@ describe("SessionSinks（実物 Layer）", () => {
       yield* writeOut;
       expect(captured).toBe(2);
       expect(existsSync(join(dir, "map.md"))).toBe(true);
-    })).pipe(Effect.provide(sinksLayer({
+    }).pipe(Effect.provide(sinksLayer({
       updaterLayer: makeFakeUpdater().updaterLayer,
       capture: (_snapshot, path) => Effect.sync(() => { captured++; writeFileSync(path, ""); }),
     })));
   });
 
   it.effect("テキストを書けないときは、警告で成功させずパスと理由を持つ型付き失敗を返す", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const warnings = collectingConsole();
       const sessionsDir = yield* withTmpSessionsDir();
       const sinks = yield* SessionSinks;
@@ -429,10 +429,10 @@ describe("SessionSinks（実物 Layer）", () => {
         expect(Cause.squash(exit.cause)).toMatchObject({ message: expect.stringMatching(/EISDIR|is a directory/i) });
       }
       expect(warnings.errors).toEqual([]);
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer }))));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer }))));
 
   it.effect("writeOut で書く map.html には、そのセッションの log.jsonl の出来事がそのまま埋め込まれる", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const sessionsDir = yield* withTmpSessionsDir();
       const sinks = yield* SessionSinks;
       const dir = yield* sinks.createDir(sessionsDir);
@@ -448,7 +448,7 @@ describe("SessionSinks（実物 Layer）", () => {
       expect(match).not.toBeNull();
       expect(JSON.parse(match![1]!)).toEqual(log);
       expect(log.length).toBeGreaterThan(0);
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer }))));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer }))));
 
   it.live("同じ SessionSinks で 2 つのセッションを続けて開閉すると、updater は別の実体で、開いた回数・閉じた回数がどちらも 2 になる（CT-PER-SESSION-UPDATER）", () => {
     const { updaterLayer, state } = makeFakeUpdater();
@@ -529,7 +529,7 @@ describe("SessionSinks（実物 Layer）: 発言の確定・途中結果・書�
 
   it.effect("中断は保留発言を一度だけ投入してから字幕を消し、同じ sink で受信を続けて停止できる", () => {
     const { calls, updateGate, updaterLayer } = makeRecordingUpdater();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const reply = yield* Deferred.make<void>();
       updateGate.gate = reply;
       const sinks = yield* SessionSinks;
@@ -577,11 +577,11 @@ describe("SessionSinks（実物 Layer）: 発言の確定・途中結果・書�
         { id: "r1", text: "途切れる前" },
         { id: "r2", text: "再開した後" },
       ]);
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer })));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer })));
   });
 
   it.effect("発言が 1 件も来ないセッションでも、writeOut はそのセッションのマップ（空の会議ノード）を書き出す", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const { sink, dir } = yield* openRecordingSink();
 
       const { writeOut } = yield* sink.end({ kind: "入れ切る" });
@@ -589,7 +589,7 @@ describe("SessionSinks（実物 Layer）: 発言の確定・途中結果・書�
 
       expect(paths).toHaveLength(5);
       expect(JSON.parse(readFileSync(join(dir, "map.json"), "utf8")).root).toMatchObject({ kind: "会議", text: "週次", children: [] });
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeRecordingUpdater().updaterLayer }))));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeRecordingUpdater().updaterLayer }))));
 
   it.effect("writeOut は最後の差分更新（r3 を含む）が終わるまで待ち、その後に Scope を閉じて updater を閉じる。閉じた後には呼ばれない（base:581）", () => {
     const state = { calls: [] as string[][], closed: 0, callsAfterClose: 0 };
@@ -642,7 +642,7 @@ describe("SessionSinks（実物 Layer）: 発言の確定・途中結果・書�
 
   it.effect("差分更新で反映された発言は、相手の最後の captions から消える（onDiff が relay.flushAll につながる）。反映前は本文が出ている", () => {
     const { calls, updateGate, updaterLayer } = makeRecordingUpdater();
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const { sink, speaks } = yield* openRecordingSink();
       const reply = yield* Deferred.make<void>();
       updateGate.gate = reply;
@@ -659,11 +659,11 @@ describe("SessionSinks（実物 Layer）: 発言の確定・途中結果・書�
       expect(calls.map((c) => c.fresh.map((u) => u.id))).toEqual([["r1"]]);
       expect(lastTexts(speaks, "相手")).toEqual([]);
       expect(lastTexts(speaks, "自分")).toEqual(["じぶんのとちゅう"]);
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer })));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer })));
   });
 
   it.live("同じ sessionsDir の 2 つ目のセッションは、発言が 1 件も無くても、作成直後の export.json がそのセッションのマップ（前のセッションではない。base:510）", () =>
-    Effect.scoped(Effect.gen(function* () {
+    Effect.gen(function* () {
       const sessionsDir = yield* withTmpSessionsDir();
       const sinks = yield* SessionSinks;
       const noop = { send: () => Effect.void };
@@ -679,7 +679,7 @@ describe("SessionSinks（実物 Layer）: 発言の確定・途中結果・書�
       const exported = JSON.parse(readFileSync(join(secondDir, "export.json"), "utf8"));
       expect(JSON.stringify(exported)).toContain("今");
       expect(JSON.stringify(exported)).not.toContain("前の発言");
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer: makeRecordingUpdater().updaterLayer }))));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeRecordingUpdater().updaterLayer }))));
 });
 
 describe("SessionSinks（実物 Layer）: 利用者が足した語で発言を直す（Issue #640）", () => {
@@ -702,7 +702,7 @@ describe("SessionSinks（実物 Layer）: 利用者が足した語で発言を�
   it.effect("語の読みができる前に締めた発言は直し直さない。読みができた後の発言は直り、先の発言の行は変わらない", () => {
     const readings = fakeReadings(READINGS);
     const { updaterLayer } = makeRecordingUpdater(KATAKANA);
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       readings.gate.current = yield* Deferred.make<void>();
       const { sink, dir } = yield* openRecordingSink({ vocab: ["港南店", "Zendesk"] });
       yield* settle;
@@ -725,7 +725,7 @@ describe("SessionSinks（実物 Layer）: 利用者が足した語で発言を�
       const types = logEvents(dir).map((e) => (e.type === "remark" ? `remark:${e.remark.id}` : e.type));
       expect(types.indexOf("remark:r1")).toBeLessThan(types.indexOf("vocab"));
       expect(types.indexOf("vocab")).toBeLessThan(types.indexOf("remark:r2"));
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer, readings })));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer, readings })));
   });
 
 });
@@ -754,7 +754,7 @@ describe("SessionSinks（実物 Layer）: 共有画面の文字から語彙に�
   it.effect("画面から入った語で、その後に締めた発言が直る。remark の行は text が直した本文、raw が直す前の本文で、差分更新と字幕には直った表記が渡る", () => {
     const readings = fakeReadings(READINGS);
     const { calls, updaterLayer } = makeRecordingUpdater(KATAKANA);
-    return Effect.scoped(Effect.gen(function* () {
+    return Effect.gen(function* () {
       const { sink, dir, speaks } = yield* openRecordingSink();
       yield* showScreen(sink, 1, ["港南店", "Zendesk"]);
       yield* waitUntil("vocabLines(dir).length === 1", () => vocabLines(dir).length === 1);
@@ -773,7 +773,7 @@ describe("SessionSinks（実物 Layer）: 共有画面の文字から語彙に�
       expect(vocabLines(dir)[0]).toHaveProperty("at");
       expect(logEvents(dir).find((e) => e.type === "screen")?.lines).toEqual(["港南店", "Zendesk"]);
       expect(typesOf(dir).indexOf("vocab")).toBeLessThan(typesOf(dir).indexOf("remark:r1"));
-    })).pipe(Effect.provide(sinksLayer({ updaterLayer, readings })));
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer, readings })));
   });
 
 });

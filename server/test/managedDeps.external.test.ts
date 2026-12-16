@@ -65,5 +65,5 @@ describe("管理 Chromium の実導入", () => {
     const png = yield* Effect.tryPromise(() => readFile(join(dir, "map.png")));
     expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     expect(stopped.stdout).toContain(join(dir, "map.png"));
-  }).pipe(Effect.scoped), 180_000);
+  }), 180_000);
 });

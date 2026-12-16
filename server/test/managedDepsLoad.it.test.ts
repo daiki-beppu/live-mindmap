@@ -49,7 +49,7 @@ describe("管理 Chromium の読み込み", () => {
       const browser = yield* Effect.acquireRelease(Effect.tryPromise(() => module.chromium.launch()), (browser) => Effect.promise(() => browser.close()));
       expect(JSON.parse(browser.version())).toEqual({ entity: "old", browsers: join(root, "chromium/browsers") });
     }).pipe(Effect.provide(managedLayer(root)));
-  }).pipe(Effect.scoped));
+  }));
   it.live("固定版の管理モジュールを読み、import 前に管理ブラウザの場所を渡す", () => Effect.gen(function* () {
     const root = yield* temporaryDeps;
     vi.stubEnv("PLAYWRIGHT_BROWSERS_PATH", "unmanaged-browser-path");
@@ -63,7 +63,7 @@ describe("管理 Chromium の読み込み", () => {
       expect(JSON.parse(browser.version())).toEqual({ entity: "a", browsers: join(root, "chromium/browsers") });
       yield* Effect.promise(() => browser.close());
     }).pipe(Effect.provide(managedLayer(root)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("同じ ManagedDeps と Playwright を保持したまま current の変更後の起動が新しい実体を使う", () => Effect.gen(function* () {
     const root = yield* temporaryDeps;
@@ -83,7 +83,7 @@ describe("管理 Chromium の読み込み", () => {
       expect(JSON.parse(second.version())).toEqual({ entity: "b", browsers: join(root, "chromium/browsers") });
       expect(JSON.parse(first.version()).entity).toBe("a");
     }).pipe(Effect.provide(Playwright.layer.pipe(Layer.provideMerge(managedLayer(root)))));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["missing", "wrong-version", "missing-record", "invalid-record", "outside-node-modules", "outside-symlink", "broken-module"] as const)(
     "%s は通常依存へ戻らず ManagedDepsFailed を返す",
@@ -113,6 +113,6 @@ describe("管理 Chromium の読み込み", () => {
       if (Result.isFailure(result)) expect(result.failure).toBeInstanceOf(ManagedDepsFailed);
       if (condition === "outside-node-modules" || condition === "outside-symlink") expect(existsSync(join(root, "outside-imported"))).toBe(false);
       if (condition === "wrong-version") expect(existsSync(join(root, "chromium/a/imported"))).toBe(false);
-    }).pipe(Effect.scoped),
+    }),
   );
 });

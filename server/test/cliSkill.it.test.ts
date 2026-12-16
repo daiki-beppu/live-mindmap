@@ -73,7 +73,7 @@ describe("cli skill install / uninstall", () => {
     expect(yield* Effect.tryPromise(() => readlink(paths.agents))).toBe(expectedSkill);
     expect(yield* Effect.tryPromise(() => readlink(paths.claude))).toBe(expectedSkill);
     expect(yield* Effect.tryPromise(() => readlink(paths.bin))).toBe(expectedCli);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("~/.claude/skills が ~/.agents/skills への symlink のときは skill リンクを 1 回だけ作る", () => Effect.gen(function* () {
     const home = yield* temporaryDirectory;
@@ -97,7 +97,7 @@ describe("cli skill install / uninstall", () => {
     ]);
     expect(yield* Effect.tryPromise(() => readlink(paths.agents))).toBe(expectedSkill);
     expect(yield* Effect.tryPromise(() => readlink(paths.claude))).toBe(expectedSkill);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("~/.claude が ~/.agents への symlink で skills/ が未作成でも skill リンクを 1 回だけ作る", () => Effect.gen(function* () {
     const home = yield* temporaryDirectory;
@@ -120,7 +120,7 @@ describe("cli skill install / uninstall", () => {
     ]);
     expect(yield* Effect.tryPromise(() => readlink(paths.agents))).toBe(expectedSkill);
     expect(yield* Effect.tryPromise(() => readlink(paths.claude))).toBe(expectedSkill);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("既存の symlink と壊れた symlink を置き換え、以前のリンク先を標準出力へ出す", () => Effect.gen(function* () {
     const home = yield* temporaryDirectory;
@@ -153,7 +153,7 @@ describe("cli skill install / uninstall", () => {
     expect(yield* Effect.tryPromise(() => readlink(paths.agents))).toBe(expectedSkill);
     expect(yield* Effect.tryPromise(() => readlink(paths.claude))).toBe(expectedSkill);
     expect(yield* Effect.tryPromise(() => readlink(paths.bin))).toBe(expectedCli);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { slot: "agents" as const, kind: "file" as const },
@@ -183,7 +183,7 @@ describe("cli skill install / uninstall", () => {
     expect(result.stderr).toContain("何も変更していません");
     expect(yield* Effect.tryPromise(() => readlink(paths[preservedSlot]))).toBe(oldTarget);
     expect(existsSync(dirname(paths[untouchedSlot]))).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("skill uninstall は skill の symlink だけを外し、bin を残して冪等に動く", () => Effect.gen(function* () {
     const home = yield* temporaryDirectory;
@@ -209,7 +209,7 @@ describe("cli skill install / uninstall", () => {
     expect(second.stderr).toBe("");
     expect(second.stdout).toBe("削除する skill のリンクはありません\n");
     expect(yield* Effect.tryPromise(() => readlink(paths.bin))).toBe(expectedCli);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("skill uninstall は skill 配置先に symlink 以外があると exit 1 で何も変更しない", () => Effect.gen(function* () {
     const home = yield* temporaryDirectory;
@@ -230,7 +230,7 @@ describe("cli skill install / uninstall", () => {
     expect(result.stderr).toContain("何も変更していません");
     expect(yield* Effect.tryPromise(() => readlink(paths.agents))).toBe(oldTarget);
     expect((yield* Effect.tryPromise(() => lstat(paths.claude))).isDirectory()).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("作成した ~/.local/bin/live-mindmap を別のディレクトリから直接実行して --help を表示できる", () => Effect.gen(function* () {
     const home = yield* temporaryDirectory;
@@ -247,5 +247,5 @@ describe("cli skill install / uninstall", () => {
     const descriptionIndex = nonEmptyLines.findIndex((line) => line === "DESCRIPTION");
     expect(descriptionIndex).toBeGreaterThanOrEqual(0);
     expect(nonEmptyLines[descriptionIndex + 1]).toContain("live-mindmap skill install");
-  }).pipe(Effect.scoped));
+  }));
 });

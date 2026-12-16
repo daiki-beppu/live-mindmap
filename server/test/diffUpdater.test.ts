@@ -22,7 +22,7 @@ effectIt.effect("管理 SDK を読めないと UpdaterUnavailable で失敗す�
   Effect.gen(function* () {
     const result = yield* Effect.result(Layer.build(claudeUpdaterLayer(defaultClaude).pipe(Layer.provide(managedDeps))));
     expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "UpdaterUnavailable", message: "管理 SDK がありません", dependency: "claude" } });
-  }).pipe(Effect.scoped),
+  }),
 );
 
 effectIt.effect("Claude の準備で取得した SDK を再読込せず、更新の query を消費側 Scope で閉じる", () => Effect.gen(function* () {

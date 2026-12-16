@@ -2128,5 +2128,5 @@ describe("文字のみのセッション", () => {
     expect(yield* session.unreflectedRemarks).toEqual([first]);
     expect((yield* session.snapshot).round).toBe(0);
     yield* session.idle;
-  }).pipe(Effect.scoped));
+  }));
 });

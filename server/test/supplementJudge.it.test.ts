@@ -67,7 +67,7 @@ describe("補足判定のCLI（軽いIT、判定器は偽物）", () => {
       });
     }
     for (const line of [...run.stdout.split("\n"), ...run.stderr.split("\n")]) expect(line).not.toMatch(/SYNTHETIC/i);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("途中の補足判定が失敗しても既存結果を上書きせず、失敗表示に本文を含めない", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -87,7 +87,7 @@ describe("補足判定のCLI（軽いIT、判定器は偽物）", () => {
     if (Result.isFailure(run.result)) yield* reportFailure(Cause.fail(run.result.failure)).pipe(Effect.provide(capture.layer));
     expect(capture.stderr.length).toBeGreaterThan(0);
     for (const line of [...capture.stdout, ...capture.stderr]) expect(line).not.toMatch(/SYNTHETIC/i);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each([
     { name: "不正なJSONL", log: '{"type":"start","title":"SYNTHETIC_INVALID_BODY"' },
@@ -102,5 +102,5 @@ describe("補足判定のCLI（軽いIT、判定器は偽物）", () => {
     if (Result.isFailure(run.result)) yield* reportFailure(Cause.fail(run.result.failure)).pipe(Effect.provide(capture.layer));
     expect(capture.stderr.length).toBeGreaterThan(0);
     for (const line of [...capture.stdout, ...capture.stderr]) expect(line).not.toMatch(/SYNTHETIC/i);
-  }).pipe(Effect.scoped));
+  }));
 });

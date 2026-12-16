@@ -99,7 +99,7 @@ describe("sttReplay の Command", () => {
     expect(column("名前 正しい")).toBe("100.0%");
     expect(column("名前まで")).toMatch(/^\d+\.\d$/);
     expect(close).toHaveBeenCalledTimes(1);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("入力の話者を本番セッションのremarkログへ保存する", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -117,7 +117,7 @@ describe("sttReplay の Command", () => {
     const remarks = readFileSync(join(sessionDir, "log.jsonl"), "utf8").trim().split("\n")
       .map((line) => decode(line)).flatMap((event) => event.type === "remark" ? [event.remark] : []);
     expect(remarks).toEqual(spoken);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("発言だけを渡すと、遅れの 1 行とセッションのパスの 1 行を stdout に出し、再生した発言が差分更新に渡る", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -133,7 +133,7 @@ describe("sttReplay の Command", () => {
     expect(managed.load).toHaveBeenCalledExactlyOnceWith("claude");
     const sessionDir = lines[1]!.slice("セッション: ".length);
     expect(existsSync(join(sessionDir, "log.jsonl"))).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--title がセッションの開始ログの題名になる（既定は bench）", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -145,7 +145,7 @@ describe("sttReplay の Command", () => {
     };
     expect(startTitle((yield* runCommand([file])).stdout)).toBe("bench");
     expect(startTitle((yield* runCommand([file, "--title", "定例"])).stdout)).toBe("定例");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--truth の再現率を、遅れの行とセッションの行の間に出す（--lines も読む）", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -160,13 +160,13 @@ describe("sttReplay の Command", () => {
     expect(out[0]).toMatch(/（1 件）$/);
     expect(out[1]).toBe("再現率 決定 0/0 TODO 1/1");
     expect(out[2]).toMatch(/^セッション: /);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("差分更新は再生が終わったら閉じる（成功しても失敗しても 1 回だけ）", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
     yield* runCommand([writeInputs(dir)]);
     expect(close).toHaveBeenCalledTimes(1);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each([
     { name: "JSON 構文", content: "{ not json" },
@@ -184,7 +184,7 @@ describe("sttReplay の Command", () => {
     expect(stdout).toBe("");
     expect(calls).toEqual([]);
     expect(close).toHaveBeenCalledTimes(1);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("セッションのフォルダを一時領域に作れないときは、文字列ではなく ReplaySessionFailed（パス入り）で失敗し、何も出さず差分更新も呼ばない", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -204,7 +204,7 @@ describe("sttReplay の Command", () => {
     expect(reported.stderr[0]!.startsWith(`${failure?.path}: 再生のセッションを作れないか、そのログを読めません（`)).toBe(true);
     expect(reported.stderr[0]!).toContain(String(failure?.reason));
     expect(reported.stderr[0]!.endsWith("）\n")).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("正解ファイルが無いとき、入口は「<パス>: 正解ファイルが不正です（<理由>）」の 1 行を stderr に出し、exit 1 で終わる", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -225,7 +225,7 @@ describe("sttReplay の Command", () => {
     expect(reported.stderr).toHaveLength(1);
     expect(reported.stderr[0]!.startsWith(`${truth}: 正解ファイルが不正です（`)).toBe(true);
     expect(reported.stderr[0]!.endsWith("）\n")).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each([
     { name: "JSON 構文", content: "{ not json" },
@@ -241,7 +241,7 @@ describe("sttReplay の Command", () => {
     expect(failure?.path).toBe(file);
     expect(stdout).toBe("");
     expect(calls).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("壊れた --lines は、その行の時刻のファイルのパスで InvalidInputFile", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -252,7 +252,7 @@ describe("sttReplay の Command", () => {
     expect(failure?._tag).toBe("InvalidInputFile");
     expect(failure?.path).toBe(lines);
     expect(stdout).toBe("");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("発言ファイルの at・source は読み込みで落とさず、source つきの発言も再生できる", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -260,7 +260,7 @@ describe("sttReplay の Command", () => {
     writeFileSync(file, JSON.stringify([{ ...items[0], source: "stable" }]));
     const { result } = yield* runCommand([file]);
     expect(result._tag).toBe("Success");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--help は使い方を stdout に出して成功する（stderr は空。管理 SDK は確認しない）", () => Effect.gen(function* () {
     const { result, stdout, stderr } = yield* runCommand(["--help"]);

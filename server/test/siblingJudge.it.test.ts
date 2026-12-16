@@ -61,7 +61,7 @@ describe("兄弟判定のCLI（軽いIT、判定器は偽物）", () => {
       expect(run.stdout).not.toContain(secret);
       expect(run.stderr).not.toContain(secret);
     }
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("C2: --parent で指定した親の直下を判定し、保存と表に出す", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -85,7 +85,7 @@ describe("兄弟判定のCLI（軽いIT、判定器は偽物）", () => {
       expect(run.stdout).not.toContain(secret);
       expect(JSON.stringify(saved)).not.toContain(secret);
     }
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("C5: 判定の形が合わず失敗したら JSON を保存せず、失敗表示に生応答・本文を出さない", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -101,7 +101,7 @@ describe("兄弟判定のCLI（軽いIT、判定器は偽物）", () => {
       expect(capture.stdout.join("")).not.toContain(secret);
       expect(capture.stderr.join("")).not.toContain(secret);
     }
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each([
     { name: "JSONL構文エラー", log: '{"type":"start","title":"SYNTHETIC_INVALID_BODY"' },
@@ -118,5 +118,5 @@ describe("兄弟判定のCLI（軽いIT、判定器は偽物）", () => {
     expect(readdirSync(dir)).toEqual(["log.jsonl"]);
     expect(capture.stderr.join("")).not.toContain("SYNTHETIC_INVALID_BODY");
     expect(capture.stdout.join("")).not.toContain("SYNTHETIC_INVALID_BODY");
-  }).pipe(Effect.scoped));
+  }));
 });

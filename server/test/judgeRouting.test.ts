@@ -79,7 +79,7 @@ effectIt.effect("routed で、確からしさが 0.3 以上なら Sonnet 5.5 の
   expect(models).toEqual(["claude-sonnet-5-5"]);
   expect(result.judge).toMatchObject({ model: "claude-sonnet-5-5", confidence: 0.9 });
   expect(notice).toBeUndefined();
-}).pipe(Effect.scoped));
+}));
 
 effectIt.effect("確からしさが 0.3 未満なら Haiku 5.5 の query で差分更新し、Sonnet の query は開かない", () => Effect.gen(function* () {
   const { models, judgeCalls, result, notice } = yield* run(routed(judge), 0.1);
@@ -87,7 +87,7 @@ effectIt.effect("確からしさが 0.3 未満なら Haiku 5.5 の query で差�
   expect(models).toEqual(["claude-haiku-5-5"]);
   expect(result.judge).toMatchObject({ model: "claude-haiku-5-5", confidence: 0.1 });
   expect(notice).toBeUndefined();
-}).pipe(Effect.scoped));
+}));
 
 const untouched = (title: string, plan: UpdatePlan, expectedModel: string, expectedNotice: string | undefined, env?: Record<string, string>) =>
   effectIt.effect(title, () => Effect.gen(function* () {
@@ -97,7 +97,7 @@ const untouched = (title: string, plan: UpdatePlan, expectedModel: string, expec
     expect(result).not.toHaveProperty("judge");
     expect(notice).toBe(expectedNotice);
     if (notice !== undefined) expect(notice).not.toMatch(/[\r\n]/);
-  }).pipe(Effect.scoped));
+  }));
 
 untouched("single(claude) では鍵があっても判定を呼ばず、知らせも返さず Sonnet 5.5 だけを使う", single(defaultClaude), "claude-sonnet-5-5", undefined);
 untouched("routed で鍵が空なら判定を呼ばず、断りもせず、1 行の知らせとともに Sonnet 5.5 だけを使う", routed(judge), "claude-sonnet-5-5", keyNotice("jev", "TYPESAFE_AI_API_KEY"), { TYPESAFE_AI_API_KEY: "" });
@@ -150,7 +150,7 @@ effectIt.effect("振り分けの 2 本の query は、それぞれ自分の前�
   expect(section(h2)).toContain("CCC");
   expect(section(h2)).toContain("DDD");
   expect(section(h2)).not.toContain("BBB");
-}).pipe(Effect.scoped));
+}));
 
 effectIt.effect("振り分けの Haiku の query は effort low、Sonnet の query は effort medium で開く", () => Effect.gen(function* () {
   const sdk = fakeSdk();
@@ -169,7 +169,7 @@ effectIt.effect("振り分けの Haiku の query は effort low、Sonnet の que
   const [sonnet, haiku] = sdk.options as [(typeof sdk.options)[number], (typeof sdk.options)[number]];
   expect(sonnet).toMatchObject({ model: "claude-sonnet-5-5", effort: "medium" });
   expect(haiku).toMatchObject({ model: "claude-haiku-5-5", effort: "low" });
-}).pipe(Effect.scoped));
+}));
 
 const clefJudge: JudgeModel = { name: "clef-flash", route: "system-one", apiKeyEnv: "CLOUDFLARE_API_TOKEN", accountIdEnv: "CLOUDFLARE_ACCOUNT_ID", model: "clef-flash", timeoutMs: 2000 };
 
@@ -181,7 +181,7 @@ effectIt.effect("Cloudflare の鍵が 2 つそろっていると、Workers AI �
   expect(models).toEqual(["claude-haiku-5-5"]);
   expect(result.judge).toMatchObject({ model: "claude-haiku-5-5", confidence: 0.1 });
   expect(notice).toBeUndefined();
-}).pipe(Effect.scoped));
+}));
 
 untouched("Cloudflare のアカウント ID だけが無いと判定を呼ばず、欠けた名前の知らせとともに Sonnet 5.5 だけを使う", routed(clefJudge), "claude-sonnet-5-5", keyNotice("clef-flash", "CLOUDFLARE_ACCOUNT_ID"), { CLOUDFLARE_API_TOKEN: "cf-token" });
 untouched("Cloudflare のトークンだけが無いと判定を呼ばず、欠けた名前の知らせとともに Sonnet 5.5 だけを使う", routed(clefJudge), "claude-sonnet-5-5", keyNotice("clef-flash", "CLOUDFLARE_API_TOKEN"), { CLOUDFLARE_ACCOUNT_ID: "acct-123" });

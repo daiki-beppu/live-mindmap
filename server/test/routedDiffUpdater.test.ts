@@ -305,7 +305,7 @@ describe("振り分け: 利用上限の一時停止", () => {
       retryAt: yield* session.nextRetryAt,
       paused: events.filter((e) => e.type === "diff-update-paused").length,
     }).toEqual({ status: "paused", unreflected: ["r1"], retryAt: 60_000, paused: 1 });
-  }).pipe(Effect.scoped));
+  }));
 
   const shot = (start: number) => ({ start, image: { id: `img${start}`, bytes: new Uint8Array([start]) } });
   const retryAfterLimit = (retried: number) => Effect.gen(function* () {

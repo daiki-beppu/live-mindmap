@@ -89,7 +89,7 @@ describe("711-4・711-5・711-6: CLI update", () => {
     expect(requests).toEqual(["GET /deps/check", "POST /update"]);
     expect(result.code).toBe(1);
     expect(result.stdout).toBe("");
-  }).pipe(Effect.scoped));
+  }));
   it.live.each<{ names: string[]; items: ReadonlyArray<DepItem>; updated: string[] }>([
     { names: [], items: [outdated, claudeMissing], updated: ["chromium"] },
     { names: ["chromium"], items: [outdated, claudeOutdated], updated: ["chromium"] },
@@ -104,7 +104,7 @@ describe("711-4・711-5・711-6: CLI update", () => {
     expect(result.code).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual(results);
     expect(deps.update.mock.calls).toEqual(updated.length === 0 ? [] : [[updated]]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("未導入を明示指定したら案内と exit 1 を返し、一部だけ更新しない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -116,7 +116,7 @@ describe("711-4・711-5・711-6: CLI update", () => {
     expect(result.stdout).toBe("");
     expect(deps.check).toHaveBeenCalled();
     expect(deps.update).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("speech-ja 単独はサーバー不要で一行を出して exit 0", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -124,7 +124,7 @@ describe("711-4・711-5・711-6: CLI update", () => {
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("OS が更新するので不要\n");
     expect(yield* Effect.tryPromise(() => readdir(dir))).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("speech-ja 混在では管理依存を更新し、speech-ja をサービスへ渡さない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -136,7 +136,7 @@ describe("711-4・711-5・711-6: CLI update", () => {
     expect(result.stderr.split("\n").filter((line) => line === "OS が更新するので不要")).toHaveLength(1);
     expect(deps.update.mock.calls).toEqual([[["chromium"]]]);
     expect(deps.check.mock.calls.flat(2)).not.toContain("speech-ja");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("進捗を stderr へ出し、完了まで stdout と終了を保留する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -165,7 +165,7 @@ describe("711-4・711-5・711-6: CLI update", () => {
     yield* Fiber.join(fiber);
     expect(JSON.parse(stdout.join(""))).toEqual([installed]);
     expect(ended).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("進捗後の更新失敗を exit 1 にし、成功 items を出さない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -177,7 +177,7 @@ describe("711-4・711-5・711-6: CLI update", () => {
     expect(result.stderr).toContain("ダウンロード\n");
     expect(result.stderr).toContain("更新に失敗しました\n");
     expect(result.stdout).toBe("");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("POST /update は管理依存へ委譲し、不正入力を処理前に拒否する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -196,5 +196,5 @@ describe("711-4・711-5・711-6: CLI update", () => {
       expect(yield* Effect.tryPromise(() => rejected.json())).toMatchObject({ error: expect.any(String) });
       expect(deps.update).toHaveBeenCalledExactlyOnceWith(["chromium"]);
     }
-  }).pipe(Effect.scoped));
+  }));
 });

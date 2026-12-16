@@ -30,5 +30,5 @@ describe("管理 Claude SDK の導入の中断", () => {
       yield* install(["claude"]);
       expect(yield* (yield* ManagedDeps).check(["claude"])).toMatchObject([ready]);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 });

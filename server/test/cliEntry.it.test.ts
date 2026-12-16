@@ -77,7 +77,7 @@ describe("CLI の入口の出力", () => {
       if (["start", "resume", "play", "install", "check"].includes(command)) {
         expect(result.stdout).toContain("入れる前に利用者に確認する");
       }
-    }).pipe(Effect.scoped),
+    }),
   );
 
   it.live("root --help は冒頭で live-mindmap skill install を案内する", () => Effect.gen(function* () {
@@ -87,7 +87,7 @@ describe("CLI の入口の出力", () => {
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain("live-mindmap skill install");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("start --help は --no-screen とその説明（共有画面を AI に渡さない（取り込まない））を表示する", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
@@ -96,7 +96,7 @@ describe("CLI の入口の出力", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("--no-screen");
     expect(result.stdout).toContain("共有画面を AI に渡さない（取り込まない）");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("--version は成功して標準出力にバージョンを表示する", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
@@ -105,7 +105,7 @@ describe("CLI の入口の出力", () => {
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("");
     expect(result.stdout.trim()).not.toBe("");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("--completions bash は補完スクリプトを出して成功する", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
@@ -116,7 +116,7 @@ describe("CLI の入口の出力", () => {
     expect(result.stdout.trim()).not.toBe("");
     expect(result.stdout).toContain("play");
     expect(result.stdout).toContain("export");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("--log-level none を付けても正常な export の stdout は変わらない", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
@@ -128,7 +128,7 @@ describe("CLI の入口の出力", () => {
     const result = yield* runEntry(["export", "--format", "json", "--log-level", "none"], sessionsDir);
 
     expect(result).toEqual({ code: 0, stderr: "", stdout: JSON.stringify(emptyExport, null, 2) + "\n" });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { argv: ["play"] },
@@ -146,7 +146,7 @@ describe("CLI の入口の出力", () => {
     expect(errors[0]).toBe("ERROR");
     expect(errors.length).toBeGreaterThan(1);
     for (const detail of errors.slice(1)) expect(detail).toMatch(/^\s+\S/);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { name: "JSON 構文不正", content: "{ not json" },
@@ -164,7 +164,7 @@ describe("CLI の入口の出力", () => {
     expect(errors[0]).toContain(`${truth}（`);
     expect(errors[0]).toMatch(/）$/);
     expect(result.stderr).toBe(`${errors[0]}\n`);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { name: "入れ物が配列", content: JSON.stringify([]), reason: "正解はオブジェクトで書く" },
@@ -227,7 +227,7 @@ describe("CLI の入口の出力", () => {
     const result = yield* runEntry(["eval", "--truth", truth, dir], dir);
 
     expect(result).toEqual({ code: 1, stdout: "", stderr: `正解ファイルが不正です: ${truth}（${reason}）\n` });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("正常な正解ファイルは eval の表へ届き、出力の書式と改行を保持する", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -247,14 +247,14 @@ describe("CLI の入口の出力", () => {
         + "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
         + "| run | 定例 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | - | - | - | - | - | - | - | 0/0 | 0/0 | 0 | 0 | 0 | - | 0% | - | - | 0 | - | - | - | - | - | - | - |\n",
     });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["restore", "publish"])("%s のセッションなしは既存の日本語一行と exit 1", (command) => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
     const result = yield* runEntry([command], sessionsDir);
 
     expect(result).toEqual({ code: 1, stdout: "", stderr: `セッションがありません: ${sessionsDir}\n` });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("restore の不正 JSON は空行を含む元の行番号と日本語一行を出して exit 1", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
@@ -270,7 +270,7 @@ describe("CLI の入口の出力", () => {
     const reason = result.stderr.match(/: ([^\n]+)\n$/)?.[1];
     expect(reason).toBeTruthy();
     expect(result.stderr).toBe(`${join(run, "log.jsonl")} の 3 行目が JSON として読めません: ${reason}\n`);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("restore の未知の発言IDは、元の行番号と欠落IDの理由を stderr に出して exit 1", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
@@ -293,7 +293,7 @@ describe("CLI の入口の出力", () => {
       stdout: "",
       stderr: `${logPath} の 3 行目が読めません: ログに発言がありません: r-missing\n`,
     });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("eval の不正イベントは、パスと空行を含む元の行番号の日本語一行を出して exit 1", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
@@ -311,7 +311,7 @@ describe("CLI の入口の出力", () => {
     const detail = result.stderr.match(/: ([^\n]+)\n$/)?.[1];
     expect(detail).toBeTruthy();
     expect(result.stderr).toBe(`${logPath} の 3 行目が読めません: ${detail}\n`);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { command: "review --self-only", argv: ["review", "--self-only"] },
@@ -334,7 +334,7 @@ describe("CLI の入口の出力", () => {
     expect(result.stderr.trimEnd().split("\n")).toHaveLength(1);
     expect(result.stderr).not.toContain("を書き出せませんでした");
     expect(existsSync(join(run, "map-audio-自分.html"))).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("review の log.jsonl なしは、パスに改行があっても標準エラー 1 行と exit 1", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -347,7 +347,7 @@ describe("CLI の入口の出力", () => {
       stderr: `log.jsonl がありません: ${join(missing, "log.jsonl").replaceAll("\n", " ")}\n`,
     });
     expect(existsSync(missing)).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("play の start なしは既存の日本語一行と exit 1", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -360,7 +360,7 @@ describe("CLI の入口の出力", () => {
     const result = yield* runEntry(["play", run], dir);
 
     expect(result).toEqual({ code: 1, stdout: "", stderr: `log.jsonl に start の行がありません: ${join(run, "log.jsonl")}\n` });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("review のセッションなしは、保存先に改行があっても標準エラー 1 行と exit 1", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -373,7 +373,7 @@ describe("CLI の入口の出力", () => {
       stderr: `セッションがありません: ${sessionsDir.replaceAll("\n", " ")}\n`,
     });
     expect(existsSync(sessionsDir)).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("play --help は、文字起こしのほかにセッションのフォルダ（log.jsonl を持つフォルダ）も受けられることと、--screen と一緒に使えないことを説明する", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
@@ -383,7 +383,7 @@ describe("CLI の入口の出力", () => {
     expect(result.stdout).toContain("セッションのフォルダ");
     expect(result.stdout).toContain("log.jsonl");
     expect(result.stdout).toContain("一緒に使えない");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("play にセッションのフォルダと --screen を一緒に渡すと、理由の標準エラー 1 行と 0 以外の終了で、セッションのフォルダを作らない", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -402,7 +402,7 @@ describe("CLI の入口の出力", () => {
     expect(result.stderr.trimEnd().split("\n")).toHaveLength(1);
     expect(result.stderr).toContain("--screen");
     expect(existsSync(sessionsDir)).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("play は待ち受けるポートが使用中なら、ポート番号と LIVE_MINDMAP_PORT を含む標準エラー 1 行と 0 以外の終了で、セッションのフォルダを作らない", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -428,5 +428,5 @@ describe("CLI の入口の出力", () => {
     expect(result.stderr).toContain("別のプロセス");
     expect(result.stderr).toContain("LIVE_MINDMAP_PORT");
     expect(existsSync(sessionsDir)).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 });

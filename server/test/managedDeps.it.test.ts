@@ -52,7 +52,7 @@ describe("管理 Chromium の導入", () => {
         expect(process.env.PLAYWRIGHT_SKIP_BROWSER_GC).toBe(skipGc);
       }).pipe(Effect.provide(managedLayer(root, npm)));
     } finally { vi.unstubAllEnvs(); }
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("713: 2 回目の CLI の失敗は result 前に警告し、同じサービスと公開済み current を ready のまま保持する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -82,7 +82,7 @@ describe("管理 Chromium の導入", () => {
       expect(events.at(-1)).toEqual({ type: "result", items: [installed] });
       expect(yield* deps.check(["chromium"])).toEqual([installed]);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["ready", "missing"] as const)("711-4: 同じ ManagedDeps で outdated を更新し、%s の依存には触らない", (state) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -113,7 +113,7 @@ describe("管理 Chromium の導入", () => {
       expect(again.at(-1)).toMatchObject({ type: "result", items: [] });
       expect((yield* Effect.tryPromise(() => calls(dir))).filter((call) => call.kind === "npm")).toHaveLength(1);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("711-4: update 失敗後は旧 current を保持し、同じサービスで再更新できる", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -133,7 +133,7 @@ describe("管理 Chromium の導入", () => {
       expect((yield* Stream.runCollect(deps.update(["chromium"]))).at(-1)).toMatchObject({ type: "result", items: [installed] });
       expect(yield* deps.check(["chromium"])).toMatchObject([installed]);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("固定版を作業実体へ入れ、完了した shell と記録を持つ正式実体だけを公開する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -162,7 +162,7 @@ describe("管理 Chromium の導入", () => {
     expect(recorded[1].browsers).toBe(join(root, "chromium/browsers"));
     expect(yield* check.pipe(Effect.provide(layer))).toMatchObject([installed]);
     expect(yield* Effect.tryPromise(() => readdir(join(root, "chromium")))).not.toContain("install.lock");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("ready なら再導入せず、同じサービスは marker の消失を次の check で認識する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -186,14 +186,14 @@ describe("管理 Chromium の導入", () => {
       yield* Effect.tryPromise(() => rm(join(root, "chromium/browsers/chromium_headless_shell-999/INSTALLATION_COMPLETE")));
       expect(yield* check).toMatchObject([{ state: "missing" }]);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("固定版と異なる記録は outdated", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
     const root = join(dir, "deps");
     yield* Effect.tryPromise(() => oldCurrent(root));
     expect(yield* check.pipe(Effect.provide(managedLayer(root)))).toMatchObject([{ state: "outdated", version: "0.0.0" }]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("記録が固定版でも実パッケージが異なれば outdated とその版を返す", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -205,7 +205,7 @@ describe("管理 Chromium の導入", () => {
       yield* Effect.tryPromise(() => writeFile(join(root, "chromium/current/node_modules/playwright-core/package.json"), JSON.stringify({ version: "0.0.0" })));
       expect(yield* check).toMatchObject([{ state: "outdated", version: "0.0.0" }]);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["fail-npm", "fail-browser", "omit-marker"])("%s で失敗しても current を保持し、次の導入で回復できる", (failure) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -224,7 +224,7 @@ describe("管理 Chromium の導入", () => {
     yield* Effect.tryPromise(() => rm(join(dir, failure)));
     yield* install().pipe(Effect.provide(layer));
     expect(yield* check.pipe(Effect.provide(layer))).toMatchObject([installed]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("初回の npm 失敗は current を作らない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -234,7 +234,7 @@ describe("管理 Chromium の導入", () => {
     expect(Result.isFailure(yield* Effect.result(install().pipe(Effect.provide(managedLayer(root, npm)))))).toBe(true);
     expect((yield* Effect.tryPromise(() => calls(dir)))[0].kind).toBe("npm");
     expect(yield* Effect.tryPromise(() => readdir(join(root, "chromium")))).not.toContain("current");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("導入保留中は旧 current を保持し、競合を待たず拒否し、完了してから差し替える", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -260,7 +260,7 @@ describe("管理 Chromium の導入", () => {
       expect(yield* Effect.tryPromise(() => readlink(current))).not.toBe("0.0.0-old");
       expect(yield* check).toMatchObject([installed]);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("生存 pid の lock は保持し、他の導入の作業実体を掃除しない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -276,7 +276,7 @@ describe("管理 Chromium の導入", () => {
     expect(yield* Effect.tryPromise(() => readFile(join(root, "chromium/install.lock"), "utf8"))).toBe(String(process.pid));
     expect(yield* Effect.tryPromise(() => readdir(join(root, "chromium")))).toContain(".work-active");
     expect((yield* Effect.tryPromise(() => readdir(join(root, "chromium")))).filter((name) => name.startsWith("install.lock.guard"))).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("PID 検証で取得に失敗しても補助排他と候補を解放する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -294,7 +294,7 @@ describe("管理 Chromium の導入", () => {
     yield* Effect.tryPromise(() => rm(join(root, "chromium/install.lock")));
     yield* install().pipe(Effect.provide(managedLayer(root, npm)));
     expect(yield* check.pipe(Effect.provide(managedLayer(root, npm)))).toMatchObject([installed]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["publish", "hash"])("%s の確認失敗でも current を保持して作業実体を捨てる", (failure) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -320,5 +320,5 @@ describe("管理 Chromium の導入", () => {
     expect(reached).toBe(true);
     expect(yield* Effect.tryPromise(() => readlink(current))).toBe("0.0.0-old");
     expect((yield* Effect.tryPromise(() => readdir(join(root, "chromium")))).filter((name) => name !== "browsers" && name !== "current")).toEqual(["0.0.0-old"]);
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped));
+  }).pipe(Effect.provide(NodeServices.layer)));
 });

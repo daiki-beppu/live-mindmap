@@ -40,5 +40,5 @@ describe("管理 cloudflared の導入（tar の展開）", () => {
       expect(yield* Effect.tryPromise(() => readdir(dir))).not.toContain("calls.jsonl");
       expect(transientNames(yield* Effect.tryPromise(() => readdir(join(root, "cloudflared"))))).toEqual([]);
     }).pipe(Effect.provide(ManagedDeps.layer(options).pipe(Layer.provide(NodeServices.layer))));
-  }).pipe(Effect.scoped));
+  }));
 });

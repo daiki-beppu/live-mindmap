@@ -27,7 +27,7 @@ describe("管理 Claude SDK の導入と公開", () => {
       expect((module as unknown as { query: unknown }).query).toBeTypeOf("function");
       expect(yield* Effect.tryPromise(() => leftovers(root))).toEqual([]);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("Chromium と Claude の同時要求は最終 result を一度だけ返す", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -37,7 +37,7 @@ describe("管理 Claude SDK の導入と公開", () => {
     expect(results).toHaveLength(1);
     expect(events.at(-1)).toEqual(results[0]);
     expect(results[0]).toMatchObject({ items: [{ name: "chromium", state: "ready" }, ready] });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("npm 失敗後は旧 current を保持して後片付けし、同じルートで再導入できる", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -55,5 +55,5 @@ describe("管理 Claude SDK の導入と公開", () => {
       yield* install(["claude"]);
       expect(yield* (yield* ManagedDeps).check(["claude"])).toMatchObject([ready]);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 });

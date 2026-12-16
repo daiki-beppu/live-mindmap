@@ -57,7 +57,7 @@ describe("cli speaker", () => {
     const remaining = yield* runCliEntry(["speaker", "list"], layer);
     expect(remaining.stdout).not.toContain("田中");
     expect(remaining.stdout).toContain("鈴木");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("別人の名前と id の頭が一致しても誤って消さない", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -73,7 +73,7 @@ describe("cli speaker", () => {
     expect(listed.stdout).toContain("| aaaaaaaa- | 田中");
     expect(listed.stdout).toContain("| bbbbbbbb | aaaaaaaa");
     expect((yield* runCliEntry(["speaker", "forget", "aaaaaaaa-"], layer)).code).toBe(0);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("forget は名前または id の頭が複数に当たるときは消さず、無いときは失敗する", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -95,5 +95,5 @@ describe("cli speaker", () => {
     const missing = yield* runCliEntry(["speaker", "forget", "佐藤"], layer);
     expect(missing.code).toBe(1);
     expect(missing.stderr).toContain("残っている声の特徴にはありません");
-  }).pipe(Effect.scoped));
+  }));
 });

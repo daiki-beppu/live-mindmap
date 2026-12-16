@@ -28,5 +28,5 @@ describe("cli server stop（別プロセスの PID）", () => {
     expect(child.exitCode).toBeNull();
     expect(child.signalCode).toBeNull();
     expect(existsSync(path)).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 });

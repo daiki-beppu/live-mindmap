@@ -56,7 +56,7 @@ describe("サーバーを使わない再生の開始前の確かめ", () => {
     const result = yield* localCli(root, ["play", fixture]);
     expect(result).toEqual({ code: 3, stdout: "", stderr: refusal });
     expect(existsSync(join(root, "sessions"))).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("Issue #983: play --judge は知らない名前を依存の確かめより前に断る", () => Effect.gen(function* () {
     const root = yield* temporaryDeps;
@@ -66,7 +66,7 @@ describe("サーバーを使わない再生の開始前の確かめ", () => {
     expect(result.stderr).toContain("判定のモデル missing が設定にありません");
     expect(result.stderr).not.toContain("足りないもの");
     expect(existsSync(join(root, "sessions"))).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("check --for play はサーバーなしで JSON と exit 3 を返す", () => Effect.gen(function* () {
     const root = yield* temporaryDeps;
@@ -78,7 +78,7 @@ describe("サーバーを使わない再生の開始前の確かめ", () => {
       { name: "claude", need: "required", state: "missing", size: 224_000_000, install: "pnpm cli install claude" },
     ] });
     expect(existsSync(join(root, "sessions"))).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("play は偽 ManagedDeps の必須不足を SDK 読込・書き出しより前に拒否する", () => Effect.gen(function* () {
     const root = yield* temporaryDeps;
@@ -89,7 +89,7 @@ describe("サーバーを使わない再生の開始前の確かめ", () => {
     expect(deps.stdout).toEqual([]);
     expect(existsSync(join(root, "sessions"))).toBe(false);
     expect(deps.install).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("Chromium だけの欠けは警告し、偽の管理 SDK で再生を完了して成果物を出す", () => Effect.gen(function* () {
     const root = yield* temporaryDeps;
@@ -104,7 +104,7 @@ describe("サーバーを使わない再生の開始前の確かめ", () => {
     const log = yield* Effect.tryPromise(() => readFile(join(dirname(paths[0]!), "log.jsonl"), "utf8"));
     expect(log.trim().split("\n").map((line) => JSON.parse(line)).filter((event) => event.type === "start")).toHaveLength(1);
     expect(deps.install).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { name: "remote", route: "claude", definition: { route: "claude", model: "synthetic" }, need: "required", ready: false },
@@ -125,7 +125,7 @@ describe("サーバーを使わない再生の開始前の確かめ", () => {
     expect(deps.load).not.toHaveBeenCalled();
     expect(deps.install).not.toHaveBeenCalled();
     expect(deps.stderr).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("状態確認が ready でも壊れた SDK の読込失敗は play を exit 3 にする", () => Effect.gen(function* () {
     const root = yield* temporaryDeps;
@@ -148,5 +148,5 @@ describe("サーバーを使わない再生の開始前の確かめ", () => {
     const result = yield* localCli(root, ["play", fixture]);
     expect(result).toEqual({ code: 3, stdout: "", stderr: refusal });
     expect(existsSync(join(root, "sessions"))).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 });

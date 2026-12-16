@@ -111,7 +111,7 @@ describe.each(["HTTP", "CLI"] as const)("recorded の開始前の確かめ（%s�
     expect(deps.install).not.toHaveBeenCalled();
     expect(server.launch).not.toHaveBeenCalled();
     expect(server.prepareUpdater).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 });
 
 it.live("HTTP recorded は不正な noMap を確認前に拒否する", () => Effect.gen(function* () {
@@ -126,7 +126,7 @@ it.live("HTTP recorded は不正な noMap を確認前に拒否する", () => Ef
   expect(response.status).toBe(400);
   expect(deps.check).not.toHaveBeenCalled();
   expect(server.check).not.toHaveBeenCalled();
-}).pipe(Effect.scoped));
+}));
 
 describe("開始せずに確かめる CLI check", () => {
   it.live.each([
@@ -148,7 +148,7 @@ describe("開始せずに確かめる CLI check", () => {
     expect(server.launch).not.toHaveBeenCalled();
     expect(server.check).not.toHaveBeenCalled();
     expect(server.prepareUpdater).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("check --help は --for share を案内する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -156,7 +156,7 @@ describe("開始せずに確かめる CLI check", () => {
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain("--for share");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { key: undefined, state: "ready", ready: true, code: 0 },
@@ -184,7 +184,7 @@ describe("開始せずに確かめる CLI check", () => {
     expect(deps.install).not.toHaveBeenCalled();
     expect(server.launch).not.toHaveBeenCalled();
     expect(server.prepareUpdater).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("HTTP は不正なモデル経路を状態確認前に拒否する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -193,7 +193,7 @@ describe("開始せずに確かめる CLI check", () => {
     const response = yield* Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/check?route=invalid`));
     expect(response.status).toBe(400);
     expect(deps.check).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
   it.live("モデル判定を渡さない HTTP check は既定の Claude を必須として返す", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
     const deps = fakeDeps(Effect.succeed([chromium("optional", "missing"), claudeMissing]));
@@ -205,7 +205,7 @@ describe("開始せずに確かめる CLI check", () => {
       { name: "claude", need: "required", state: "missing", size: 224_000_000, install: "pnpm cli install claude" },
       ...readyHelperItems,
     ] });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { selected: null, default: "apple", need: "optional", code: 0 },
@@ -219,7 +219,7 @@ describe("開始せずに確かめる CLI check", () => {
     expect(result.code).toBe(code);
     const report = JSON.parse(result.stdout);
     expect(report.items.find((item: { name: string }) => item.name === "claude")).toMatchObject({ name: "claude", state: "missing", need });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { model: "remote", route: "claude", state: "missing", need: "required", ready: false, code: 3 },
@@ -244,7 +244,7 @@ describe("開始せずに確かめる CLI check", () => {
     expect(deps.check).toHaveBeenCalledExactlyOnceWith(["chromium", "claude"]);
     expect(deps.install).not.toHaveBeenCalled();
     expect(server.launch).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
   it.live.each(states)("HTTP は任意 chromium の %s と容量・導入コマンドを返す", (state) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
     const item = chromium("optional", state);
@@ -254,7 +254,7 @@ describe("開始せずに確かめる CLI check", () => {
     expect(response.status).toBe(200);
     expect(yield* Effect.tryPromise(() => response.json())).toEqual(responseFor(true, item));
     expect(deps.check).toHaveBeenCalledExactlyOnceWith(["chromium", "claude"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { need: "optional", state: "ready", ready: true, code: 0 },
@@ -275,7 +275,7 @@ describe("開始せずに確かめる CLI check", () => {
     expect(JSON.parse(result.stdout)).toEqual(responseFor(ready, item));
     expect(deps.check).toHaveBeenCalledExactlyOnceWith(["chromium", "claude"]);
     expect(result.stderr).toBe("");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("ManagedDepsFailed は成功 JSON を出さず exit 1 になる", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -286,7 +286,7 @@ describe("開始せずに確かめる CLI check", () => {
     expect(result.code).toBe(1);
     expect(result.stdout).toBe("");
     expect(result.stderr).toContain("状態確認に失敗しました\n");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("正常な check の後も導入・セッションの開始・既存ファイルの削除を行わない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -309,5 +309,5 @@ describe("開始せずに確かめる CLI check", () => {
     expect(deps.install).not.toHaveBeenCalled();
     expect(server.launch).not.toHaveBeenCalled();
     for (const file of files) expect(yield* Effect.tryPromise(() => readFile(file, "utf8"))).toBe("保存済みの内容");
-  }).pipe(Effect.scoped));
+  }));
 });
