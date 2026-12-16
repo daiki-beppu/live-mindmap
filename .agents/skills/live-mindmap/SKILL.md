@@ -53,6 +53,6 @@ When asked to inspect or delete carried speaker voices, use `speaker`. `speaker 
 Load the matching reference before running commands in that workflow:
 
 - `references/setup.md`: setting up live-mindmap, connecting to or starting the server, installing or updating dependencies, handling exit code 3, configuring keys or OS permissions, or logging in to ChatGPT.
-- `references/live.md`: starting, monitoring, renaming, resuming, or stopping a live meeting, checking browser meeting tabs or diff-update status, or using `--criteria` or `--vocab`.
+- `references/live.md`: starting, monitoring, renaming, resuming, or stopping a live meeting, checking browser meeting tabs or diff-update status, or using `--criteria`, `--agenda`, or `--vocab`.
 - `references/recorded.md`: choosing between `recorded`, `play`, and `restore`, using `--no-map`, or recovering after a failed `recorded` run.
 - `references/output.md`: reviewing, exporting, sharing a live view, or publishing, listing, or withdrawing a review page.

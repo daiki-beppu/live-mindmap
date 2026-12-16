@@ -31,6 +31,9 @@ const NodeFields = {
   evidenceRound: Schema.optionalKey(Schema.mutableKey(Schema.Finite)),
   talkStatus: Schema.optionalKey(Schema.mutableKey(TalkStatus)),
   digression: Schema.optionalKey(Schema.mutableKey(Schema.Boolean)),
+  purpose: Schema.optionalKey(Schema.mutableKey(Schema.String)),
+  agendaIndex: Schema.optionalKey(Schema.mutableKey(Schema.Finite)),
+  plannedMinutes: Schema.optionalKey(Schema.mutableKey(Schema.Finite)),
 };
 export const MapNode = Schema.Union([
   Schema.Struct({ ...NodeFields, kind: Schema.Literals(["会議", "議題", "論点", "案", "決定", "課題", "TODO", "要点"]), origin: Schema.optionalKey(Schema.Never) }),

@@ -271,6 +271,25 @@ describe("cli recorded --no-map", () => {
     expect(r.stdout.join("")).toContain("セッションなし");
   }).pipe(Effect.scoped));
 
+  it.live("生成したフォルダをplayへ渡すと、指定済みの目的と議題も初期マップへ保持する", () => Effect.gen(function* () {
+    const r = yield* resource(THREE);
+    const file = join(r.root, "agenda.txt");
+    writeFileSync(file, "目的: 導入方針を決める\n1. 現状確認 (5分)\n2. 導入案の比較\n");
+    yield* r.cli(["recorded", r.file, "--no-map", "--agenda", file]);
+    const original = onlyFolder(r.sessionsDir);
+    const agenda = { purpose: "導入方針を決める", items: [{ text: "現状確認", plannedMinutes: 5 }, { text: "導入案の比較" }] };
+    expect(log(original).find((event) => event.type === "start")?.agenda).toEqual(agenda);
+    const outputStart = r.stdout.length;
+    yield* r.cli(["play", original, "--judge", "off"], { LIVE_MINDMAP_SESSIONS: join(r.root, "replayed"), LIVE_MINDMAP_PORT: "0" });
+    const replayed = dirname(r.stdout.slice(outputStart).join("").trim().split("\n")[0]!);
+    const map = Schema.decodeUnknownSync(JsonExport)(JSON.parse(readFileSync(join(replayed, "map.json"), "utf8")));
+    expect(map.root).toHaveProperty("purpose", agenda.purpose);
+    expect(map.root.children.slice(0, 2)).toEqual([
+      expect.objectContaining({ kind: "議題", text: "現状確認", agendaIndex: 1, plannedMinutes: 5 }),
+      expect.objectContaining({ kind: "議題", text: "導入案の比較", agendaIndex: 2 }),
+    ]);
+  }).pipe(Effect.scoped));
+
   it.live.each([false, true])("生成したフォルダをplayへ渡すと発言に基づくマップを書き出せ、指定済みの判断軸も保持する（軸あり: %s）", (withCriteria) => Effect.gen(function* () {
     const r = yield* resource(THREE);
     const criteria = ["採用のしやすさ", "運用負荷"];

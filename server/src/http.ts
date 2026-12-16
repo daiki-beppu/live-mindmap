@@ -27,7 +27,7 @@ class ForbiddenModelTransfer extends Schema.TaggedError<ForbiddenModelTransfer>(
 }
 
 const toSessionStart = (body: typeof SessionStartBody["Type"], plan: UpdatePlan): SessionStart => {
-  const common = { title: body.title, audio: body.audio, vocab: body.vocab, criteria: body.criteria, plan };
+  const common = { title: body.title, audio: body.audio, vocab: body.vocab, criteria: body.criteria, agenda: body.agenda, plan };
   return "solo" in body ? { ...common, solo: true } : { ...common, app: body.app, screen: body.screen };
 };
 
@@ -129,7 +129,7 @@ const startRecordedSession = Effect.gen(function* () {
     ? { noMap: true as const }
     : { plan: yield* acceptBodyPlan(body) };
   const sessions = yield* Sessions;
-  const input: RecordedStart = { file: body.file, ...(body.selfFile === undefined ? {} : { selfFile: body.selfFile }), title: body.title, vocab: body.vocab, criteria: body.criteria, realtime: body.realtime, ...mode };
+  const input: RecordedStart = { file: body.file, ...(body.selfFile === undefined ? {} : { selfFile: body.selfFile }), title: body.title, vocab: body.vocab, criteria: body.criteria, agenda: body.agenda, realtime: body.realtime, ...mode };
   const { dir, warnings, events } = yield* sessions.startRecorded(input);
   return HttpServerResponse.stream(
     Stream.concat(Stream.succeed<RecordedEvent>({ type: "started", dir, warnings }), events).pipe(

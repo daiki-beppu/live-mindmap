@@ -43,14 +43,14 @@ import type { CheckReport } from "./managedDepsProtocol.ts";
 
 const criteriaNotice = (criteria: readonly string[] | undefined, local: boolean): string[] => local && criteria?.length ? ["ローカルモードでは判断軸を表示・保存しますが、ノードへの関係づけは行いません"] : [];
 
-type SessionStartCommon = { title: string | undefined; audio: boolean; vocab: ReadonlyArray<string>; criteria?: readonly string[]; plan: import("./updatePlan.ts").UpdatePlan };
+type SessionStartCommon = { title: string | undefined; audio: boolean; vocab: ReadonlyArray<string>; criteria?: readonly string[]; agenda?: import("./core/index.ts").Agenda; plan: import("./updatePlan.ts").UpdatePlan };
 export type SessionStart = SessionStartCommon & ({ readonly solo?: false; app: string; screen: boolean } | { readonly solo: true });
 
 const launchTarget = (input: SessionStart) => input.solo === true
   ? { solo: true, screen: false } as const
   : { solo: false, app: input.app, screen: input.screen } as const;
 
-export type RecordedStart = { file: string; selfFile?: string; title: string | undefined; vocab: ReadonlyArray<string>; criteria?: readonly string[]; realtime: boolean } & ({ noMap: true; plan?: never } | { noMap?: false; plan: import("./updatePlan.ts").UpdatePlan });
+export type RecordedStart = { file: string; selfFile?: string; title: string | undefined; vocab: ReadonlyArray<string>; criteria?: readonly string[]; agenda?: import("./core/index.ts").Agenda; realtime: boolean } & ({ noMap: true; plan?: never } | { noMap?: false; plan: import("./updatePlan.ts").UpdatePlan });
 
 export class SessionsDir extends Context.Service<SessionsDir, string>()("live-mindmap/server/SessionsDir") {}
 
@@ -377,7 +377,7 @@ export class Sessions extends Context.Service<Sessions, {
               : { kind: "run", app: target.app, screen: target.screen, ...recording };
           }),
         }).pipe(Effect.provideService(Helpers, helpers));
-        const sink = yield* sinks.open({ dir, title: input.title, vocab: input.vocab, criteria: input.criteria, model, updaterLayer, send }).pipe(Scope.provide(scope));
+        const sink = yield* sinks.open({ dir, title: input.title, vocab: input.vocab, criteria: input.criteria, agenda: input.agenda, model, updaterLayer, send }).pipe(Scope.provide(scope));
         if (!target.screen) yield* sink.screenOff({ start: 0, reason: "指定" });
         const live: Live = {
           model,
@@ -519,7 +519,7 @@ export class Sessions extends Context.Service<Sessions, {
         const progress = yield* Ref.make<RecordedProgressState>({ position: 0, duration: null, rounds: 0 });
         const sink = yield* sinks.openRecorded({
           dir, title: input.title ?? parse(input.file).name, logShiftMs: DateTime.toEpochMillis(base) - DateTime.toEpochMillis(now),
-          ...(prepared.noMap ? { noMap: true as const } : { model: prepared.model, updaterLayer: prepared.updaterLayer }), vocab: input.vocab, criteria: input.criteria, send,
+          ...(prepared.noMap ? { noMap: true as const } : { model: prepared.model, updaterLayer: prepared.updaterLayer }), vocab: input.vocab, criteria: input.criteria, agenda: input.agenda, send,
           recorded: {
             realtime: input.realtime,
             excluded: (surfaces) => Effect.asVoid(Queue.offer(events, { type: "vocabulary-excluded", surfaces })),

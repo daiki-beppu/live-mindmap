@@ -501,6 +501,26 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
     else expect(start).toHaveProperty("criteria", expected);
   }).pipe(Effect.scoped));
 
+  it.live("start --agenda は目的と順序付きの議題を開始ログと初期マップへ保存する", () => Effect.gen(function* () {
+    const r = yield* resource("authorized", false);
+    const file = join(dirname(r.sessionsDir), "agenda.txt");
+    writeFileSync(file, "目的: 導入方針を決める\n1. 現状確認 (5分)\n2. 導入案の比較\n");
+    yield* runCli(["start", "--app", "us.zoom.xos", "--no-audio", "--no-screen", "--agenda", file]).pipe(Effect.provide(r.deps.layer));
+    const sessionDir = r.deps.stdout.join("").trim();
+    const rows = readFileSync(join(sessionDir, "log.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    const agenda = { purpose: "導入方針を決める", items: [{ text: "現状確認", plannedMinutes: 5 }, { text: "導入案の比較" }] };
+    expect(rows.find((row) => row.type === "start")).toHaveProperty("agenda", agenda);
+  }).pipe(Effect.scoped));
+
+  it.live("start --agenda は形式が違うファイルを開始前に断る", () => Effect.gen(function* () {
+    const r = yield* resource("authorized", false);
+    const file = join(dirname(r.sessionsDir), "agenda.txt");
+    writeFileSync(file, "現状確認\n");
+    const result = yield* Effect.result(runCli(["start", "--app", "us.zoom.xos", "--no-audio", "--no-screen", "--agenda", file]).pipe(Effect.provide(r.deps.layer)));
+    expect(Result.isFailure(result)).toBe(true);
+    expect(r.launches).toEqual([]);
+  }).pipe(Effect.scoped));
+
   it.live("resume は --criteria による判断軸の変更を受け付けない", () => Effect.gen(function* () {
     const r = yield* resource("authorized", false);
     const file = join(dirname(r.sessionsDir), "criteria.txt");

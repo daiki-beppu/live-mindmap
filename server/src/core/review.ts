@@ -1,5 +1,6 @@
 import { Effect, Predicate, Schema } from "effect";
 import { DiffUpdatePausedEvent, DiffUpdateResumedEvent } from "./diffUpdate.ts";
+import { AgendaNoticeEvent } from "./agendaNotice.ts";
 import { DiscussionNoticeEvent } from "./discussionNotice.ts";
 import { DiffEvent, InvalidLogEvent, RemarkEvent, restoreState, ScreenEvent, ScreenInputSkippedEvent, snapshotOf, SupplementEvent, StartEvent, TitleEvent } from "./session.ts";
 import type { Snapshot } from "./snapshot.ts";
@@ -24,7 +25,7 @@ export const prepareReviewEvents = Effect.fnUntraced(function* (events: readonly
 export function embedReviewLog(html: string, events: readonly unknown[]): string {
   const at = html.lastIndexOf(BODY_END);
   if (at < 0) throw new Error("テンプレートに </body> がありません");
-  const kept = events.filter((event) => !(Predicate.hasProperty(event, "type") && event.type === DiscussionNoticeEvent.fields.type.literal));
+  const kept = events.filter((event) => !(Predicate.hasProperty(event, "type") && (event.type === DiscussionNoticeEvent.fields.type.literal || event.type === AgendaNoticeEvent.fields.type.literal)));
   const json = JSON.stringify(kept).replaceAll("<", "\\u003c");
   const element = `<script type="application/json" id="${REVIEW_LOG_ELEMENT_ID}">${json}</script>`;
   return html.slice(0, at) + element + html.slice(at);
