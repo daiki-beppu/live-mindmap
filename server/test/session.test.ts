@@ -962,7 +962,7 @@ describe("変わったこと（反映の履歴）", () => {
       expect(snaps[0]).toMatchObject({ round: 1, changes: [{ round: 1, at: 50, change: "追加", node: "n1", kind: "議題", text: "採用" }] });
       expect(snaps[1]!.round).toBe(2);
       expect(snaps[1]!.changes).toEqual([
-        { round: 1, at: 50, change: "追加", node: "n1", kind: "議題", text: "採用" },
+        { round: 1, at: 50, change: "追加", node: "n1", kind: "議題", text: "採用", parent: "root" },
         { round: 2, at: 70, change: "更新", node: "n1", kind: "議題", text: "中途採用" },
       ]);
       expect(snaps[2]!.round).toBe(3);
@@ -970,7 +970,7 @@ describe("変わったこと（反映の履歴）", () => {
       expect(snaps[3]!.round).toBe(3);
       expect(snaps[3]!.changes).toHaveLength(2);
       expect(snaps[4]!.round).toBe(4);
-      expect(snaps[4]!.changes.at(-1)).toEqual({ round: 4, at: 125, change: "追加", node: "n2", kind: "論点", text: "面接は何回か" });
+      expect(snaps[4]!.changes.at(-1)).toEqual({ round: 4, at: 125, change: "追加", node: "n2", kind: "論点", text: "面接は何回か", parent: "n1" });
       expect(snaps[4]!.changes).toHaveLength(3);
     }));
 

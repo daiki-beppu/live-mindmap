@@ -24,7 +24,7 @@ describe("diffMaps: 反映の前後のマップと、反映で記録した統合
 
   it("追加: 新しいノードは「追加」だけを、反映後の種別と本文で出す。ルートの記録は出ない", () => {
     const got = changesOf([{ op: "add", ref: "t7", parent: "n1", kind: "課題", text: "求人票が古い", evidence: ["r4"] }]);
-    expect(got).toEqual([{ change: "追加", node: "n7", kind: "課題", text: "求人票が古い" }]);
+    expect(got).toEqual([{ change: "追加", node: "n7", kind: "課題", text: "求人票が古い", parent: "n1" }]);
   });
 
   it("追加: 新しい論点の下に決定を同時に足しても、決定済み化は出さず追加だけにする", () => {
@@ -33,8 +33,8 @@ describe("diffMaps: 反映の前後のマップと、反映で記録した統合
       { op: "add", ref: "t8", parent: "t7", kind: "決定", text: "来週決める", evidence: ["r4"] },
     ]);
     expect(got).toEqual([
-      { change: "追加", node: "n7", kind: "論点", text: "予算" },
-      { change: "追加", node: "n8", kind: "決定", text: "来週決める" },
+      { change: "追加", node: "n7", kind: "論点", text: "予算", parent: "root" },
+      { change: "追加", node: "n8", kind: "決定", text: "来週決める", parent: "n7" },
     ]);
   });
 
@@ -86,7 +86,7 @@ describe("diffMaps: 反映の前後のマップと、反映で記録した統合
     const got = changesOf([{ op: "add", ref: "t7", parent: "n2", kind: "決定", text: "2 回にする", evidence: ["r4"] }]);
     expect(got).toEqual([
       { change: "決定済み化", node: "n2", kind: "論点", text: "面接は何回か" },
-      { change: "追加", node: "n7", kind: "決定", text: "2 回にする" },
+      { change: "追加", node: "n7", kind: "決定", text: "2 回にする", parent: "n2" },
     ]);
   });
 
@@ -98,14 +98,14 @@ describe("diffMaps: 反映の前後のマップと、反映で記録した統合
     const got = changesOf([{ op: "move", node: "n8", parent: "n7" }], base);
     expect(got).toEqual([
       { change: "決定済み化", node: "n7", kind: "論点", text: "予算" },
-      { change: "移動", node: "n8", kind: "決定", text: "2 回にする" },
+      { change: "移動", node: "n8", kind: "決定", text: "2 回にする", parent: "n7" },
     ]);
   });
 
   it("決定済み化: すでに決定済みの論点に決定が増えても記録しない（未決 → 決定済みの変化ではない）", () => {
     const base = step(before(), [{ op: "add", ref: "t7", parent: "n2", kind: "決定", text: "2 回にする", evidence: ["r4"] }]);
     const got = changesOf([{ op: "add", ref: "t8", parent: "n2", kind: "決定", text: "回数は最大 3 回", evidence: ["r5"] }], base);
-    expect(got).toEqual([{ change: "追加", node: "n8", kind: "決定", text: "回数は最大 3 回" }]);
+    expect(got).toEqual([{ change: "追加", node: "n8", kind: "決定", text: "回数は最大 3 回", parent: "n2" }]);
   });
 
   it("決定済み化: 決定を削除して未決に戻っても記録しない（削除は記録しない）", () => {
@@ -139,7 +139,7 @@ describe("diffMaps: 反映の前後のマップと、反映で記録した統合
 
   it("移動: 親が変わったノードにだけ「移動」を出す。子孫には記録がない", () => {
     const got = changesOf([{ op: "move", node: "n2", parent: "root" }]);
-    expect(got).toEqual([{ change: "移動", node: "n2", kind: "論点", text: "面接は何回か" }]);
+    expect(got).toEqual([{ change: "移動", node: "n2", kind: "論点", text: "面接は何回か", parent: "root" }]);
   });
 
   it("移動: 本文も変われば「更新」と「移動」の両方を、この順で出す", () => {
@@ -148,8 +148,8 @@ describe("diffMaps: 反映の前後のマップと、反映で記録した統合
       { op: "update", node: "n3", text: "3 回まで", evidence: ["r2"] },
     ]);
     expect(got).toEqual([
-      { change: "更新", node: "n3", kind: "案", text: "3 回まで" },
-      { change: "移動", node: "n3", kind: "案", text: "3 回まで" },
+      { change: "更新", node: "n3", kind: "案", text: "3 回まで", parent: "n1" },
+      { change: "移動", node: "n3", kind: "案", text: "3 回まで", parent: "n1" },
     ]);
   });
 

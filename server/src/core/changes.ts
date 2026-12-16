@@ -8,6 +8,7 @@ const ChangeBody = {
   node: Schema.mutableKey(Schema.String),
   kind: Schema.mutableKey(NodeKind),
   text: Schema.mutableKey(Schema.String),
+  parent: Schema.optionalKey(Schema.mutableKey(Schema.String)),
 };
 export const Change = Schema.Union([
   Schema.Struct({ change: Schema.mutableKey(Schema.Literals(["追加", "更新", "決定済み化", "却下", "移動"])), ...ChangeBody }),
@@ -58,7 +59,7 @@ export function diffMaps(before: MeetingMap, applied: CombineRecord): Change[] {
     const n = applied.map.nodes[id]!;
     const old = before.nodes[id];
     const types: ChangeType[] = old ? changeTypesOf(id, old, n, kids, applied) : ["追加"];
-    const body = { node: id, kind: n.kind, text: n.text };
+    const body = { node: id, kind: n.kind, text: n.text, ...(types.some((change) => change === "追加" || change === "移動") ? { parent: n.parent! } : {}) };
     for (const change of types) changes.push(change === "統合" ? { change, ...body, from: [...applied.combined.get(id)!] } : { change, ...body });
   }
   return changes;
