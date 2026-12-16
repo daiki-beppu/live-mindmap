@@ -50,8 +50,8 @@ export const timelineView = (h: H, context: Context): View.Content<ReviewMessage
     ),
     context.timelineSections.length === 0
       ? h.p.class("timeline__empty").children("まだ時系列に並べる反映がありません")
-      : context.timelineSections.map((section) =>
-          h.section.key(`${section.topic}-${section.start}`).class("timeline__chapter").children(
+      : context.timelineSections.map((section, index) =>
+          h.section.key(`${section.topic}-${index}`).class("timeline__chapter").children(
             h.header.class("timeline__chapter-header").children(
               h.h3.class("timeline__chapter-title").children(section.name),
               h.span.class("timeline__chapter-time").children(`${formatClock(section.start)}〜${formatClock(section.end)}`),

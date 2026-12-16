@@ -3,7 +3,8 @@ import { DiffUpdatePausedEvent, DiffUpdateResumedEvent } from "./diffUpdate.ts";
 import { AgendaNoticeEvent } from "./agendaNotice.ts";
 import { DiscussionNoticeEvent } from "./discussionNotice.ts";
 import { DiffEvent, InvalidLogEvent, RemarkEvent, restoreState, ScreenEvent, ScreenInputSkippedEvent, snapshotOf, SupplementEvent, StartEvent, TitleEvent } from "./session.ts";
-import type { Snapshot } from "./snapshot.ts";
+import type { MeetingMap } from "./map.ts";
+import type { ChangeEntry, Snapshot } from "./snapshot.ts";
 
 export const REVIEW_LOG_ELEMENT_ID = "live-mindmap-review-log";
 
@@ -52,6 +53,11 @@ export function embedReviewLicenses(html: string, licenses: string): string {
 
 export function reviewSnapshot(events: readonly unknown[]): Snapshot {
   return Effect.runSync(Effect.map(restoreState(events), snapshotOf));
+}
+
+// 同じ時刻に複数の反映があっても、それぞれの反映直後のマップを参照する。
+export function forEachReviewChange(events: readonly unknown[], visit: (change: ChangeEntry, map: MeetingMap) => void): void {
+  Effect.runSync(restoreState(events, visit));
 }
 
 const decodeRemark = Schema.decodeUnknownEffect(RemarkEvent);

@@ -492,6 +492,18 @@ describe("reviewTimelineSections（時系列の一覧）", () => {
     ]);
   });
 
+  it("反映時刻が同じでも、後の反映の根拠を前の項目に混ぜない", () => {
+    const tl = buildReviewTimeline([
+      { at: "a", type: "start", title: "定例" },
+      remark("r1", "相手", 0, 10, "発言。"),
+      remark("r2", "自分", 5, 10, "応答。"),
+      diff(["r1"], [add("a", "A", ["r1"])]),
+      diff(["r2"], [updateNode("n1", { evidence: ["r2"] })]),
+    ]);
+    const entries = reviewTimelineSections(tl)[0]?.entries;
+    expect(entries?.map((entry) => entry.evidence.map((r) => r.id))).toEqual([["r1"], ["r1", "r2"]]);
+  });
+
   it("同じ反映で 2 つの議題が増えても、並んだ順に章を分ける", () => {
     const tl = meeting([{ at: 10, ops: [addNode("a", "root", "議題", "A"), addNode("b", "root", "議題", "B")] }], 60);
     const sections = reviewTimelineSections(tl);
