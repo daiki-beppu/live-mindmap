@@ -153,6 +153,29 @@ describe("liveTimelineSections", () => {
     ]);
   });
 
+  it("決定済み化の項目には、決定した内容の根拠も付ける", () => {
+    const decided: Snapshot = {
+      nodes: [
+        node("root", null, "会議", "定例"),
+        node("A", "root", "議題", "採用"),
+        node("P", "A", "論点", "面接は何回か", ["r1"]),
+        node("D", "P", "決定", "2 回にする", ["r2"]),
+      ],
+      round: 2,
+      changes: [
+        { round: 1, at: 10, change: "追加", node: "A", kind: "議題", text: "採用", parent: "root" },
+        { round: 1, at: 10, change: "追加", node: "P", kind: "論点", text: "面接は何回か", parent: "A" },
+        { round: 2, at: 20, change: "決定済み化", node: "P", kind: "論点", text: "面接は何回か" },
+        { round: 2, at: 20, change: "追加", node: "D", kind: "決定", text: "2 回にする", parent: "P" },
+      ],
+      remarks: [remark("r1", 8, 10, "面接は何回にしますか"), remark("r2", 18, 20, "2 回にしましょう")],
+      currentTopic: "A",
+      now: 20,
+    };
+    const entry = liveTimelineSections(decided, {}).flatMap((section) => section.entries).find((e) => e.change === "決定済み化");
+    expect(entry?.evidence.map((evidence) => evidence.id)).toEqual(["r1", "r2"]);
+  });
+
   it("反映時点より後に終わる発言は根拠に出さない", () => {
     const later: Snapshot = {
       ...snapshot,

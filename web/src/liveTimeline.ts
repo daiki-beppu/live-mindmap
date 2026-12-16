@@ -1,5 +1,5 @@
 import { topicOf, type MeetingMap, type Snapshot, type SpeakerNames } from "../../server/src/core/index.ts";
-import { timelineEvidenceOf, timelineSectionsFromEntries, type TimelineEntry, type TimelineSection } from "./reviewTimeline.ts";
+import { timelineEvidenceIds, timelineEvidenceOf, timelineSectionsFromEntries, type TimelineEntry, type TimelineSection } from "./reviewTimeline.ts";
 
 const parentAware = (snapshot: Snapshot): boolean =>
   snapshot.changes.every((change) => (change.change !== "追加" && change.change !== "移動") || change.parent !== undefined);
@@ -94,8 +94,7 @@ const buildSections = (snapshot: Snapshot, speakerNames: SpeakerNames): readonly
     const moved = lastMoveOfSelfOrAncestor(change.node);
     // parent を持たない古い snapshot では、最後の移動より前に最終 parent を使わず、それまで話していた議題に残す。
     if (explicitTopic !== undefined && (hasParents || moved === undefined || index >= moved)) currentTopic = explicitTopic;
-    const node = map.nodes[change.node];
-    const evidence = timelineEvidenceOf(node?.evidence ?? [], remarksById, speakerNames, change.at);
+    const evidence = timelineEvidenceOf(timelineEvidenceIds(map, change), remarksById, speakerNames, change.at);
     const topicName = currentTopic === undefined ? undefined : (map.nodes[currentTopic]?.text ?? changeTexts.get(currentTopic));
     entries.push({ ...change, key: `${change.round}-${change.node}-${change.change}-${index}`, topic: currentTopic, topicName, evidence });
   });
