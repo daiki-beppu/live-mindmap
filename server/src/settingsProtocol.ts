@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { ModelRoute } from "./managedDepsProtocol.ts";
+import { SummaryStyleValue } from "./core/summary.ts";
 
 export const SettingsModelChoice = Schema.Struct({
   name: Schema.NonEmptyString,
@@ -24,6 +25,14 @@ export const SettingsStartPatch = Schema.Struct({
   audio: Schema.optionalKey(Schema.Boolean),
   screen: Schema.optionalKey(Schema.Boolean),
 });
+export const SettingsSummary = Schema.Struct({
+  style: SummaryStyleValue,
+  note: Schema.optionalKey(Schema.NonEmptyString.check(Schema.isMaxLength(500))),
+});
+export const SettingsSummaryPatch = Schema.Struct({
+  style: Schema.optionalKey(SummaryStyleValue),
+  note: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
+});
 export const SettingsStatus = Schema.Struct({
   path: Schema.String,
   exists: Schema.Boolean,
@@ -32,6 +41,7 @@ export const SettingsStatus = Schema.Struct({
   default: Schema.NonEmptyString,
   judge: Schema.NonEmptyString,
   start: SettingsStart,
+  summary: SettingsSummary,
   envModel: Schema.optionalKey(Schema.String),
   envJudge: Schema.optionalKey(Schema.String),
   models: Schema.Array(SettingsModelChoice),
@@ -41,6 +51,7 @@ export const SettingsSaveBody = Schema.Struct({
   default: Schema.optionalKey(Schema.NonEmptyString),
   judge: Schema.optionalKey(Schema.NonEmptyString),
   start: Schema.optionalKey(SettingsStartPatch),
+  summary: Schema.optionalKey(SettingsSummaryPatch),
 });
 
 export type SettingsStatus = typeof SettingsStatus.Type;

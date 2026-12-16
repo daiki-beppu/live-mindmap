@@ -82,5 +82,6 @@ export const routedUpdater = (parts: Parts) => Effect.sync(() => {
     update,
     ...(parts.sonnet.katakana ? { katakana: parts.sonnet.katakana } : {}),
     ...(parts.sonnet.reframe ? { reframe: parts.sonnet.reframe } : {}),
+    ...(parts.sonnet.summarize ? { summarize: parts.sonnet.summarize } : {}),
   });
 });

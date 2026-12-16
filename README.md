@@ -47,7 +47,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 - **Share the live view** (`cli share`). Limit access by email or domain.
 - **Publish the review page** (`cli publish`). Use your own Cloudflare account, with an expiry and a passphrase by default.
 - **List and withdraw publications** (`cli publish list`, `cli publish withdraw`). Inspect publication records or remove a published page before it expires.
-- **Export and review** (`cli stop`, `cli review`). Export Markdown, JSON, Drawnix, PNG, and a seekable `map.html` with map and timeline views (with audio: `map-audio.html`).
+- **Export and review** (`cli stop`, `cli review`). Export Markdown, JSON, Drawnix, a whole-map PNG, a one-page meeting summary as SVG and PNG, and a seekable `map.html` with map and timeline views (with audio: `map-audio.html`).
 - **Build from a recording** (`cli recorded`). Turn a recorded meeting into a session, or save corrected, speaker-labelled remarks without a model using `--no-map` and build the map later with `cli play`.
 - **Replay** (`cli play`, `cli restore`). Replay transcripts or past sessions, or restore the map from its log.
 - **Choose the model.** Use Claude (your Anthropic API key), a ChatGPT subscription, Antigravity (`agy` CLI), or Apple Intelligence in local mode; judges (Jev or Clef) route updates by complexity. While `pnpm dev` is running, `helper/.build/release/live-mindmap-helper settings` opens a native settings window for meeting-start defaults and the default diff-update and judge models, including no judge.
@@ -86,7 +86,7 @@ pnpm cli check
 pnpm cli apps                    # find your meeting app's bundle id
 pnpm cli start --app us.zoom.xos
 # open http://localhost:5173 in a browser window separate from the meeting
-pnpm cli stop                    # writes map.md, map.json, map.png, map.html, ...
+pnpm cli stop                    # writes map.md, map.json, map.png, map-summary.svg/png, map.html, ...
 ```
 
 Next: [model choice](README.ja.md#差分更新のモデルを選ぶ), [Claude authentication](README.ja.md#claude-の認証), [local mode](README.ja.md#ローカルモード), and all CLI commands in [live sessions](README.ja.md#ライブのセッション) (Japanese).

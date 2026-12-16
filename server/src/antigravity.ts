@@ -23,6 +23,7 @@ import {
   DiffOperations,
   DiffUpdatePaused,
   DiffUpdater,
+  MeetingSummary,
   PlainDiffOperations,
   ReframeResult,
   STDERR_TAIL_LINES,
@@ -32,11 +33,13 @@ import {
   type DiffUsage,
   type KatakanaAnswer,
   type MeetingMap,
+  type MeetingSummaryInput,
   type ReframeInput,
   type SessionUsage,
 } from "./core/index.ts";
 import { buildPrompt, CRITERIA_OUTPUT_SCHEMA, diffSystemFor, OUTPUT_SCHEMA } from "./claudePrompt.ts";
 import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
+import { normalizeMeetingSummaryOutput, SUMMARY_JSON_SCHEMA, SUMMARY_SYSTEM, summaryPrompt } from "./summaryPrompt.ts";
 import { QUERY_RENEW_CALLS } from "./queryRenew.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
@@ -195,6 +198,9 @@ const buildKatakanaTurnPrompt = (words: ReadonlyArray<string>): string =>
 const buildReframeTurnPrompt = (input: ReframeInput): string =>
   [REFRAME_SYSTEM, jsonRules(REFRAME_JSON_SCHEMA), reframePrompt(input)].join("\n\n");
 
+const buildSummaryTurnPrompt = (input: MeetingSummaryInput): string =>
+  [SUMMARY_SYSTEM, jsonRules(SUMMARY_JSON_SCHEMA), summaryPrompt(input)].join("\n\n");
+
 // agy stream-json の result.usage は同一会話の累計値であり、output_tokens に thinking_tokens が含まれる。
 const computeUsageDelta = (
   u: typeof UsageEnvelope.Type | null | undefined,
@@ -221,13 +227,14 @@ const decodeResultPayload = <A>(
   schema: Schema.Decoder<A>,
   result: typeof ResultEnvelope.Type,
   label: string,
+  normalize: (value: unknown) => unknown = (value) => value,
 ): Effect.Effect<A, AntigravityOutputInvalid> => {
   const decodeStrict = Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" });
   const raw = result.structured_output !== undefined
     ? Effect.succeed(result.structured_output)
     : Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(extractJsonText(result.response ?? ""));
   return raw.pipe(
-    Effect.flatMap(decodeStrict),
+    Effect.flatMap((value) => decodeStrict(normalize(value))),
     Effect.mapError((e) => new AntigravityOutputInvalid({ message: `${label}の出力が不正: ${e.message}`, issue: e.issue })),
   );
 };
@@ -533,7 +540,12 @@ export const prepareAntigravity: (
         return yield* Effect.scoped(askOnce(buildReframeTurnPrompt(input), "マップのまとめ直し", (result) => decodeResultPayload(ReframeResult, result, "マップのまとめ直し")));
       });
 
-      return DiffUpdater.of({ update, katakana, reframe });
+      const summarize = Effect.fn("DiffUpdater.summarize")(function* (input: MeetingSummaryInput): Effect.fn.Return<MeetingSummary, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
+        if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
+        return yield* Effect.scoped(askOnce(buildSummaryTurnPrompt(input), "会議の要約", (result) => decodeResultPayload(MeetingSummary, result, "会議の要約", normalizeMeetingSummaryOutput)));
+      });
+
+      return DiffUpdater.of({ update, katakana, reframe, summarize });
     }),
   );
 });

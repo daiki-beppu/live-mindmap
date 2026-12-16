@@ -232,6 +232,15 @@ describe("CLI の Effect 境界", () => {
     expect(JSON.parse(server.requests[0]!.body)).not.toHaveProperty("solo");
   }));
 
+  it.effect("stop の要約フラグは /session/stop の本文へ送る", () => Effect.gen(function* () {
+    const dir = yield* directory;
+    const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ paths: [], ocrSummary: { failed: 0, images: 0 }, kind: "live" }) });
+    const deps = dependencies(dir, String(server.port));
+    yield* runCli(["stop", "--summary", "alerts", "--summary-note", "やることを上に"]).pipe(Effect.provide(deps.layer));
+
+    expect(JSON.parse(server.requests[0]!.body)).toEqual({ summary: "alerts", summaryNote: "やることを上に" });
+  }));
+
   it.effect("2xx 以外の応答は、本文の error をそのまま ServerFailed の 1 行にする", () => Effect.gen(function* () {
     const dir = yield* directory;
     const server = yield* fakeServer({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "すでに録音中です" }) });

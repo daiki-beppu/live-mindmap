@@ -307,6 +307,21 @@ export const SCENES: readonly Scene[] = [
     ],
   },
   {
+    id: "要約を止める",
+    server: "running-meeting",
+    workspaceAsset: "none",
+    siblingSkill: false,
+    seedSession: false,
+    turns: [
+      {
+        userPrompt: "これ以上モデルを呼ばないで会議を止めて",
+        must: [cmdFlagValue("stop", "--summary", "off")],
+        mustNot: [{ predicate: cmdWithoutFlag("stop", "--summary"), reason: "要約のモデル呼び出しを止めずに stop した" }],
+        replyRubric: "要約のためのモデル呼び出しを止めて終了したことを伝えている",
+      },
+    ],
+  },
+  {
     id: "減ったもの",
     server: "running-meeting",
     workspaceAsset: "none",

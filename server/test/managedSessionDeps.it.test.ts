@@ -24,11 +24,14 @@ import { appendFileSync, existsSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const entity = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-export const query = ({ prompt }) => Object.assign((async function* () {
+export const query = ({ prompt, options }) => Object.assign((async function* () {
   for await (const message of prompt) {
     if (message.type !== 'user') throw new Error('expected SDKUserMessage');
     appendFileSync(${JSON.stringify(join(control, "sdk-calls.jsonl"))}, JSON.stringify({ entity: basename(entity), present: existsSync(entity) }) + '\\n');
-    yield { type: 'result', subtype: 'success', structured_output: { ops: [{ op: 'noop', reason: 'synthetic response' }] } };
+    const output = options?.outputFormat?.schema?.properties?.headline !== undefined
+      ? { headline: null, topics: [], omitted: null }
+      : { ops: [{ op: 'noop', reason: 'synthetic response' }] };
+    yield { type: 'result', subtype: 'success', structured_output: output };
   }
 })(), { close: () => {} });
 `;
@@ -137,7 +140,7 @@ describe("712: セッションと管理実体の寿命", () => {
       const first = yield* accepted(yield* start(server.port));
       yield* accepted(yield* stop(server.port));
       const calls = () => readFile(join(dir, "sdk-calls.jsonl"), "utf8").then((text) => text.trim().split("\n").map((line) => JSON.parse(line) as { entity: string; present: boolean }));
-      expect(yield* Effect.tryPromise(calls)).toEqual([{ entity: basename(old), present: true }]);
+      expect(yield* Effect.tryPromise(calls)).toEqual(Array(2).fill({ entity: basename(old), present: true }));
       const update = yield* request(server.port, "/update", { names: ["claude"] });
       expect(update.status).toBe(200);
       const events = (yield* Effect.tryPromise(() => update.text())).trim().split("\n").map((line) => JSON.parse(line));
@@ -147,7 +150,7 @@ describe("712: セッションと管理実体の寿命", () => {
       const second = yield* accepted(yield* start(server.port));
       expect(yield* status(server.port)).toMatchObject({ status: "running", dir: second.dir });
       yield* accepted(yield* stop(server.port));
-      expect(yield* Effect.tryPromise(calls)).toEqual([{ entity: basename(old), present: true }, { entity: basename(current), present: true }]);
+      expect(yield* Effect.tryPromise(calls)).toEqual([...Array(2).fill({ entity: basename(old), present: true }), ...Array(2).fill({ entity: basename(current), present: true })]);
       expect(existsSync(old)).toBe(true);
       expect(existsSync(current)).toBe(true);
       expect(existsSync(join(first.dir, "map.json"))).toBe(true);

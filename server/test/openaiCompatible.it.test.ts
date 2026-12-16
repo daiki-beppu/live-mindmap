@@ -48,7 +48,7 @@ const temporaryDirectory = Effect.acquireRelease(
 type Body = {
   model: string;
   messages: { role: string; content: string }[];
-  response_format: { json_schema: { schema: { properties: { 文?: { maxItems: number }; 項目?: { items?: { properties?: { 親?: unknown } } } } } } };
+  response_format: { json_schema: { schema: { properties: { 文?: { maxItems: number }; 項目?: { items?: { properties?: { 親?: unknown } } }; headline?: unknown } } } };
 };
 const loopback = Effect.fnUntraced(function* (afterRequest: (call: number) => void) {
   const requests: { path: string; body: Body; authorization: string | undefined; transferToken: string | string[] | undefined }[] = [];
@@ -62,13 +62,15 @@ const loopback = Effect.fnUntraced(function* (afterRequest: (call: number) => vo
       afterRequest(requests.length);
       const missing = body.model === "missing-model";
       const properties = body.response_format.json_schema.schema.properties;
-      const content = properties.文 !== undefined
-        ? {
+      const content = properties.headline !== undefined
+        ? { headline: null, topics: [], omitted: null }
+        : properties.文 !== undefined
+          ? {
             議題: { id: "新しい議題", 題: "採用" },
             文: Array.from({ length: properties.文.maxItems }, () => ({ 種類: "説明", text: "採用の進め方" })),
             済み: "なし", 名前: [],
           }
-        : {
+          : {
             議題: { id: "新しい議題", 題: "採用" },
             済み: "なし",
             項目: [{
@@ -281,9 +283,10 @@ describe("互換モデルの実行配線（C01・invRefusedIsInert）", () => {
     expect(snapshots).toHaveLength(1);
     const stopped = yield* Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/session/stop`, { method: "POST" }));
     expect(stopped.status).toBe(200);
-    expect(http.requests).toHaveLength(4);
-    expect(http.requests.map((r) => r.authorization)).toEqual(Array(4).fill(apiKeyEnv === undefined ? undefined : "Bearer synthetic-key"));
-    expect(http.requests.map((r) => r.transferToken)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(http.requests).toHaveLength(5);
+    expect(http.requests.map((r) => r.authorization)).toEqual(Array(5).fill(apiKeyEnv === undefined ? undefined : "Bearer synthetic-key"));
+    expect(http.requests.map((r) => r.transferToken)).toEqual(Array(5).fill(undefined));
+    expect(http.requests.at(-1)?.body.response_format.json_schema.schema.properties.headline).toBeDefined();
     const dir = join(root, "sessions", readdirSync(join(root, "sessions"))[0]!);
     const diffs = readFileSync(join(dir, LOG_FILE), "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((event) => event.type === "diff");
     expect(diffs).toHaveLength(1);
@@ -320,9 +323,11 @@ describe("互換モデルの実行配線（C01・invRefusedIsInert）", () => {
       req.on("end", () => {
         const body = JSON.parse(text) as { response_format: { json_schema: { schema: { properties: Record<string, unknown> } } } };
         requests.push({ path: req.url!, authorization: req.headers.authorization, body });
-        const content = "文" in body.response_format.json_schema.schema.properties
-          ? { 議題: { id: "新しい議題", 題: "採用" }, 文: [{ 種類: "説明", text: "採用の進め方" }], 済み: "なし", 名前: [] }
-          : { 議題: { id: "新しい議題", 題: "採用" }, 済み: "なし", 項目: [{ 本文: "採用の進め方", 担当: "", 期限: "", 種類: "要点", 論点: "", 担当の話者: "" }] };
+        const content = "headline" in body.response_format.json_schema.schema.properties
+          ? { headline: null, topics: [], omitted: null }
+          : "文" in body.response_format.json_schema.schema.properties
+            ? { 議題: { id: "新しい議題", 題: "採用" }, 文: [{ 種類: "説明", text: "採用の進め方" }], 済み: "なし", 名前: [] }
+            : { 議題: { id: "新しい議題", 題: "採用" }, 済み: "なし", 項目: [{ 本文: "採用の進め方", 担当: "", 期限: "", 種類: "要点", 論点: "", 担当の話者: "" }] };
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }));
       });
@@ -355,10 +360,11 @@ describe("互換モデルの実行配線（C01・invRefusedIsInert）", () => {
     for (let i = 0; i < 500 && requests.length < 2; i++) yield* Effect.sleep(10);
     const stopped = yield* runEntry(root, server.port, ["stop"]);
     expect(stopped.code).toBe(0);
-    expect(requests).toHaveLength(2);
-    for (const request of requests) {
+    expect(requests).toHaveLength(3);
+    for (const request of requests.slice(0, 2)) {
       expect(request).toMatchObject({ path: "/v1/chat/completions", authorization: "Bearer synthetic-key", body: { model: "synthetic-model", max_tokens: 321, seed: 17 } });
     }
+    expect(requests[2]).toMatchObject({ path: "/v1/chat/completions", authorization: "Bearer synthetic-key", body: { model: "synthetic-model", max_tokens: 4000, seed: 17 } });
     expect(readFileSync(join(started.stdout.trim(), "map.md"), "utf8")).toContain("採用の進め方");
     yield* server.close;
   }));

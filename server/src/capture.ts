@@ -15,13 +15,9 @@ export class CaptureFailed extends Schema.TaggedError<CaptureFailed>()("CaptureF
 
 const failed = (e: unknown) => new CaptureFailed({ message: e instanceof Error ? e.message : String(e) });
 
-export const withCapturePage = Effect.fnUntraced(function* <A, E, R>(
-  snapshot: Snapshot,
-  fn: (page: Page) => Effect.Effect<A, E, R>,
-) {
+const acquireBrowser = Effect.gen(function* () {
   const playwright = yield* Playwright;
-  // Why: 使えない撮影で Vite を起動すると、閉じた後も最適化の書き出しが続いて deps_temp が残る。
-  const browser = yield* Effect.acquireRelease(
+  return yield* Effect.acquireRelease(
     playwright.launch.pipe(
       Effect.mapError((e) =>
         new CaptureFailed({ message: e._tag === "ChromiumMissing" ? e.message : `Chromium を起動できません（${e.message}）` }),
@@ -29,6 +25,14 @@ export const withCapturePage = Effect.fnUntraced(function* <A, E, R>(
     ),
     (browser) => Effect.promise(() => browser.close()),
   );
+});
+
+export const withCapturePage = Effect.fnUntraced(function* <A, E, R>(
+  snapshot: Snapshot,
+  fn: (page: Page) => Effect.Effect<A, E, R>,
+) {
+  // Why: 使えない撮影で Vite を起動すると、閉じた後も最適化の書き出しが続いて deps_temp が残る。
+  const browser = yield* acquireBrowser;
   const vite = yield* Effect.acquireRelease(
     Effect.tryPromise({
       try: () =>
@@ -92,14 +96,42 @@ const captureMap = (snapshot: Snapshot, path: string): Effect.Effect<void, Captu
     }),
   );
 
+const svgSize = (svg: string): { readonly width: number; readonly height: number } => {
+  const width = /width="(\d+(?:\.\d+)?)"/.exec(svg)?.[1];
+  const height = /height="(\d+(?:\.\d+)?)"/.exec(svg)?.[1];
+  return { width: Math.ceil(Number(width ?? 1600)), height: Math.ceil(Number(height ?? 1000)) };
+};
+
+const captureSvg = (svg: string, path: string): Effect.Effect<void, CaptureFailed, Playwright> =>
+  Effect.scoped(Effect.gen(function* () {
+    const browser = yield* acquireBrowser;
+    const size = svgSize(svg);
+    const page = yield* Effect.tryPromise({
+      try: () => browser.newPage({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: 2 }),
+      catch: failed,
+    });
+    yield* Effect.tryPromise({
+      try: () => page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}</style></head><body>${svg}</body></html>`, { waitUntil: "load" }),
+      catch: failed,
+    });
+    yield* Effect.tryPromise({
+      try: async () => {
+        await page.locator("svg").screenshot({ path, type: "png" });
+      },
+      catch: failed,
+    });
+  }));
+
 export class MapCapture extends Context.Service<MapCapture, {
   readonly capture: (snapshot: Snapshot, path: string) => Effect.Effect<void, CaptureFailed>;
+  readonly captureSvg?: (svg: string, path: string) => Effect.Effect<void, CaptureFailed>;
 }>()("live-mindmap/server/MapCapture") {
   static readonly layer = Layer.effect(MapCapture)(
     Effect.gen(function* () {
       const playwright = yield* Playwright;
       return MapCapture.of({
         capture: (snapshot, path) => captureMap(snapshot, path).pipe(Effect.provideService(Playwright, playwright)),
+        captureSvg: (svg, path) => captureSvg(svg, path).pipe(Effect.provideService(Playwright, playwright)),
       });
     }),
   );

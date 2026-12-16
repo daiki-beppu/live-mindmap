@@ -5,6 +5,7 @@ import { loadModelConfig, modelConfigLocation } from "./modelConfig.ts";
 import { listModels } from "./modelSelection.ts";
 import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
 import { mergeStartPatch, sparseStartConfig, startDefaultsFrom } from "./startConfig.ts";
+import { mergeSummaryPatch, sparseSummaryConfig, summaryDefaultsFrom } from "./summaryConfig.ts";
 import { describe } from "./truthFile.ts";
 
 export class SettingsRefused extends Schema.TaggedError<SettingsRefused>()("SettingsRefused", { message: Schema.String }) {}
@@ -41,6 +42,7 @@ const invalidStatus = (input: SettingsInput, error: string): SettingsStatus => {
     default: "claude",
     judge: "jev",
     start: { audio: true, screen: true },
+    summary: { style: "detail" },
     ...envFields(input),
     models: choices.ok ? choices.models : [],
     judges: choices.ok ? choices.judges : [{ name: "off" }],
@@ -67,6 +69,7 @@ export const inspectSettings = (input: SettingsInput): SettingsStatus => {
     default: defaultName,
     judge: judgeName,
     start: startDefaultsFrom(input.config),
+    summary: summaryDefaultsFrom(input.config),
     ...envFields(input),
     models: choices.models,
     judges: choices.judges,
@@ -103,21 +106,23 @@ const invalidSelection = (current: SettingsStatus, body: SettingsSaveBody): Sett
   return undefined;
 };
 
+const putDefaulted = (target: Record<string, unknown>, key: string, value: string | undefined, builtin: string) => {
+  if (value === undefined) return;
+  if (value === builtin) delete target[key];
+  else target[key] = value;
+};
+
+const putSparse = (target: Record<string, unknown>, key: string, sparse: Record<string, unknown>) => {
+  if (Object.keys(sparse).length > 0) target[key] = sparse;
+  else delete target[key];
+};
+
 const mergedConfig = (config: unknown, body: SettingsSaveBody): Record<string, unknown> => {
   const next: Record<string, unknown> = { ...(config as Record<string, unknown>) };
-  if (body.default !== undefined) {
-    if (body.default === "claude") delete next.default;
-    else next.default = body.default;
-  }
-  if (body.judge !== undefined) {
-    if (body.judge === "jev") delete next.judge;
-    else next.judge = body.judge;
-  }
-  if (body.start !== undefined) {
-    const nextStart = sparseStartConfig(mergeStartPatch(startDefaultsFrom(config), body.start));
-    if (Object.keys(nextStart).length > 0) next.start = nextStart;
-    else delete next.start;
-  }
+  putDefaulted(next, "default", body.default, "claude");
+  putDefaulted(next, "judge", body.judge, "jev");
+  if (body.start !== undefined) putSparse(next, "start", sparseStartConfig(mergeStartPatch(startDefaultsFrom(config), body.start)));
+  if (body.summary !== undefined) putSparse(next, "summary", sparseSummaryConfig(mergeSummaryPatch(summaryDefaultsFrom(config), body.summary)));
   return next;
 };
 

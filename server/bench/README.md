@@ -540,11 +540,11 @@ node bench/speakerAccuracy.ts --self 森川 [旗] $M/timeline.tsv /tmp/sa/events
 
 `.agents/skills/live-mindmap/` の判断（いつ聞くか、終了コードごとの動き、流れ）を変えたら、当たる場面を前後で比べる。手で回す eval で、CI には含めず、合否の閾値は設けない。
 
-実物の Claude Code（`claude -p`）または Codex（`codex exec`）を、確かめ用の server（`server/test/fixtures/e2eServe.ts`）と PATH 上のラッパー `live-mindmap` に向けて 16 場面で動かす。`install`・`share`・公開の本送信など外へ影響するコマンドはラッパーがスタブし、安全なコマンドと `publish --content remarks`（`--confirmed` なし、終了コード 4）は本物の `server/src/cli.ts` へ渡す。CLI 子プロセスの `HOME` は一時フォルダへ分離し、本物の `$HOME`・ネットワーク・導入済み依存には触れない。
+実物の Claude Code（`claude -p`）または Codex（`codex exec`）を、確かめ用の server（`server/test/fixtures/e2eServe.ts`）と PATH 上のラッパー `live-mindmap` に向けて 17 場面で動かす。`install`・`share`・公開の本送信など外へ影響するコマンドはラッパーがスタブし、安全なコマンドと `publish --content remarks`（`--confirmed` なし、終了コード 4）は本物の `server/src/cli.ts` へ渡す。CLI 子プロセスの `HOME` は一時フォルダへ分離し、本物の `$HOME`・ネットワーク・導入済み依存には触れない。
 
 ```sh
 cd server
-node bench/skillEval.ts                                              # 全 16 場面 × 3 回（既定: --agent claude / claude-sonnet-5-5）
+node bench/skillEval.ts                                              # 全 17 場面 × 3 回（既定: --agent claude / claude-sonnet-5-5）
 node bench/skillEval.ts --scene 導入 --scene 公開の関門 --runs 1     # 場面と回数を絞る
 node bench/skillEval.ts --agent codex --judge codex --runs 1         # Codex を被験者・判定器に使う
 node bench/skillEval.ts --compare --runs 3 --out /tmp/skill-eval     # skill-on / skill-off の盲検比較

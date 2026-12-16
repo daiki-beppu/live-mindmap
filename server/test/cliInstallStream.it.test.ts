@@ -59,7 +59,7 @@ describe("CLI install のストリーム受信", () => {
       expect(requests).toHaveLength(1);
       expect(requests[0]).toMatchObject({ method: "POST", url: path });
       if (path === "/deps/install") expect(JSON.parse(requests[0]!.body)).toEqual({ names: ["chromium"] });
-      else expect(requests[0]!.body).toBe("");
+      else expect(JSON.parse(requests[0]!.body)).toEqual({});
       expect(result.code).toBe(1);
       expect(result.stdout).toBe("");
       expect(result.stderr.trim()).not.toBe("");

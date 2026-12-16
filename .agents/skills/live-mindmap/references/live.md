@@ -42,4 +42,6 @@ If `resume` is rejected because logs cannot be written or for another unrecovera
 
 Run `live-mindmap stop` only when the user asks. If you notice long silence or that the meeting app closed, ask the user whether to stop instead of calling `stop`.
 
-Read stderr even on exit code 0 and report any omitted outputs (for example, if `map.png` or `map-audio.html` could not be created).
+Read stderr even on exit code 0 and report any omitted outputs (for example, if `map.png`, the meeting-summary image, or `map-audio.html` could not be created).
+
+Stopping can make one final model call with the same diff-update model to summarize the meeting. Treat it as part of a user-requested stop. When the user asks to avoid further model calls, or the meeting must not send more content to the model, check `stop --help` and disable the summary for that run instead of skipping the stop.

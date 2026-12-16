@@ -545,6 +545,21 @@ describe("cli recorded <file>", () => {
     yield* Fiber.join(running).pipe(Effect.ignore);
   }));
 
+  it.live("自然終了時の要約の警告を標準エラーに出し、他の成果物のパスを返す", () => Effect.gen(function* () {
+    const root = yield* temporaryDirectory;
+    writeFileSync(join(root, "meeting.m4a"), "audio");
+    const warning = "map-summary.svg を書き出せませんでした: timeout";
+    const events = [
+      { type: "started", dir: root, warnings: [] },
+      { type: "finished", paths: ["map.md"], warnings: [warning], ocrSummary: { failed: 0, images: 0 } },
+    ].map((event) => JSON.stringify(event) + "\n").join("");
+    const client = HttpClient.make((request) => Effect.succeed(HttpClientResponse.fromWeb(request, new Response(events))));
+    const deps = cliDependencies(root, 0, { httpClient: Layer.succeed(HttpClient.HttpClient, client) });
+    yield* within(runCli(["recorded", join(root, "meeting.m4a")]).pipe(Effect.provide(deps.layer)));
+    expect(deps.stderr.join("")).toContain(warning);
+    expect(deps.stdout.join("")).toContain("map.md");
+  }));
+
   it.live("finishedが無いままイベント列が閉じたら、CLIは失敗の文面を出す", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
     writeFileSync(join(root, "meeting.m4a"), "audio");
