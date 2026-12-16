@@ -1,14 +1,20 @@
 struct SpeakerSegmentUpdate {
     let segments: [SpeakerSegment]
     let settled: Double
-    let closedUtterances: [SpeakerSegment]
+    let embeddingWindows: [SpeakerSegment]
     let audioRetainedFrom: Double
 }
 
 struct SpeakerSegmentTimeline {
+    private struct OpenSolo {
+        var slot: Int
+        var start: Int
+        var embeddedThrough: Int
+    }
+
     private var processedFrames = 0
-    // Why: WeSpeaker embeds clips with an all-ones mask, so closedUtterances tracks only single-speaker frames.
-    private var openSolo: (slot: Int, start: Int)?
+    // Why: WeSpeaker embeds clips with an all-ones mask, so embedding windows use only single-speaker frames.
+    private var openSolo: OpenSolo?
 
     mutating func append(probabilities: [Float], frameCount: Int) -> SpeakerSegmentUpdate {
         precondition(probabilities.count == frameCount * 8)
@@ -29,39 +35,66 @@ struct SpeakerSegmentTimeline {
                 segments.append(segment(slot: slot, start: start, end: chunkEnd, isFinal: true))
             }
         }
-        var closedUtterances: [SpeakerSegment] = []
+        var embeddingWindows: [SpeakerSegment] = []
         for frame in 0..<frameCount {
             let position = processedFrames + frame
             let solo = soloActiveSlot(probabilities: probabilities, frame: frame)
             if let open = openSolo, open.slot != solo {
-                closedUtterances.append(segment(slot: open.slot, start: open.start, end: position, isFinal: true))
+                if position > open.embeddedThrough {
+                    embeddingWindows.append(segment(slot: open.slot, start: open.embeddedThrough, end: position, isFinal: true))
+                }
                 openSolo = nil
             }
-            if let solo, openSolo == nil {
-                openSolo = (slot: solo, start: position)
+            if let solo {
+                if openSolo == nil {
+                    openSolo = OpenSolo(slot: solo, start: position, embeddedThrough: position)
+                }
+                if var open = openSolo, open.slot == solo {
+                    let length = open.embeddedThrough == open.start ? Self.firstWindowFrames : Self.laterWindowFrames
+                    let end = position + 1
+                    if end - open.embeddedThrough >= length {
+                        let windowEnd = open.embeddedThrough + length
+                        embeddingWindows.append(segment(slot: open.slot, start: open.embeddedThrough, end: windowEnd, isFinal: true))
+                        open.embeddedThrough = windowEnd
+                        openSolo = open
+                    }
+                }
             }
         }
         processedFrames = chunkEnd
-        let retainedFrame = openSolo?.start ?? processedFrames
+        let retainedFrame: Int
+        if let open = openSolo {
+            retainedFrame = open.embeddedThrough
+        } else {
+            retainedFrame = processedFrames
+        }
         return SpeakerSegmentUpdate(
             segments: segments,
             settled: Double(processedFrames) / 100,
-            closedUtterances: closedUtterances,
+            embeddingWindows: embeddingWindows,
             audioRetainedFrom: Double(retainedFrame) / 100
         )
     }
 
     mutating func finish() -> SpeakerSegmentUpdate {
-        let remaining = openSolo.map { [segment(slot: $0.slot, start: $0.start, end: processedFrames, isFinal: true)] } ?? []
+        let remaining: [SpeakerSegment]
+        if let open = openSolo, processedFrames > open.embeddedThrough {
+            remaining = [segment(slot: open.slot, start: open.embeddedThrough, end: processedFrames, isFinal: true)]
+        } else {
+            remaining = []
+        }
         openSolo = nil
         let end = Double(processedFrames) / 100
         return SpeakerSegmentUpdate(
             segments: [],
             settled: end,
-            closedUtterances: remaining,
+            embeddingWindows: remaining,
             audioRetainedFrom: end
         )
     }
+
+    private static let firstWindowFrames = Int(SlotMixCriteria.minSegmentSeconds * 100)
+    private static let laterWindowFrames = Int(SlotMixCriteria.maxSegmentSeconds * 100)
 
     private func soloActiveSlot(probabilities: [Float], frame: Int) -> Int? {
         var found: Int?

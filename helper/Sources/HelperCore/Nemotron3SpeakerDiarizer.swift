@@ -93,7 +93,7 @@ public final class Nemotron3SpeakerDiarizer: SpeakerDiarizer, @unchecked Sendabl
                 start: segment.start + shift, end: segment.end + shift, slot: segment.slot, isFinal: segment.isFinal
             )))
         }
-        if let result = mixing?.update(finalized: update.closedUtterances) {
+        if let result = mixing?.update(finalized: update.embeddingWindows) {
             for item in result.centroids {
                 continuation.yield(.centroid(slot: item.slot, centroid: item.centroid))
             }
