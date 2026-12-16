@@ -152,3 +152,15 @@ struct SettingsArgumentsTests {
         #expect(throws: (any Error).self) { try parseSettingsArguments(["--write"], environment: [:]).get() }
     }
 }
+
+@Test func settingsTextChangesDistinguishNoOpFromRemoval() {
+    let app = " us.zoom.xos "
+    #expect(SettingsStartPatch.appChange(app, saved: app) == nil)
+    #expect(SettingsStartPatch.appChange(app, saved: "us.zoom.xos") == nil)
+    #expect(SettingsStartPatch.appChange(app, saved: nil) == "us.zoom.xos")
+    #expect(SettingsStartPatch.appChange(" ", saved: app) == "")
+    #expect(SettingsStartPatch.multilineChange(" \n", saved: nil) == nil)
+    #expect(SettingsStartPatch.multilineChange(" \n", saved: "旧") == "")
+    let text = " 港南店\tこうなんてん\n"
+    #expect(SettingsStartPatch.multilineChange(text, saved: nil) == text)
+}

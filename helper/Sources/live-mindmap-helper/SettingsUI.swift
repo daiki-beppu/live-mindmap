@@ -60,27 +60,12 @@ private final class SettingsViewModel: ObservableObject {
         selectedApp = identifier
     }
 
-    private func optionalText(_ value: String) -> String? {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
-    }
-
-    private func textPatch(_ selected: String, saved: String?) -> String? {
-        let value = optionalText(selected)
-        return value == saved ? nil : (value ?? "")
-    }
-
-    private func multilinePatch(_ selected: String, saved: String?) -> String? {
-        if selected == (saved ?? "") { return nil }
-        return optionalText(selected) == nil ? "" : selected
-    }
-
     private func startPatch() -> SettingsStartPatch? {
         guard let loadedStart else { return nil }
         let patch = SettingsStartPatch(
-            app: textPatch(selectedApp, saved: loadedStart.app),
-            vocab: multilinePatch(selectedVocab, saved: loadedStart.vocab),
-            criteria: multilinePatch(selectedCriteria, saved: loadedStart.criteria),
+            app: SettingsStartPatch.appChange(selectedApp, saved: loadedStart.app),
+            vocab: SettingsStartPatch.multilineChange(selectedVocab, saved: loadedStart.vocab),
+            criteria: SettingsStartPatch.multilineChange(selectedCriteria, saved: loadedStart.criteria),
             audio: selectedAudio == loadedStart.audio ? nil : selectedAudio,
             screen: selectedScreen == loadedStart.screen ? nil : selectedScreen
         )
@@ -490,12 +475,37 @@ private final class SettingsApplicationDelegate: NSObject, NSApplicationDelegate
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
+// The command-line helper has no main nib to provide standard editing shortcuts.
+@MainActor
+private func settingsMenu() -> NSMenu {
+    let menu = NSMenu()
+    let app = NSMenu()
+    let appItem = NSMenuItem()
+    menu.addItem(appItem)
+    appItem.submenu = app
+    app.addItem(withTitle: "設定を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+    let edit = NSMenu(title: "編集")
+    let editItem = NSMenuItem()
+    menu.addItem(editItem)
+    editItem.submenu = edit
+    edit.addItem(withTitle: "取り消す", action: Selector(("undo:")), keyEquivalent: "z")
+    edit.addItem(withTitle: "やり直す", action: Selector(("redo:")), keyEquivalent: "Z")
+    edit.addItem(.separator())
+    edit.addItem(withTitle: "カット", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    edit.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    edit.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    edit.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    return menu
+}
+
 @MainActor
 func runSettingsUI(client: SettingsClient) {
     let application = NSApplication.shared
     application.setActivationPolicy(.regular)
     let delegate = SettingsApplicationDelegate()
     application.delegate = delegate
+    application.mainMenu = settingsMenu()
 
     let model = SettingsViewModel(client: client)
     let hosting = NSHostingController(rootView: NativeSettingsView(model: model))

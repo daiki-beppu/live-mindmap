@@ -57,6 +57,20 @@ public struct SettingsStartPatch: Codable, Equatable, Sendable {
         self.screen = screen
     }
 
+    public static func appChange(_ selected: String, saved: String?) -> String? {
+        if selected == (saved ?? "") { return nil }
+        let value = selected.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value == (saved ?? "") ? nil : value
+    }
+
+    public static func multilineChange(_ selected: String, saved: String?) -> String? {
+        if selected == (saved ?? "") { return nil }
+        if selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return saved == nil ? nil : ""
+        }
+        return selected
+    }
+
     public var hasChanges: Bool {
         app != nil || vocab != nil || criteria != nil || audio != nil || screen != nil
     }
