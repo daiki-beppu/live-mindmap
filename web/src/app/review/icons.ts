@@ -93,3 +93,27 @@ export const SideIcon = (h: H, hidden: boolean): Node =>
       h.rect.attrs({ x: "2", y: "3", width: "12", height: "10", rx: "1.5" }),
       hidden ? h.path.attr("d", "M10 3v10") : h.path.attrs({ d: "M10 3v10h3.5a.5.5 0 0 0 .5-.5v-9a.5.5 0 0 0-.5-.5z", fill: "currentColor" }),
     );
+
+export const TimelineIcon = (h: H): Node =>
+  h.svg
+    .attrs({ viewBox: "0 0 16 16", width: "16", height: "16", "aria-hidden": "true", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round" })
+    .children(
+      h.path.attr("d", "M4 2.5v11"),
+      h.circle.attrs({ cx: "4", cy: "4", r: "1.8", fill: "currentColor", stroke: "none" }),
+      h.circle.attrs({ cx: "4", cy: "8", r: "1.8", fill: "currentColor", stroke: "none" }),
+      h.circle.attrs({ cx: "4", cy: "12", r: "1.8", fill: "currentColor", stroke: "none" }),
+      h.path.attr("d", "M8 4h5"),
+      h.path.attr("d", "M8 8h4"),
+      h.path.attr("d", "M8 12h5"),
+    );
+
+export const MapIcon = (h: H): Node =>
+  h.svg
+    .attrs({ viewBox: "0 0 16 16", width: "16", height: "16", "aria-hidden": "true", fill: "none", stroke: "currentColor", "stroke-width": "1.4", "stroke-linecap": "round" })
+    .children(
+      h.rect.attrs({ x: "1.5", y: "6.5", width: "4", height: "3", rx: "1" }),
+      h.rect.attrs({ x: "10.5", y: "2", width: "4", height: "3", rx: "1" }),
+      h.rect.attrs({ x: "10.5", y: "11", width: "4", height: "3", rx: "1" }),
+      h.path.attr("d", "M5.5 8c2 0 2.5-4.5 5-4.5"),
+      h.path.attr("d", "M5.5 8c2 0 2.5 4.5 5 4.5"),
+    );

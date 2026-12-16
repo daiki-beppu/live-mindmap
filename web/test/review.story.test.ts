@@ -140,6 +140,15 @@ describe("見返しの update: 反映の時刻への移動", () => {
     expect(result.model.mapSurface.cssNodeHeights).toEqual(start.mapSurface.cssNodeHeights);
     expect(result.commands ?? []).toEqual([]);
   });
+
+  it("タイムラインに切り替え、タイムラインの項目の時刻へそのまま移動する", () => {
+    const switched = update(init(context), Message.SelectedViewMode({ viewMode: "timeline" }));
+    expect(switched.model.viewMode).toBe("timeline");
+
+    const jumped = update(switched.model, Message.JumpedToTime({ time: 5 }));
+    expect(jumped.model.playback.time).toBe(5);
+    expect(jumped.model.viewMode).toBe("timeline");
+  });
 });
 
 describe("見返しの update: 表示面の実測", () => {
