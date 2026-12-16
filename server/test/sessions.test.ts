@@ -5,7 +5,7 @@ import { defaultClaude } from "../src/modelSelection.ts";
 import { makeFakeHelpers, type AttemptScript } from "./fixtures/intakeHelpers.ts";
 import { readyManagedDeps } from "./fixtures/readyManagedDeps.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Console, Context, DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Ref, Scope, Stream } from "effect";
+import { Cause, Console, Context, DateTime, Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { DiffUpdater, SessionWriteFailed, TAP_NOTICE_TEXT, type HelperPartial, type SettledRemark, type Track } from "../src/core/index.ts";
@@ -169,7 +169,8 @@ describe("現在のセッションの状態による操作の許可", () => {
     expect(fake.reframeCalls).toEqual(["派ごとに"]);
     expect(fake.finals).toEqual([]);
     expect(fake.partials).toEqual([]);
-    const frames = (yield* watcher.allFrames).filter((frame): frame is { type: "reframe"; status: string } => typeof frame === "object" && frame !== null && (frame as { type?: unknown }).type === "reframe");
+    yield* watcher.waitForType("reframe", 2);
+    const frames = (yield* watcher.allFrames()).filter((frame): frame is { type: "reframe"; status: string } => typeof frame === "object" && frame !== null && (frame as { type?: unknown }).type === "reframe");
     expect(frames.map((frame) => frame.status)).toEqual(["running", "done"]);
     yield* sessions.stop;
   }).pipe(Effect.scoped));
@@ -185,9 +186,10 @@ describe("現在のセッションの状態による操作の許可", () => {
     helper.send(0, { type: "instruction-remark", track: "自分", start: 1, end: 2, text: "派ごとに" });
     yield* settleUntil(() => fake.reframeCalls.length === 1);
     helper.send(0, { type: "instruction-remark", track: "自分", start: 3, end: 4, text: "あ".repeat(501) });
-    expect(yield* watcher.allFrames).toContainEqual(expect.objectContaining({ type: "reframe", status: "failed" }));
+    yield* watcher.waitForType("reframe", 2);
+    expect(yield* watcher.allFrames()).toContainEqual(expect.objectContaining({ type: "reframe", status: "failed" }));
     yield* Deferred.succeed(reframeGate, undefined);
-    expect(yield* watcher.allFrames).not.toContainEqual(expect.objectContaining({ type: "reframe", status: "done" }));
+    expect(yield* watcher.allFrames()).not.toContainEqual(expect.objectContaining({ type: "reframe", status: "done" }));
     yield* sessions.stop;
   }).pipe(Effect.scoped));
 
@@ -959,20 +961,20 @@ describe("推論プロセスの準備をセッションが所有する", () => {
     expect(helper.calls).toHaveLength(launchFails ? 1 : 0);
     expect(fake.opened.count).toBe(0);
     expect(yield* sessions.status).toEqual({ status: "none" });
-    expect(yield* client.sessionModes).toEqual([]);
+    expect(yield* client.sessionModes()).toEqual([]);
 
     fake.control.createDirFails = false;
     yield* begin;
     expect((yield* sessions.status).status).toBe("running");
     expect(prep.state).toMatchObject({ opened: 2, closed: 1, createdDirs: 2 });
     expect(fake.opened.count).toBe(1);
-    expect(yield* client.sessionModes).toEqual([false]);
+    expect(yield* client.sessionModes(1)).toEqual([false]);
     yield* sessions.stop;
     expect(yield* sessions.status).toEqual({ status: "none" });
     expect(prep.state.closed).toBe(2);
     expect(fake.opened.closed).toBe(1);
     expect(helper.calls).toHaveLength(launchFails ? 2 : 1);
-    expect(yield* client.sessionModes).toEqual([false, false]);
+    expect(yield* client.sessionModes(2)).toEqual([false, false]);
   }).pipe(Effect.scoped));
 
   it.effect("取得済みの推論子の準備待ちを中断したら閉じ、会議を始めない", () => Effect.gen(function* () {
@@ -1030,16 +1032,25 @@ describe("推論プロセスの準備をセッションが所有する", () => {
   }));
 });
 
+const waitForCondition = Effect.fnUntraced(function* (condition: () => boolean, description: string) {
+  const deadline = Date.now() + 1_000;
+  while (!condition()) {
+    if (Date.now() >= deadline) return yield* Effect.die(new Error(`待機期限: ${description}`));
+    yield* Effect.yieldNow;
+  }
+});
+
 const viewerClient = Effect.fnUntraced(function* () {
-  const frames = yield* Queue.make<unknown>();
-  const modes = yield* Ref.make<ReadonlyArray<boolean>>([]);
+  const received: unknown[] = [];
+  const modes: boolean[] = [];
+  let cursor = 0;
   const closed = yield* Deferred.make<never, Socket.SocketError>();
   const write: Socket.Writer["write"] = (chunk) => Effect.gen(function* () {
     if (Socket.isCloseEvent(chunk)) return;
     const text = typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
     const frame = JSON.parse(text);
-    yield* Queue.offer(frames, frame);
-    if (frame.type === "session-mode") yield* Ref.update(modes, (current) => [...current, frame.local]);
+    received.push(frame);
+    if (frame.type === "session-mode") modes.push(frame.local);
   });
   const socket = Socket.Socket.of({
     [Socket.TypeId]: Socket.TypeId,
@@ -1049,42 +1060,35 @@ const viewerClient = Effect.fnUntraced(function* () {
       () => Effect.void,
     ),
   });
-  const drainFrames = Effect.gen(function* () {
-    for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
-    const received: unknown[] = [];
-    while ((yield* Queue.size(frames)) > 0) received.push(yield* Queue.take(frames));
-    return received;
+  const countOf = (type: string) => received.filter((f) => typeof f === "object" && f !== null && (f as { type?: unknown }).type === type).length;
+  const waitForType = (type: string, count: number) => waitForCondition(() => countOf(type) >= count, `${type} frame ${count} 件`);
+  const waitForFrame = (type: string, predicate: (frame: unknown) => boolean, description: string) =>
+    waitForCondition(() => received.some((frame) => typeof frame === "object" && frame !== null && (frame as { type?: unknown }).type === type && predicate(frame)), description);
+  const waitForTotal = (count: number) => waitForCondition(() => received.length >= count, `frame ${count} 件`);
+  const drainFrames = (minTotal = 0) => Effect.gen(function* () {
+    if (minTotal > 0) yield* waitForTotal(minTotal);
+    const drained = received.slice(cursor);
+    cursor = received.length;
+    return drained;
   });
-  const intakeStatuses = Effect.map(drainFrames, (received) => received.filter((f): f is { type: "intake"; status: string } => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "intake").map((f) => f.status));
-  const screenNotices = Effect.gen(function* () {
-    for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
-    const received: unknown[] = [];
-    while ((yield* Queue.size(frames)) > 0) received.push(yield* Queue.take(frames));
-    return received.filter((f): f is { type: "screen-notice"; text: string | null } => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "screen-notice").map((f) => f.text);
+  const typedFrames = <A>(type: string, pick: (frame: unknown) => A | undefined, minCount = 0) =>
+    Effect.gen(function* () {
+      if (minCount > 0) yield* waitForType(type, minCount);
+      return (yield* drainFrames()).flatMap((frame) => {
+        const value = pick(frame);
+        return value === undefined ? [] : [value];
+      });
+    });
+  const intakeStatuses = (minCount = 0) => typedFrames("intake", (f): string | undefined => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "intake" ? (f as { status: string }).status : undefined, minCount);
+  const screenNotices = (minCount = 0) => typedFrames("screen-notice", (f): string | null | undefined => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "screen-notice" ? (f as { text: string | null }).text : undefined, minCount);
+  const tapNotices = (minCount = 0) => typedFrames("tap-notice", (f): string | null | undefined => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "tap-notice" ? (f as { text: string | null }).text : undefined, minCount);
+  const selfPauses = (minCount = 0) => typedFrames("self-pause", (f): boolean | undefined => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "self-pause" ? (f as { paused: boolean }).paused : undefined, minCount);
+  const selfPauseFrames = (minCount = 0) => typedFrames("self-pause", (f): unknown | undefined => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "self-pause" ? f : undefined, minCount);
+  const sessionModes = (minCount = 0) => Effect.gen(function* () {
+    if (minCount > 0) yield* waitForCondition(() => modes.length >= minCount, `session-mode frame ${minCount} 件`);
+    return [...modes];
   });
-  const tapNotices = Effect.gen(function* () {
-    for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
-    const received: unknown[] = [];
-    while ((yield* Queue.size(frames)) > 0) received.push(yield* Queue.take(frames));
-    return received.filter((f): f is { type: "tap-notice"; text: string | null } => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "tap-notice").map((f) => f.text);
-  });
-  const selfPauses = Effect.gen(function* () {
-    for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
-    const received: unknown[] = [];
-    while ((yield* Queue.size(frames)) > 0) received.push(yield* Queue.take(frames));
-    return received.filter((f): f is { type: "self-pause"; paused: boolean } => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "self-pause").map((f) => f.paused);
-  });
-  const selfPauseFrames = Effect.gen(function* () {
-    for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
-    const received: unknown[] = [];
-    while ((yield* Queue.size(frames)) > 0) received.push(yield* Queue.take(frames));
-    return received.filter((f) => typeof f === "object" && f !== null && (f as { type?: unknown }).type === "self-pause");
-  });
-  const sessionModes = Effect.gen(function* () {
-    for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
-    return yield* Ref.get(modes);
-  });
-  return { socket, allFrames: drainFrames, intakeStatuses, screenNotices, tapNotices, selfPauses, selfPauseFrames, sessionModes };
+  return { socket, allFrames: drainFrames, intakeStatuses, screenNotices, tapNotices, selfPauses, selfPauseFrames, sessionModes, waitForType, waitForFrame, waitForTotal };
 });
 
 const collectingStderr = () => {
@@ -1324,7 +1328,7 @@ describe("ブラウザの会議タブの端末通知", () => {
       { start: 0, image: null, lines: [] },
       { start: 2, image: null, lines: [] },
     ]);
-    expect(yield* watcher.screenNotices).toEqual([]);
+    expect(yield* watcher.screenNotices()).toEqual([]);
     expect(fake.appended).toEqual([]);
     expect((yield* sessions.status).status).toBe("running");
   }).pipe(Effect.scoped)));
@@ -1658,7 +1662,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* TestClock.adjust(1);
 
         expect(fakeSinks.appended).toEqual([{ type: "tap-silent", start: 10.5 }]);
-        expect(yield* watcher.tapNotices).toEqual([TAP_NOTICE_TEXT]);
+        expect(yield* watcher.tapNotices(1)).toEqual([TAP_NOTICE_TEXT]);
         expect((yield* sessions.status).status).toBe("running");
       }));
 
@@ -1670,14 +1674,14 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* sessions.start(start());
         fakeHelpers.send(0, { type: "tap-silent", start: 10 });
         yield* TestClock.adjust(1);
-        expect(yield* early.tapNotices).toEqual([TAP_NOTICE_TEXT]);
+        expect(yield* early.tapNotices(1)).toEqual([TAP_NOTICE_TEXT]);
 
         yield* TestClock.adjust(60_000);
-        expect(yield* early.tapNotices).toEqual([]);
+        expect(yield* early.tapNotices()).toEqual([]);
 
         const late = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(late.socket));
-        expect(yield* late.tapNotices).toEqual([TAP_NOTICE_TEXT]);
+        expect(yield* late.tapNotices(1)).toEqual([TAP_NOTICE_TEXT]);
       }));
 
     it.effect("同じセッションで、tap-silent の後に新しい origin が届くと、一文を消すフレーム（null）が届き、その後につないだブラウザには解除のフレームだけが届く", () =>
@@ -1688,15 +1692,15 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* sessions.start(start());
         fakeHelpers.send(0, { type: "tap-silent", start: 10 });
         yield* TestClock.adjust(1);
-        expect(yield* watcher.tapNotices).toEqual([TAP_NOTICE_TEXT]);
+        expect(yield* watcher.tapNotices(1)).toEqual([TAP_NOTICE_TEXT]);
 
         fakeHelpers.send(0, { type: "origin", hostTime: "1" });
         yield* TestClock.adjust(1);
-        expect(yield* watcher.tapNotices).toEqual([null]);
+        expect(yield* watcher.tapNotices(2)).toEqual([null]);
 
         const late = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(late.socket));
-        expect(yield* late.tapNotices).toEqual([null]);
+        expect(yield* late.tapNotices(1)).toEqual([null]);
       }));
 
     it.effect("起動し直した回でも tap-silent がまた届けば、一文を出し直し、ログにも届くたびに残る", () =>
@@ -1710,7 +1714,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* sessions.start(start());
         fakeHelpers.send(0, { type: "tap-silent", start: 10 });
         yield* TestClock.adjust(1);
-        expect(yield* watcher.tapNotices).toEqual([TAP_NOTICE_TEXT]);
+        expect(yield* watcher.tapNotices(1)).toEqual([TAP_NOTICE_TEXT]);
 
         yield* TestClock.adjust(20_000);
         yield* TestClock.adjust(1_000);
@@ -1720,7 +1724,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         fakeHelpers.send(1, { type: "tap-silent", start: 10 });
         yield* TestClock.adjust(1);
 
-        expect(yield* watcher.tapNotices).toEqual([null, TAP_NOTICE_TEXT]);
+        expect(yield* watcher.tapNotices(3)).toEqual([null, TAP_NOTICE_TEXT]);
         expect(fakeSinks.appended.filter((e) => e.type === "tap-silent")).toHaveLength(2);
       }));
 
@@ -1731,9 +1735,9 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* Effect.forkChild(viewers.connect(watcher.socket));
         yield* sessions.start(start());
         fakeHelpers.send(0, { type: "tap-silent", start: 10 });
-        yield* TestClock.adjust(1);
+        yield* waitForCondition(() => fakeSinks.appended.length === 1, "後続イベントの記録");
         expect(fakeSinks.screenOffs).toEqual([]);
-        const frames = yield* watcher.screenNotices;
+        const frames = yield* watcher.screenNotices();
         expect(frames).toEqual([]);
       }));
 
@@ -1745,9 +1749,10 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
           yield* Effect.forkChild(viewers.connect(watcher.socket));
           yield* sessions.start(start());
           fakeHelpers.send(0, { type: "tap-silent", start: "10" });
-          yield* TestClock.adjust(1);
-          expect(fakeSinks.appended).toEqual([]);
-          expect(yield* watcher.tapNotices).toEqual([]);
+          fakeHelpers.send(0, { type: "tap-silent", start: 10 });
+          yield* waitForCondition(() => fakeSinks.appended.length === 1, "後続イベントの記録");
+          expect(fakeSinks.appended).toEqual([{ type: "tap-silent", start: 10 }]);
+          expect(yield* watcher.tapNotices(1)).toEqual([TAP_NOTICE_TEXT]);
         })));
   });
 
@@ -1790,7 +1795,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
           { type: "self-paused", reason: "手動", start: 12.5 },
           { type: "self-resumed", reason: "手動", start: 30 },
         ]);
-        expect(yield* watcher.selfPauses).toEqual([true, false]);
+        expect(yield* watcher.selfPauses(2)).toEqual([true, false]);
         expect((yield* sessions.status).status).toBe("running");
       }));
 
@@ -1805,13 +1810,13 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         fakeHelpers.send(0, pauseEvent(true, 2));
         yield* TestClock.adjust(1);
         expect(selfLogs(fakeSinks.appended)).toEqual([{ type: "self-paused", reason: "手動", start: 1 }]);
-        expect(yield* watcher.selfPauses).toEqual([true]);
+        expect(yield* watcher.selfPauses(1)).toEqual([true]);
 
         fakeHelpers.send(0, pauseEvent(false, 3));
         fakeHelpers.send(0, pauseEvent(false, 4));
         yield* TestClock.adjust(1);
         expect(selfLogs(fakeSinks.appended).map((e) => e.type)).toEqual(["self-paused", "self-resumed"]);
-        expect(yield* watcher.selfPauses).toEqual([false]);
+        expect(yield* watcher.selfPauses(2)).toEqual([false]);
       }));
 
     it.effect("休止していない状態で最初に届いた paused:false は何も変えない（ログもフレームもなし）", () =>
@@ -1821,10 +1826,11 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* Effect.forkChild(viewers.connect(watcher.socket));
         yield* sessions.start(start());
         fakeHelpers.send(0, pauseEvent(false, 1));
+        fakeHelpers.send(0, pauseEvent(true, 2));
         yield* TestClock.adjust(1);
 
-        expect(selfLogs(fakeSinks.appended)).toEqual([]);
-        expect(yield* watcher.selfPauses).toEqual([]);
+        expect(selfLogs(fakeSinks.appended)).toEqual([{ type: "self-paused", reason: "手動", start: 2 }]);
+        expect(yield* watcher.selfPauses(1)).toEqual([true]);
       }));
 
     it.effect("休止中に後からつないだ画面にも休止のフレームが届く。再開した後につないだ画面には false が届く", () =>
@@ -1836,15 +1842,15 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
 
         const late = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(late.socket));
-        expect(yield* late.selfPauses).toEqual([true]);
+        expect(yield* late.selfPauses(1)).toEqual([true]);
 
         fakeHelpers.send(0, pauseEvent(false, 9));
         yield* TestClock.adjust(1);
-        expect(yield* late.selfPauses).toEqual([false]);
+        expect(yield* late.selfPauses(2)).toEqual([false]);
 
         const after = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(after.socket));
-        expect(yield* after.selfPauses).toEqual([false]);
+        expect(yield* after.selfPauses(1)).toEqual([false]);
       }));
 
     it.effect("壊れた self-pause（paused が真偽値でない・reason が手動・自動・判定できないのどれでもない・start が数でない）はログにも画面にも届かない", () =>
@@ -1857,10 +1863,11 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         fakeHelpers.send(0, { type: "self-pause", paused: true, reason: "不明", start: 1 });
         fakeHelpers.send(0, { type: "self-pause", paused: true, start: 1 });
         fakeHelpers.send(0, { type: "self-pause", paused: true, reason: "手動", start: "1" });
+        fakeHelpers.send(0, pauseEvent(true, 2));
         yield* TestClock.adjust(1);
 
-        expect(selfLogs(fakeSinks.appended)).toEqual([]);
-        expect(yield* watcher.selfPauseFrames).toEqual([]);
+        expect(selfLogs(fakeSinks.appended)).toEqual([{ type: "self-paused", reason: "手動", start: 2 }]);
+        expect(yield* watcher.selfPauseFrames(1)).toEqual([{ type: "self-pause", paused: true, reason: "手動" }]);
       }));
 
     it.effect("自動・手動・判定できないの理由は、それぞれ log.jsonl の reason に残り、self-paused / self-resumed の組は崩れない", () =>
@@ -1901,7 +1908,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         fakeHelpers.send(0, pauseEvent(false, 4, "判定できない"));
         yield* TestClock.adjust(1);
 
-        expect(yield* watcher.selfPauseFrames).toEqual([
+        expect(yield* watcher.selfPauseFrames(4)).toEqual([
           { type: "self-pause", paused: true, reason: "自動" },
           { type: "self-pause", paused: false },
           { type: "self-pause", paused: true, reason: "手動" },
@@ -1924,14 +1931,14 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* TestClock.adjust(1);
 
         expect(selfLogs(fakeSinks.appended)).toEqual([{ type: "self-paused", reason: "手動", start: 1 }]);
-        expect(yield* watcher.selfPauseFrames).toEqual([
+        expect(yield* watcher.selfPauseFrames(2)).toEqual([
           { type: "self-pause", paused: true, reason: "手動" },
           { type: "self-pause", paused: true, reason: "自動" },
         ]);
 
         const late = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(late.socket));
-        expect(yield* late.selfPauseFrames).toEqual([{ type: "self-pause", paused: true, reason: "自動" }]);
+        expect(yield* late.selfPauseFrames(1)).toEqual([{ type: "self-pause", paused: true, reason: "自動" }]);
       }));
 
     const relaunchAfter = (ms: number) => Effect.andThen(TestClock.adjust(ms), TestClock.adjust(10));
@@ -2005,12 +2012,12 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         const watcher = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(watcher.socket));
         yield* sessions.start(start());
-        const before = fakeSinks.appended.length;
         fakeHelpers.send(0, stateEvent("pause", "using", "idle", 1.5));
+        fakeHelpers.send(0, pauseEvent(true, 2));
         yield* TestClock.adjust(1);
 
-        expect(fakeSinks.appended.length).toBe(before);
-        expect(yield* watcher.selfPauseFrames).toEqual([]);
+        expect(selfLogs(fakeSinks.appended)).toEqual([{ type: "self-paused", reason: "手動", start: 2 }]);
+        expect(yield* watcher.selfPauseFrames(1)).toEqual([{ type: "self-pause", paused: true, reason: "手動" }]);
         expect((yield* sessions.status).status).toBe("running");
       }));
 
@@ -2370,7 +2377,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         expect(fakeHelpers.calls).toHaveLength(4);
         expect(fakeSinks.screenOffs).toEqual([{ start: 0, reason: "指定" }]);
         yield* TestClock.adjust(NOTICE_MS * 2);
-        expect(yield* watcher.screenNotices).toEqual([]);
+        expect(yield* watcher.screenNotices()).toEqual([]);
       }));
 
     it.effect("screen:true（既定）のセッションは screen-off を残さない", () =>
@@ -2409,7 +2416,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
 
         fakeHelpers.send(0, { type: "screen-off", start: 1, reason: "許可なし" });
         yield* TestClock.adjust(1);
-        const first = yield* watcher.screenNotices;
+        const first = yield* watcher.screenNotices(1);
         expect(first).toHaveLength(1);
         expect(first[0]).toContain("共有画面は使っていません");
         expect(fakeSinks.screenOffs).toHaveLength(1);
@@ -2422,7 +2429,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* TestClock.adjust(1);
 
         expect(fakeSinks.screenOffs).toEqual([{ start: 1, reason: "許可なし" }, { start: 0.5, reason: "許可なし" }]);
-        expect(yield* watcher.screenNotices).toEqual([]);
+        expect(yield* watcher.screenNotices()).toEqual([]);
         expect(fakeSinks.finals).toContainEqual({ id: "r1", track: "相手", text: "再開後" });
         expect((yield* sessions.status).status).toBe("running");
       }));
@@ -2435,27 +2442,27 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* sessions.start(start());
         fakeHelpers.send(0, { type: "screen-off", start: 1, reason: "許可なし" });
         yield* TestClock.adjust(1);
-        expect((yield* early.screenNotices).map((t) => t !== null)).toEqual([true]);
+        expect((yield* early.screenNotices(1)).map((t) => t !== null)).toEqual([true]);
 
         yield* TestClock.adjust(NOTICE_MS - 2_000);
         const within = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(within.socket));
-        const seen = yield* within.screenNotices;
+        const seen = yield* within.screenNotices(1);
         expect(seen).toHaveLength(1);
         expect(seen[0]).toContain("共有画面は使っていません");
 
         yield* TestClock.adjust(2_000 + 1);
-        expect(yield* early.screenNotices).toEqual([null]);
-        expect(yield* within.screenNotices).toEqual([null]);
+        expect(yield* early.screenNotices(2)).toEqual([null]);
+        expect(yield* within.screenNotices(2)).toEqual([null]);
 
         const late = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(late.socket));
-        expect(yield* late.screenNotices).toEqual([null]);
+        expect(yield* late.screenNotices(1)).toEqual([null]);
       }));
 
     it.effect("10 秒たった後に起動し直しで screen-off がまた届いても、一文は出し直さない", () =>
       Effect.gen(function* () {
-        const { fakeHelpers, sessions, viewers } = yield* boot([
+        const { fakeHelpers, fakeSinks, sessions, viewers } = yield* boot([
           { unexpectedExit: { afterMs: NOTICE_MS + 1_000, exit: { code: 1, signal: null } } },
           {},
         ]);
@@ -2464,14 +2471,16 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* sessions.start(start());
         fakeHelpers.send(0, { type: "screen-off", start: 1, reason: "許可なし" });
         yield* TestClock.adjust(NOTICE_MS + 1);
-        expect((yield* watcher.screenNotices).map((t) => t === null)).toEqual([false, true]);
+        expect((yield* watcher.screenNotices(2)).map((t) => t === null)).toEqual([false, true]);
 
         yield* TestClock.adjust(1_000);
         yield* TestClock.adjust(10);
         expect(fakeHelpers.calls).toHaveLength(2);
         fakeHelpers.send(1, { type: "screen-off", start: 0, reason: "許可なし" });
+        fakeHelpers.send(1, { type: "remark", track: "相手", start: 0, end: 1, text: "再開後" });
         yield* TestClock.adjust(NOTICE_MS * 2);
-        expect(yield* watcher.screenNotices).toEqual([]);
+        yield* waitForCondition(() => fakeSinks.finals.some((r) => r.text === "再開後"), "再開後の発言の記録");
+        expect(yield* watcher.screenNotices()).toEqual([]);
       }));
 
     it.effect("壊れた screen-off は stderr に 1 行出して読み飛ばし、sink にも知らせにも届かず、続く発言は届く", () =>
@@ -2489,7 +2498,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
 
           expect(stderr.filter((s) => s.includes("ヘルパーのイベントを読み飛ばしました"))).toHaveLength(2);
           expect(fakeSinks.screenOffs).toEqual([]);
-          expect(yield* watcher.screenNotices).toEqual([]);
+          expect(yield* watcher.screenNotices()).toEqual([]);
           expect(fakeSinks.finals).toContainEqual({ id: "r1", track: "相手", text: "つづく" });
           expect((yield* sessions.status).status).toBe("running");
         })));
@@ -2653,7 +2662,8 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* TestClock.adjust(10);
 
         expect((yield* sessions.status).status).toBe("stopped");
-        expect((yield* watcher.intakeStatuses).at(-1)).toBe("stopped");
+        yield* watcher.waitForFrame("intake", (frame) => (frame as { status?: unknown }).status === "stopped", "stopped の intake frame");
+        expect((yield* watcher.intakeStatuses()).at(-1)).toBe("stopped");
         expect(Exit.isFailure(resumed) && Cause.squash(resumed.cause)).toMatchObject({ _tag: "SessionWriteFailed" });
         expect(fakeHelpers.calls).toHaveLength(3);
       }));
@@ -2675,13 +2685,13 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* sessions.start(start());
         const client = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(client.socket));
-        yield* client.intakeStatuses;
+        yield* client.intakeStatuses();
 
         yield* cycle;
 
         expect(fakeSinks.relayStats.interrupted).toBeGreaterThan(0);
         expect((yield* sessions.status).restarts).toBe(1);
-        expect(yield* client.intakeStatuses).toEqual(["interrupted", "running"]);
+        expect(yield* client.intakeStatuses(2)).toEqual(["interrupted", "running"]);
         expect(fakeSinks.appended.some((e) => e.type === "intake-stopped" && e.code === 75 && e.signal === null)).toBe(true);
         expect(fakeSinks.appended.some((e) => e.type === "intake-restarted" && e.trigger === "auto")).toBe(true);
       }));
@@ -2697,7 +2707,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         const client = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(client.socket));
 
-        expect(yield* client.intakeStatuses).toEqual(["stopped"]);
+        expect(yield* client.intakeStatuses(1)).toEqual(["stopped"]);
       }));
 
   });
@@ -3137,7 +3147,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         yield* Effect.forkChild(viewers.connect(watcher.socket));
         const local = start({ plan: { kind: "single", model: { name: "apple", route: "apple", local: true } } });
         yield* sessions.start(local);
-        expect(yield* watcher.sessionModes).toEqual([true]);
+        expect(yield* watcher.sessionModes(1)).toEqual([true]);
 
         const exit = yield* Effect.exit(sessions.stop);
 
@@ -3149,9 +3159,9 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         expect(fakeSinks.opened).toMatchObject({ count: 1, closed: 1 });
         expect(fakeSinks.relayStats.stopped).toBe(1);
         expect((yield* sessions.status).status).toBe("none");
-        expect(yield* watcher.sessionModes).toEqual([true, false]);
+        expect(yield* watcher.sessionModes(2)).toEqual([true, false]);
         yield* sessions.start(local);
-        expect(yield* watcher.sessionModes).toEqual([true, false, true]);
+        expect(yield* watcher.sessionModes(3)).toEqual([true, false, true]);
         expect(fakeSinks.opened).toMatchObject({ count: 2, closed: 1 });
       }));
 
@@ -3166,25 +3176,25 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
         const before = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(before.socket));
         yield* sessions.start(start());
-        expect(yield* before.intakeStatuses).toEqual([]);
+        expect(yield* before.intakeStatuses()).toEqual([]);
 
         yield* TestClock.adjust(500);
-        expect((yield* before.intakeStatuses).at(-1)).toBe("interrupted");
+        expect((yield* before.intakeStatuses(1)).at(-1)).toBe("interrupted");
         const during = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(during.socket));
-        expect((yield* during.intakeStatuses).at(-1)).toBe("interrupted");
+        expect((yield* during.intakeStatuses(1)).at(-1)).toBe("interrupted");
 
         yield* TestClock.adjust(10);
-        expect((yield* before.intakeStatuses).at(-1)).toBe("stopped");
-        expect((yield* during.intakeStatuses).at(-1)).toBe("stopped");
+        expect((yield* before.intakeStatuses(2)).at(-1)).toBe("stopped");
+        expect((yield* during.intakeStatuses(2)).at(-1)).toBe("stopped");
 
         yield* sessions.stop;
-        expect((yield* before.intakeStatuses).at(-1)).toBe("none");
-        expect((yield* during.intakeStatuses).at(-1)).toBe("none");
+        expect((yield* before.intakeStatuses(3)).at(-1)).toBe("none");
+        expect((yield* during.intakeStatuses(3)).at(-1)).toBe("none");
 
         const after = yield* viewerClient();
         yield* Effect.forkChild(viewers.connect(after.socket));
-        expect(yield* after.intakeStatuses).toEqual(["none"]);
+        expect(yield* after.intakeStatuses(1)).toEqual(["none"]);
       }));
   });
 
@@ -3227,7 +3237,7 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
           { id: "r3", track: "相手", text: "後の回" },
         ]);
         expect(fakeSinks.opened).toMatchObject({ count: 1, closed: 0 });
-        expect(yield* client.intakeStatuses).toEqual(["interrupted", "running"]);
+        expect(yield* client.intakeStatuses(2)).toEqual(["interrupted", "running"]);
       }));
 
     it.effect("起動し直しの最中に stop すると、起動中のヘルパー（2 回目）の stop が走る（base:1190）", () =>

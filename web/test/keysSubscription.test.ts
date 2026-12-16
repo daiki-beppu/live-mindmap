@@ -7,7 +7,7 @@ import { init, makeUpdate } from "../src/app/review/main.ts";
 import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { makeSubscriptions } from "../src/app/review/subscription.ts";
 import { audioContext, plainContext } from "./reviewHarness.ts";
-import { element, eventOfBinding, fakeDocument, keydown, pressEach, settleKeyEvents, type FakeKeyEvent, type KeyInit } from "./keysHarness.ts";
+import { element, eventOfBinding, fakeDocument, keydown, pressEach, fireKeyEvent, waitForKeyStream, type FakeKeyEvent, type KeyInit } from "./keysHarness.ts";
 
 const SCREENS: readonly Screen[] = ["live", "review", "reviewAudio"];
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
@@ -176,14 +176,13 @@ describe("Enter: 選択の有無は keydown のたびに読む（張り直さな
         const collected: Array<typeof Message.Type> = [];
         const stream = keyPressStream({ screen: "review", hasSelection: () => hasSelection, target: doc as unknown as EventTarget });
         const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m))));
-        yield* settleKeyEvents;
+        yield* waitForKeyStream(doc, fiber);
         const perStep: Array<{ messages: Array<typeof Message.Type>; prevented: boolean }> = [];
         for (const selected of steps) {
           hasSelection = selected;
           const event = keydown({ key: "Enter", target: element("button", ["map-node__button"]) });
           const before = collected.length;
-          doc.fire(event);
-          yield* settleKeyEvents;
+          yield* fireKeyEvent(doc, event, collected, before);
           perStep.push({ messages: collected.slice(before), prevented: event.preventDefault.mock.calls.length > 0 });
         }
         yield* Fiber.interrupt(fiber);
@@ -342,12 +341,12 @@ describe("見返しの Subscription の keys: 依存と、画面の決まり方"
           : base;
         const sub = keysSubOf(context, model)!;
         const fiber = yield* Effect.forkChild(Stream.runForEach(sub.stream as Stream.Stream<typeof Message.Type>, (m) => Effect.sync(() => void collected.push(m))));
-        yield* settleKeyEvents;
+        yield* waitForKeyStream(doc, fiber);
         const perEvent: Array<Array<typeof Message.Type>> = [];
         for (const init of inits) {
+          const event = keydown(init);
           const before = collected.length;
-          doc.fire(keydown(init));
-          yield* settleKeyEvents;
+          yield* fireKeyEvent(doc, event, collected, before);
           perEvent.push(collected.slice(before));
         }
         yield* Fiber.interrupt(fiber);
