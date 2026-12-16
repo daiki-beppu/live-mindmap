@@ -532,6 +532,16 @@ describe("reviewTimelineSections（時系列の一覧）", () => {
     expect(snapshotAt(tl, 30).nodes.map((node) => node.text)).toEqual(["定例", "採用", "予算"]);
   });
 
+  it("同じ round の補足が後にあっても、差分の項目の表示時刻は変えない", () => {
+    const tl = buildReviewTimeline([
+      { at: "a", type: "start", title: "定例" },
+      remark("r1", "相手", 0, 10, "発言。"),
+      diff(["r1"], [add("a", "A", ["r1"])]),
+      { type: "supplement", op: { op: "add", parent: "n1", text: "用語の説明", evidence: ["r1"], origin: "会議の外" }, category: "用語", term: "用語", ms: 2, reflectedAt: 80 },
+    ]);
+    expect(reviewTimelineSections(tl)[0]?.entries[0]?.at).toBe(10);
+  });
+
   it("同じ反映で 2 つの議題が増えても、並んだ順に章を分ける", () => {
     const tl = meeting([{ at: 10, ops: [addNode("a", "root", "議題", "A"), addNode("b", "root", "議題", "B")] }], 60);
     const sections = reviewTimelineSections(tl);

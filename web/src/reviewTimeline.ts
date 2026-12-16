@@ -178,7 +178,8 @@ const evidenceSpeaker = (remark: Remark, names: SpeakerNames): string => {
 export function reviewTimelineSections(timeline: ReviewTimeline): TimelineSection[] {
   const remarksById = new Map(timeline.remarks.map(({ remark }) => [remark.id, remark]));
   const entries: TimelineEntry[] = [];
-  const atByRound = new Map(timeline.reflections.map((reflection) => [reflection.round, reflection.at]));
+  const atByRound = new Map<number, number>();
+  for (const reflection of timeline.reflections) if (!atByRound.has(reflection.round)) atByRound.set(reflection.round, reflection.at);
   let currentTopic: string | undefined;
   forEachReviewChange(timeline.events, (change, map) => {
     if (change.kind === "会議") return;
