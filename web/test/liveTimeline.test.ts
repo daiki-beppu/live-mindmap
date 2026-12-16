@@ -225,6 +225,31 @@ describe("liveTimelineSections", () => {
     expect(entry?.evidence.map((evidence) => evidence.id)).toEqual(["q1", "a1"]);
   });
 
+  it("決定どうしが後で統合されても、統合前の決定済み化には当時の決定の根拠を残す", () => {
+    const combined: Snapshot = {
+      nodes: [
+        node("root", null, "会議", "定例"),
+        node("A", "root", "議題", "採用"),
+        node("P", "A", "論点", "面接は何回か", ["q"]),
+        node("D1", "P", "決定", "2 回にする", ["a1", "a2"]),
+      ],
+      round: 4,
+      changes: [
+        { round: 1, at: 10, change: "追加", node: "A", kind: "議題", text: "採用", parent: "root" },
+        { round: 1, at: 10, change: "追加", node: "P", kind: "論点", text: "面接は何回か", parent: "A" },
+        { round: 2, at: 20, change: "決定済み化", node: "P", kind: "論点", text: "面接は何回か" },
+        { round: 2, at: 20, change: "追加", node: "D2", kind: "決定", text: "2 回がよい", parent: "P" },
+        { round: 3, at: 30, change: "追加", node: "D1", kind: "決定", text: "2 回にする", parent: "P" },
+        { round: 4, at: 40, change: "統合", node: "D1", kind: "決定", text: "2 回にする", from: ["D2"] },
+      ],
+      remarks: [remark("q", 15, 20, "面接は何回にしますか"), remark("a2", 18, 20, "2 回がよいです"), remark("a1", 25, 30, "2 回にしましょう")],
+      currentTopic: "A",
+      now: 40,
+    };
+    const entry = liveTimelineSections(combined, {}).flatMap((section) => section.entries).find((e) => e.change === "決定済み化" && e.node === "P");
+    expect(entry?.evidence.map((evidence) => evidence.id)).toEqual(["q", "a2"]);
+  });
+
   it("反映時点より後に終わる発言は根拠に出さない", () => {
     const later: Snapshot = {
       ...snapshot,

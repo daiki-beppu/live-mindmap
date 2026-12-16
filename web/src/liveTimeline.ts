@@ -1,4 +1,5 @@
 import { topicOf, type MeetingMap, type Snapshot, type SpeakerNames } from "../../server/src/core/index.ts";
+import { combinedTarget } from "./relocation.ts";
 import { timelineEvidenceIds, timelineEvidenceOf, timelineSectionsFromEntries, type TimelineEntry, type TimelineSection } from "./reviewTimeline.ts";
 
 const parentAware = (snapshot: Snapshot): boolean =>
@@ -82,12 +83,16 @@ const historicalState = (snapshot: Snapshot, map: MeetingMap): HistoricalState =
   return { topics, decisionChildren };
 };
 
-const evidenceIdsAt = (map: MeetingMap, change: Change, decisionChildren: HistoricalState["decisionChildren"] | undefined): readonly string[] => {
+const evidenceIdsAt = (changes: readonly Change[], map: MeetingMap, change: Change, decisionChildren: HistoricalState["decisionChildren"] | undefined): readonly string[] => {
   if (change.change !== "決定済み化" || decisionChildren === undefined) return timelineEvidenceIds(map, change);
   const children = decisionChildren.get(change.round)?.get(change.node);
   if (children === undefined || children.length === 0) return timelineEvidenceIds(map, change);
   const direct = map.nodes[change.node]?.evidence ?? [];
-  const decided = children.flatMap((id) => map.nodes[id]?.evidence ?? []);
+  const evidenceOfDecision = (id: string): readonly string[] => {
+    const target = map.nodes[id] === undefined ? combinedTarget(changes, id) : undefined;
+    return (target === undefined ? map.nodes[id] : map.nodes[target])?.evidence ?? [];
+  };
+  const decided = children.flatMap(evidenceOfDecision);
   return [...new Set([...direct, ...decided])];
 };
 
@@ -120,7 +125,7 @@ const buildSections = (snapshot: Snapshot, speakerNames: SpeakerNames): readonly
     const moved = lastMoveOfSelfOrAncestor(change.node);
     // parent を持たない古い snapshot では、最後の移動より前に最終 parent を使わず、それまで話していた議題に残す。
     if (explicitTopic !== undefined && (hasParents || moved === undefined || index >= moved)) currentTopic = explicitTopic;
-    const evidence = timelineEvidenceOf(evidenceIdsAt(map, change, historical?.decisionChildren), remarksById, speakerNames, change.at);
+    const evidence = timelineEvidenceOf(evidenceIdsAt(snapshot.changes, map, change, historical?.decisionChildren), remarksById, speakerNames, change.at);
     const topicName = currentTopic === undefined ? undefined : (map.nodes[currentTopic]?.text ?? changeTexts.get(currentTopic));
     const at = Math.max(entries.at(-1)?.at ?? change.at, change.at);
     entries.push({ ...change, at, key: `${change.round}-${change.node}-${change.change}-${index}`, topic: currentTopic, topicName, evidence });
