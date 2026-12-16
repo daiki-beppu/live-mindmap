@@ -78,8 +78,8 @@ describe("buildReviewTimeline（反映の一覧・会議の長さ）", () => {
       diff(["r3"], [add("t3", "人事", ["r3"])]),
     ];
     const tl = buildReviewTimeline(log);
-    expect(tl.reflections.map((r) => r.at)).toEqual([30, 10, 30]);
-    expect(tl.reflectionTimes).toEqual([10, 30]);
+    expect(tl.reflections.map((r) => r.at)).toEqual([30, 30, 30]);
+    expect(tl.reflectionTimes).toEqual([30]);
   });
 });
 
@@ -502,6 +502,22 @@ describe("reviewTimelineSections（時系列の一覧）", () => {
     ]);
     const entries = reviewTimelineSections(tl)[0]?.entries;
     expect(entries?.map((entry) => entry.evidence.map((r) => r.id))).toEqual([["r1"], ["r1", "r2"]]);
+  });
+
+  it("反映時刻が逆転するログでは、後の反映の表示時刻を前の反映以降にそろえる", () => {
+    const tl = buildReviewTimeline([
+      { at: "a", type: "start", title: "定例" },
+      remark("r1", "相手", 0, 10, "早い発言。"),
+      remark("r2", "自分", 10, 30, "遅い発言。"),
+      diff(["r2"], [add("t1", "採用", ["r2"])]),
+      diff(["r1"], [add("t2", "予算", ["r1"])]),
+    ]);
+    const entries = reviewTimelineSections(tl).flatMap((section) => section.entries);
+    expect(entries.map((entry) => [entry.at, entry.text])).toEqual([
+      [30, "採用"],
+      [30, "予算"],
+    ]);
+    expect(snapshotAt(tl, 30).nodes.map((node) => node.text)).toEqual(["定例", "採用", "予算"]);
   });
 
   it("同じ反映で 2 つの議題が増えても、並んだ順に章を分ける", () => {

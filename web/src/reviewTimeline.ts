@@ -22,6 +22,10 @@ export function buildReviewTimeline(events: readonly unknown[]): ReviewTimeline 
   const reflections: Reflection[] = [];
   const byId = new Map<string, Remark>();
   let speakerNames: SpeakerNames = {};
+  const pushReflection = (round: number, at: number, index: number) => {
+    const previous = reflections.at(-1)?.at;
+    reflections.push({ round, at: previous === undefined ? at : Math.max(at, previous), index });
+  };
   events.forEach((event, index) => {
     if (isSpeakerNameLog(event)) {
       speakerNames = { ...speakerNames, [event.label]: event.name };
@@ -33,10 +37,10 @@ export function buildReviewTimeline(events: readonly unknown[]): ReviewTimeline 
       byId.set(e.remark.id, e.remark);
     } else if (e.type === "diff" && e.error === undefined) {
       const ends = e.input.fresh.slice(0, e.processedRemarks ?? e.input.fresh.length).map((id) => byId.get(id)?.end ?? Number.NEGATIVE_INFINITY);
-      reflections.push({ round: (reflections.at(-1)?.round ?? 0) + 1, at: Math.max(...ends), index });
+      pushReflection((reflections.at(-1)?.round ?? 0) + 1, Math.max(...ends), index);
     } else if (e.type === "supplement") {
       const supplement = Schema.decodeUnknownSync(SupplementEvent)(event);
-      reflections.push({ round: reflections.at(-1)?.round ?? 0, at: supplement.reflectedAt, index });
+      pushReflection(reflections.at(-1)?.round ?? 0, supplement.reflectedAt, index);
     }
   });
   const reflectionTimes = [...new Set(reflections.map((r) => r.at))].sort((a, b) => a - b);
@@ -164,6 +168,7 @@ const evidenceSpeaker = (remark: Remark, names: SpeakerNames): string => {
 export function reviewTimelineSections(timeline: ReviewTimeline): TimelineSection[] {
   const remarksById = new Map(timeline.remarks.map(({ remark }) => [remark.id, remark]));
   const entries: TimelineEntry[] = [];
+  const atByRound = new Map(timeline.reflections.map((reflection) => [reflection.round, reflection.at]));
   let currentTopic: string | undefined;
   forEachReviewChange(timeline.events, (change, map) => {
     if (change.kind === "会議") return;
@@ -177,7 +182,7 @@ export function reviewTimelineSections(timeline: ReviewTimeline): TimelineSectio
         : [{ id, start: remark.start, end: remark.end, track: remark.track, speaker: evidenceSpeaker(remark, timeline.speakerNames), text: remark.text }];
     });
     const topicName = currentTopic === undefined ? undefined : map.nodes[currentTopic]?.text;
-    entries.push({ ...change, key: `${change.round}-${change.node}-${change.change}-${entries.length}`, topic: currentTopic, topicName, evidence });
+    entries.push({ ...change, at: atByRound.get(change.round) ?? change.at, key: `${change.round}-${change.node}-${change.change}-${entries.length}`, topic: currentTopic, topicName, evidence });
   });
   if (entries.length === 0) return [];
 
