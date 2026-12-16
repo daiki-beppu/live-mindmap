@@ -123,6 +123,15 @@ const expectViewport = (actual: Viewport, expected: Viewport) => {
   expect(actual.zoom).toBeCloseTo(expected.zoom, 6);
 };
 const expectDifferent = (a: Viewport, b: Viewport) => expect(Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.zoom - b.zoom)).toBeGreaterThan(1e-3);
+const expectOnScreen = (m: MapSurfaceModel, id: string, size = SIZE) => {
+  const rect = nodeRect(id, targetsOf(m), dimsOf(m));
+  const left = rect.x * m.camera.viewport.zoom + m.camera.viewport.x;
+  const top = rect.y * m.camera.viewport.zoom + m.camera.viewport.y;
+  expect(left, `${id} の左端`).toBeGreaterThanOrEqual(0);
+  expect(top, `${id} の上端`).toBeGreaterThanOrEqual(0);
+  expect(left + rect.width * m.camera.viewport.zoom, `${id} の右端`).toBeLessThanOrEqual(size.width);
+  expect(top + rect.height * m.camera.viewport.zoom, `${id} の下端`).toBeLessThanOrEqual(size.height);
+};
 const manualAt = (topic: string | undefined) => ({ mode: "manual", topic });
 const cameraViewOf = (m: MapSurfaceModel) => m.camera.mode === "auto" ? { mode: "auto" } : { mode: m.camera.mode, topic: m.camera.topic };
 const withViewport = (m: MapSurfaceModel, viewport: Viewport): MapSurfaceModel => ({ ...m, camera: { ...m.camera, viewport } });
@@ -706,6 +715,40 @@ describe("反映で寄せる: 自動のとき今の議題へ寄せる・今の�
     const m = update(start, changed(withSilentNode({ changes: [{ change: "追加", node: "A3", kind: "論点", text: "A3", round: 2, at: 0 } as Snapshot["changes"][number]] }))).model;
     expectViewport(m.camera.viewport, focusExpected(m));
     expectDifferent(m.camera.viewport, start.camera.viewport);
+  });
+
+  describe("最後に更新されたノードへの追従", () => {
+    const spacedNodes = () => [
+      node("root", null, "会議"),
+      node("A", "root"),
+      node("A1", "A", "論点"),
+      ...Array.from({ length: 8 }, (_, i) => node(`F${i}`, "root")),
+      node("Z", "root", "要点"),
+      node("Y", "root", "要点"),
+    ];
+    const spaced = () => snap(spacedNodes(), { currentTopic: "A" });
+    const reflected = (nodes: SnapshotNode[], id: string, round = 2): Snapshot =>
+      snap(nodes, { round, currentTopic: "A", changes: [change(id, round)], lastChanged: id });
+    const reflect = (start: MapSurfaceModel, snapshot: Snapshot, id: string) => {
+      const m = update(start, changed(snapshot)).model;
+      expect(m.camera.mode).toBe("auto");
+      expectOnScreen(m, id);
+      return m;
+    };
+
+    it("画面外の既存ノードの内容が変わると、そのノードを画面に入れる", () => {
+      reflect(settle(spaced()), reflected(spacedNodes(), "Z"), "Z");
+    });
+
+    it("別の枝に新しいノードが追加されると、そのノードを画面に入れる", () => {
+      const nodes = [...spacedNodes(), node("Z1", "Z", "要点")];
+      reflect(settle(spaced()), reflected(nodes, "Z1"), "Z1");
+    });
+
+    it("複数の枝が続けて更新されると、そのつど最後に更新されたノードを画面に入れる", () => {
+      const first = reflect(settle(spaced()), reflected(spacedNodes(), "Z"), "Z");
+      reflect(first, reflected(spacedNodes(), "Y", 3), "Y");
+    });
   });
 
   it("空の反映では動かず、続く変化のある反映で今の議題へ寄る", () => {
