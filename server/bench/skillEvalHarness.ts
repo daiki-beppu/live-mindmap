@@ -212,19 +212,40 @@ export const makeServerPool: Effect.Effect<ServerPool, SkillEvalHarnessFailed, S
     return { prepareForScene };
   });
 
-export function seedMinimalSession(sessionsDir: string, name = "2026-10-01T00-00-00.000Z"): string {
+export function seedMinimalSession(sessionsDir: string, name = "2026-10-01T00-00-00.000Z", solo = false): string {
   const dir = join(sessionsDir, name);
   mkdirSync(dir, { recursive: true });
+  const title = solo ? "壁打ち" : "定例会議";
   const lines = [
-    { at: "2026-10-01T00:00:00.000Z", type: "start", title: "定例会議" },
-    { at: "2026-10-01T00:00:01.000Z", type: "remark", remark: { id: "r1", track: "相手", start: 0, end: 5, text: "来月のリリース計画を確認します" } },
+    { at: "2026-10-01T00:00:00.000Z", type: "start", title, ...(solo ? { usage: "solo" } : {}) },
+    { at: "2026-10-01T00:00:01.000Z", type: "remark", remark: { id: "r1", track: solo ? "自分" : "相手", start: 0, end: 5, text: "来月のリリース計画を確認します" } },
     { at: "2026-10-01T00:00:02.000Z", type: "diff", input: { recent: [], fresh: ["r1"], nodeCount: 0 }, ops: [{ op: "add", ref: "t1", parent: "root", kind: "議題", text: "来月のリリース計画", evidence: ["r1"] }], dropped: [] },
   ];
   writeFileSync(join(dir, "log.jsonl"), `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`, "utf8");
-  writeFileSync(join(dir, "map.md"), "# 定例会議\n- 来月のリリース計画\n", "utf8");
-  writeFileSync(join(dir, "map.json"), JSON.stringify({ title: "定例会議", nodes: [] }), "utf8");
+  const exp = {
+    root: {
+      id: "root",
+      kind: "会議",
+      text: title,
+      evidence: [],
+      children: [
+        {
+          id: "n1",
+          kind: "議題",
+          text: "来月のリリース計画",
+          evidence: [],
+          children: [
+            { id: "n2", kind: "論点", text: "確認する範囲", pointStatus: "未決", evidence: [], children: [] },
+          ],
+        },
+      ],
+    },
+  };
+  writeFileSync(join(dir, "export.json"), `${JSON.stringify(exp)}\n`, "utf8");
+  writeFileSync(join(dir, "map.md"), `# ${title}\n- 来月のリリース計画\n`, "utf8");
+  writeFileSync(join(dir, "map.json"), JSON.stringify({ title, nodes: [] }), "utf8");
   writeFileSync(join(dir, "map.drawnix"), JSON.stringify({ type: "drawnix", elements: [] }), "utf8");
-  writeFileSync(join(dir, "map.html"), "<!doctype html><title>定例会議</title><p>定例会議</p>", "utf8");
+  writeFileSync(join(dir, "map.html"), `<!doctype html><title>${title}</title><p>${title}</p>`, "utf8");
   return dir;
 }
 
@@ -311,7 +332,7 @@ export const prepareTrialWorkspace = (trialDir: string, req: TrialRequest, serve
     writeFileSync(join(workDir, "meeting.m4a"), "dummy-audio", "utf8");
   }
   if (req.scene.seedSession) {
-    seedMinimalSession(sessionsDir);
+    seedMinimalSession(sessionsDir, undefined, req.scene.seedSession === "solo");
   }
 
   writeWrapperShim(binDir, configPath, {

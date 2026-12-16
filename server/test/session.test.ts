@@ -412,7 +412,7 @@ describe("ログ", () => {
   it.effect("makeSession は最初のイベントとして、タイトルを持つ開始のイベントを SessionLog に書く", () =>
     Effect.gen(function* () {
       const { events } = yield* setup();
-      expect(events).toEqual([{ type: "start", title: "定例" }]);
+      expect(events).toEqual([{ type: "start", title: "定例", usage: "meeting" }]);
     }));
 });
 
@@ -455,7 +455,7 @@ describe("題名の変更", () => {
       for (const title of ["", "   "]) expect(yield* Effect.flip(session.retitle(title))).toMatchObject({ _tag: "EmptyTitle" });
 
       expect((yield* session.snapshot).nodes[0]!.text).toBe("定例");
-      expect(events).toEqual([{ type: "start", title: "定例" }]);
+      expect(events).toEqual([{ type: "start", title: "定例", usage: "meeting" }]);
     }));
 
   it.effect("今と同じ題名に変えても、ログに行を足さない", () =>
@@ -464,7 +464,7 @@ describe("題名の変更", () => {
       yield* session.retitle("朝会");
       yield* session.retitle(" 朝会");
 
-      expect(events).toEqual([{ type: "start", title: "定例" }, { type: "title", title: "朝会" }]);
+      expect(events).toEqual([{ type: "start", title: "定例", usage: "meeting" }, { type: "title", title: "朝会" }]);
     }));
 });
 
@@ -2121,7 +2121,7 @@ describe("文字のみのセッション", () => {
     yield* session.pushScreen({ start: 1, image: null }, ["画面の語"]);
     yield* session.flush;
     expect(events).toEqual([
-      { type: "start", title: "文字だけ" },
+      { type: "start", title: "文字だけ", usage: "meeting" },
       { type: "remark", remark: first },
       { type: "screen", start: 1, image: null, lines: ["画面の語"] },
     ]);

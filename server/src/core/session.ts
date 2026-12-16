@@ -27,8 +27,12 @@ export type ScreenChange = {
   readonly image: { readonly id: string; readonly bytes: Uint8Array } | null;
 };
 
+export const SessionUsage = Schema.Literals(["meeting", "solo"]);
+export type SessionUsage = typeof SessionUsage["Type"];
+
 export type DiffInput = {
   readonly criteria?: readonly string[];
+  readonly usage?: SessionUsage;
   map: MeetingMap;
   recent: Remark[];
   fresh: Remark[];
@@ -73,6 +77,7 @@ export class DiffUpdater extends Context.Service<DiffUpdater, {
 
 export const StartEvent = Schema.Struct({
   type: Schema.Literal("start"), title: Schema.String,
+  usage: Schema.optionalKey(SessionUsage),
   criteria: Schema.optionalKey(Schema.Array(Schema.String)),
   agenda: Schema.optionalKey(Agenda),
   model: Schema.optionalKey(Schema.Struct({ name: Schema.String, route: Schema.String, local: Schema.Boolean })),
@@ -153,6 +158,7 @@ export type SessionState = {
   readonly discussion: DiscussionNoticeState;
   readonly agendaNotice: AgendaNoticeState;
   readonly criteria?: readonly string[];
+  readonly usage: SessionUsage;
   readonly speakerNames: SpeakerNameTable;
   readonly map: MeetingMap;
   readonly pending: readonly Remark[];
@@ -198,6 +204,7 @@ type Ledger = {
 type Replay = {
   readonly explainedTerms: ReflectionState["explainedTerms"];
   readonly criteria?: readonly string[] | undefined;
+  readonly usage: SessionUsage;
   readonly map: MeetingMap | undefined;
   readonly history: ReflectionState["history"];
   readonly queue: ScreenQueue.ScreenQueue;
@@ -238,6 +245,7 @@ export const restoreState = Effect.fnUntraced(function* (
   let speakerNames: SpeakerNameTable = new Map();
   let replay: Replay = {
     explainedTerms: new Map(),
+    usage: "meeting",
     map: undefined, history: { round: 0, changes: [], currentTopic: undefined, lastChanged: undefined },
     queue: ScreenQueue.make(), diffUpdate: { status: "running" },
   };
@@ -258,7 +266,7 @@ export const restoreState = Effect.fnUntraced(function* (
     switch (type) {
       case StartEvent.fields.type.literal: {
         const e = yield* decodeStart(event).pipe(failed);
-        replay = { ...replay, explainedTerms: new Map(), criteria: e.criteria, map: mapWithAgenda(e.title, e.agenda) };
+        replay = { ...replay, explainedTerms: new Map(), criteria: e.criteria, usage: e.usage ?? "meeting", map: mapWithAgenda(e.title, e.agenda) };
         agendaNotice = createAgendaNoticeState(e.agenda);
         break;
       }
@@ -336,7 +344,7 @@ export const restoreState = Effect.fnUntraced(function* (
   const { map, history, queue, diffUpdate } = replay;
   const restoredMap = yield* Effect.fromNullishOr(map).pipe(Effect.mapError(() => new InvalidLogEvent({ index: 0, reason: "ログに start がありません" })));
   const pending = remarks.filter((r) => !r.duplicate && !known.has(r.id) && hasContent(r.text));
-  return { discussion, agendaNotice, explainedTerms: replay.explainedTerms, ...(replay.criteria?.length ? { criteria: replay.criteria } : {}), map: restoredMap, speakerNames, pending, processed, remarks, known, ...history, diffUpdate, ...lastFailureField(replay.lastDiffFailure), screens: { queue, files } };
+  return { discussion, agendaNotice, explainedTerms: replay.explainedTerms, ...(replay.criteria?.length ? { criteria: replay.criteria } : {}), usage: replay.usage, map: restoredMap, speakerNames, pending, processed, remarks, known, ...history, diffUpdate, ...lastFailureField(replay.lastDiffFailure), screens: { queue, files } };
 });
 
 const restoreDiscussionNotice = Effect.fnUntraced(function* (state: DiscussionNoticeState, event: unknown, index: number) {
@@ -622,7 +630,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
               const current = yield* Ref.get(ref);
               const speakerNames = speakerNameMap(current.speakerNames);
               const startedAt = logTimestamp(logShiftMs);
-              return yield* Effect.exit(restore(updater.update({ ...(current.criteria?.length ? { criteria: current.criteria } : {}), map, recent: [...recent], fresh: [...fresh], ...(screens.length ? { screens } : {}), ...(previousResponse ? { previousResponse } : {}), ...(speakerNames.size ? { speakerNames } : {}) }))).pipe(
+              return yield* Effect.exit(restore(updater.update({ ...(current.criteria?.length ? { criteria: current.criteria } : {}), usage: current.usage, map, recent: [...recent], fresh: [...fresh], ...(screens.length ? { screens } : {}), ...(previousResponse ? { previousResponse } : {}), ...(speakerNames.size ? { speakerNames } : {}) }))).pipe(
                 Effect.map((exit) => ({ exit, call: { startedAt, endedAt: logTimestamp(logShiftMs) } as CallTimes })),
               );
             }),
@@ -775,11 +783,11 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
   } satisfies Session;
 });
 
-type NewSessionOptions = { readonly title: string; readonly criteria?: readonly string[]; readonly agenda?: Agenda; readonly images?: boolean; readonly logShiftMs?: number; readonly carriedTerms?: readonly string[] };
+type NewSessionOptions = { readonly title: string; readonly usage?: SessionUsage; readonly criteria?: readonly string[]; readonly agenda?: Agenda; readonly images?: boolean; readonly logShiftMs?: number; readonly carriedTerms?: readonly string[] };
 
-const createSession = Effect.fnUntraced(function* ({ title, criteria, agenda, images = true, logShiftMs = 0, carriedTerms = [] }: NewSessionOptions, updater: DiffUpdater["Service"] | undefined): Effect.fn.Return<Session, SessionWriteFailed, Scope.Scope | SessionLog> {
+const createSession = Effect.fnUntraced(function* ({ title, usage = "meeting", criteria, agenda, images = true, logShiftMs = 0, carriedTerms = [] }: NewSessionOptions, updater: DiffUpdater["Service"] | undefined): Effect.fn.Return<Session, SessionWriteFailed, Scope.Scope | SessionLog> {
   const log = yield* SessionLog;
-  yield* log.write({ type: "start", title, ...(criteria?.length ? { criteria: [...criteria] } : {}), ...(agenda === undefined ? {} : { agenda }) });
+  yield* log.write({ type: "start", title, usage, ...(criteria?.length ? { criteria: [...criteria] } : {}), ...(agenda === undefined ? {} : { agenda }) });
   if (!images) yield* log.write({
     type: ScreenInputSkippedEvent.fields.type.literal,
     reason: ScreenInputSkippedEvent.fields.reason.literal,
@@ -787,6 +795,7 @@ const createSession = Effect.fnUntraced(function* ({ title, criteria, agenda, im
   const queue = ScreenQueue.make();
   return yield* openSession({
     ...(criteria?.length ? { criteria: [...criteria] } : {}),
+    usage,
     discussion: createDiscussionNoticeState(),
     agendaNotice: createAgendaNoticeState(agenda),
     map: mapWithAgenda(title, agenda),

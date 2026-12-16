@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { children, DiffOperations, PlainDiffOperations, supportsCriteria, groupSize, type GroupNode, openChildCounts, pointStatus, ROOT_ID, type DiffInput, type MapNode, type MeetingMap, type PreviousResponse } from "./core/index.ts";
+import { children, DiffOperations, PlainDiffOperations, supportsCriteria, groupSize, type GroupNode, openChildCounts, pointStatus, ROOT_ID, type DiffInput, type MapNode, type MeetingMap, type PreviousResponse, type SessionUsage } from "./core/index.ts";
 import { nameOfSpeaker, remarkLine } from "./remarkLine.ts";
 
 export const NOOP_SCOPE = `noop にしてよいのは、新しい発言が次の 4 つだけでできているときに限る。
@@ -19,9 +19,21 @@ const CONVERSATION_HANDLING: Record<"stateful" | "stateless", string> = {
   stateless: "毎回のメッセージに現在のマップの全体が載る。前回の操作を当てた結果（add で付いた id、update 後の本文、統合・移動・削除）はこのマップに反映済み。ノードはこのマップに書かれた id で指す",
 };
 
+const SOLO_FOCUS = `# 壁打ちの重点
+このセッションは、一人で話しながら考えを整理し、次の会議のアジェンダや論点を組み立てる壁打ちです。マップの語彙は同じですが、次のように使い分けます。
+- 議題: 会議で扱う候補のまとまり、話す順番の部品。壁打ちで育てる主な枝にする。
+- 論点: 会議前に整理したい問い、会議で確認したい問い。
+- 案: アジェンダの組み方、話す順番、切り出し方の候補。
+- 課題: 準備や伝え方の懸念。
+- 要点: 背景、材料、自分の考え。
+- 決定・TODO: 壁打ちの主な目的ではない。話し手が明示的に方針を決めたとき、または後でやると言ったときだけ使う。
+話した順をなぞらず、後から会議へ移しやすいように、アジェンダ候補と論点の意味の構造に整える。
+
+`;
+
 // system は毎回同じ文字列にして、前置きをキャッシュに乗せる
-const diffSystem = (mode: "stateful" | "stateless") => `あなたは会議のマインドマップを継続的に組み立てる担当者です。
-会議の文字起こしが少しずつ届きます。毎回、現在のマップと新しい発言を読み、マップへの差分操作だけを返してください（話者の名前を推定できたときは、下の「話者の名前」の names も返してよい）。マップを作り直してはいけません。
+export const diffSystemFor = (mode: "stateful" | "stateless", usage: SessionUsage = "meeting") => `あなたは${usage === "solo" ? "壁打ち" : "会議"}のマインドマップを継続的に組み立てる担当者です。
+${usage === "solo" ? "一人で話した音声の文字起こし" : "会議の文字起こし"}が少しずつ届きます。毎回、現在のマップと新しい発言を読み、マップへの差分操作だけを返してください（話者の名前を推定できたときは、下の「話者の名前」の names も返してよい）。マップを作り直してはいけません。
 
 # マップの語彙
 - マップは会議をルートとする木。ルートの id は「現在のマップ」の先頭に書いてあり、最初の議題はルートの子に add する。ノード同士の関係は親子だけ。
@@ -35,7 +47,7 @@ const diffSystem = (mode: "stateful" | "stateless") => `あなたは会議のマ
 - 子: 親を具体化する・親に答える・親から派生したノード。親との関係を一言（「〜の例」「〜への答え」「〜への懸念」）で言える。
 - 兄弟: 同じ親について並ぶ、別々の中身（同じ論点への別の案、同じ議題の別の紹介、同じ要点の別の具体例）。
 
-# 差分操作
+${usage === "solo" ? SOLO_FOCUS : ""}# 差分操作
 - add: 親・種別・本文・根拠（発言 id を 1 つ以上）を指定してノードを作る。ref に仮 id（例 "a1"）を付けると、同じ応答の後続の操作から親として参照できる。仮 id は既存ノードの id（n1 など）と重ねない。論点を解決するには、その論点の子に決定を add する。
 - update: ノードに根拠を足す。本文を変えるのは方針の「本文」の 3 つの場合だけで、それ以外は text を渡さない。案の状態（検討中 / 却下）の切り替えもこれで表す。種別は変えられない。
 - combine: 同じ種別のノード from を into にまとめる。from の根拠と子は into に移る。
@@ -152,8 +164,8 @@ ${CONVERSATION_HANDLING[mode]}
 - 「さっきの表」「前のグラフ」のように、今は映っていない前の画面を指したら、前に添えた画面から読む。
 - 参加者の顔の一覧だけが映っているときは、共有画面は無いものとして扱う。`;
 
-export const DIFF_SYSTEM = diffSystem("stateful");
-export const STATELESS_DIFF_SYSTEM = diffSystem("stateless");
+export const DIFF_SYSTEM = diffSystemFor("stateful");
+export const STATELESS_DIFF_SYSTEM = diffSystemFor("stateless");
 
 
 function nodeLabel(map: MeetingMap, id: string, explicitPlanStatus = false): string {

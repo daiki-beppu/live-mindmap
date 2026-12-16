@@ -1,4 +1,4 @@
-import { buildPrompt, DIFF_SYSTEM } from "./claudePrompt.ts";
+import { buildPrompt, diffSystemFor } from "./claudePrompt.ts";
 import { ReframeResult, type DiffInput, type ReframeInput } from "./core/index.ts";
 import { decodeHttpDiffOutput, HTTP_DIFF_OUTPUT_SCHEMA } from "./httpDiffOutput.ts";
 import { Config, Effect, Option, Schema } from "effect";
@@ -76,7 +76,7 @@ export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<Exe
       Effect.mapError(() => new CompatibleFailed({ message: "互換モデルの項目検証が不正です" })),
     )),
   );
-  const update = (input: DiffInput) => exchange(DIFF_SYSTEM, buildPrompt(input), HTTP_DIFF_OUTPUT_SCHEMA).pipe(
+  const update = (input: DiffInput) => exchange(diffSystemFor(input.usage === "solo" ? "stateless" : "stateful", input.usage ?? "meeting"), buildPrompt(input), HTTP_DIFF_OUTPUT_SCHEMA).pipe(
     Effect.flatMap(decodeHttpDiffOutput),
     Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) ? error : new CompatibleFailed({ message: "互換モデルの差分操作が不正です" })),
   );

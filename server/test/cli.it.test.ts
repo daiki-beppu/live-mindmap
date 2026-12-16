@@ -1077,6 +1077,10 @@ describe("CLI", () => {
     yield* runCli(["export", "--format", "json"]).pipe(Effect.provide(deps.layer));
     const exported = JSON.parse(deps.stdout.join(""));
     expect(exported.root.children[0].children[0]).toMatchObject({ kind: "論点", text: "面接は何回か", pointStatus: "未決", children: [] });
+
+    deps.stdout.length = 0;
+    yield* runCli(["export", "--format", "agenda"]).pipe(Effect.provide(deps.layer));
+    expect(deps.stdout.join("")).toBe("目的: short\n採用\n  - 論点: 面接は何回か\n");
     expect((yield* Effect.tryPromise(() => readdir(sessionDir))).sort()).toEqual(before);
 
     Deferred.doneUnsafe(release, Effect.void);

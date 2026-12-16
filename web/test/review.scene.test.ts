@@ -37,6 +37,13 @@ const renderedIds = (html: VNode): string[] =>
   findAll(html, "[data-node-id]").map((v) => attrOf(v, "data-node-id")!);
 
 describe("見返しの Scene: 時刻のマップが表示面に出る", () => {
+  it("用途つきの新しいログでは会議をタイムライン、solo をマップで開き、用途のない古いログはマップのままにする", () => {
+    const opening = (usage?: "meeting" | "solo") => init(makeContext([{ type: "start", title: "定例", ...(usage === undefined ? {} : { usage }) }])).viewMode;
+    expect(opening("meeting")).toBe("timeline");
+    expect(opening("solo")).toBe("map");
+    expect(opening()).toBe("map");
+  });
+
   const supplementContext = () => makeContext([
     { type: "start", title: "定例" },
     remark("r1", 10, "サービス水準を決めます"),

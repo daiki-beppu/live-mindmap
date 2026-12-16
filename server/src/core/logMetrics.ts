@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import { emptyMap, type MeetingMap } from "./map.ts";
+import { mapWithAgenda } from "./agenda.ts";
+import type { MeetingMap } from "./map.ts";
 import { InvalidLogEvent, type LogEvent } from "./session.ts";
 import { reflectSupplement, reflectDiff, type ReflectionState } from "./reflection.ts";
 import type { Remark } from "./remark.ts";
@@ -70,7 +71,7 @@ export const logMetrics = Effect.fnUntraced(function* (events: readonly LogEvent
     if (event.type === "start") {
       progress = {
         criteria: event.criteria,
-        map: emptyMap(event.title),
+        map: mapWithAgenda(event.title, event.agenda),
         explainedTerms: new Map(),
         history: progress?.history ?? { round: 0, changes: [], currentTopic: undefined, lastChanged: undefined },
         ledger: progress?.ledger ?? ledger,

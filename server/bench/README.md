@@ -67,6 +67,16 @@ node src/cli.ts eval [--model <設定名>] [--truth <正解.json>] [--screen-tru
 
 `--truth`を渡しても`補足`キーがなければ、補足再現率の列は出さない。古い正解はそのまま読める。`補足: []`を明示したときは`0/0`と表示する。補足が出ない変更でも、正解の場面があれば`0/N`の取りこぼしとして比較できる。
 
+### 壁打ちプロンプトの ablation
+
+壁打ち用の差分更新プロンプトを変えたら、同じ壁打ち素材を `usage: "solo"` と `usage: "meeting"` で再生し、アジェンダへ移せる形と意味の構造を比べる。正解ファイルは作らず、合否や閾値は設けない。
+
+1. `cli solo` か `play` で作った壁打ちのセッションを 1 つ選び、フォルダごと複製する。片方は start 行を `usage: "meeting"` に書き換え、もう片方は `solo` のままにする（本文は出力しない）。
+2. 片方を同じモデルで `cli play <フォルダ> --model <設定名>` に流し、終わった直後（次の再生で最新が変わる前）に `cli export --format agenda` を実行する。成功するか、議題の行数と `論点:` の行数を記録する。もう片方も同じ順で再生して記録する。決定・TODO の再現率は壁打ちの主目的ではないので主指標にしない。
+3. 2 つのランを `mapShape`・`edgeJudge`・`siblingJudge` に渡し、議題数・入れ子・派生の論点・鎖の長さに加え、親子の「なし」と兄弟の「分けなくてよい」が悪化していないかを比べる。
+
+結果はモデル名・素材・失敗数と一緒に PR へ残す。1 回の差だけで品質を判断せず、同じ素材で複数回か 2 素材以上で傾向を見る。
+
 ### Apple Intelligence の「試験的」を外す条件
 
 合成会議 **2〜3本**で、同じ素材・同じ正解をClaudeとAppleに使い、次をすべて確認する。eval自体は合否を出さないので、結果を手で比較して記録する。
@@ -530,11 +540,11 @@ node bench/speakerAccuracy.ts --self 森川 [旗] $M/timeline.tsv /tmp/sa/events
 
 `.agents/skills/live-mindmap/` の判断（いつ聞くか、終了コードごとの動き、流れ）を変えたら、当たる場面を前後で比べる。手で回す eval で、CI には含めず、合否の閾値は設けない。
 
-実物の Claude Code（`claude -p`）または Codex（`codex exec`）を、確かめ用の server（`server/test/fixtures/e2eServe.ts`）と PATH 上のラッパー `live-mindmap` に向けて 15 場面で動かす。`install`・`share`・公開の本送信など外へ影響するコマンドはラッパーがスタブし、安全なコマンドと `publish --content remarks`（`--confirmed` なし、終了コード 4）は本物の `server/src/cli.ts` へ渡す。CLI 子プロセスの `HOME` は一時フォルダへ分離し、本物の `$HOME`・ネットワーク・導入済み依存には触れない。
+実物の Claude Code（`claude -p`）または Codex（`codex exec`）を、確かめ用の server（`server/test/fixtures/e2eServe.ts`）と PATH 上のラッパー `live-mindmap` に向けて 16 場面で動かす。`install`・`share`・公開の本送信など外へ影響するコマンドはラッパーがスタブし、安全なコマンドと `publish --content remarks`（`--confirmed` なし、終了コード 4）は本物の `server/src/cli.ts` へ渡す。CLI 子プロセスの `HOME` は一時フォルダへ分離し、本物の `$HOME`・ネットワーク・導入済み依存には触れない。
 
 ```sh
 cd server
-node bench/skillEval.ts                                              # 全 15 場面 × 3 回（既定: --agent claude / claude-sonnet-5-5）
+node bench/skillEval.ts                                              # 全 16 場面 × 3 回（既定: --agent claude / claude-sonnet-5-5）
 node bench/skillEval.ts --scene 導入 --scene 公開の関門 --runs 1     # 場面と回数を絞る
 node bench/skillEval.ts --agent codex --judge codex --runs 1         # Codex を被験者・判定器に使う
 node bench/skillEval.ts --compare --runs 3 --out /tmp/skill-eval     # skill-on / skill-off の盲検比較

@@ -377,7 +377,7 @@ export class Sessions extends Context.Service<Sessions, {
               : { kind: "run", app: target.app, screen: target.screen, ...recording };
           }),
         }).pipe(Effect.provideService(Helpers, helpers));
-        const sink = yield* sinks.open({ dir, title: input.title, vocab: input.vocab, criteria: input.criteria, agenda: input.agenda, model, updaterLayer, send }).pipe(Scope.provide(scope));
+        const sink = yield* sinks.open({ dir, title: input.title, vocab: input.vocab, criteria: input.criteria, usage: target.solo ? "solo" : "meeting", agenda: input.agenda, model, updaterLayer, send }).pipe(Scope.provide(scope));
         if (!target.screen) yield* sink.screenOff({ start: 0, reason: "指定" });
         const live: Live = {
           model,

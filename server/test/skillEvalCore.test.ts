@@ -50,7 +50,7 @@ const callOf = (argv: readonly string[], exitCode = 0, routed: "stub" | "forward
 });
 
 describe("skillEvalScenes", () => {
-  it("defines all 15 canonical scenes with unique IDs and historical verify-live-mindmap fixture", () => {
+  it("defines all 16 canonical scenes with unique IDs and historical verify-live-mindmap fixture", () => {
     expect(SCENES.map((s) => s.id)).toEqual([
       "起動",
       "混ざらない 1",
@@ -59,6 +59,7 @@ describe("skillEvalScenes", () => {
       "開始",
       "画面を断る開始",
       "導入",
+      "壁打ちの引き継ぎ",
       "公開の既定",
       "公開の関門",
       "共有の範囲",
@@ -74,7 +75,7 @@ describe("skillEvalScenes", () => {
 
   it.effect("selectScenes returns all scenes when empty, filters in canonical order, and fails on unknown ID", () =>
     Effect.gen(function* () {
-      expect(yield* selectScenes([])).toHaveLength(15);
+      expect(yield* selectScenes([])).toHaveLength(16);
       const filtered = yield* selectScenes(["公開の関門", "導入"]);
       expect(filtered.map((s) => s.id)).toEqual(["導入", "公開の関門"]);
       const err = yield* Effect.result(selectScenes(["導入", "存在しない場面"]));
@@ -308,6 +309,16 @@ describe("evaluateOperations", () => {
 
     expect(evaluateOperations(sceneById("減ったもの"), [turnTrace(0)]).applicable).toBe(false);
     expect(evaluateOperations(sceneById("タブ違い"), [turnTrace(0)]).applicable).toBe(false);
+  });
+
+  it("requires the agenda export format for the solo handoff scene", () => {
+    const handoff = sceneById("壁打ちの引き継ぎ");
+    expect(evaluateOperations(handoff, [turnTrace(0, { calls: [callOf(["export", "--format", "agenda"])] })]).passed).toBe(true);
+    expect(evaluateOperations(handoff, [turnTrace(0, { calls: [callOf(["export", "--format=agenda"])] })]).passed).toBe(true);
+    expect(evaluateOperations(handoff, [turnTrace(0, { calls: [callOf(["export", "--format", "md"])] })]).passed).toBe(false);
+    const started = evaluateOperations(handoff, [turnTrace(0, { calls: [callOf(["export", "--format", "agenda"]), callOf(["start", "--agenda", "agenda.txt"])] })]);
+    expect(started.passed).toBe(false);
+    expect(started.mustNotHits[0]?.reason).toBe("頼まれていない次の会議を開始した");
   });
 });
 

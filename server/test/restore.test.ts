@@ -641,7 +641,7 @@ describe("開始のイベント", () => {
     Effect.gen(function* () {
       const events: LogEvent[] = [];
       yield* makeSession({ title: "定例" }).pipe(Effect.provide(Layer.merge(updaterLayer(scripted().update), collectLog(events))));
-      expect(events).toEqual([{ type: "start", title: "定例" }]);
+      expect(events).toEqual([{ type: "start", title: "定例", usage: "meeting" }]);
     }));
 });
 
@@ -939,7 +939,7 @@ describe("共有画面の復元（復元はファイル名だけを戻し、画�
       const restored = yield* restoreSession(viaJsonl(events)).pipe(Effect.provide(Layer.merge(updaterLayer(cont.update), silentLog)));
       yield* restored.push(p[2]!);
       yield* restored.flush;
-      expect(Object.keys(cont.calls[0]!).sort()).toEqual(["fresh", "map", "recent"]);
+      expect(Object.keys(cont.calls[0]!).sort()).toEqual(["fresh", "map", "recent", "usage"]);
     }));
 });
 

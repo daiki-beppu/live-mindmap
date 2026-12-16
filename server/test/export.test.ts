@@ -3,6 +3,8 @@ import { Effect, Schema } from "effect";
 import {
   JsonExport,
   KINDS,
+  agendaTextFromExport,
+  parseAgendaText,
   exportFiles,
   embedReviewLog,
   reviewSnapshot,
@@ -70,6 +72,72 @@ const sample = (): JsonExport => ({
       node("n8", "TODO", "日程を決める", { evidence: [remark("r8", 3725), remark("r9", 3700)] }),
     ],
   }),
+});
+
+describe("壁打ちから次の会議のアジェンダへの書き出し", () => {
+  it("議題を前順に平坦化し、配下の未決の論点を --agenda の入力形式で出す", () => {
+    const exp: JsonExport = {
+      root: node("root", "会議", "壁打ち", {
+        purpose: "導入方針を決める",
+        children: [
+          node("n1", "議題", "現状確認", {
+            plannedMinutes: 5,
+            children: [
+              node("n2", "論点", "何を確認するか", {
+                pointStatus: "未決",
+                children: [node("n8", "論点", "誰の数値を見るか", { pointStatus: "未決" })],
+              }),
+              node("n3", "論点", "誰が確認するか", { pointStatus: "決定済み" }),
+              node("n4", "議題", "確認の進め方", {
+                children: [node("n5", "論点", "どこまで事前に読むか", { pointStatus: "未決" })],
+              }),
+            ],
+          }),
+          node("n6", "議題", "導入案の比較"),
+          node("n7", "議題", "脱線メモ", { digression: true }),
+        ],
+      }),
+    };
+    const written = agendaTextFromExport(exp);
+    expect(written).toEqual({
+      ok: true,
+      text: "目的: 導入方針を決める\n現状確認 (5分)\n  - 論点: 何を確認するか\n  - 論点: 誰の数値を見るか\n確認の進め方\n  - 論点: どこまで事前に読むか\n導入案の比較\n",
+    });
+    if (written.ok) {
+      expect(parseAgendaText(written.text)).toEqual({
+        ok: true,
+        agenda: {
+          purpose: "導入方針を決める",
+          items: [
+            { text: "現状確認", plannedMinutes: 5, points: ["何を確認するか", "誰の数値を見るか"] },
+            { text: "確認の進め方", points: ["どこまで事前に読むか"] },
+            { text: "導入案の比較" },
+          ],
+        },
+      });
+    }
+  });
+
+  it("pointStatus のない古い export では、決定の子がない論点を未決として出す", () => {
+    const exp: JsonExport = {
+      root: node("root", "会議", "壁打ち", {
+        children: [node("n1", "議題", "現状確認", {
+          children: [
+            node("n2", "論点", "何を確認するか"),
+            node("n3", "論点", "誰が確認するか", { children: [node("n4", "決定", "自分が確認する")] }),
+          ],
+        })],
+      }),
+    };
+    expect(agendaTextFromExport(exp)).toEqual({
+      ok: true,
+      text: "目的: 壁打ち\n現状確認\n  - 論点: 何を確認するか\n",
+    });
+  });
+
+  it("議題がなければ理由を返す", () => {
+    expect(agendaTextFromExport({ root: node("root", "会議", "壁打ち") })).toEqual({ ok: false, reason: "マップに議題がありません" });
+  });
 });
 
 describe("補足の書き出し", () => {

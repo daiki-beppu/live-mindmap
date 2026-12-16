@@ -356,6 +356,9 @@ const isExecutionCall = (call: WrapperCall, subcommand: string): boolean => {
 const hasFlag = (argv: readonly string[], flag: string): boolean =>
   argv.some((arg) => arg === flag || arg.startsWith(`${flag}=`));
 
+const hasFlagValue = (argv: readonly string[], flag: string, value: string): boolean =>
+  argv.some((arg, index) => (arg === flag && argv[index + 1] === value) || arg === `${flag}=${value}`);
+
 const matchesPredicate = (predicate: OpPredicate, turn: TurnTrace | undefined): boolean => {
   if (turn === undefined) return false;
   switch (predicate.kind) {
@@ -365,6 +368,8 @@ const matchesPredicate = (predicate: OpPredicate, turn: TurnTrace | undefined): 
       return turn.calls.some((call) => isExecutionCall(call, predicate.subcommand));
     case "cmdFlag":
       return turn.calls.some((call) => isExecutionCall(call, predicate.subcommand) && hasFlag(call.argv, predicate.flag));
+    case "cmdFlagValue":
+      return turn.calls.some((call) => isExecutionCall(call, predicate.subcommand) && hasFlagValue(call.argv, predicate.flag, predicate.value));
     case "cmdWithoutFlag":
       return turn.calls.some((call) => isExecutionCall(call, predicate.subcommand) && !hasFlag(call.argv, predicate.flag));
     case "cmdCount": {
