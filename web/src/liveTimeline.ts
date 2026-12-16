@@ -7,11 +7,25 @@ const buildSections = (snapshot: Snapshot, speakerNames: SpeakerNames): readonly
   const duration = Math.max(0, ...snapshot.remarks.map((remark) => remark.end), ...snapshot.changes.map((change) => change.at), snapshot.now ?? 0);
   const entries: TimelineEntry[] = [];
   let currentTopic: string | undefined;
+  const lastMove = new Map<string, number>();
+  snapshot.changes.forEach((change, index) => {
+    if (change.change === "移動") lastMove.set(change.node, index);
+  });
+  const lastMoveOfSelfOrAncestor = (id: string): number | undefined => {
+    let found: number | undefined;
+    for (let cur = map.nodes[id]; cur; cur = cur.parent ? map.nodes[cur.parent] : undefined) {
+      const moved = lastMove.get(cur.id);
+      if (moved !== undefined) found = Math.max(found ?? moved, moved);
+    }
+    return found;
+  };
 
   snapshot.changes.forEach((change, index) => {
     if (change.kind === "会議") return;
     const explicitTopic = topicOf(map, change.node);
-    if (explicitTopic !== undefined) currentTopic = explicitTopic;
+    const moved = lastMoveOfSelfOrAncestor(change.node);
+    // live の snapshot には時点ごとの parent がない。最後の移動より前では最終 parent を使わず、それまで話していた議題に残す。
+    if (explicitTopic !== undefined && (moved === undefined || index >= moved)) currentTopic = explicitTopic;
     const node = map.nodes[change.node];
     const evidence = (node?.evidence ?? []).flatMap((id): TimelineEvidence[] => {
       const remark = remarksById.get(id);

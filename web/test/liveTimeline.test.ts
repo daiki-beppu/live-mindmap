@@ -33,6 +33,34 @@ describe("liveTimelineSections", () => {
     expect(sections[0]?.entries[1]?.evidence[0]).toMatchObject({ id: "r2", speaker: "山口", text: "面接は何回にしますか" });
   });
 
+  it("移動された論点とその子は、移動前の反映では移動先の議題に寄せない", () => {
+    const moved: Snapshot = {
+      nodes: [
+        node("root", null, "会議", "定例"),
+        node("A", "root", "議題", "採用"),
+        node("B", "root", "議題", "予算"),
+        node("P", "B", "論点", "面接は何回か"),
+        node("D", "P", "決定", "2 回にする"),
+      ],
+      round: 4,
+      changes: [
+        { round: 1, at: 10, change: "追加", node: "A", kind: "議題", text: "採用" },
+        { round: 2, at: 20, change: "追加", node: "P", kind: "論点", text: "面接は何回か" },
+        { round: 2, at: 25, change: "追加", node: "D", kind: "決定", text: "2 回にする" },
+        { round: 3, at: 30, change: "追加", node: "B", kind: "議題", text: "予算" },
+        { round: 4, at: 40, change: "移動", node: "P", kind: "論点", text: "面接は何回か" },
+      ],
+      remarks: [],
+      currentTopic: "B",
+      now: 40,
+    };
+    const sections = liveTimelineSections(moved, {});
+    expect(sections.map((section) => [section.name, section.entries.map((entry) => `${entry.node}:${entry.change}`)])).toEqual([
+      ["採用", ["A:追加", "P:追加", "D:追加"]],
+      ["予算", ["B:追加", "P:移動"]],
+    ]);
+  });
+
   it("反映時点より後に終わる発言は根拠に出さない", () => {
     const later: Snapshot = {
       ...snapshot,
