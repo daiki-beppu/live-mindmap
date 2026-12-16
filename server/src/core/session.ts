@@ -10,7 +10,7 @@ import { createDiscussionNoticeState, DISCUSSION_NOTICE_INTERVAL, DiscussionNoti
 import type { KatakanaAnswer } from "./latinWords.ts";
 import { toJsonExport, type JsonExport } from "./export.ts";
 import { attributePeople } from "./people.ts";
-import { cloneNode, Dropped, emptyMap, Op, pointStatus, ROOT_ID, withTitle, type DiffOutput, type MeetingMap } from "./map.ts";
+import { cloneNode, Dropped, Op, pointStatus, ROOT_ID, withTitle, type DiffOutput, type MeetingMap } from "./map.ts";
 import { reflectDiff, reflectSupplement, type ReflectionState } from "./reflection.ts";
 import { SupplementCategory, SupplementOperation } from "./supplement.ts";
 import type { SupplementAsk } from "./supplement.ts";
@@ -255,55 +255,80 @@ export const restoreState = Effect.fnUntraced(function* (
     const invalid = (reason: string) => new InvalidLogEvent({ index, reason });
     const failed = Effect.mapError((error: { readonly message: string }) => invalid(error.message));
     const type = typeOf(event);
-    if (type === StartEvent.fields.type.literal) {
-      const e = yield* decodeStart(event).pipe(failed);
-      replay = { ...replay, explainedTerms: new Map(), criteria: e.criteria, map: mapWithAgenda(e.title, e.agenda) };
-      agendaNotice = createAgendaNoticeState(e.agenda);
-    } else if (type === TitleEvent.fields.type.literal) {
-      const e = yield* decodeTitle(event).pipe(failed);
-      const map = yield* Effect.fromNullishOr(replay.map).pipe(Effect.mapError(() => invalid("ログの title より前に start がありません")));
-      replay = { ...replay, map: withTitle(map, e.title) };
-    } else if (type === RemarkEvent.fields.type.literal) {
-      const e = yield* decodeRemark(event).pipe(failed);
-      ledger.remarks.push(e.remark);
-      ledger.byId.set(e.remark.id, e.remark);
-      end = Math.max(end, e.remark.end);
-    } else if (type === ScreenEvent.fields.type.literal) {
-      const e = yield* decodeScreen(event).pipe(failed);
-      replay = restoreScreen(replay, ledger, e);
-    } else if (type === DiffEvent.fields.type.literal) {
-      const e = yield* decodeDiff(event).pipe(failed);
-      const map = yield* Effect.fromNullishOr(replay.map).pipe(Effect.mapError(() => invalid("ログの diff より前に start がありません")));
-      const { state, reflectedAt } = yield* Effect.try({
-        try: () => reflectDiff({ map, explainedTerms: replay.explainedTerms, criteria: replay.criteria, history: replay.history, ledger }, e),
-        catch: (error) => invalid(error instanceof Error ? error.message : String(error)),
-      });
-      const cutoff = Math.max(...e.input.fresh.map((id) => ledger.byId.get(id)!.end));
-      const queue = yield* Effect.try({
-        try: () => ScreenQueue.consume(replay.queue, e, cutoff),
-        catch: (error) => invalid(error instanceof Error ? error.message : String(error)),
-      });
-      observeNewChanges(onChange, replay.history.changes.length, state);
-      ledger.known = state.ledger.known;
-      ledger.processed = state.ledger.processed;
-      replay = { ...replay, explainedTerms: state.explainedTerms, queue, map: state.map, history: state.history, diffUpdate: { status: "running" }, ...lastFailureField(e.error) };
-      observeIfInputsMoved(state.map, reflectedAt);
-    } else if (type === "supplement") {
-      replay = yield* restoreSupplement(replay, ledger, event, index);
-    } else if (NOTICE_EVENT_TYPES.has(type)) {
-      const restored = yield* restoreNoticeEvent(type, event, index, discussion, agendaNotice);
-      discussion = restored.discussion;
-      agendaNotice = restored.agendaNotice;
-    } else if (type === SpeakerNameLogEvent.fields.type.literal) {
-      const e = yield* decodeSpeakerName(event).pipe(failed);
-      speakerNames = restoreSpeakerName(speakerNames, e);
-    } else if (type === ScreenInputSkippedEvent.fields.type.literal) {
-      replay = { ...replay, queue: ScreenQueue.skipImages(replay.queue) };
-    } else if (type === DiffUpdatePausedEvent.fields.type.literal) {
-      const e = yield* decodePaused(event).pipe(failed);
-      replay = { ...replay, queue: ScreenQueue.markPaused(replay.queue), diffUpdate: { status: "paused", reason: e.reason }, ...lastFailureField(e.error ?? `DiffUpdatePaused: ${e.reason}`) };
-    } else if (type === DiffUpdateResumedEvent.fields.type.literal) {
-      replay = { ...replay, diffUpdate: { status: "running" } };
+    switch (type) {
+      case StartEvent.fields.type.literal: {
+        const e = yield* decodeStart(event).pipe(failed);
+        replay = { ...replay, explainedTerms: new Map(), criteria: e.criteria, map: mapWithAgenda(e.title, e.agenda) };
+        agendaNotice = createAgendaNoticeState(e.agenda);
+        break;
+      }
+      case TitleEvent.fields.type.literal: {
+        const e = yield* decodeTitle(event).pipe(failed);
+        const map = yield* Effect.fromNullishOr(replay.map).pipe(Effect.mapError(() => invalid("ログの title より前に start がありません")));
+        replay = { ...replay, map: withTitle(map, e.title) };
+        break;
+      }
+      case RemarkEvent.fields.type.literal: {
+        const e = yield* decodeRemark(event).pipe(failed);
+        ledger.remarks.push(e.remark);
+        ledger.byId.set(e.remark.id, e.remark);
+        end = Math.max(end, e.remark.end);
+        break;
+      }
+      case ScreenEvent.fields.type.literal: {
+        const e = yield* decodeScreen(event).pipe(failed);
+        replay = restoreScreen(replay, ledger, e);
+        break;
+      }
+      case DiffEvent.fields.type.literal: {
+        const e = yield* decodeDiff(event).pipe(failed);
+        const map = yield* Effect.fromNullishOr(replay.map).pipe(Effect.mapError(() => invalid("ログの diff より前に start がありません")));
+        const { state, reflectedAt } = yield* Effect.try({
+          try: () => reflectDiff({ map, explainedTerms: replay.explainedTerms, criteria: replay.criteria, history: replay.history, ledger }, e),
+          catch: (error) => invalid(error instanceof Error ? error.message : String(error)),
+        });
+        const cutoff = Math.max(...e.input.fresh.map((id) => ledger.byId.get(id)!.end));
+        const queue = yield* Effect.try({
+          try: () => ScreenQueue.consume(replay.queue, e, cutoff),
+          catch: (error) => invalid(error instanceof Error ? error.message : String(error)),
+        });
+        observeNewChanges(onChange, replay.history.changes.length, state);
+        ledger.known = state.ledger.known;
+        ledger.processed = state.ledger.processed;
+        replay = { ...replay, explainedTerms: state.explainedTerms, queue, map: state.map, history: state.history, diffUpdate: { status: "running" }, ...lastFailureField(e.error) };
+        observeIfInputsMoved(state.map, reflectedAt);
+        break;
+      }
+      case "supplement": {
+        replay = yield* restoreSupplement(replay, ledger, event, index);
+        break;
+      }
+      case DiscussionNoticeEvent.fields.type.literal: {
+        discussion = yield* restoreDiscussionNotice(discussion, event, index);
+        break;
+      }
+      case AgendaNoticeEvent.fields.type.literal: {
+        agendaNotice = yield* restoreAgendaNotice(agendaNotice, event, index);
+        break;
+      }
+      case SpeakerNameLogEvent.fields.type.literal: {
+        const e = yield* decodeSpeakerName(event).pipe(failed);
+        speakerNames = restoreSpeakerName(speakerNames, e);
+        break;
+      }
+      case ScreenInputSkippedEvent.fields.type.literal: {
+        replay = { ...replay, queue: ScreenQueue.skipImages(replay.queue) };
+        break;
+      }
+      case DiffUpdatePausedEvent.fields.type.literal: {
+        const e = yield* decodePaused(event).pipe(failed);
+        replay = { ...replay, queue: ScreenQueue.markPaused(replay.queue), diffUpdate: { status: "paused", reason: e.reason }, ...lastFailureField(e.error ?? `DiffUpdatePaused: ${e.reason}`) };
+        break;
+      }
+      case DiffUpdateResumedEvent.fields.type.literal: {
+        replay = { ...replay, diffUpdate: { status: "running" } };
+        break;
+      }
     }
     observeIfInputsMoved(replay.map, end);
   }
@@ -312,14 +337,6 @@ export const restoreState = Effect.fnUntraced(function* (
   const restoredMap = yield* Effect.fromNullishOr(map).pipe(Effect.mapError(() => new InvalidLogEvent({ index: 0, reason: "ログに start がありません" })));
   const pending = remarks.filter((r) => !r.duplicate && !known.has(r.id) && hasContent(r.text));
   return { discussion, agendaNotice, explainedTerms: replay.explainedTerms, ...(replay.criteria?.length ? { criteria: replay.criteria } : {}), map: restoredMap, speakerNames, pending, processed, remarks, known, ...history, diffUpdate, ...lastFailureField(replay.lastDiffFailure), screens: { queue, files } };
-});
-
-
-const NOTICE_EVENT_TYPES: ReadonlySet<unknown> = new Set([DiscussionNoticeEvent.fields.type.literal, AgendaNoticeEvent.fields.type.literal]);
-
-const restoreNoticeEvent = Effect.fnUntraced(function* (type: unknown, event: unknown, index: number, discussion: DiscussionNoticeState, agendaNotice: AgendaNoticeState) {
-  if (type === DiscussionNoticeEvent.fields.type.literal) return { discussion: yield* restoreDiscussionNotice(discussion, event, index), agendaNotice };
-  return { discussion, agendaNotice: yield* restoreAgendaNotice(agendaNotice, event, index) };
 });
 
 const restoreDiscussionNotice = Effect.fnUntraced(function* (state: DiscussionNoticeState, event: unknown, index: number) {
