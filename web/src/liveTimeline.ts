@@ -96,7 +96,8 @@ const buildSections = (snapshot: Snapshot, speakerNames: SpeakerNames): readonly
     if (explicitTopic !== undefined && (hasParents || moved === undefined || index >= moved)) currentTopic = explicitTopic;
     const evidence = timelineEvidenceOf(timelineEvidenceIds(map, change), remarksById, speakerNames, change.at);
     const topicName = currentTopic === undefined ? undefined : (map.nodes[currentTopic]?.text ?? changeTexts.get(currentTopic));
-    entries.push({ ...change, key: `${change.round}-${change.node}-${change.change}-${index}`, topic: currentTopic, topicName, evidence });
+    const at = Math.max(entries.at(-1)?.at ?? change.at, change.at);
+    entries.push({ ...change, at, key: `${change.round}-${change.node}-${change.change}-${index}`, topic: currentTopic, topicName, evidence });
   });
   return timelineSectionsFromEntries(entries, duration);
 };

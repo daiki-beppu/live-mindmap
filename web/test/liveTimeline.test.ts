@@ -24,6 +24,26 @@ const snapshot: Snapshot = {
 };
 
 describe("liveTimelineSections", () => {
+  it("決定済み化には決定の根拠も重複なく付け、反映後の発言を除く", () => {
+    const decided: Snapshot = {
+      ...snapshot,
+      nodes: [...snapshot.nodes, node("D", "A1", "決定", "2 回", ["r2", "answer", "r3"])],
+      remarks: [...snapshot.remarks, remark("answer", 24, 26, "2 回です")],
+      changes: [{ round: 2, at: 26, change: "決定済み化", node: "A1", kind: "論点", text: "面接は何回か" }],
+    };
+    expect(liveTimelineSections(decided, {})[0]?.entries[0]?.evidence.map((e) => e.id)).toEqual(["r2", "answer"]);
+  });
+
+  it("反映時刻が逆転しても区切りは戻らず、根拠は元の反映時刻で絞る", () => {
+    const delayed: Snapshot = {
+      ...snapshot,
+      changes: [snapshot.changes[2]!, { ...snapshot.changes[1]!, at: 20 }],
+    };
+    const sections = liveTimelineSections(delayed, {});
+    expect(sections[1]?.entries[0]).toMatchObject({ at: 30, evidence: [] });
+    expect(sections[0]?.end).toBe(30);
+  });
+
   it("snapshot の changes を議題ごとの区切りにし、根拠の発言と話者名をつける", () => {
     const sections = liveTimelineSections(snapshot, { "相手 A": "山口" });
     expect(sections.map((section) => [section.name, section.start, section.end, section.entries.length])).toEqual([
