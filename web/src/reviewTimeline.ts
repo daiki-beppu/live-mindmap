@@ -1,4 +1,4 @@
-import { forEachReviewChange, reviewSnapshot, SpeakerNameLogEvent, SupplementEvent, topicOf, type CaptionBubble, type LogEvent, type Remark, type Snapshot, type SpeakerNames } from "../../server/src/core/index.ts";
+import { forEachReviewChange, reviewSnapshot, SpeakerNameLogEvent, SupplementEvent, topicOf, type CaptionBubble, type LogEvent, type MeetingMap, type Remark, type Snapshot, type SpeakerNames } from "../../server/src/core/index.ts";
 import { Schema } from "effect";
 
 export const CAPTION_SECONDS = 8;
@@ -160,6 +160,16 @@ export type TimelineEntry = Snapshot["changes"][number] & {
 
 export type TimelineSection = Chapter & { readonly entries: readonly TimelineEntry[] };
 
+export const timelineEvidenceIds = (map: MeetingMap, change: Snapshot["changes"][number]): readonly string[] => {
+  const direct = map.nodes[change.node]?.evidence ?? [];
+  if (change.change !== "決定済み化") return direct;
+  const decided = map.order.flatMap((id) => {
+    const node = map.nodes[id];
+    return node?.parent === change.node && node.kind === "決定" ? node.evidence : [];
+  });
+  return [...new Set([...direct, ...decided])];
+};
+
 const evidenceSpeaker = (remark: Remark, names: SpeakerNames): string => {
   const label = remark.speaker ?? remark.track;
   return label === "相手" ? label : (names[label] ?? label);
@@ -174,8 +184,7 @@ export function reviewTimelineSections(timeline: ReviewTimeline): TimelineSectio
     if (change.kind === "会議") return;
     const explicitTopic = topicOf(map, change.node);
     if (explicitTopic !== undefined) currentTopic = explicitTopic;
-    const node = map.nodes[change.node];
-    const evidence = (node?.evidence ?? []).flatMap((id): TimelineEvidence[] => {
+    const evidence = timelineEvidenceIds(map, change).flatMap((id): TimelineEvidence[] => {
       const remark = remarksById.get(id);
       return remark === undefined
         ? []

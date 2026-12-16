@@ -504,6 +504,18 @@ describe("reviewTimelineSections（時系列の一覧）", () => {
     expect(entries?.map((entry) => entry.evidence.map((r) => r.id))).toEqual([["r1"], ["r1", "r2"]]);
   });
 
+  it("決定済み化の項目には、決定した内容の根拠も付ける", () => {
+    const tl = meeting(
+      [
+        { at: 10, ops: [addNode("a", "root", "議題", "A"), addNode("p", "n1", "論点", "どうするか")] },
+        { at: 40, ops: [addNode("d", "n2", "決定", "これで行く")] },
+      ],
+      80,
+    );
+    const entry = reviewTimelineSections(tl).flatMap((section) => section.entries).find((e) => e.change === "決定済み化");
+    expect(entry?.evidence.map((remark) => remark.id)).toEqual(["r1", "r2"]);
+  });
+
   it("反映時刻が逆転するログでは、後の反映の表示時刻を前の反映以降にそろえる", () => {
     const tl = buildReviewTimeline([
       { at: "a", type: "start", title: "定例" },
