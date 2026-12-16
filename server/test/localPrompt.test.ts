@@ -16,7 +16,11 @@ describe("classificationRequest: 発言の行に話者が出る", () => {
       return yield* (yield* DiffUpdater).update(input);
     }).pipe(Effect.provide(localUpdaterLayer({ katakana: () => Effect.succeed([]), classify: (request) => { requests.push(request); return Effect.succeed(raw); } }))));
     expect(requests).toHaveLength(1);
-    expect(requests[0]!.prompt).toBe(classificationRequest(input.map, input.recent, splitSentences(input.fresh[0]!)).prompt);
+    const prompt = requests[0]!.prompt;
+    expect(lineOf(prompt, "現在のマップ（話し中の部分）")).toEqual(["- root 会議: 定例"]);
+    expect(lineOf(prompt, "直前の発言（処理済み・文脈用）")).toEqual(["（なし）"]);
+    expect(lineOf(prompt, "新しい発言（1 文）")).toEqual(["1. r1 [00:00] 相手: 試験導入を提案します"]);
+    for (const criterion of input.criteria) expect(prompt).not.toContain(criterion);
     expect(output.ops.some((op) => op.op === "add" && op.kind === "案")).toBe(true);
     for (const op of output.ops) expect(op).not.toHaveProperty("criteria");
   });
