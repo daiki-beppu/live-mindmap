@@ -97,7 +97,7 @@ export const MIN_CHAPTER_SECONDS = 45;
 
 export type Chapter = { topic: string; name: string; start: number; end: number };
 
-export function reviewChapters(timeline: ReviewTimeline): Chapter[] {
+const topicChapterSplit = (timeline: ReviewTimeline): Chapter[] => {
   const { duration } = timeline;
   const snapshot = snapshotAt(timeline, duration);
   const map = { nodes: Object.fromEntries(snapshot.nodes.map((n) => [n.id, n])), order: snapshot.nodes.map((n) => n.id), nextId: 0 };
@@ -110,13 +110,17 @@ export function reviewChapters(timeline: ReviewTimeline): Chapter[] {
     if (current) current.end = change.at;
     split.push({ topic, start: split.length === 0 ? 0 : change.at, end: duration });
   }
-  const merged: { topic: string; start: number; end: number }[] = [];
-  for (const chapter of split) {
+  return split.map((c) => ({ ...c, name: map.nodes[c.topic]!.text }));
+};
+
+export function reviewChapters(timeline: ReviewTimeline): Chapter[] {
+  const merged: Chapter[] = [];
+  for (const chapter of topicChapterSplit(timeline)) {
     const previous = merged[merged.length - 1];
     if (previous && (chapter.end - chapter.start < MIN_CHAPTER_SECONDS || previous.topic === chapter.topic)) previous.end = chapter.end;
     else merged.push({ ...chapter });
   }
-  return merged.map((c) => ({ ...c, name: map.nodes[c.topic]!.text }));
+  return merged;
 }
 
 export function chapterNameAt(chapters: readonly Chapter[], t: number): string {
@@ -132,4 +136,64 @@ export function reviewMarks(timeline: ReviewTimeline): Mark[] {
     if (c.change === "追加" && (c.kind === "決定" || c.kind === "TODO")) return [{ at: c.at, kind: c.kind }];
     return [];
   });
+}
+
+export type TimelineEvidence = {
+  readonly id: string;
+  readonly start: number;
+  readonly end: number;
+  readonly track: Remark["track"];
+  readonly speaker: string;
+  readonly text: string;
+};
+
+export type TimelineEntry = Snapshot["changes"][number] & {
+  readonly key: string;
+  readonly topic: string | undefined;
+  readonly topicName: string | undefined;
+  readonly evidence: readonly TimelineEvidence[];
+};
+
+export type TimelineSection = Chapter & { readonly entries: readonly TimelineEntry[] };
+
+const evidenceSpeaker = (remark: Remark, names: SpeakerNames): string => {
+  const label = remark.speaker ?? remark.track;
+  return label === "相手" ? label : (names[label] ?? label);
+};
+
+export function reviewTimelineSections(timeline: ReviewTimeline): TimelineSection[] {
+  const remarksById = new Map(timeline.remarks.map(({ remark }) => [remark.id, remark]));
+  const finalSnapshot = snapshotAt(timeline, timeline.duration);
+  const finalMap = { nodes: Object.fromEntries(finalSnapshot.nodes.map((n) => [n.id, n])), order: finalSnapshot.nodes.map((n) => n.id), nextId: 0 };
+  const entries: TimelineEntry[] = [];
+  let currentTopic: string | undefined;
+  finalSnapshot.changes.forEach((change, index) => {
+    if (change.kind === "会議") return;
+    const explicitTopic = topicOf(finalMap, change.node);
+    if (explicitTopic !== undefined) currentTopic = explicitTopic;
+    const node = finalSnapshot.nodes.find((n) => n.id === change.node);
+    const evidence = (node?.evidence ?? []).flatMap((id): TimelineEvidence[] => {
+      const remark = remarksById.get(id);
+      return remark === undefined
+        ? []
+        : [{ id, start: remark.start, end: remark.end, track: remark.track, speaker: evidenceSpeaker(remark, timeline.speakerNames), text: remark.text }];
+    });
+    const topicName = currentTopic === undefined ? undefined : finalMap.nodes[currentTopic]?.text;
+    entries.push({ ...change, key: `${change.round}-${change.node}-${change.change}-${index}`, topic: currentTopic, topicName, evidence });
+  });
+  if (entries.length === 0) return [];
+
+  const groups: { topic: string; name: string; start: number; entries: TimelineEntry[] }[] = [];
+  for (const entry of entries) {
+    const topic = entry.topic ?? "";
+    const name = entry.topicName ?? "会議の流れ";
+    const current = groups[groups.length - 1];
+    if (current?.topic === topic) current.entries.push(entry);
+    else groups.push({ topic, name, start: entry.at, entries: [entry] });
+  }
+  return groups.map((group, index) => ({
+    ...group,
+    start: index === 0 ? 0 : group.start,
+    end: groups[index + 1]?.start ?? timeline.duration,
+  }));
 }

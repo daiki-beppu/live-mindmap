@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Effect } from "effect";
 import { mapOnlyReviewEvents, reviewSnapshot } from "../../server/src/core/index.ts";
-import { buildReviewTimeline, captionBubblesAt, chapterNameAt, formatHms, reviewChapters, reviewMarks, snapshotAt, topicNameOf } from "../src/reviewTimeline.ts";
+import { buildReviewTimeline, captionBubblesAt, chapterNameAt, formatHms, reviewChapters, reviewMarks, reviewTimelineSections, snapshotAt, topicNameOf } from "../src/reviewTimeline.ts";
 import { supplementLog } from "../../server/test/fixtures/supplement.ts";
 
 const remark = (id: string, track: "自分" | "相手", start: number, end: number, text: string, speaker?: string) => ({
@@ -457,6 +457,48 @@ describe("chapterNameAt（時刻の位置の章の名前）", () => {
   });
 });
 
+describe("reviewTimelineSections（時系列の一覧）", () => {
+  it("議題ごとの章に反映を時系列で入れ、各反映に根拠の発言を付ける", () => {
+    const tl = meeting(
+      [
+        { at: 10, ops: [addNode("a", "root", "議題", "A")] },
+        { at: 100, ops: [addNode("b", "root", "議題", "B")] },
+        { at: 200, ops: [addNode("t", "n1", "TODO", "資料を送る")] },
+      ],
+      260,
+    );
+
+    const sections = reviewTimelineSections(tl);
+    expect(sections.map((section) => ({ name: section.name, entries: section.entries.map((entry) => [entry.at, entry.change, entry.kind, entry.text]) }))).toEqual([
+      { name: "A", entries: [[10, "追加", "議題", "A"]] },
+      { name: "B", entries: [[100, "追加", "議題", "B"]] },
+      { name: "A", entries: [[200, "追加", "TODO", "資料を送る"]] },
+    ]);
+    expect(sections[0]?.entries[0]?.evidence).toEqual([{ id: "r1", start: 0, end: 10, track: "相手", speaker: "相手", text: "発言。" }]);
+  });
+
+  it("同じ反映で 2 つの議題が増えても、並んだ順に章を分ける", () => {
+    const tl = meeting([{ at: 10, ops: [addNode("a", "root", "議題", "A"), addNode("b", "root", "議題", "B")] }], 60);
+    const sections = reviewTimelineSections(tl);
+    expect(sections.map((section) => [section.name, section.entries.map((entry) => entry.text)])).toEqual([
+      ["A", ["A"]],
+      ["B", ["B"]],
+    ]);
+  });
+
+  it("議題がなければ、反映を「会議の流れ」1 つの章に入れる", () => {
+    const tl = meeting([{ at: 10, ops: [addNode("x", "root", "要点", "議題の外")] }], 60);
+    const sections = reviewTimelineSections(tl);
+    expect(sections).toHaveLength(1);
+    expect(sections[0]).toMatchObject({ name: "会議の流れ", start: 0, end: 60 });
+    expect(sections[0]?.entries.map((entry) => entry.text)).toEqual(["議題の外"]);
+  });
+
+  it("反映がなければ章も項目も出さない", () => {
+    expect(reviewTimelineSections(meeting([], 60))).toEqual([]);
+  });
+});
+
 describe("reviewMarks（決定・TODO の目印）", () => {
   it("決定と TODO の追加、論点が決定済みになった変化を、反映の時刻で出す。決定済み化は決定の目印", () => {
     const tl = meeting(
@@ -520,6 +562,13 @@ describe("マップだけの版の出来事（字幕が出ない）", () => {
       expect(captionBubblesAt(tl, t), `t=${t}`).toEqual([]);
       expect(captionBubblesAt(tl, t + 1), `t=${t + 1}`).toEqual([]);
     }
+  })));
+
+  it("マップだけの出来事では、時系列の根拠にも発言の文字を残さない", () => Effect.runPromise(Effect.gen(function* () {
+    const tl = buildReviewTimeline((yield* mapOnlyReviewEvents(events)));
+    const texts = reviewTimelineSections(tl).flatMap((section) => section.entries.flatMap((entry) => entry.evidence.map((remark) => remark.text)));
+    expect(texts.length).toBeGreaterThan(0);
+    expect(new Set(texts)).toEqual(new Set([""]));
   })));
 
   it("マップだけの出来事でも、反映の時刻・会議の長さ・各時刻のマップは元と同じ", () => Effect.runPromise(Effect.gen(function* () {

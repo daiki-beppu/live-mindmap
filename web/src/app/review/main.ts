@@ -21,13 +21,15 @@ import { view as sidePanelView } from "../sidePanel/main.ts";
 import { PauseAudio, PlayAudio, ReleaseFocus, ReleaseFocusAfterMenuClose, REVIEW_AUDIO_ID, SeekAudio, WriteAudioSettings } from "./command.ts";
 import { reviewScreenOf, type Context } from "./context.ts";
 import { controlsView } from "./controls.ts";
-import { ReviewMessage, TooltipKey, ReviewControls, isReviewControl } from "./message.ts";
+import { ReviewMessage, TooltipKey, ReviewControls, isReviewControl, ReviewViewMode } from "./message.ts";
 import { ObserveAudio } from "./mount.ts";
+import { timelineView } from "./timeline.ts";
 import { makeSubscriptions } from "./subscription.ts";
 
 export const ReviewModel = Schema.Struct({
   playback: PlaybackState,
   mapSurface: MapSurfaceStored,
+  viewMode: ReviewViewMode,
   rateMenuOpen: Schema.Boolean,
   keyListOpen: Schema.Boolean,
   openTooltip: Schema.Option(TooltipKey),
@@ -45,6 +47,7 @@ export const init = (context: Context, flags: Flags = WIDE): ReviewModel => {
   return {
     playback: initialPlayback(context.playback.duration, Option.isSome(context.maybeAudioUrl) ? AUDIO_RATE : undefined),
     mapSurface,
+    viewMode: "map",
     rateMenuOpen: false,
     keyListOpen: false,
     openTooltip: Option.none(),
@@ -194,6 +197,8 @@ export const makeUpdate = (context: Context) => {
         }),
       }),
       ClickedMute: () => changedSettings(model, { type: "toggleMute" }, [ReleaseFocus.make()]),
+      SelectedViewMode: ({ viewMode }) => ({ model: UiStruct.evolve(model, { viewMode }) }),
+      JumpedToTime: ({ time }) => byHuman(moved(model, { type: "seek", time })),
       ToggledCaptions: ({ isOpen }) => released(UiStruct.evolve(model, { captionsHidden: !isOpen })),
       ToggledSide: ({ isOpen }) => released(applySurface(model, MapSurfaceMessage.ToggledSide({ isOpen })).model),
       MovedSeekPointer: ({ fraction }) => ({ model: UiStruct.evolve(model, { maybeSeekPointer: Option.some(fraction) }) }),
@@ -221,7 +226,7 @@ export const makeView = (context: Context) => (h: Html.H<ReviewMessage>, model: 
         h,
         layout,
         {
-          map: (notice) => mapSurfaceView(h, surface, { notice: () => notice }, toMapSurface),
+          map: (notice) => (model.viewMode === "timeline" ? timelineView(h, context) : mapSurfaceView(h, surface, { notice: () => notice }, toMapSurface)),
           keyList: () => keyListView(h, model.keyListOpen, reviewScreenOf(context), () => ReviewMessage.ClosedKeyList()),
           side: () => sidePanelView(h, surface, toMapSurface),
         },

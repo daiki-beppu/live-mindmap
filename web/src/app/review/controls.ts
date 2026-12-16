@@ -160,6 +160,21 @@ const volumeControl = (model: ReviewModel, h: H): View.Content<ReviewMessage, Ht
   );
 };
 
+const viewModeButton = (model: ReviewModel, h: H): View.Content<ReviewMessage, Html.Host> => {
+  const timeline = model.viewMode === "timeline";
+  return barButton(
+    h,
+    model,
+    "viewMode",
+    "end",
+    timeline ? "マップを表示" : "タイムラインを表示",
+    ReviewMessage.SelectedViewMode({ viewMode: timeline ? "map" : "timeline" }),
+    h.span.class("review-bar__view-icon").children(timeline ? "図" : "時"),
+    timeline ? "マップに戻す" : "タイムラインで見る",
+    { pressed: timeline, id: "view-mode-button" },
+  );
+};
+
 const captionsButton = (model: ReviewModel, h: H, visible: boolean): View.Content<ReviewMessage, Html.Host> => {
   const isOpen = !model.captionsHidden;
   return barButton(
@@ -278,6 +293,7 @@ export const controlsView = (context: Context, model: ReviewModel, topicName: st
       h.span.class("review-bar__time").children(formatHms(time), h.span.class("review-bar__duration").children(` / ${formatHms(duration)}`)),
       h.span.class("review-bar__topic").children(topicName),
       h.div.class("review-bar__end").children(
+        viewModeButton(model, h),
         captionsButton(model, h, captionsVisible),
         rates.length > 1 ? rateControl(context, model, h) : null,
         sideButton(model, h),

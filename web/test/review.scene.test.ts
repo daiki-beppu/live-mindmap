@@ -116,6 +116,26 @@ describe("見返しの Scene: 時刻のマップが表示面に出る", () => {
     expect(HashMap.size(m.mapSurface.cssNodeHeights)).toBe(0);
   });
 
+  it("タイムラインに切り替えると流れと根拠が出て、根拠を選ぶとその発言の時刻へ移る", () => {
+    scene(
+      app,
+      given(at(30)),
+      settle,
+      expectScene(selector(".map-surface")).toExist(),
+      click(selector('[aria-label="タイムラインを表示"]')),
+      settle,
+      expectScene(selector(".map-surface")).toBeAbsent(),
+      expectScene(selector(".timeline")).toExist(),
+      tap((sim) => {
+        expect(findAll(sim.html, ".timeline__text").map(textContent)).toEqual(["採用", "予算", "上限をどうするか"]);
+        expect(findAll(sim.html, ".timeline__quote").map(textContent)).toContain("採用の話をします。");
+      }),
+      click(selector(".timeline__evidence-button")),
+      settle,
+      expectScene(selector('[aria-label="時刻"]')).toHaveAttr("aria-valuenow", "5"),
+    );
+  });
+
   it("測定済みの後に目標の位置が変わる高さを再測定すると補間が始まり、Tick 500 の後に描く位置は新しい高さの layout になる", () => {
     const ids = expectedIds(30);
     const nodes = foldView(snapshotOf(context, at(30)), undefined, null).nodes;
