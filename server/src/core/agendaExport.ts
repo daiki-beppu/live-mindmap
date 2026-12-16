@@ -1,3 +1,4 @@
+import { formatAgendaTitle } from "./agenda.ts";
 import type { ExportNode, JsonExport } from "./export.ts";
 
 export type AgendaExportResult =
@@ -48,7 +49,7 @@ export function agendaTextFromExport(exp: JsonExport): AgendaExportResult {
     text: [
       `目的: ${purpose}`,
       ...rows.flatMap((row) => [
-        `${row.text}${row.plannedMinutes === undefined ? "" : ` (${row.plannedMinutes}分)`}`,
+        `${formatAgendaTitle(row.text)}${row.plannedMinutes === undefined ? "" : ` (${row.plannedMinutes}分)`}`,
         ...row.points.map((point) => `  - 論点: ${point}`),
       ]),
       "",

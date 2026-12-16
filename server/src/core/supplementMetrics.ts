@@ -1,6 +1,6 @@
 import { DateTime, Effect } from "effect";
 import type { ExportNode } from "./export.ts";
-import { emptyMap } from "./map.ts";
+import { mapWithAgenda } from "./agenda.ts";
 import { reflectDiff, reflectSupplement, type ReflectionState } from "./reflection.ts";
 import type { Remark } from "./remark.ts";
 import { InvalidLogEvent, type LogEvent, type SupplementEvent } from "./session.ts";
@@ -45,7 +45,7 @@ const supplementHistory = Effect.fnUntraced(function* (events: readonly Evaluati
         metadata.clear();
         added.clear();
         progress = {
-          map: emptyMap(event.title), criteria: event.criteria, explainedTerms: new Map(),
+          map: mapWithAgenda(event.title, event.agenda), criteria: event.criteria, explainedTerms: new Map(),
           history: progress?.history ?? { round: 0, changes: [], currentTopic: undefined, lastChanged: undefined },
           ledger: progress?.ledger ?? { byId, known: new Set(), processed: [] },
         };

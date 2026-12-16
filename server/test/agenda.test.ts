@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { agendaTextFromExport, makeSession, parseAgendaText, restoreSession, type Agenda, type LogEvent, type Op, type Remark } from "../src/core/index.ts";
+import { agendaTextFromExport, logMetrics, makeSession, parseAgendaText, restoreSession, type Agenda, type LogEvent, type Op, type Remark } from "../src/core/index.ts";
+import { supplementMetrics } from "../src/core/supplementMetrics.ts";
 import { buildPrompt } from "../src/claudePrompt.ts";
 import { embedReviewLog, mapOnlyReviewEvents, prepareReviewEvents, reviewSnapshot } from "../src/core/review.ts";
 import { exportFiles } from "../src/core/export.ts";
@@ -47,7 +48,24 @@ describe("--agenda のファイル形式", () => {
     });
   });
 
+  it.effect("書式と重なる議題名も出力して読み戻せる", () => Effect.gen(function* () {
+    const original = {
+      purpose: "相談",
+      items: [
+        { text: "論点：予算", plannedMinutes: 5, points: ["上限は？"] },
+        { text: "1. 進捗" },
+        { text: "休憩（10分）" },
+        { text: "議題:「確認」" },
+      ],
+    };
+    const session = yield* makeSession({ title: "相談", agenda: original }).pipe(Effect.provide(Layer.merge(collectLog([]), updaterLayer(() => Effect.succeed({ ops: [] })))));
+    const result = agendaTextFromExport(yield* session.exportJson);
+    if (!result.ok) throw new Error(result.reason);
+    expect(parseAgendaText(result.text)).toEqual({ ok: true, agenda: original });
+  }));
+
   it.each([
+    ["空の論点", "目的: 相談\n方針\n  - 論点： ", "3 行目の論点が空"],
     ["目的がない", "現状確認\n導入案の比較", "1 行目"],
     ["議題がない", "目的: 決める", "1 行以上の議題"],
     ["番号のみ", "目的: 決める\n1. ", "議題名が空"],
@@ -105,7 +123,7 @@ describe("事前の目的と議題", () => {
       collectLog(events),
       updaterLayer((input) => Effect.sync(() => {
         inputs.push(input);
-        return { ops: [] };
+        return { ops: [{ op: "update" as const, node: "n2", text: "対象は何か", evidence: ["r1"] }] };
       })),
     )));
     const before = yield* session.snapshot;
@@ -122,6 +140,9 @@ describe("事前の目的と議題", () => {
     yield* session.idle;
     expect(inputs[0]).toMatchObject({ usage: "solo" });
     expect(events.find((event) => event.type === "start")).toMatchObject({ usage: "solo" });
+
+    expect((yield* logMetrics(events)).rewrites).toBe(1);
+    yield* supplementMetrics([], events);
 
     const restoredInputs: Parameters<typeof buildPrompt>[0][] = [];
     const restored = yield* restoreSession(events.map((event) => JSON.parse(JSON.stringify(event)))).pipe(Effect.provide(Layer.merge(
