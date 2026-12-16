@@ -36,6 +36,15 @@ const rememberBatch = (parents: Parents, kinds: Kinds, batch: readonly Change[])
   }
 };
 
+const decisionChildrenOf = (parents: Parents, kinds: Kinds): ReadonlyMap<string, readonly string[]> => {
+  const children = new Map<string, string[]>();
+  for (const [child, parent] of parents) {
+    if (kinds.get(child) !== "決定") continue;
+    children.set(parent, [...(children.get(parent) ?? []), child]);
+  }
+  return children;
+};
+
 const topicAt = (map: MeetingMap, parents: Parents, kinds: Kinds, id: string): string | undefined => {
   const seen = new Set<string>();
   for (let cur: string | undefined = id; cur !== undefined && !seen.has(cur);) {
@@ -50,20 +59,36 @@ const topicAt = (map: MeetingMap, parents: Parents, kinds: Kinds, id: string): s
   return undefined;
 };
 
-const historicalTopics = (snapshot: Snapshot, map: MeetingMap): ReadonlyArray<string | undefined> => {
+type HistoricalState = {
+  readonly topics: ReadonlyArray<string | undefined>;
+  readonly decisionChildren: ReadonlyMap<number, ReadonlyMap<string, readonly string[]>>;
+};
+
+const historicalState = (snapshot: Snapshot, map: MeetingMap): HistoricalState => {
   const parents: Parents = new Map();
   const kinds: Kinds = new Map();
   const topics: Array<string | undefined> = [];
+  const decisionChildren = new Map<number, ReadonlyMap<string, readonly string[]>>();
   let index = 0;
   for (const batch of roundBatches(snapshot.changes)) {
     reparentCombined(parents, batch);
     rememberBatch(parents, kinds, batch);
+    if (batch[0] !== undefined) decisionChildren.set(batch[0].round, decisionChildrenOf(parents, kinds));
     for (const change of batch) {
       topics[index] = topicAt(map, parents, kinds, change.node);
       index++;
     }
   }
-  return topics;
+  return { topics, decisionChildren };
+};
+
+const evidenceIdsAt = (map: MeetingMap, change: Change, decisionChildren: HistoricalState["decisionChildren"] | undefined): readonly string[] => {
+  if (change.change !== "決定済み化" || decisionChildren === undefined) return timelineEvidenceIds(map, change);
+  const children = decisionChildren.get(change.round)?.get(change.node);
+  if (children === undefined || children.length === 0) return timelineEvidenceIds(map, change);
+  const direct = map.nodes[change.node]?.evidence ?? [];
+  const decided = children.flatMap((id) => map.nodes[id]?.evidence ?? []);
+  return [...new Set([...direct, ...decided])];
 };
 
 const buildSections = (snapshot: Snapshot, speakerNames: SpeakerNames): readonly TimelineSection[] => {
@@ -73,7 +98,8 @@ const buildSections = (snapshot: Snapshot, speakerNames: SpeakerNames): readonly
   const entries: TimelineEntry[] = [];
   let currentTopic: string | undefined;
   const hasParents = parentAware(snapshot);
-  const explicitTopics = hasParents ? historicalTopics(snapshot, map) : [];
+  const historical = hasParents ? historicalState(snapshot, map) : undefined;
+  const explicitTopics = historical?.topics ?? [];
   const changeTexts = new Map(snapshot.changes.map((change) => [change.node, change.text]));
   const lastMove = new Map<string, number>();
   snapshot.changes.forEach((change, index) => {
@@ -94,7 +120,7 @@ const buildSections = (snapshot: Snapshot, speakerNames: SpeakerNames): readonly
     const moved = lastMoveOfSelfOrAncestor(change.node);
     // parent を持たない古い snapshot では、最後の移動より前に最終 parent を使わず、それまで話していた議題に残す。
     if (explicitTopic !== undefined && (hasParents || moved === undefined || index >= moved)) currentTopic = explicitTopic;
-    const evidence = timelineEvidenceOf(timelineEvidenceIds(map, change), remarksById, speakerNames, change.at);
+    const evidence = timelineEvidenceOf(evidenceIdsAt(map, change, historical?.decisionChildren), remarksById, speakerNames, change.at);
     const topicName = currentTopic === undefined ? undefined : (map.nodes[currentTopic]?.text ?? changeTexts.get(currentTopic));
     const at = Math.max(entries.at(-1)?.at ?? change.at, change.at);
     entries.push({ ...change, at, key: `${change.round}-${change.node}-${change.change}-${index}`, topic: currentTopic, topicName, evidence });
