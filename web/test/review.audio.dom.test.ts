@@ -1,5 +1,6 @@
+import { getEventListeners } from "node:events";
 import { Effect, Fiber, Option, Stream } from "effect";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { PauseAudio, PlayAudio, REVIEW_AUDIO_ID, SeekAudio, WriteAudioSettings } from "../src/app/review/command.ts";
 import { makeContext } from "../src/app/review/context.ts";
 import { init } from "../src/app/review/main.ts";
@@ -23,11 +24,12 @@ class FakeAudio extends EventTarget {
 }
 
 let audio: FakeAudio | null;
-beforeEach(() => {
+beforeEach(({ onTestFinished }) => {
+  // onTestFinished は登録の逆順。Fiber の解放が終わるまで rAF のスタブを残す。
+  onTestFinished(() => { vi.unstubAllGlobals(); });
   audio = new FakeAudio();
   vi.stubGlobal("document", { getElementById: (id: string) => (id === REVIEW_AUDIO_ID ? audio : null) });
 });
-afterEach(() => vi.unstubAllGlobals());
 
 const run = (command: unknown) => Effect.runPromise((command as { effect: Effect.Effect<unknown> }).effect);
 
@@ -82,8 +84,11 @@ describe("ObserveAudio（Mount）の中身", () => {
     const got: Array<{ _tag: string; time?: number }> = [];
     const runMount = (ObserveAudio() as unknown as { run: (node: unknown, args: unknown, changes: unknown, send: (m: { _tag: string; time?: number }) => Effect.Effect<void>) => Effect.Effect<void> }).run;
     const fiber = Effect.runFork(runMount(audio, {}, Stream.empty, (m) => Effect.sync(() => { got.push(m); })));
+    let closing: Promise<void> | undefined;
+    const close = () => closing ??= Effect.runPromise(Fiber.interrupt(fiber));
+    onTestFinished(close);
     await new Promise((r) => setTimeout(r, 0));
-    return { got, close: () => Effect.runPromise(Fiber.interrupt(fiber)) };
+    return { got, close };
   };
 
   it("timeupdate で currentTime を UpdatedAudioTime にする", async () => {
@@ -115,6 +120,7 @@ describe("ObserveAudio（Mount）の中身", () => {
     expect(got).toEqual([Message.EndedAudio()]);
   });
   it("すでに鳴っている要素なら、最初から毎フレームの読み取りを始める", async () => {
+    onTestFinished(() => { expect(cancelled).toEqual([1]); });
     audio!.paused = false;
     await observe();
     expect(frames).toHaveLength(1);
@@ -123,6 +129,9 @@ describe("ObserveAudio（Mount）の中身", () => {
     const { got, close } = await observe();
     audio!.dispatchEvent(new Event("play"));
     await close();
+    for (const type of ["timeupdate", "play", "playing", "pause", "ended"]) {
+      expect(getEventListeners(audio!, type), type).toHaveLength(0);
+    }
     expect(cancelled).toEqual([1]);
     audio!.dispatchEvent(new Event("timeupdate"));
     audio!.dispatchEvent(new Event("ended"));

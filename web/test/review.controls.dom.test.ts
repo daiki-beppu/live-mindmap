@@ -1,5 +1,6 @@
+import { getEventListeners } from "node:events";
 import { Effect, Fiber, Stream } from "effect";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ReleaseFocus, ReleaseFocusAfterMenuClose } from "../src/app/review/command.ts";
 import { init } from "../src/app/review/main.ts";
 import { ReviewMessage as Message } from "../src/app/review/message.ts";
@@ -60,8 +61,11 @@ describe("ObserveSeekPointer（Mount）: ポインタの位置をシークバー
     const got: Array<{ _tag: string; fraction?: number }> = [];
     const runMount = (ObserveSeekPointer() as unknown as { run: (node: unknown, args: unknown, changes: unknown, send: (m: { _tag: string; fraction?: number }) => Effect.Effect<void>) => Effect.Effect<void> }).run;
     const fiber = Effect.runFork(runMount(root, {}, Stream.empty, (message) => Effect.sync(() => { got.push(message); })));
+    let closing: Promise<void> | undefined;
+    const close = () => closing ??= Effect.runPromise(Fiber.interrupt(fiber));
+    onTestFinished(close);
     await flush();
-    return { got, close: () => Effect.runPromise(Fiber.interrupt(fiber)) };
+    return { got, close };
   };
   const distinct = (got: Array<{ _tag: string; fraction?: number }>) => [...new Set(got.map((m) => JSON.stringify(m)))].map((json) => JSON.parse(json) as { _tag: string; fraction?: number });
   const move = async (root: FakeSeekRoot, clientX: number, got: Array<{ _tag: string; fraction?: number }>) => {
@@ -120,6 +124,9 @@ describe("ObserveSeekPointer（Mount）: ポインタの位置をシークバー
     const root = new FakeSeekRoot();
     const { got, close } = await observe(root);
     await close();
+    for (const type of ["pointermove", "pointerleave"]) {
+      expect(getEventListeners(root, type), type).toHaveLength(0);
+    }
     root.dispatchEvent(at("pointermove", 300));
     root.dispatchEvent(at("mousemove", 300));
     root.dispatchEvent(at("pointerleave", 0));
