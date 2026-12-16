@@ -209,6 +209,20 @@ describe("play <セッションのフォルダ>", () => {
       expect(deps.convert.calls).toEqual([]);
     }));
 
+  it.effect("solo のログを流し直すと、solo の用途を新しいログへ引き継ぎ、壁打ち用の system prompt で更新する", () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectory;
+      const original = sessionFolder(root, [
+        { type: "start", title: "壁打ち", usage: "solo" },
+        remarkLine("r1", 0, 5),
+      ]);
+      const replay = yield* played(dependencies(join(root, "sessions")), [original]);
+
+      expect(logLines(replay).find((l) => l.type === "start")).toMatchObject({ title: "壁打ち", usage: "solo" });
+      expect(external.created).toHaveLength(1);
+      expect(external.created[0]!.options.systemPrompt).toContain("# 壁打ちの重点");
+    }));
+
   it.effect("あとから題名を変えたセッションを流し直すと、新しいセッションは最後の題名で始まり、map.json のルートもその題名になる", () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectory;

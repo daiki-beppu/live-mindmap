@@ -47,7 +47,7 @@ export const init = (context: Context, flags: Flags = WIDE): ReviewModel => {
   return {
     playback: initialPlayback(context.playback.duration, Option.isSome(context.maybeAudioUrl) ? AUDIO_RATE : undefined),
     mapSurface,
-    viewMode: "map",
+    viewMode: context.usage === "meeting" ? "timeline" : "map",
     rateMenuOpen: false,
     keyListOpen: false,
     openTooltip: Option.none(),

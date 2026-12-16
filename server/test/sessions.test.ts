@@ -29,6 +29,7 @@ type SpeakerLine = Parameters<LiveSink["speaker"]>[0];
 type FakeSinksHandle = {
   readonly sinks: SessionSinks["Service"];
   readonly opened: { count: number; closed: number };
+  readonly openArgs: OpenSessionSink[];
   readonly finals: { id: string; track: Track; text: string }[];
   readonly partials: { track: Track; text: string }[];
   readonly words: { final: unknown[]; partial: unknown[] };
@@ -49,6 +50,7 @@ type FakeSinksHandle = {
 function makeFakeSessionSinks(options: { reframeGate?: Deferred.Deferred<void>; exportsFails?: boolean; warnings?: readonly string[]; writeFailed?: Deferred.Deferred<SessionWriteFailed> } = {}): Effect.Effect<FakeSinksHandle, never, Scope.Scope> {
   return Effect.gen(function* () {
     const opened = { count: 0, closed: 0 };
+    const openArgs: OpenSessionSink[] = [];
     const finals: { id: string; track: Track; text: string }[] = [];
     const partials: { track: Track; text: string }[] = [];
     const words: { final: unknown[]; partial: unknown[] } = { final: [], partial: [] };
@@ -67,6 +69,7 @@ function makeFakeSessionSinks(options: { reframeGate?: Deferred.Deferred<void>; 
     const openBase = (args: OpenSessionSink) =>
       Effect.gen(function* () {
         opened.count++;
+        openArgs.push(args);
         if (args.vocab !== undefined && args.vocab.length > 0) vocabAdded.push([...args.vocab]);
         let count = 0;
         const savedScreens: Parameters<LiveSink["screen"]>[0][] = [];
@@ -111,7 +114,7 @@ function makeFakeSessionSinks(options: { reframeGate?: Deferred.Deferred<void>; 
       Effect.map(openBase(args), (sink): RecordedSink => ({ ...sink, drainForRestart: Effect.succeed({}) }));
     let dirCount = 0;
     const createDir = (sessionsDir: string) => Effect.suspend(() => (control.createDirFails ? Effect.fail(new ExportFilesFailed({ message: `${sessionsDir}: ENOTDIR` })) : Effect.succeed(`/tmp/live-mindmap-fake/${++dirCount}`)));
-    return { sinks: SessionSinks.of({ open, openRecorded, createDir }), opened, finals, partials, words, screens, screenOffs, sequence, relayStats, ends, appended, speakers, speakerCalls, reframeCalls, vocabAdded, order, control };
+    return { sinks: SessionSinks.of({ open, openRecorded, createDir }), opened, openArgs, finals, partials, words, screens, screenOffs, sequence, relayStats, ends, appended, speakers, speakerCalls, reframeCalls, vocabAdded, order, control };
   });
 }
 
@@ -3288,6 +3291,7 @@ describe("solo セッション（app なし・自分のマイクだけ）", () =
     expect(helpers.calls).toHaveLength(1);
     expect(helpers.calls[0]).toMatchObject({ kind: "solo", selfPause: INITIAL_SELF_PAUSE_STATE });
     expect(helpers.calls[0]).not.toHaveProperty("app");
+    expect(fake.openArgs[0]?.usage).toBe("solo");
     helpers.send(0, { type: "remark", track: "自分", start: 0, end: 1, text: "壁打ちの発言" });
     yield* TestClock.adjust(1);
     expect(fake.finals).toMatchObject([{ track: "自分", text: "壁打ちの発言" }]);
@@ -3318,9 +3322,10 @@ describe("solo セッション（app なし・自分のマイクだけ）", () =
   }));
 
   it.effect("既存の app 付きの開始は、これまでどおり kind: run と app で起動する", () => Effect.gen(function* () {
-    const { helpers, sessions } = yield* boot([{}]);
+    const { helpers, fake, sessions } = yield* boot([{}]);
     yield* sessions.start(start());
     expect(helpers.calls[0]).toMatchObject({ kind: "run", app: "us.zoom.xos", screen: true });
+    expect(fake.openArgs[0]?.usage).toBe("meeting");
     yield* sessions.stop;
   }));
 

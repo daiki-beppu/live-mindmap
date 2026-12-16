@@ -28,6 +28,18 @@ describe("Agent SDK を読み込めない環境でのプロンプト生成", () 
     expect(buildPrompt(empty)).toBe(expected);
   });
 
+  it("会議用の system prompt は従来のままで、solo には壁打ちの重点を足す", async () => {
+    const { DIFF_SYSTEM, STATELESS_DIFF_SYSTEM, diffSystemFor } = await import("../src/claudePrompt.ts");
+    expect(diffSystemFor("stateful", "meeting")).toBe(DIFF_SYSTEM);
+    expect(diffSystemFor("stateless", "meeting")).toBe(STATELESS_DIFF_SYSTEM);
+    for (const mode of ["stateful", "stateless"] as const) {
+      const solo = diffSystemFor(mode, "solo");
+      expect(solo).toContain("# 壁打ちの重点");
+      expect(solo).toContain("アジェンダ候補と論点の意味の構造");
+      expect(solo).toContain("決定・TODO: 壁打ちの主な目的ではない");
+    }
+  });
+
   it("初回と後続のモデル入力に判断軸が記載順で届く", async () => {
     const { buildPrompt } = await import("../src/claudePrompt.ts");
     const map = emptyMap("定例");

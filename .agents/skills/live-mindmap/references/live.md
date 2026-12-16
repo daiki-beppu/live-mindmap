@@ -15,6 +15,8 @@ When the user wants to think something through alone and names no meeting app, r
 
 If `solo` fails because microphone permission is missing, report the reason and ask the user to grant permission to the terminal. Do not retry with different flags. Monitor, stop, and resume a solo session with `status`, `stop`, and `resume`, as for `start`.
 
+When the user frames solo work as preparation for a later meeting, do not turn its conclusions into `--criteria`. After stopping, use the agenda handoff in `references/output.md` if they ask to carry the result forward.
+
 ## Monitoring a meeting
 
 Run `live-mindmap status` after starting a browser meeting and whenever checking session health:

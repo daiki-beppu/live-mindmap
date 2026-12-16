@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { makeSession, parseAgendaText, restoreSession, type Agenda, type LogEvent, type Op, type Remark } from "../src/core/index.ts";
+import { agendaTextFromExport, makeSession, parseAgendaText, restoreSession, type Agenda, type LogEvent, type Op, type Remark } from "../src/core/index.ts";
 import { buildPrompt } from "../src/claudePrompt.ts";
 import { embedReviewLog, mapOnlyReviewEvents, prepareReviewEvents, reviewSnapshot } from "../src/core/review.ts";
 import { exportFiles } from "../src/core/export.ts";
@@ -34,6 +34,19 @@ describe("--agenda のファイル形式", () => {
     });
   });
 
+  it("議題の下に論点を読み、初期ノードへ使える形に保つ", () => {
+    expect(parseAgendaText("目的: 導入方針を決める\n1. 現状確認 (5分)\n  - 論点: 何を確認するか\n2. 導入案の比較\n  論点: 判断基準は何か\n")).toEqual({
+      ok: true,
+      agenda: {
+        purpose: "導入方針を決める",
+        items: [
+          { text: "現状確認", plannedMinutes: 5, points: ["何を確認するか"] },
+          { text: "導入案の比較", points: ["判断基準は何か"] },
+        ],
+      },
+    });
+  });
+
   it.each([
     ["目的がない", "現状確認\n導入案の比較", "1 行目"],
     ["議題がない", "目的: 決める", "1 行以上の議題"],
@@ -41,6 +54,7 @@ describe("--agenda のファイル形式", () => {
     ["空行後の負の時間", "目的: 決める\n\n比較 (-5分)", "3 行目の予定時間"],
     ["小数の時間", "目的: 決める\n比較 (1.5分)", "1 分以上"],
     ["予定時間が0分", "目的: 決める\n現状確認 (0分)", "1 分以上"],
+    ["議題の前の論点", "目的: 決める\n論点: 何を決めるか\n現状確認", "論点の前に議題"],
   ])("%sは理由を付けて断る", (_, input, reason) => {
     const parsed = parseAgendaText(input);
     expect(parsed.ok).toBe(false);
@@ -81,6 +95,45 @@ describe("事前の目的と議題", () => {
     expect(prompt).toContain("目的: 導入方針を決める");
     expect(prompt).toContain("n1 現状確認（予定5分）");
     expect(events.find((event) => event.type === "start")).toMatchObject({ agenda });
+  }));
+
+  it.effect("議題に添えた論点を初期ノードにし、solo の用途を差分更新とログへ保持する", () => Effect.gen(function* () {
+    const events: LogEvent[] = [];
+    const inputs: Parameters<typeof buildPrompt>[0][] = [];
+    const withPoints: Agenda = { purpose: "導入方針を決める", items: [{ text: "現状確認", points: ["何を確認するか"] }] };
+    const session = yield* makeSession({ title: "壁打ち", usage: "solo", agenda: withPoints }).pipe(Effect.provide(Layer.merge(
+      collectLog(events),
+      updaterLayer((input) => Effect.sync(() => {
+        inputs.push(input);
+        return { ops: [] };
+      })),
+    )));
+    const before = yield* session.snapshot;
+    expect(before.nodes.map((node) => [node.id, node.kind, node.parent, node.text])).toEqual([
+      ["root", "会議", null, "壁打ち"],
+      ["n1", "議題", "root", "現状確認"],
+      ["n2", "論点", "n1", "何を確認するか"],
+    ]);
+    expect(agendaTextFromExport(yield* session.exportJson)).toEqual({
+      ok: true,
+      text: "目的: 導入方針を決める\n現状確認\n  - 論点: 何を確認するか\n",
+    });
+    yield* session.push(spoken(1));
+    yield* session.idle;
+    expect(inputs[0]).toMatchObject({ usage: "solo" });
+    expect(events.find((event) => event.type === "start")).toMatchObject({ usage: "solo" });
+
+    const restoredInputs: Parameters<typeof buildPrompt>[0][] = [];
+    const restored = yield* restoreSession(events.map((event) => JSON.parse(JSON.stringify(event)))).pipe(Effect.provide(Layer.merge(
+      collectLog([]),
+      updaterLayer((input) => Effect.sync(() => {
+        restoredInputs.push(input);
+        return { ops: [] };
+      })),
+    )));
+    yield* restored.push(spoken(2));
+    yield* restored.idle;
+    expect(restoredInputs[0]).toMatchObject({ usage: "solo" });
   }));
 
   it.effect("予定を10分過ぎた発言時刻で一度だけ通知し、復元後は重ねない", () => Effect.gen(function* () {

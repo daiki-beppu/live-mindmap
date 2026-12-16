@@ -31,6 +31,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 
 - **Map a meeting live** (`cli start`). Switch the live view between the map and a timeline of updates and evidence.
 - **Think alone with your own voice** (`cli solo`). Start a session without a meeting app. It transcribes only your microphone and does not capture a shared screen. It does not start without microphone permission.
+- **Carry a solo agenda into the next meeting** (`cli export --format agenda`, then `start --agenda <file>`). Export agenda items and open questions as initial nodes rather than criteria.
 - **Rename a running session** (`cli title`). The map root, open views and the files written by `cli stop` use the new title.
 - **Tell speakers apart.** Your microphone is a separate track with echo cancellation; others are split into 相手 A–D on the Mac.
 - **Name speakers.** Type a name on the caption, let the AI infer it, and carry named voices into the next session; list or forget them with `cli speaker`.

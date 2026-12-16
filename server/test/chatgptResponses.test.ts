@@ -5,7 +5,7 @@ import { Clock, ConfigProvider, Context, Effect, FileSystem, Layer, Result, Sche
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { applyOps, DiffUpdater, emptyMap, makeSession, restoreSession, type DiffInput, type LogEvent, type Snapshot } from "../src/core/index.ts";
-import { buildPrompt, STATELESS_DIFF_SYSTEM } from "../src/claudePrompt.ts";
+import { buildPrompt, diffSystemFor, STATELESS_DIFF_SYSTEM } from "../src/claudePrompt.ts";
 import { prepareUpdaterLayer } from "../src/diffUpdater.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
 import { unusedSpawner } from "./fixtures/fakeSpawner.ts";
@@ -122,6 +122,16 @@ describe("ChatGPT の差分更新と通常失敗後の状態", () => {
 });
 
 describe("ChatGPT Responses（C03）", () => {
+  it.effect("solo の差分更新には壁打ち向けの instructions を送る", () => Effect.gen(function* () {
+    const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
+    const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe : diffResponse([]))));
+    yield* provide(Effect.gen(function* () {
+      const updater = yield* open({});
+      yield* updater.update({ ...input, usage: "solo" });
+      expect(jsonRequestBody(http.requests[1]!).instructions).toBe(diffSystemFor("stateless", "solo"));
+    }), files, http);
+  }));
+
   it.effect("strict な差分更新要求を Responses に送り、UTF-8・イベント境界をまたぐ SSE から操作へ届く", () => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
     const answer = diffResponse([

@@ -4,6 +4,7 @@ import { emptyMap, type MeetingMap } from "./map.ts";
 export type AgendaItem = {
   readonly text: string;
   readonly plannedMinutes?: number;
+  readonly points?: readonly string[];
 };
 export type Agenda = {
   readonly purpose: string;
@@ -13,6 +14,7 @@ export type Agenda = {
 export const AgendaItem = Schema.Struct({
   text: Schema.NonEmptyString,
   plannedMinutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  points: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
 });
 export const Agenda = Schema.Struct({
   purpose: Schema.NonEmptyString,
@@ -26,6 +28,7 @@ export type AgendaParseResult =
 const PURPOSE = /^目的\s*[:：]\s*(.+?)\s*$/;
 const ORDER_PREFIX = /^(?:\d+\s*[.．、)]|[-*•])(?:\s+|$)/;
 const PLANNED_MINUTES = /[（(]\s*(-?\d+(?:\.\d+)?)\s*分\s*[)）]\s*$/;
+const POINT_PREFIX = /^論点\s*[:：]\s*(.+?)\s*$/;
 
 export function parseAgendaText(input: string): AgendaParseResult {
   const lines = input.split(/\r?\n/).map((line, index) => ({ text: line.trim(), line: index + 1 })).filter(({ text }) => text !== "");
@@ -35,6 +38,13 @@ export function parseAgendaText(input: string): AgendaParseResult {
   if (rows.length === 0) return { ok: false, reason: "目的の後に 1 行以上の議題を書いてください" };
   const items: AgendaItem[] = [];
   for (const { text, line } of rows) {
+    const point = text.replace(ORDER_PREFIX, "").trim().match(POINT_PREFIX)?.[1]?.trim();
+    if (point !== undefined && point !== "") {
+      const item = items.at(-1);
+      if (item === undefined) return { ok: false, reason: `${line} 行目の論点の前に議題を書いてください` };
+      items[items.length - 1] = { ...item, points: [...item.points ?? [], point] };
+      continue;
+    }
     const item = parseAgendaItem(text, line);
     if (!item.ok) return item;
     items.push(item.item);
@@ -68,6 +78,17 @@ export function mapWithAgenda(title: string, agenda?: Agenda): MeetingMap {
       ...(item.plannedMinutes === undefined ? {} : { plannedMinutes: item.plannedMinutes }),
     };
     map.order.push(id);
+    for (const point of item.points ?? []) {
+      const pointId = `n${map.nextId++}`;
+      map.nodes[pointId] = {
+        id: pointId,
+        parent: id,
+        kind: "論点",
+        text: point,
+        evidence: [],
+      };
+      map.order.push(pointId);
+    }
   });
   return map;
 }

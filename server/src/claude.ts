@@ -1,8 +1,8 @@
 import type { Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Cause, Context, Effect, Exit, Layer, Option, Queue, Ref, Schema, Scope, Stream } from "effect";
-import { DiffOperations, DiffUpdatePaused, DiffUpdater, ReframeResult, type DiffInput, type KatakanaAnswer, type DiffResult, type DiffUsage, type MeetingMap, type ReframeInput, type ScreenChange } from "./core/index.ts";
+import { DiffOperations, DiffUpdatePaused, DiffUpdater, ReframeResult, type DiffInput, type KatakanaAnswer, type DiffResult, type DiffUsage, type MeetingMap, type ReframeInput, type ScreenChange, type SessionUsage } from "./core/index.ts";
 
-import { buildPrompt, CRITERIA_OUTPUT_SCHEMA, OUTPUT_SCHEMA, DIFF_SYSTEM as SYSTEM } from "./claudePrompt.ts";
+import { buildPrompt, CRITERIA_OUTPUT_SCHEMA, OUTPUT_SCHEMA, diffSystemFor } from "./claudePrompt.ts";
 import { fmtTime } from "./remarkLine.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
 import { ManagedDeps } from "./managedDeps.ts";
@@ -72,6 +72,7 @@ type Open = {
   readonly query: Query;
   readonly output: AsyncIterator<SDKMessage>;
   readonly calls: number;
+  readonly usage: SessionUsage;
   readonly sent?: MeetingMap;
 };
 
@@ -80,7 +81,10 @@ export const layerClaude = (model: string) => Layer.effect(
   Effect.gen(function* () {
     const sdk = yield* AgentSdk;
     const tuning = claudeTuning(model);
-    const diffSystem = tuning.systemAppend ? `${SYSTEM}\n\n${tuning.systemAppend}` : SYSTEM;
+    const diffSystem = (usage: SessionUsage) => {
+      const base = diffSystemFor("stateful", usage);
+      return tuning.systemAppend ? `${base}\n\n${tuning.systemAppend}` : base;
+    };
     const sessionScope = yield* Scope.Scope;
     const current = yield* Ref.make(Option.none<Open>());
     const retainedScreens = yield* Ref.make<readonly ScreenChange[]>([]);
@@ -109,10 +113,10 @@ export const layerClaude = (model: string) => Layer.effect(
       (o) => Queue.end(o.input).pipe(Effect.andThen(Effect.sync(() => o.query.close()))),
     );
 
-    const open = (criteria: readonly string[] | undefined) => Effect.gen(function* () {
+    const open = (criteria: readonly string[] | undefined, usage: SessionUsage) => Effect.gen(function* () {
       const scope = yield* Scope.fork(sessionScope, "sequential");
-      return yield* acquireQuery(diffSystem, criteria?.length ? CRITERIA_OUTPUT_SCHEMA : OUTPUT_SCHEMA).pipe(
-        Effect.map((q): Open => ({ scope, ...q, calls: 0 })),
+      return yield* acquireQuery(diffSystem(usage), criteria?.length ? CRITERIA_OUTPUT_SCHEMA : OUTPUT_SCHEMA).pipe(
+        Effect.map((q): Open => ({ scope, ...q, calls: 0, usage })),
         Scope.provide(scope),
         Effect.tapError(() => Scope.close(scope, Exit.void)),
       );
@@ -179,11 +183,12 @@ export const layerClaude = (model: string) => Layer.effect(
     const update = Effect.fn("DiffUpdater.update")(function* (input: DiffInput) {
       if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
       let c = yield* Ref.get(current);
-      if (Option.isSome(c) && c.value.calls >= QUERY_RENEW_CALLS) {
+      const usage = input.usage ?? "meeting";
+      if (Option.isSome(c) && (c.value.calls >= QUERY_RENEW_CALLS || c.value.usage !== usage)) {
         yield* discard(c.value);
         c = Option.none();
       }
-      const o = Option.isSome(c) ? c.value : yield* open(input.criteria);
+      const o = Option.isSome(c) ? c.value : yield* open(input.criteria, usage);
       if (Option.isNone(c)) yield* Ref.set(current, Option.some(o));
       return yield* Effect.gen(function* () {
         yield* advance(o, (x) => ({ ...x, calls: x.calls + 1 }));

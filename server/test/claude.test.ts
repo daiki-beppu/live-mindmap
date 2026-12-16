@@ -3,7 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Cause, Context, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { AgentSdk, buildPrompt, claudeTuning, layerClaude, NOOP_SCOPE } from "../src/claude.ts";
 import { QUERY_RENEW_CALLS } from "../src/queryRenew.ts";
-import { CRITERIA_OUTPUT_SCHEMA, OUTPUT_SCHEMA, DIFF_SYSTEM as SYSTEM } from "../src/claudePrompt.ts";
+import { CRITERIA_OUTPUT_SCHEMA, OUTPUT_SCHEMA, diffSystemFor, DIFF_SYSTEM as SYSTEM } from "../src/claudePrompt.ts";
 import { applyOps, DiffUpdater, DiffUpdatePaused } from "../src/core/index.ts";
 import { emptyMap, type DiffInput, type MeetingMap, type Op, type ScreenChange, type Snapshot } from "../src/core/index.ts";
 
@@ -235,6 +235,20 @@ describe("差分更新の query の使い回し", () => {
 
       expect(created).toHaveLength(3);
       expect(created[1]!.messages).toHaveLength(QUERY_RENEW_CALLS);
+    }));
+
+  it.effect("用途が変わると system prompt に合わせて query を開き直し、同じ用途では使い回す", () =>
+    Effect.gen(function* () {
+      const { created, updater } = yield* setup();
+      yield* updater.update({ ...input(1), usage: "solo" });
+      yield* updater.update({ ...input(2), usage: "solo" });
+      yield* updater.update(input(3));
+
+      expect(created).toHaveLength(2);
+      expect(created[0]!.messages).toHaveLength(2);
+      expect(created[0]!.options.systemPrompt).toBe(diffSystemFor("stateful", "solo"));
+      expect(created[1]!.options.systemPrompt).toBe(diffSystemFor("stateful", "meeting"));
+      expect(contents(created[1]!)).toEqual([buildPrompt(input(3))]);
     }));
 });
 

@@ -1,4 +1,4 @@
-import { buildPrompt, STATELESS_DIFF_SYSTEM } from "./claudePrompt.ts";
+import { buildPrompt, diffSystemFor } from "./claudePrompt.ts";
 import { ReframeResult, type DiffInput, type DiffUsage, type ReframeInput, DiffUpdatePaused } from "./core/index.ts";
 import { httpDiffFormat } from "./httpDiffOutput.ts";
 import { Effect, Predicate, Schema, Stream } from "effect";
@@ -233,7 +233,7 @@ export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<Execut
   );
   const update = (input: DiffInput) => {
     const format = httpDiffFormat(input.criteria);
-    return refuse(exchange(STATELESS_DIFF_SYSTEM, buildPrompt(input), format.schema)).pipe(
+    return refuse(exchange(diffSystemFor("stateless", input.usage ?? "meeting"), buildPrompt(input), format.schema)).pipe(
       Effect.flatMap(({ text, usage }) => format.decode(text).pipe(
         Effect.mapError(invalidOutput),
         Effect.map((decoded) => ({ ...decoded, ...(usage === undefined ? {} : { usage }) })),

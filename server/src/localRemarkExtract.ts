@@ -11,6 +11,7 @@ import {
   type KatakanaAsk,
   type MeetingMap,
   type Remark,
+  type SessionUsage,
 } from "./core/index.ts";
 import { digressionTopicsOf, supplementsOf } from "./localPrompt.ts";
 import { nameOfSpeaker, remarkLine } from "./remarkLine.ts";
@@ -92,6 +93,9 @@ const BASE_SYSTEM = `あなたは会議のマインドマップを差分で更�
 議題と済み:
 - 既存の話し中の議題IDをそのまま使うのが基本。ただし1つの議題に子が8件以上たまり別の観点・店舗・テーマへ移ったら、詰め込まず「新しい議題」を選び、20字以内の議題名を「題」に書く。
 - 新しい議題へ移るときは、終わった前の議題IDを「済み」に入れる。結論が出て終わった論点IDでもよい。終わっていなければ「なし」。`;
+
+const SOLO_RULES = `
+壁打ち: 一人で次の会議のアジェンダや論点を整理するセッション。議題は会議で扱う候補のまとまりとして簡潔に立て、論点・案・課題・要点の構造を優先する。決定とTODOは、話し手が明示的に方針を決めたとき、または後でやると言ったときだけ抽出する。`;
 
 const SUPPLEMENT_RULES = `
 補足: 会議の中で誤りだと言われた補足だけ、そのidを「補足の削除」に入れる。指摘されていない補足は残す。補足は作らず、子や根拠も足さない。`;
@@ -179,6 +183,9 @@ const VERIFY_TODO_SYSTEM = `あなたは会議の発言から「会議後に誰�
 
 条件を満たさなければ 会議後の宿題か = false にし、案・課題・要点・不要 のいずれかを選ぶ。`;
 
+const SOLO_VERIFY_RULES = `
+壁打ちのとき: 「会議で合意済みか」は、話し手が自分の方針として明確に決めたかを意味する。「会議後」は、この壁打ちを終えた後を意味する。`;
+
 const decisionVerifySchema = Schema.Struct({
   根拠: Schema.NonEmptyString.check(Schema.isMaxLength(30)),
   会議で合意済みか: Schema.Boolean,
@@ -194,7 +201,7 @@ const todoVerifySchema = Schema.Struct({
 const decisionVerifyJsonSchema = Schema.toJsonSchemaDocument(decisionVerifySchema, { onExcessProperty: "error" }).schema;
 const todoVerifyJsonSchema = Schema.toJsonSchemaDocument(todoVerifySchema, { onExcessProperty: "error" }).schema;
 
-function verifyOutcomeRequest(kind: "決定" | "TODO", text: string, remark: Remark, recent: DiffInput["recent"]): VerifyRequest {
+function verifyOutcomeRequest(kind: "決定" | "TODO", text: string, remark: Remark, recent: DiffInput["recent"], usage: SessionUsage): VerifyRequest {
   const prev = recent.at(-1);
   const isDec = kind === "決定";
   const prompt = [
@@ -208,7 +215,7 @@ function verifyOutcomeRequest(kind: "決定" | "TODO", text: string, remark: Rem
     `本文: ${text}`,
   ].join("\n");
   return {
-    system: isDec ? VERIFY_DECISION_SYSTEM : VERIFY_TODO_SYSTEM,
+    system: `${isDec ? VERIFY_DECISION_SYSTEM : VERIFY_TODO_SYSTEM}${usage === "solo" ? SOLO_VERIFY_RULES : ""}`,
     prompt,
     schema: (isDec ? decisionVerifySchema : todoVerifySchema) as unknown as Schema.Codec<VerifyVerdict>,
     jsonSchema: isDec ? decisionVerifyJsonSchema : todoVerifyJsonSchema,
@@ -265,6 +272,7 @@ export function extractRequest(
   recent: DiffInput["recent"],
   remark: Remark,
   speakerNames?: DiffInput["speakerNames"],
+  usage: SessionUsage = "meeting",
 ): ExtractRequest {
   const { lines, topics, closable, attachable } = renderOpenMap(map);
   const lastRecent = recent.slice(-1);
@@ -294,6 +302,7 @@ export function extractRequest(
 
   const systemParts = [
     BASE_SYSTEM,
+    ...(usage === "solo" ? [SOLO_RULES] : []),
     ...(supplements.length > 0 ? [SUPPLEMENT_RULES] : []),
     ...(digressionTopics.length > 0 ? [DIGRESSION_RULES] : []),
     ...(hasLabeledSpeaker ? [NAME_RULES] : []),
@@ -341,6 +350,7 @@ function resolveTopic(
   map: MeetingMap,
   evidence: string[],
   nextRef: () => string,
+  usage: SessionUsage,
 ): { topic: string; topicOps: DiffOutput["ops"] } {
   if (raw.議題.id !== "新しい議題") return { topic: raw.議題.id, topicOps: [] };
   const title = raw.議題.題.trim();
@@ -352,7 +362,7 @@ function resolveTopic(
   const similarOpen = openTopics.find((node) => isSimilarText(titleNorm, normalizeText(node.text)));
   if (similarOpen) return { topic: similarOpen.id, topicOps: [] };
   const latestOpen = openTopics.at(-1);
-  if (latestOpen && raw.済み === "なし" && children(map, latestOpen.id).length < MIN_TOPIC_CHILDREN) {
+  if (usage === "meeting" && latestOpen && raw.済み === "なし" && children(map, latestOpen.id).length < MIN_TOPIC_CHILDREN) {
     return { topic: latestOpen.id, topicOps: [] };
   }
   const ref = nextRef();
@@ -459,13 +469,13 @@ function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidenc
   return { uniqueItems, evidenceUpdates };
 }
 
-export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap): DiffOutput["ops"] {
+export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap, usage: SessionUsage = "meeting"): DiffOutput["ops"] {
   let sequence = 0;
   const nextRef = () => `新${++sequence}`;
   const evidence = [remark.id];
   const { uniqueItems, evidenceUpdates } = partitionItems(raw.項目, map, evidence);
 
-  const { topic, topicOps } = resolveTopic(raw, uniqueItems.length > 0, map, evidence, nextRef);
+  const { topic, topicOps } = resolveTopic(raw, uniqueItems.length > 0, map, evidence, nextRef, usage);
   const ops: DiffOutput["ops"] = [...topicOps, ...evidenceUpdates];
   const points = new Map(openPoints(map, topic).map((p) => [p.id, p.text]));
   for (const item of uniqueItems) {
@@ -494,6 +504,7 @@ const verifyItems = Effect.fnUntraced(function* (
   remark: Remark,
   recent: DiffInput["recent"],
   verify: NonNullable<ExtractModel["verify"]>,
+  usage: SessionUsage,
 ) {
   const verified: ExtractItem[] = [];
   for (const item of items) {
@@ -504,7 +515,7 @@ const verifyItems = Effect.fnUntraced(function* (
       verified.push(kind === item.種類 ? item : { ...item, 種類: kind });
       continue;
     }
-    const verdict = yield* verify(verifyOutcomeRequest(kind, body, remark, recent)).pipe(
+    const verdict = yield* verify(verifyOutcomeRequest(kind, body, remark, recent, usage)).pipe(
       Effect.catch(() => Effect.succeed(null)),
     );
     const finalKind = verdict === null ? kind : resolveVerifiedKind(kind, verdict);
@@ -515,11 +526,11 @@ const verifyItems = Effect.fnUntraced(function* (
 
 export const localExtractUpdaterLayer = ({ extract, verify, katakana }: ExtractModel) => Layer.succeed(DiffUpdater, DiffUpdater.of({
   freshLimit: 1,
-  update: Effect.fnUntraced(function* ({ map, recent, fresh, speakerNames }: DiffInput): Effect.fn.Return<DiffOutput, DiffUpdateError> {
+  update: Effect.fnUntraced(function* ({ map, recent, fresh, speakerNames, usage }: DiffInput): Effect.fn.Return<DiffOutput, DiffUpdateError> {
     const remark = fresh[0]!;
-    const raw = yield* extract(extractRequest(map, recent, remark, speakerNames));
-    const verified = verify ? { ...raw, 項目: yield* verifyItems(raw.項目, remark, recent, verify) } : raw;
-    const ops = toExtractOps(verified, remark, map);
+    const raw = yield* extract(extractRequest(map, recent, remark, speakerNames, usage ?? "meeting"));
+    const verified = verify ? { ...raw, 項目: yield* verifyItems(raw.項目, remark, recent, verify, usage ?? "meeting") } : raw;
+    const ops = toExtractOps(verified, remark, map, usage ?? "meeting");
     const names = [...(raw.名前 ?? [])];
     return { ops, processedRemarks: 1, ...(names.length > 0 ? { names } : {}) };
   }),

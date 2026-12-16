@@ -24,6 +24,16 @@ describe("extractRequest", () => {
     expect(itemKeys.indexOf("本文")).toBeLessThan(itemKeys.indexOf("種類"));
   });
 
+  it("solo では壁打ち向けの抽出条件を足し、会議では足さない", () => {
+    const input = remark({ id: "r1", start: 0, text: "次は導入の順番を詰める。" });
+    const meeting = extractRequest(emptyMap("壁打ち"), [], input);
+    const solo = extractRequest(emptyMap("壁打ち"), [], input, undefined, "solo");
+    expect(meeting.system).not.toContain("壁打ち:");
+    expect(solo.system).toContain("壁打ち:");
+    expect(solo.system).toContain("議題は会議で扱う候補のまとまり");
+    expect(solo.system).toContain("決定とTODOは、話し手が明示的に");
+  });
+
   it("話し中の議題配下の既存の決定と TODO をマップに表示し、直前の発言は最新1件だけ渡す", () => {
     const map: MeetingMap = {
       nodes: {
@@ -250,6 +260,34 @@ describe("localExtractUpdaterLayer", () => {
     ]);
   });
 
+  it("solo では決定・TODO の原文照合にも壁打ちの基準を足す", async () => {
+    const raw: RemarkExtract = {
+      議題: { id: "新しい議題", 題: "企画" },
+      済み: "なし",
+      項目: [{ 本文: "A案で進める", 担当: "", 期限: "", 種類: "決定", 論点: "", 担当の話者: "" }],
+    };
+    const systems: string[] = [];
+    await Effect.runPromise(
+      Effect.flatMap(DiffUpdater, (u) => u.update({
+        map: emptyMap("壁打ち"),
+        usage: "solo",
+        recent: [],
+        fresh: [remark({ id: "r1", start: 0, text: "A案で進めよう。" })],
+      })).pipe(
+        Effect.provide(localExtractUpdaterLayer({
+          extract: () => Effect.succeed(raw),
+          verify: (request) => {
+            systems.push(request.system);
+            return Effect.succeed({ 根拠: "A案で進めよう", 会議で合意済みか: true, 種類: "決定" as const });
+          },
+          katakana: () => Effect.succeed([]),
+        })),
+      ),
+    );
+    expect(systems).toHaveLength(1);
+    expect(systems[0]).toContain("話し手が自分の方針として明確に決めたか");
+  });
+
   it("直前の話し中議題が子4件未満かつ 済み=なし なら、新しい議題を作らず直前の話し中議題を再利用する", () => {
     const map: MeetingMap = {
       nodes: {
@@ -267,6 +305,28 @@ describe("localExtractUpdaterLayer", () => {
     };
     const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "客単価は上昇" }), map);
     expect(ops).toEqual([{ op: "add", ref: "新1", parent: "n1", kind: "要点", text: "客単価は上昇", evidence: ["r2"] }]);
+  });
+
+  it("solo では子4件未満でも、抽出器が選んだ新しい議題をアジェンダ候補として分ける", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("壁打ち").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "現状確認", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "要点", text: "売上は横ばい", evidence: ["r1"] },
+      },
+      order: ["root", "n1", "n2"],
+      nextId: 3,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "新しい議題", 題: "導入案の比較" },
+      済み: "なし",
+      項目: [{ 本文: "A案とB案を比べる", 担当: "", 期限: "", 種類: "論点", 論点: "", 担当の話者: "" }],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "A案とB案を比べる" }), map, "solo");
+    expect(ops).toEqual([
+      { op: "add", ref: "新1", parent: "root", kind: "議題", text: "導入案の比較", evidence: ["r2"] },
+      { op: "add", ref: "新2", parent: "新1", kind: "論点", text: "A案とB案を比べる", evidence: ["r2"] },
+    ]);
   });
 
   it("親ノード指定で論点・案・要点の配下にネストでき、子8件以上の前議題は新議題作成時に自動クローズする", () => {

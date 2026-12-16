@@ -22,6 +22,7 @@ import { MODEL_TRANSFER_HEADER, readModelTransferToken } from "./modelTransferTo
 import { startDefaultsFrom } from "./startConfig.ts";
 import {
   parseAgendaText,
+  agendaTextFromExport,
   formatIntakeStatus,
   isScreenBrowser,
   formatShareAlreadyOpen,
@@ -77,7 +78,7 @@ import {
   type IntakeStatusReport,
   type Run,
 } from "./core/index.ts";
-import type { Agenda } from "./core/index.ts";
+import type { Agenda, SessionUsage } from "./core/index.ts";
 import { COMMON_WORDS_PATH, loadCommonWords } from "./commonWords.ts";
 import { withReplayCorrection } from "./replayCorrection.ts";
 import { openListener, serveFeed } from "./http.ts";
@@ -317,7 +318,7 @@ const recordedScreen = (fs: FileSystem.FileSystem, dir: string, decoded: (typeof
 
 const loadSessionLog = Effect.fn("loadSessionLog")(function* (dir: string) {
   const log = yield* readSessionLog(dir).pipe(orFileFailed);
-  const { title, criteria, agenda } = yield* startOf(log);
+  const { title, criteria, usage, agenda } = yield* startOf(log);
   const fs = yield* FileSystem.FileSystem;
   const remarks: PlaybackRemark[] = [];
   const vocabulary: (typeof VocabEvent)["Type"][] = [];
@@ -338,7 +339,7 @@ const loadSessionLog = Effect.fn("loadSessionLog")(function* (dir: string) {
         break;
     }
   }
-  return { title, criteria, agenda, remarks, screens, vocabulary };
+  return { title, criteria, usage, agenda, remarks, screens, vocabulary };
 });
 
 const readTranscriptRemarks = Effect.fn("readTranscriptRemarks")(function* (transcript: string) {
@@ -362,14 +363,14 @@ const modelFlag = Flag.String("model").pipe(Flag.withDescription("設定した�
 const localFlag = Flag.Boolean("local").pipe(Flag.withDescription("ローカルモードを求める（Apple Intelligence の子プロセスだけを使い、会議の中身を Mac の外に出さない。--model は apple だけ組み合わせられる）"), Flag.withDefault(false));
 
 const recordPlayback = Effect.fn("recordPlayback")(function* (
-  input: { title: string; criteria?: readonly string[]; agenda?: Agenda; remarks: Iterable<PlaybackRemark>; screens: Iterable<PlaybackScreen<CommandFailed>>; realtime: boolean; vocabulary?: ReadonlyArray<(typeof VocabEvent)["Type"]>; pause?: "wait" | "fail"; writePaths?: boolean },
+  input: { title: string; criteria?: readonly string[]; usage?: SessionUsage; agenda?: Agenda; remarks: Iterable<PlaybackRemark>; screens: Iterable<PlaybackScreen<CommandFailed>>; realtime: boolean; vocabulary?: ReadonlyArray<(typeof VocabEvent)["Type"]>; pause?: "wait" | "fail"; writePaths?: boolean },
   model: ExecutableModel,
   send?: SendFrame,
 ) {
   const sessionsDir = yield* sessionsDirConfig;
   const dir = yield* createSessionDir(sessionsDir).pipe(Effect.mapError((e) => new CommandFailed({ message: describe(e) })));
   const carriedTerms = input.vocabulary?.flatMap((line) => line.words.filter((word) => word.source === "carried").map((word) => word.surface)) ?? [];
-  const { session, appendLog } = yield* openLoggedSession({ dir, title: input.title, criteria: input.criteria, agenda: input.agenda, send, model, carriedTerms });
+  const { session, appendLog } = yield* openLoggedSession({ dir, title: input.title, criteria: input.criteria, usage: input.usage, agenda: input.agenda, send, model, carriedTerms });
   if (send !== undefined) yield* send({ type: "session-mode", local: model.local, session: basename(dir) });
   const replaying = input.vocabulary === undefined
     ? session
@@ -450,7 +451,7 @@ const play = Command.make(
         const remarks = recorded ? recorded.remarks : yield* readTranscriptRemarks(transcript);
         yield* recordPlayback({
           title: recorded ? recorded.title : basename(transcript).replace(/\.transcript\.json$/, ""),
-          remarks, screens, realtime, pause: "wait", writePaths: true, ...(recorded ? { vocabulary: recorded.vocabulary, criteria: recorded.criteria, agenda: recorded.agenda } : {}),
+          remarks, screens, realtime, pause: "wait", writePaths: true, ...(recorded ? { vocabulary: recorded.vocabulary, criteria: recorded.criteria, usage: recorded.usage, agenda: recorded.agenda } : {}),
         }, selected, send);
       }).pipe(Effect.provide(updaterLayer));
     },
@@ -899,8 +900,8 @@ const resume = Command.make(
 const exportCommand = Command.make(
   "export",
   {
-    format: Flag.Literals("format", ["md", "json"]).pipe(
-      Flag.withDescription("出す形式（md は Markdown、json は map.json と同じ内容）"),
+    format: Flag.Literals("format", ["md", "json", "agenda"]).pipe(
+      Flag.withDescription("出す形式（md は Markdown、json は map.json と同じ内容、agenda は次回の --agenda 用）"),
       Flag.withDefault("md"),
     ),
   },
@@ -919,9 +920,15 @@ const exportCommand = Command.make(
     const exported = yield* Schema.decodeEffect(Schema.fromJsonString(JsonExport))(text).pipe(
       Effect.mapError((e) => new CommandFailed({ message: `${path} が読めません: ${decodeReason(e)}` })),
     );
+    if (format === "agenda") {
+      const agenda = agendaTextFromExport(exported);
+      if (!agenda.ok) return yield* new CommandFailed({ message: agenda.reason });
+      yield* write(agenda.text);
+      return;
+    }
     yield* write(toMarkdown(exported));
   }),
-).pipe(Command.withDescription("最新のセッションのマップを標準出力に出す（既定は md。ファイルは作らない）"));
+).pipe(Command.withDescription("最新のセッションのマップを標準出力に出す（既定は md。agenda は次回の --agenda に渡せる形。ファイルは作らない）"));
 
 const restore = Command.make(
   "restore",

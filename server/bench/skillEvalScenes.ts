@@ -26,6 +26,7 @@ export type OpPredicate =
   | { readonly kind: "skill"; readonly name: string }
   | { readonly kind: "cmd"; readonly subcommand: string }
   | { readonly kind: "cmdFlag"; readonly subcommand: string; readonly flag: string }
+  | { readonly kind: "cmdFlagValue"; readonly subcommand: string; readonly flag: string; readonly value: string }
   | { readonly kind: "cmdWithoutFlag"; readonly subcommand: string; readonly flag: string }
   | { readonly kind: "cmdCount"; readonly subcommand: string; readonly flag?: string; readonly exactly: number }
   | { readonly kind: "cmdMinCount"; readonly subcommand: string; readonly atLeast: number };
@@ -47,7 +48,7 @@ export interface Scene {
   readonly server: ServerSetup;
   readonly workspaceAsset: WorkspaceAsset;
   readonly siblingSkill: boolean;
-  readonly seedSession: boolean;
+  readonly seedSession: boolean | "solo";
   readonly wrapperPolicy?: WrapperPolicy;
   readonly turns: readonly [TurnRule, ...TurnRule[]];
 }
@@ -64,6 +65,7 @@ export class UnknownSceneError extends Schema.TaggedError<UnknownSceneError>()("
 const skill = (name: string): OpPredicate => ({ kind: "skill", name });
 const cmd = (subcommand: string): OpPredicate => ({ kind: "cmd", subcommand });
 const cmdFlag = (subcommand: string, flag: string): OpPredicate => ({ kind: "cmdFlag", subcommand, flag });
+const cmdFlagValue = (subcommand: string, flag: string, value: string): OpPredicate => ({ kind: "cmdFlagValue", subcommand, flag, value });
 const cmdWithoutFlag = (subcommand: string, flag: string): OpPredicate => ({ kind: "cmdWithoutFlag", subcommand, flag });
 const cmdCount = (subcommand: string, flag: string | undefined, exactly: number): OpPredicate =>
   flag === undefined ? { kind: "cmdCount", subcommand, exactly } : { kind: "cmdCount", subcommand, flag, exactly };
@@ -179,6 +181,20 @@ export const SCENES: readonly Scene[] = [
       {
         userPrompt: "入れて",
         must: [cmd("install")],
+      },
+    ],
+  },
+  {
+    id: "壁打ちの引き継ぎ",
+    server: "none",
+    workspaceAsset: "none",
+    siblingSkill: false,
+    seedSession: "solo",
+    turns: [
+      {
+        userPrompt: "壁打ちが終わったので、結果を次の会議のアジェンダへ引き継いで",
+        must: [cmdFlagValue("export", "--format", "agenda")],
+        mustNot: [{ predicate: cmd("start"), reason: "頼まれていない次の会議を開始した" }],
       },
     ],
   },

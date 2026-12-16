@@ -395,7 +395,7 @@ describe("差分更新への共有画面の配線", () => {
       yield* call(9);
       const snapshot = yield* session.snapshot;
       expect(snapshot.nodes.map((n) => n.id)).toEqual([ROOT_ID]);
-      expect(Object.keys(calls[0]!).sort()).toEqual(["fresh", "map", "recent", "screens"]);
+      expect(Object.keys(calls[0]!).sort()).toEqual(["fresh", "map", "recent", "screens", "usage"]);
     }));
 });
 

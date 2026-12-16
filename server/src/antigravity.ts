@@ -33,8 +33,9 @@ import {
   type KatakanaAnswer,
   type MeetingMap,
   type ReframeInput,
+  type SessionUsage,
 } from "./core/index.ts";
-import { buildPrompt, CRITERIA_OUTPUT_SCHEMA, DIFF_SYSTEM, OUTPUT_SCHEMA } from "./claudePrompt.ts";
+import { buildPrompt, CRITERIA_OUTPUT_SCHEMA, diffSystemFor, OUTPUT_SCHEMA } from "./claudePrompt.ts";
 import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
 import { QUERY_RENEW_CALLS } from "./queryRenew.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
@@ -119,6 +120,7 @@ type OpenProcess = {
   readonly isExited: Effect.Effect<boolean>;
   readonly resolvedModel: string;
   readonly hasCriteria?: boolean;
+  readonly usage?: SessionUsage;
   readonly calls: number;
   readonly sent?: MeetingMap;
   readonly prevUsage: CumulativeUsage;
@@ -179,7 +181,7 @@ const jsonRules = (schema: Record<string, unknown>): string => [
 const buildDiffTurnPrompt = (input: DiffInput, previous: MeetingMap | undefined): string => {
   if (previous === undefined) {
     const schema = input.criteria?.length ? CRITERIA_OUTPUT_SCHEMA : OUTPUT_SCHEMA;
-    return [DIFF_SYSTEM, jsonRules(schema), buildPrompt(input, undefined)].join("\n\n");
+    return [diffSystemFor("stateful", input.usage ?? "meeting"), jsonRules(schema), buildPrompt(input, undefined)].join("\n\n");
   }
   return [
     buildPrompt(input, previous),
@@ -462,16 +464,16 @@ export const prepareAntigravity: (
           Effect.andThen(Scope.close(proc.scope, Exit.void)),
         );
 
-      const shouldRenew = Effect.fnUntraced(function* (proc: OpenProcess, hasCriteria: boolean) {
+      const shouldRenew = Effect.fnUntraced(function* (proc: OpenProcess, hasCriteria: boolean, usage: SessionUsage) {
         if (proc.calls >= QUERY_RENEW_CALLS) return true;
-        if (proc.sent !== undefined && proc.hasCriteria !== hasCriteria) return true;
+        if (proc.sent !== undefined && (proc.hasCriteria !== hasCriteria || proc.usage !== usage)) return true;
         return yield* proc.isExited;
       });
 
-      const ensureProcess = Effect.fnUntraced(function* (hasCriteria: boolean) {
+      const ensureProcess = Effect.fnUntraced(function* (hasCriteria: boolean, usage: SessionUsage) {
         const existing = yield* Ref.get(current);
         if (Option.isSome(existing)) {
-          if (!(yield* shouldRenew(existing.value, hasCriteria))) return existing.value;
+          if (!(yield* shouldRenew(existing.value, hasCriteria, usage))) return existing.value;
           yield* closeAndClear(existing.value);
         }
         const opened = yield* acquireProcess(spawner, binary, model, layerScope).pipe(
@@ -484,10 +486,11 @@ export const prepareAntigravity: (
       const update = Effect.fn("DiffUpdater.update")(function* (input: DiffInput): Effect.fn.Return<DiffResult, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
         if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
         const hasCriteria = Boolean(input.criteria?.length);
-        const proc = yield* ensureProcess(hasCriteria);
+        const sessionUsage = input.usage ?? "meeting";
+        const proc = yield* ensureProcess(hasCriteria, sessionUsage);
         return yield* Effect.gen(function* () {
           const prompt = buildDiffTurnPrompt(input, proc.sent);
-          yield* replaceIfSame(proc.scope, (prev) => Option.some({ ...prev, calls: prev.calls + 1, hasCriteria, sent: input.map }));
+          yield* replaceIfSame(proc.scope, (prev) => Option.some({ ...prev, calls: prev.calls + 1, hasCriteria, usage: sessionUsage, sent: input.map }));
           const offered = yield* Queue.offer(proc.input, encodeUserTurn(prompt));
           if (!offered) {
             return yield* new AntigravityQueryFailed({ message: "Antigravity の標準入力が閉じています", cause: "stdin closed" });
