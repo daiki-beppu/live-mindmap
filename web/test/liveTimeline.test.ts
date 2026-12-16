@@ -250,6 +250,43 @@ describe("liveTimelineSections", () => {
     expect(entry?.evidence.map((evidence) => evidence.id)).toEqual(["q", "a2"]);
   });
 
+  it("決定が別の論点へ統合された後の決め直しには、消えた決定の根拠を混ぜない", () => {
+    const recombined: Snapshot = {
+      nodes: [
+        node("root", null, "会議", "定例"),
+        node("A", "root", "議題", "採用"),
+        node("B", "root", "議題", "予算"),
+        node("P1", "A", "論点", "面接は何回か", ["q"]),
+        node("P2", "B", "論点", "面接回数"),
+        node("Dother", "P2", "決定", "2 回にする", ["aother", "aold"]),
+        node("Dnew", "P1", "決定", "やはり 2 回にする", ["anew"]),
+      ],
+      round: 5,
+      changes: [
+        { round: 1, at: 10, change: "追加", node: "A", kind: "議題", text: "採用", parent: "root" },
+        { round: 1, at: 10, change: "追加", node: "P1", kind: "論点", text: "面接は何回か", parent: "A" },
+        { round: 2, at: 20, change: "決定済み化", node: "P1", kind: "論点", text: "面接は何回か" },
+        { round: 2, at: 20, change: "追加", node: "Dold", kind: "決定", text: "2 回がよい", parent: "P1" },
+        { round: 3, at: 30, change: "追加", node: "B", kind: "議題", text: "予算", parent: "root" },
+        { round: 3, at: 30, change: "追加", node: "P2", kind: "論点", text: "面接回数", parent: "B" },
+        { round: 3, at: 30, change: "追加", node: "Dother", kind: "決定", text: "2 回にする", parent: "P2" },
+        { round: 4, at: 40, change: "統合", node: "Dother", kind: "決定", text: "2 回にする", from: ["Dold"] },
+        { round: 5, at: 50, change: "決定済み化", node: "P1", kind: "論点", text: "面接は何回か" },
+        { round: 5, at: 50, change: "追加", node: "Dnew", kind: "決定", text: "やはり 2 回にする", parent: "P1" },
+      ],
+      remarks: [
+        remark("q", 8, 10, "面接は何回にしますか"),
+        remark("aold", 18, 20, "2 回がよいです"),
+        remark("aother", 28, 30, "2 回にしましょう"),
+        remark("anew", 48, 50, "やはり 2 回で決めましょう"),
+      ],
+      currentTopic: "A",
+      now: 50,
+    };
+    const entry = liveTimelineSections(recombined, {}).flatMap((section) => section.entries).filter((e) => e.change === "決定済み化" && e.node === "P1").at(-1);
+    expect(entry?.evidence.map((evidence) => evidence.id)).toEqual(["q", "anew"]);
+  });
+
   it("反映時点より後に終わる発言は根拠に出さない", () => {
     const later: Snapshot = {
       ...snapshot,

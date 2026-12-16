@@ -26,6 +26,7 @@ const reparentCombined = (parents: Parents, batch: readonly Change[]): void => {
       for (const [child, parent] of parents) {
         if (parent === from) parents.set(child, change.node);
       }
+      parents.delete(from);
     }
   }
 };
