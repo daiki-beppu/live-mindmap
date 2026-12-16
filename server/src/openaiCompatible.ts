@@ -1,5 +1,5 @@
 import { buildPrompt, diffSystemFor } from "./claudePrompt.ts";
-import { ReframeResult, type DiffInput, type ReframeInput } from "./core/index.ts";
+import { ReframeResult, type DiffInput, type MeetingSummaryInput, type ReframeInput } from "./core/index.ts";
 import { decodeHttpDiffOutput, HTTP_DIFF_OUTPUT_SCHEMA } from "./httpDiffOutput.ts";
 import { Config, Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -9,6 +9,7 @@ import type { Classify, LocalModel } from "./localDiffUpdater.ts";
 import type { ExtractModel } from "./localRemarkExtract.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
 import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
+import { decodeMeetingSummaryJson, SUMMARY_JSON_SCHEMA, SUMMARY_SYSTEM, summaryPrompt } from "./summaryPrompt.ts";
 
 class CompatibleFailed extends Schema.TaggedError<CompatibleFailed>()("CompatibleFailed", { message: Schema.String }) {}
 class CompatibleUnavailable extends Schema.TaggedError<CompatibleUnavailable>()("CompatibleUnavailable", { message: Schema.String }) {}
@@ -17,7 +18,7 @@ const Completion = Schema.Struct({
 });
 const clean = (text: string) => text.replaceAll(/[\r\n]/g, " ");
 
-export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<ExecutableModel, { route: "openai-compatible" }>, options: { reframeJsonSchema?: object } = {}) {
+export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<ExecutableModel, { route: "openai-compatible" }>, options: { reframeJsonSchema?: object; summaryJsonSchema?: object } = {}) {
   let key: string | undefined;
   if (model.apiKeyEnv !== undefined) {
     const value = yield* Config.option(Config.String(model.apiKeyEnv)).pipe(
@@ -31,10 +32,10 @@ export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<Exe
   const client = (yield* HttpClient.HttpClient).pipe(HttpClient.withScope);
   const url = `${model.url.replace(/\/$/, "")}/chat/completions`;
   const maxTokens = model.maxTokens ?? 600;
-  const exchange = Effect.fnUntraced(function* (system: string, prompt: string, jsonSchema: object) {
+  const exchange = Effect.fnUntraced(function* (system: string, prompt: string, jsonSchema: object, outputTokens = maxTokens) {
     const body = {
       temperature: 0.2, ...model.extraBody,
-      model: model.model, max_tokens: maxTokens,
+      model: model.model, max_tokens: outputTokens,
       messages: [{ role: "system", content: system }, { role: "user", content: prompt }],
       response_format: { type: "json_schema", json_schema: { name: "diff", strict: true, schema: jsonSchema } },
     };
@@ -86,5 +87,11 @@ export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<Exe
     )),
     Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) || Schema.is(CompatibleFailed)(error) ? error : new CompatibleFailed({ message: "互換モデルのまとめ直しを取得できません" })),
   );
-  return { classify, extract, verify, katakana, update, reframe };
+  const summarize = (input: MeetingSummaryInput) => exchange(SUMMARY_SYSTEM, summaryPrompt(input), options.summaryJsonSchema ?? SUMMARY_JSON_SCHEMA, Math.max(maxTokens, 4000)).pipe(
+    Effect.flatMap((content) => decodeMeetingSummaryJson(content).pipe(
+      Effect.mapError(() => new CompatibleFailed({ message: "互換モデルの会議の要約が不正です" })),
+    )),
+    Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) || Schema.is(CompatibleFailed)(error) ? error : new CompatibleFailed({ message: "互換モデルの会議の要約を取得できません" })),
+  );
+  return { classify, extract, verify, katakana, update, reframe, summarize };
 });

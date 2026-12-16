@@ -388,7 +388,7 @@ const recordPlayback = Effect.fn("recordPlayback")(function* (
         if (!interruptedWhilePaused) return yield* Effect.failCause(played.cause);
       }
       const json = yield* session.exportJson;
-      const { paths } = yield* writeExportsAndCapture(dir, yield* session.snapshot, describe, new Map(Object.entries(json.speakerNames ?? {}))).pipe(
+      const { paths } = yield* writeExportsAndCapture(dir, yield* session.snapshot, describe, new Map(Object.entries(json.speakerNames ?? {})), { summary: "off" }).pipe(
         Effect.mapError((e) => new CommandFailed({ message: e.message })),
       );
       if (input.writePaths === true) yield* write(paths.map((path) => `${path}\n`).join(""));
@@ -768,7 +768,7 @@ const recorded = Command.make(
           result = waited.value;
         } else {
           if (!Cause.hasInterruptsOnly(waited.cause)) return yield* Effect.failCause(waited.cause);
-          const stopped = yield* Effect.result(requestServer(port, ServerRoutes.sessionStop));
+          const stopped = yield* Effect.result(requestServer(port, ServerRoutes.sessionStop, { body: {} }));
           if (Result.isSuccess(stopped)) {
             yield* Fiber.interrupt(receiving);
             result = { finished: { type: "finished", ...stopped.success }, lastProgress: undefined };
@@ -796,17 +796,30 @@ const recorded = Command.make(
 
 const stop = Command.make(
   "stop",
-  {},
-  Effect.fn("stop")(function* () {
+  {
+    summary: Flag.Literals("summary", ["brief", "alerts", "detail", "off"]).pipe(
+      Flag.withDescription("会議の要約の型（brief / alerts / detail / off。省略すると設定の summary.style、なければ detail）"),
+      Flag.optional,
+    ),
+    summaryNote: Flag.String("summary-note").pipe(
+      Flag.withDescription("この回の要約にだけ添える注文（500字まで。省略すると設定の summary.note）"),
+      Flag.optional,
+    ),
+  },
+  Effect.fn("stop")(function* ({ summary, summaryNote }) {
     const port = yield* portConfig;
-    const { paths, ocrSummary, kind, warnings } = yield* requestServer(port, ServerRoutes.sessionStop);
+    const body = {
+      ...(Option.isSome(summary) ? { summary: summary.value } : {}),
+      ...(Option.isSome(summaryNote) ? { summaryNote: summaryNote.value } : {}),
+    };
+    const { paths, ocrSummary, kind, warnings } = yield* requestServer(port, ServerRoutes.sessionStop, { body });
     yield* writeWarnings((warnings ?? []).map(oneLine));
     if (kind === "live" && ocrSummary.failed > 0) yield* Console.error(formatOcrSummary(ocrSummary));
     yield* write(paths.map((path) => `${path}\n`).join(""));
   }),
 ).pipe(
   Command.withDescription(
-    "ライブのセッションを終了し、map.md・map.json・map.drawnix・map.png・map.html（録音があれば、その後に音声つきの map-audio.html も）を書き出して、そのパスを出す",
+    "ライブのセッションを終了し、map.md・map.json・map.drawnix・map.png・map-summary.svg・map-summary.png・map.html（録音があれば、その後に音声つきの map-audio.html も）を書き出して、そのパスを出す。要約は --summary で型を変えられる（off で作らない）。要約の生成には差分更新と同じモデルを 1 回呼ぶ",
   ),
 );
 

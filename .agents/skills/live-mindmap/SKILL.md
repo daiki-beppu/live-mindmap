@@ -17,7 +17,7 @@ Stop and ask only when an action goes beyond what the user asked for:
 
 - Installing hundreds of MB of dependencies
 - Widening who can see meeting content
-- Adding extra model calls
+- Adding model calls beyond the documented behavior of the requested command
 - Changing the model destination
 
 ## Action tiers

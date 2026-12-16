@@ -92,6 +92,27 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
 
+  it.live("停止時の要約の既定を保存し、組み込み値はファイルに書かない", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const layer = layerFor(configPath);
+
+    const saved = yield* saveSettings({ summary: { style: "alerts", note: "やることを上に" } }).pipe(Effect.provide(layer));
+    expect(saved.summary).toEqual({ style: "alerts", note: "やることを上に" });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ summary: { style: "alerts", note: "やることを上に" } });
+
+    yield* saveSettings({ summary: { style: "detail", note: "" } }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
+  })));
+
+  it.live("summary を送らないクライアントの保存は停止時の要約の既定を保持する", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ summary: { style: "off", note: "残す注文" } })));
+    const layer = layerFor(configPath);
+
+    yield* saveSettings({ default: "apple", judge: "off" }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "apple", judge: "off", summary: { style: "off", note: "残す注文" } });
+  })));
+
   it.live("start を送らない古いクライアントの保存は会議開始の既定を保持する", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ start: { app: "us.zoom.xos", audio: false } })));

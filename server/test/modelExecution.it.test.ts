@@ -37,9 +37,11 @@ const managedSdk = {
         record.messages.push(message);
         sdk.afterMessage();
         yield { type: "assistant", message: { model: record.model, usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } };
-        const output = "op" in params.options.outputFormat.schema.properties
-          ? { op: null, category: null }
-          : sdk.responses.shift() ?? { ops: [{ op: "noop", reason: "合成テスト" }] };
+        const output = "headline" in params.options.outputFormat.schema.properties
+          ? { headline: null, topics: [], omitted: null }
+          : "op" in params.options.outputFormat.schema.properties
+            ? { op: null, category: null }
+            : sdk.responses.shift() ?? { ops: [{ op: "noop", reason: "合成テスト" }] };
         yield { type: "result", subtype: "success", structured_output: output };
       }
     })();
@@ -161,10 +163,18 @@ describe("選択したモデルの実行と記録（Issue #663）", () => {
     yield* runCli(["start", "--app", "us.zoom.xos", "--no-audio", "--model", "fast"]).pipe(Effect.provide(deps.layer));
     const session = deps.stdout.join("").trim();
     yield* runCli(["stop"]).pipe(Effect.provide(deps.layer));
-    expect(sdk.created.map((query) => query.model)).toEqual(["claude-haiku-5-5"]);
-    expect(sdk.created[0]!.messages).toHaveLength(1);
-    expect(sdk.created[0]!.closed).toBe(1);
+    expect(sdk.created.map((query) => query.model)).toEqual(["claude-haiku-5-5", "claude-haiku-5-5"]);
+    expect(sdk.created.map((query) => query.messages)).toEqual([[expect.anything()], [expect.anything()]]);
+    expect(sdk.created.map((query) => query.closed)).toEqual([1, 1]);
     expect(starts(session)).toEqual([expect.objectContaining({ model: { name: "fast", route: "claude", local: false } })]);
+    expect(existsSync(join(session, "map-summary.svg"))).toBe(true);
+
+    const beforeSecond = deps.stdout.join("");
+    yield* runCli(["start", "--app", "us.zoom.xos", "--no-audio", "--model", "fast"]).pipe(Effect.provide(deps.layer));
+    const second = deps.stdout.join("").slice(beforeSecond.length).trim();
+    yield* runCli(["stop", "--summary", "off"]).pipe(Effect.provide(deps.layer));
+    expect(sdk.created.map((query) => query.model)).toEqual(["claude-haiku-5-5", "claude-haiku-5-5", "claude-haiku-5-5"]);
+    expect(existsSync(join(second, "map-summary.svg"))).toBe(false);
   }));
 
   it.live("HTTP から未対応モデルを送ってもフォルダ・ログ・ヘルパーを作らず、Claude なら開始する", () => Effect.gen(function* () {

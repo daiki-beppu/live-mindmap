@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Console, Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { DiffUpdatePaused, DiffUpdater, REVIEW_LOG_ELEMENT_ID, type DiffInput, type Snapshot, type CaptionsFrame, type SupplementInput } from "../src/core/index.ts";
+import { DiffUpdatePaused, DiffUpdater, REVIEW_LOG_ELEMENT_ID, type DiffInput, type Snapshot, type CaptionsFrame, type MeetingSummary, type MeetingSummaryAsk, type SupplementInput } from "../src/core/index.ts";
 import { SessionSinks } from "../src/sessionSinks.ts";
 import type { SessionWriteFailed } from "../src/core/index.ts";
 import type { ExportFilesFailed } from "../src/sessionFiles.ts";
@@ -18,7 +18,7 @@ import { fakeReadings } from "./fixtures/readings.ts";
 import { collectingConsole, failingBuild, failingCapture, fakeExportServices, type ExportServicesOptions } from "./fixtures/exportServices.ts";
 import { trackedFileSystem } from "./fixtures/trackedFileSystem.ts";
 
-function makeFakeUpdater() {
+function makeFakeUpdater({ summarize }: { summarize?: MeetingSummaryAsk } = {}) {
   const state = { opened: 0, closed: 0, calls: 0, callIds: [] as number[] };
   const updaterLayer = Layer.effect(
     DiffUpdater,
@@ -37,6 +37,7 @@ function makeFakeUpdater() {
             state.callIds.push(id);
             return { ops: [] };
           }),
+        ...(summarize === undefined ? {} : { summarize }),
       });
     }),
   );
@@ -58,6 +59,21 @@ const sinksLayer = ({ updaterLayer, ...services }: { updaterLayer: Layer.Layer<D
   Layer.merge(SessionSinks.layer, Layer.succeed(TestUpdaterLayer, updaterLayer)).pipe(Layer.provide(fakeExportServices({ fileSystem: fileIo.layer, ...services })));
 
 const SPEAKER_OFF = { type: "speaker-off", start: 0, reason: "モデルなし" } as const;
+
+const summaryItem = (text: string) => ({ text, detail: null, at: null, assignee: null, due: null });
+const sampleMeetingSummary: MeetingSummary = {
+  headline: "要約の形を決めた",
+  omitted: null,
+  topics: [{
+    title: "停止時の書き出し",
+    digression: false,
+    decisions: [summaryItem("要約を 1 枚出す")],
+    todos: [{ ...summaryItem("共有に載せる"), assignee: "佐藤" }],
+    unresolved: [],
+    issues: [],
+    notes: [],
+  }],
+};
 
 const withTmpSessionsDir = Effect.fn("withTmpSessionsDir")(function* () {
   return yield* Effect.acquireRelease(
@@ -241,6 +257,77 @@ describe("SessionSinks（実物 Layer）", () => {
       expect(warnings.errors.join("")).not.toContain("map-audio");
     }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer, mix })));
   });
+
+  it.effect("writeOut は要約の SVG と PNG を map.png の後に書き、stop の型と注文を summarize に渡す", () => {
+    const asked: Array<{ style: string; note?: string }> = [];
+    const summarize: MeetingSummaryAsk = (input) => Effect.sync(() => {
+      asked.push({ style: input.style, ...(input.note === undefined ? {} : { note: input.note }) });
+      return sampleMeetingSummary;
+    });
+    return Effect.gen(function* () {
+      const warnings = collectingConsole();
+      const sessionsDir = yield* withTmpSessionsDir();
+      const sinks = yield* SessionSinks;
+      const dir = yield* sinks.createDir(sessionsDir);
+      const updaterLayer = makeFakeUpdater({ summarize }).updaterLayer;
+      const sink = yield* sinks.open({ updaterLayer, model: defaultClaude, dir, title: "週次", send: () => Effect.void });
+      yield* sink.speaker(SPEAKER_OFF);
+      yield* sink.final({ track: "相手", start: 0, end: 1, text: "採用" });
+
+      const { writeOut } = yield* sink.end({ kind: "入れ切る" }, { summaryNote: "やることを上に" });
+      const { paths } = yield* writeOut.pipe(Effect.provideService(Console.Console, warnings.service));
+
+      expect(paths.map((p) => p.split("/").pop())).toEqual(["map.md", "map.json", "map.drawnix", "map.png", "map-summary.svg", "map-summary.png", "map.html"]);
+      expect(asked).toEqual([{ style: "detail", note: "やることを上に" }]);
+      expect(readFileSync(join(dir, "map-summary.svg"), "utf8")).toContain("要約の形を決めた");
+      expect(existsSync(join(dir, "map-summary.png"))).toBe(true);
+    }).pipe(Effect.provide(sinksLayer({
+      updaterLayer: makeFakeUpdater().updaterLayer,
+      captureSvg: (_svg, path) => Effect.sync(() => writeFileSync(path, "png")),
+    })));
+  });
+
+  it.effect("要約の生成に失敗しても writeOut は既存の 5 パスを返し、理由を警告に残す", () => Effect.gen(function* () {
+    const warnings = collectingConsole();
+    const sessionsDir = yield* withTmpSessionsDir();
+    const sinks = yield* SessionSinks;
+    const dir = yield* sinks.createDir(sessionsDir);
+    const summarize: MeetingSummaryAsk = () => Effect.fail({ _tag: "SummaryFailed", message: "要約に失敗" });
+    const updaterLayer = makeFakeUpdater({ summarize }).updaterLayer;
+    const sink = yield* sinks.open({ updaterLayer, model: defaultClaude, dir, title: "週次", send: () => Effect.void });
+    yield* sink.speaker(SPEAKER_OFF);
+    yield* sink.final({ track: "相手", start: 0, end: 1, text: "採用" });
+
+    const { writeOut } = yield* sink.end({ kind: "入れ切る" }, { summary: "detail" });
+    const written = yield* writeOut.pipe(Effect.provideService(Console.Console, warnings.service));
+
+    expect(written.paths.map((p) => p.split("/").pop())).toEqual(["map.md", "map.json", "map.drawnix", "map.png", "map.html"]);
+    expect(written.warnings).toEqual(["map-summary.svg を書き出せませんでした: 要約に失敗"]);
+    expect(existsSync(join(dir, "map-summary.svg"))).toBe(false);
+    expect(existsSync(join(dir, "map-summary.png"))).toBe(false);
+  }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer }))));
+
+  it.effect("summary off の writeOut は summarize を呼ばず既存の 5 パスだけを返す", () => Effect.gen(function* () {
+    let calls = 0;
+    const summarize: MeetingSummaryAsk = () => Effect.sync(() => {
+      calls++;
+      return sampleMeetingSummary;
+    });
+    const warnings = collectingConsole();
+    const sessionsDir = yield* withTmpSessionsDir();
+    const sinks = yield* SessionSinks;
+    const dir = yield* sinks.createDir(sessionsDir);
+    const updaterLayer = makeFakeUpdater({ summarize }).updaterLayer;
+    const sink = yield* sinks.open({ updaterLayer, model: defaultClaude, dir, title: "週次", send: () => Effect.void });
+    yield* sink.speaker(SPEAKER_OFF);
+    yield* sink.final({ track: "相手", start: 0, end: 1, text: "採用" });
+
+    const { writeOut } = yield* sink.end({ kind: "入れ切る" }, { summary: "off" });
+    const { paths } = yield* writeOut.pipe(Effect.provideService(Console.Console, warnings.service));
+
+    expect(calls).toBe(0);
+    expect(paths.map((p) => p.split("/").pop())).toEqual(["map.md", "map.json", "map.drawnix", "map.png", "map.html"]);
+  }).pipe(Effect.provide(sinksLayer({ updaterLayer: makeFakeUpdater().updaterLayer }))));
 
   it.effect("mix が失敗しても writeOut は map.html までの 5 パスを返し、標準エラーに「map-audio.html を書き出せませんでした: <理由>」を残す", () => {
     const mix = fakeAudioMix();

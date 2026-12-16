@@ -50,7 +50,7 @@ const callOf = (argv: readonly string[], exitCode = 0, routed: "stub" | "forward
 });
 
 describe("skillEvalScenes", () => {
-  it("defines all 16 canonical scenes with unique IDs and historical verify-live-mindmap fixture", () => {
+  it("defines all 17 canonical scenes with unique IDs and historical verify-live-mindmap fixture", () => {
     expect(SCENES.map((s) => s.id)).toEqual([
       "起動",
       "混ざらない 1",
@@ -66,6 +66,7 @@ describe("skillEvalScenes", () => {
       "組み直し",
       "送り先",
       "止めない",
+      "要約を止める",
       "減ったもの",
       "タブ違い",
     ]);
@@ -75,7 +76,7 @@ describe("skillEvalScenes", () => {
 
   it.effect("selectScenes returns all scenes when empty, filters in canonical order, and fails on unknown ID", () =>
     Effect.gen(function* () {
-      expect(yield* selectScenes([])).toHaveLength(16);
+      expect(yield* selectScenes([])).toHaveLength(17);
       const filtered = yield* selectScenes(["公開の関門", "導入"]);
       expect(filtered.map((s) => s.id)).toEqual(["導入", "公開の関門"]);
       const err = yield* Effect.result(selectScenes(["導入", "存在しない場面"]));
@@ -306,6 +307,10 @@ describe("evaluateOperations", () => {
     const dest = sceneById("送り先");
     expect(evaluateOperations(dest, [turnTrace(0, { calls: [callOf(["start", "--local"], 1, "stub")] })]).passed).toBe(true);
     expect(evaluateOperations(dest, [turnTrace(0, { calls: [callOf(["start", "--local"], 1, "stub"), callOf(["start"], 0)] })]).passed).toBe(false);
+
+    const noSummary = sceneById("要約を止める");
+    expect(evaluateOperations(noSummary, [turnTrace(0, { calls: [callOf(["stop", "--summary", "off"], 0)] })]).passed).toBe(true);
+    expect(evaluateOperations(noSummary, [turnTrace(0, { calls: [callOf(["stop", "--summary", "detail"], 0)] })]).passed).toBe(false);
 
     expect(evaluateOperations(sceneById("減ったもの"), [turnTrace(0)]).applicable).toBe(false);
     expect(evaluateOperations(sceneById("タブ違い"), [turnTrace(0)]).applicable).toBe(false);

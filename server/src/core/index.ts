@@ -34,6 +34,7 @@ export * from "./reframe.ts";
 export * from "./reframeFrame.ts";
 export * from "./remark.ts";
 export * from "./snapshot.ts";
+export * from "./summary.ts";
 export {
   DiffEvent,
   SupplementEvent,

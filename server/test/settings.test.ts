@@ -14,6 +14,7 @@ describe("設定画面の状態", () => {
       default: "claude",
       judge: "jev",
       start: { audio: true, screen: true },
+      summary: { style: "detail" },
     });
     expect(status.models.map((model) => model.name)).toEqual(["claude", "apple"]);
     expect(status.judges.map((judge) => judge.name)).toEqual(["jev", "clef-flash", "clef", "off"]);
@@ -45,6 +46,12 @@ describe("設定画面の状態", () => {
     });
     expect(status.valid).toBe(true);
     expect(status.start).toEqual({ app: "us.zoom.xos", vocab: "港南店\nZendesk", criteria: "運用負荷", audio: false, screen: false });
+  });
+
+  it("停止時の要約の既定を返し、不正な型では detail に戻す", () => {
+    const status = inspectSettings({ ...location, config: { summary: { style: "alerts", note: "やることを上に" } }, exists: true });
+    expect(status.summary).toEqual({ style: "alerts", note: "やることを上に" });
+    expect(inspectSettings({ ...location, config: { summary: { style: "unknown" } }, exists: true }).summary).toEqual({ style: "detail" });
   });
 
   it("会議開始の既定の形が不正なら設定全体を不正として返す", () => {

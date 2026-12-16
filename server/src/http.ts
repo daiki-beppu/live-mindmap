@@ -107,6 +107,13 @@ const acceptBodyPlan = Effect.fnUntraced(function* (body: { readonly model?: typ
 const bodyOf = <A, RD>(schema: Schema.ConstraintDecoder<A, RD>, options?: Parameters<typeof HttpServerRequest.schemaBodyJson>[1]) =>
   HttpServerRequest.schemaBodyJson(schema, options).pipe(Effect.mapError((failure) => new InvalidBody({ detail: failure.message })));
 
+const optionalBodyOf = <A, RD>(schema: Schema.ConstraintDecoder<A, RD>) => Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const text = yield* request.text;
+  const raw: unknown = text.trim() === "" ? {} : yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(text);
+  return yield* Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(raw);
+}).pipe(Effect.mapError((failure) => new InvalidBody({ detail: failure.message })));
+
 const jsonOf = <A>(schema: Schema.ConstraintCodec<A, unknown, unknown, never>) => {
   const encode = HttpServerResponse.schemaJson(schema);
   return (body: A, options?: Parameters<typeof encode>[1]) => encode(body, options).pipe(Effect.orDie);
@@ -153,8 +160,14 @@ const SessionRoutes = HttpRouter.addAll([
   HttpRouter.route(ServerRoutes.sessionStart.method, ServerRoutes.sessionStart.path, startSession),
   HttpRouter.route(ServerRoutes.sessionRecorded.method, ServerRoutes.sessionRecorded.path, startRecordedSession),
   HttpRouter.route(ServerRoutes.sessionStop.method, ServerRoutes.sessionStop.path, Effect.gen(function* () {
+    const body = yield* optionalBodyOf(ServerRoutes.sessionStop.body);
     const sessions = yield* Sessions;
-    return yield* jsonOf(ServerRoutes.sessionStop.response)(yield* sessions.stop);
+    const writeOptions = {
+      ...(body.summary === undefined ? {} : { summary: body.summary }),
+      ...(body.summaryNote === undefined ? {} : { summaryNote: body.summaryNote }),
+    };
+    const stopped = yield* sessions.stopWithOptions(writeOptions);
+    return yield* jsonOf(ServerRoutes.sessionStop.response)(stopped);
   })),
   HttpRouter.route(ServerRoutes.sessionStatus.method, ServerRoutes.sessionStatus.path, Effect.gen(function* () {
     const sessions = yield* Sessions;

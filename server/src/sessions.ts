@@ -40,6 +40,7 @@ import { audioFileNames, SessionSinks, type LiveSink, type RecordedSink } from "
 import { Viewers, type NotIntakeFrame, type SendFrame } from "./viewers.ts";
 import { StartupChecks } from "./startupChecks.ts";
 import type { CheckReport } from "./managedDepsProtocol.ts";
+import type { WriteExportsOptions } from "./sessionFiles.ts";
 
 const criteriaNotice = (criteria: readonly string[] | undefined, local: boolean): string[] => local && criteria?.length ? ["ローカルモードでは判断軸を表示・保存しますが、ノードへの関係づけは行いません"] : [];
 
@@ -121,6 +122,7 @@ export class Sessions extends Context.Service<Sessions, {
   start: (input: SessionStart) => Effect.Effect<{ dir: string; warnings: ReadonlyArray<string> }, SessionFailure>;
   startRecorded: (input: RecordedStart) => Effect.Effect<RecordedRun, SessionFailure>;
   stop: Effect.Effect<{ paths: string[]; warnings: ReadonlyArray<string>; ocrSummary: typeof import("./core/recordedProgress.ts").OcrSummary.Type; kind: "live" | "recorded" }, SessionFailure>;
+  stopWithOptions: (writeOptions?: WriteExportsOptions) => Effect.Effect<{ paths: string[]; warnings: ReadonlyArray<string>; ocrSummary: typeof import("./core/recordedProgress.ts").OcrSummary.Type; kind: "live" | "recorded" }, SessionFailure>;
   status: Effect.Effect<IntakeStatusReport>;
   resume: Effect.Effect<{ warnings: ReadonlyArray<string> }, SessionFailure>;
   checkResume: Effect.Effect<typeof CheckReport.Type, SessionFailure>;
@@ -575,7 +577,7 @@ export class Sessions extends Context.Service<Sessions, {
         };
       }));
 
-      const stopLive = (live: Live) =>
+      const stopLive = (live: Live, writeOptions?: WriteExportsOptions) =>
         Effect.gen(function* () {
           yield* live.meetingTabNotice.stop;
           yield* live.controller.stop;
@@ -585,7 +587,7 @@ export class Sessions extends Context.Service<Sessions, {
           );
           const failure = yield* live.sink.writeError;
           if (failure !== undefined) return yield* failure;
-          const { writeOut } = yield* live.sink.end({ kind: "入れ切る" });
+          const { writeOut } = yield* live.sink.end({ kind: "入れ切る" }, writeOptions);
           if (end.kind === "stopped" && end.exit?.signal === "SIGKILL") {
             yield* note(`ヘルパーが SIGTERM から ${stopTimeoutMs}ms 経っても終了しないので、SIGKILL で止めます\n`);
             if (live.audio) {
@@ -596,20 +598,20 @@ export class Sessions extends Context.Service<Sessions, {
           return yield* writeOut;
         }).pipe(Effect.ensuring(closeSession(live.sink, live.scope)));
 
-      const stopRecorded = (recorded: Recorded) =>
+      const stopRecorded = (recorded: Recorded, writeOptions?: WriteExportsOptions) =>
         Effect.gen(function* () {
           const { writeOut } = yield* recorded.sink.end({ kind: "捨てる", quiesce: Effect.gen(function* () {
             yield* recorded.controller.stop;
             const running = yield* Ref.get(recorded.running);
             if (running !== undefined) yield* running.end;
-          }) });
+          }) }, writeOptions);
           return yield* finishRecorded(recorded, writeOut, undefined);
         }).pipe(Effect.ensuring(closeRecorded(recorded)));
 
-      const stop = Effect.uninterruptible(
+      const stop = (writeOptions?: WriteExportsOptions) => Effect.uninterruptible(
         Effect.gen(function* () {
           const target = yield* current("any", "stopping");
-          const body = target.kind === "live" ? stopLive(target.live) : stopRecorded(target.recorded);
+          const body = target.kind === "live" ? stopLive(target.live, writeOptions) : stopRecorded(target.recorded, writeOptions);
           const running = yield* Effect.forkIn(Effect.interruptible(body), serverScope);
           return { ...yield* Effect.interruptible(Fiber.join(running)), kind: target.kind };
         }),
@@ -713,7 +715,7 @@ export class Sessions extends Context.Service<Sessions, {
           return yield* sink.reframe(instruction);
         });
 
-      return Sessions.of({ apps: helpers.apps, start, startRecorded, stop, status, resume, checkResume, reserveDeps, acceptServerStop, liveSession, setSelfPause, setReframeVoice, setSpeakerName, setTitle, reframe });
+      return Sessions.of({ apps: helpers.apps, start, startRecorded, stop: stop(), stopWithOptions: stop, status, resume, checkResume, reserveDeps, acceptServerStop, liveSession, setSelfPause, setReframeVoice, setSpeakerName, setTitle, reframe });
     }),
   );
 }

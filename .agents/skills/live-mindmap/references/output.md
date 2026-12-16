@@ -12,6 +12,10 @@
 
 If `share` or `publish` is rejected on a local-mode session, relay the rejection as-is. Do not switch modes or work around it.
 
+## Sending a finished meeting to chat
+
+When the user wants a quick channel post after a meeting, prefer the meeting-summary PNG over the whole-map PNG or review HTML. The whole-map image is often too small to read, and Slack-style previews need the PNG rather than the SVG. Do not upload or post either image unless the user asked for that destination.
+
 ## Sharing the live view (`share`)
 
 Never guess viewer scope. Use only emails or domains the user gave, or the default in `LIVE_MINDMAP_SHARE_ALLOW`. If neither is present, ask who should have access before calling `share`.

@@ -1,6 +1,6 @@
 import { basename, join } from "node:path";
 import { Cause, Console, DateTime, Deferred, Effect, FileSystem, Layer, PlatformError, Predicate, Ref, Result, Schema, Semaphore } from "effect";
-import { MapCapture } from "./capture.ts";
+import { CaptureFailed, MapCapture } from "./capture.ts";
 import { ReviewPageFailed, writeReviewPages, type ReviewVariant } from "./review.ts";
 import {
   DiffUpdater,
@@ -9,21 +9,27 @@ import {
   logTimestamp,
   makeSession,
   makeTranscriptSession,
+  ROOT_ID,
   SessionLog,
   SessionWriteFailed,
   StartEvent,
   TitleEvent,
   toJsonExport,
   type IntakeLogEvent,
+  type MeetingSummaryAsk,
   type SelfPauseLogEvent,
   type InvalidLogEvent,
   type Session,
   type Snapshot,
   type SpeakerNameLogEvent,
+  type SummaryStyleValue,
 } from "./core/index.ts";
 import { errorMessage, fileReason, formatIssues, oneLine } from "./truthFile.ts";
 import { supportsImages, type ExecutableModel } from "./modelSelection.ts";
 import type { NotIntakeFrame, SendFrame } from "./viewers.ts";
+import { loadModelConfig } from "./modelConfig.ts";
+import { summaryDefaultsFrom, type SummaryDefaults } from "./summaryConfig.ts";
+import { renderMeetingSummarySvg } from "./summarySvg.ts";
 
 export const EXPORT_FILE = "export.json";
 export const LOG_FILE = "log.jsonl";
@@ -147,6 +153,7 @@ export const writeExportFiles = Effect.fnUntraced(function* (dir: string, snapsh
 
 export const captureWarning = (reason: string) => `map.png を書き出せませんでした: ${reason}`;
 export const reviewWarning = (file: string, reason: string) => `${file} を書き出せませんでした: ${reason}`;
+export const summaryWarning = (file: string, reason: string) => `${file} を書き出せませんでした: ${reason}`;
 
 const RECORDING_PATTERN = /^(相手|自分).*\.m4a$/;
 const SELF_RECORDING_PATTERN = /^自分.*\.m4a$/;
@@ -185,7 +192,36 @@ export const writeReviews = Effect.fnUntraced(function* (dir: string) {
   return yield* writeReviewPages(dir, events, variants);
 });
 
-export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, snapshot: Snapshot, formatReason: (e: unknown) => string, names: ReadonlyMap<string, string>) {
+class SummaryWriteFailed extends Schema.TaggedError<SummaryWriteFailed>()("SummaryWriteFailed", { message: Schema.String }) {}
+
+export type WriteExportsOptions = {
+  readonly summary?: SummaryStyleValue;
+  readonly summaryNote?: string;
+  readonly summarize?: MeetingSummaryAsk;
+};
+
+const readStartedAt = Effect.fnUntraced(function* (dir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.readFileString(join(dir, LOG_FILE)).pipe(
+    Effect.map((text) => {
+      try {
+        const first = JSON.parse(text.split("\n", 1)[0] ?? "{}") as unknown;
+        return typeof first === "object" && first !== null && "at" in first && typeof first.at === "string" ? first.at : undefined;
+      } catch {
+        return undefined;
+      }
+    }),
+    Effect.orElseSucceed(() => undefined),
+  );
+});
+
+const summaryDuration = (snapshot: Snapshot): number | undefined => {
+  if (snapshot.now !== undefined) return snapshot.now;
+  const end = snapshot.remarks.reduce((latest, remark) => Math.max(latest, remark.end), 0);
+  return end > 0 ? end : undefined;
+};
+
+export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, snapshot: Snapshot, formatReason: (e: unknown) => string, names: ReadonlyMap<string, string>, options: WriteExportsOptions = {}) {
   const paths = yield* writeExportFiles(dir, snapshot, names).pipe(Effect.mapError((e) => new ExportFilesFailed({ message: `マップを書き出せませんでした: ${dir}（${fileReason(e)}）` })));
   const warnings: string[] = [];
   const warn = Effect.fnUntraced(function* (message: string) {
@@ -204,6 +240,56 @@ export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, 
     captureWarning,
   );
   if (captured) paths.push(png);
+
+  const configuredSummary = yield* loadModelConfig().pipe(
+    Effect.map(({ config }) => summaryDefaultsFrom(config)),
+    Effect.orElseSucceed((): SummaryDefaults => ({ style: "detail" })),
+  );
+  const summaryStyle = options.summary ?? configuredSummary.style;
+  if (summaryStyle !== "off" && options.summarize !== undefined) {
+    const svgPath = join(dir, "map-summary.svg");
+    const pngPath = join(dir, "map-summary.png");
+    const writeSummary = Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const title = snapshot.nodes.find((node) => node.id === ROOT_ID)?.text ?? basename(dir);
+      const note = options.summaryNote ?? configuredSummary.note;
+      const summary = yield* options.summarize!({
+        style: summaryStyle,
+        ...(note === undefined ? {} : { note }),
+        snapshot,
+        speakerNames: names,
+      }).pipe(
+        Effect.mapError((error) => new SummaryWriteFailed({ message: error.message })),
+        Effect.catchDefect((defect) => Effect.fail(new SummaryWriteFailed({ message: defect instanceof Error ? defect.message : String(defect) }))),
+      );
+      const startedAt = yield* readStartedAt(dir);
+      const duration = summaryDuration(snapshot);
+      const svg = yield* Effect.try({
+        try: () => renderMeetingSummarySvg({
+          summary,
+          title,
+          style: summaryStyle,
+          ...(startedAt === undefined ? {} : { startedAt }),
+          ...(duration === undefined ? {} : { duration }),
+        }),
+        catch: (error) => new SummaryWriteFailed({ message: error instanceof Error ? error.message : String(error) }),
+      });
+      yield* fs.writeFileString(svgPath, svg.endsWith("\n") ? svg : `${svg}\n`);
+      return svg;
+    });
+    const summarySvg = yield* orWarn(writeSummary, (reason) => summaryWarning("map-summary.svg", reason));
+    if (summarySvg !== undefined) {
+      paths.push(svgPath);
+      const summaryPng = yield* orWarn(
+        Effect.as(Effect.flatMap(MapCapture, (service) => service.captureSvg === undefined
+          ? Effect.fail(new CaptureFailed({ message: "この撮影の実装では SVG から PNG を作れません" }))
+          : service.captureSvg(summarySvg, pngPath)), true),
+        (reason) => summaryWarning("map-summary.png", reason),
+      );
+      if (summaryPng) paths.push(pngPath);
+    }
+  }
+
   const reviewed = yield* orWarn(writeReviews(dir), (reason) => reviewWarning("map.html", reason));
   if (reviewed) {
     paths.push(...reviewed.paths);

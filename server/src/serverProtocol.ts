@@ -3,6 +3,7 @@ import { IntakeStatusReport } from "./core/intake.ts";
 import { OcrSummary, RecordedEvent } from "./core/recordedProgress.ts";
 import { Agenda } from "./core/agenda.ts";
 import { ReframeResult } from "./core/reframe.ts";
+import { SummaryStyleValue } from "./core/summary.ts";
 import { OpenShareStatus, ShareMail, ShareStatus } from "./core/viewingShare.ts";
 import { TransferredJudge } from "./judgeSelection.ts";
 import { CheckReport, InstallBody, InstallEvent, Item, StartupWarnings, UpdateBody } from "./managedDepsProtocol.ts";
@@ -54,6 +55,10 @@ export const SpeakerNameBody = Schema.Struct({ label: Schema.String, name: Schem
 const TitleBody = Schema.Struct({ title: Schema.String });
 
 export const ReframeBody = Schema.Struct({ instruction: Schema.NonEmptyString.check(Schema.isMaxLength(500)) });
+export const SessionStopBody = Schema.Struct({
+  summary: Schema.optionalKey(SummaryStyleValue),
+  summaryNote: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
+});
 export const ReframeVoiceBody = Schema.Struct({ active: Schema.Boolean, at: Schema.Finite });
 
 const StartedSession = Schema.Struct({ dir: Schema.String, ...StartupWarnings.fields });
@@ -75,7 +80,7 @@ export const ServerRoutes = {
   apps: { method: "GET", path: "/apps", response: Schema.Unknown },
   sessionStart: { method: "POST", path: "/session/start", body: SessionStartBody, response: StartedSession },
   sessionRecorded: { method: "POST", path: "/session/recorded", body: SessionRecordedBody, response: RecordedEvent },
-  sessionStop: { method: "POST", path: "/session/stop", response: StoppedSession },
+  sessionStop: { method: "POST", path: "/session/stop", body: SessionStopBody, response: StoppedSession },
   sessionStatus: { method: "GET", path: "/session/status", response: IntakeStatusReport },
   sessionResume: { method: "POST", path: "/session/resume", response: StartupWarnings },
   sessionSelfPause: { method: "POST", path: "/session/self-pause", body: SelfPauseBody, response: Schema.Void },

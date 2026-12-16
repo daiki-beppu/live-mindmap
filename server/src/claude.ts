@@ -1,6 +1,6 @@
 import type { Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Cause, Context, Effect, Exit, Layer, Option, Queue, Ref, Schema, Scope, Stream } from "effect";
-import { DiffOperations, DiffUpdatePaused, DiffUpdater, ReframeResult, type DiffInput, type KatakanaAnswer, type DiffResult, type DiffUsage, type MeetingMap, type ReframeInput, type ScreenChange, type SessionUsage } from "./core/index.ts";
+import { DiffOperations, DiffUpdatePaused, DiffUpdater, ReframeResult, type DiffInput, type KatakanaAnswer, type DiffResult, type DiffUsage, type MeetingMap, type MeetingSummaryInput, type ReframeInput, type ScreenChange, type SessionUsage } from "./core/index.ts";
 
 import { buildPrompt, CRITERIA_OUTPUT_SCHEMA, OUTPUT_SCHEMA, diffSystemFor } from "./claudePrompt.ts";
 import { fmtTime } from "./remarkLine.ts";
@@ -9,6 +9,7 @@ import { ManagedDeps } from "./managedDeps.ts";
 import { SupplementOutput, type SupplementInput } from "./core/supplement.ts";
 import { SUPPLEMENT_JSON_SCHEMA, SUPPLEMENT_SYSTEM, supplementPrompt } from "./supplementPrompt.ts";
 import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
+import { decodeMeetingSummary, SUMMARY_JSON_SCHEMA, SUMMARY_SYSTEM, summaryPrompt } from "./summaryPrompt.ts";
 import { QUERY_RENEW_CALLS } from "./queryRenew.ts";
 
 export { buildPrompt, NOOP_SCOPE } from "./claudePrompt.ts";
@@ -247,6 +248,18 @@ export const layerClaude = (model: string) => Layer.effect(
       }));
     });
 
-    return DiffUpdater.of({ update, katakana, supplement, reframe });
+    const summarize = Effect.fn("DiffUpdater.summarize")(function* (input: MeetingSummaryInput) {
+      if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
+      return yield* Effect.scoped(Effect.gen(function* () {
+        const o = yield* acquireQuery(SUMMARY_SYSTEM, SUMMARY_JSON_SCHEMA);
+        yield* Queue.offer(o.input, { type: "user", message: { role: "user", content: summaryPrompt(input) }, parent_tool_use_id: null });
+        const { structured } = yield* awaitStructured(o, "会議の要約");
+        return yield* decodeMeetingSummary(structured).pipe(
+          Effect.mapError((e) => new DiffOutputInvalid({ message: `会議の要約の出力が不正: ${e.message}`, issue: e.issue })),
+        );
+      }));
+    });
+
+    return DiffUpdater.of({ update, katakana, supplement, reframe, summarize });
   }),
 );

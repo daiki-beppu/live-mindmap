@@ -4,7 +4,7 @@ import { MapCapture } from "./capture.ts";
 import { COMMON_WORDS_PATH, loadCommonWords } from "./commonWords.ts";
 import type { UpdaterUnavailable } from "./updaterUnavailable.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
-import { createSessionDir, ExportFilesFailed, openLoggedSession, openLoggedTranscriptSession, writeExportsAndCapture } from "./sessionFiles.ts";
+import { createSessionDir, ExportFilesFailed, openLoggedSession, openLoggedTranscriptSession, writeExportsAndCapture, type WriteExportsOptions } from "./sessionFiles.ts";
 import { type EmptyTitle, type ReframeResult, type SessionWriteFailed, DiffUpdater, DiffUpdateReason, emptySpeakerVoiceStore, type HelperPartial, type IntakeLogEvent, type SelfPauseLogEvent, type SettledRemark, type SpeakerLogEvent, type SpeakerNameLogEvent, uniqueSpeakerVoiceMatch, wordsForKatakana, type Track } from "./core/index.ts";
 import { startPoolSession, updatePoolFromSession } from "./vocabularyPool.ts";
 import { AudioMix } from "./audioMix.ts";
@@ -35,7 +35,7 @@ type SinkBase = {
   final: (r: SettledRemark) => Effect.Effect<void, SessionWriteFailed>;
   screen: Inlet["screen"];
   screenOff: (off: { start: number; reason: "指定" | "許可なし" }) => Effect.Effect<void, SessionWriteFailed>;
-  end: (ending: Ending) => Effect.Effect<{ writeOut: Effect.Effect<Written, ExportFilesFailed | SessionWriteFailed> }, SessionWriteFailed>;
+  end: (ending: Ending, writeOptions?: WriteExportsOptions) => Effect.Effect<{ writeOut: Effect.Effect<Written, ExportFilesFailed | SessionWriteFailed> }, SessionWriteFailed>;
   stopRelays: Effect.Effect<void>;
   speaker: (event: SpeakerLogEvent) => Effect.Effect<void, SessionWriteFailed>;
   speakersRenumbered: Effect.Effect<void, SessionWriteFailed>;
@@ -269,7 +269,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
             screenOff: flow.screenOff,
             stopRelays: flow.stop,
             appendLog: appendRecordedLog,
-            end: Effect.fnUntraced(function* (ending) {
+            end: Effect.fnUntraced(function* (ending, writeOptions?: WriteExportsOptions) {
               yield* flow.settle(ending);
               return { writeOut: Effect.gen(function* () {
                 yield* applyInheritedNames;
@@ -281,7 +281,10 @@ export class SessionSinks extends Context.Service<SessionSinks, {
                 yield* updatePoolFromSession(dir, dirname(dir));
                 const written = args.noMap === true ? { paths: [], warnings: [] } : yield* Effect.flatMap(
                   Effect.all([session.snapshot, session.exportJson]),
-                  ([snapshot, json]) => writeExportsAndCapture(dir, snapshot, errorMessage, new Map(Object.entries(json.speakerNames ?? {}))),
+                  ([snapshot, json]) => writeExportsAndCapture(dir, snapshot, errorMessage, new Map(Object.entries(json.speakerNames ?? {})), {
+                    ...(writeOptions ?? {}),
+                    ...(baseUpdater?.summarize === undefined ? {} : { summarize: baseUpdater.summarize }),
+                  }),
                 );
                 return { ...written, ocrSummary: yield* flow.ocrSummary };
               }).pipe(

@@ -469,6 +469,14 @@ describe("HTTP 本文の検証（要件8・12）", () => {
 });
 
 describe("HTTP の失敗応答（要件8〜11）", () => {
+  it.live("/session/stop の不正な JSON は、セッションの有無より先に 400 で拒否する", () =>
+    Effect.gen(function* () {
+      const r = yield* resourceWithFakeHelpers([{}]);
+      const response = yield* Effect.tryPromise(() => r.request("POST", "/session/stop", "{", undefined));
+      expect(response.status).toBe(400);
+      expect(yield* Effect.tryPromise(() => response.json())).toEqual({ error: expect.any(String) });
+    }));
+
   for (const path of ["/session/stop", "/session/resume"]) {
     it.live(`${path}: セッションなしは409と既存の文面を返す`, () =>
       Effect.gen(function* () {
