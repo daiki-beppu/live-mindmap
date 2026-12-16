@@ -6,6 +6,7 @@ import { basename, join, relative, resolve } from "node:path";
 import { NodeHttpClient, NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Clock, ConfigProvider, Console, Context, Deferred, Effect, Fiber, Layer, Result, Stream, type Scope } from "effect";
+import { ciTimeoutDiagnostics } from "./fixtures/ciTimeoutDiagnostics.ts";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -578,18 +579,30 @@ describe("cli recorded <file>", () => {
   }));
 
   it.live("--judge は環境変数と設定より優先され、解決した判定のモデルを HTTP 越しに準備へ渡す", () => Effect.gen(function* () {
+    const diagnostics = ciTimeoutDiagnostics("--judge", "resource");
     const root = yield* temporaryDirectory;
     const config = join(root, "judge.config.json");
     const judge: JudgeModel = { name: "meeting-judge", route: "system-one", apiKeyEnv: "MEETING_JUDGE_KEY", url: "https://judge.invalid/systemone", model: "meeting", timeoutMs: 3500 };
     const { name, ...definition } = judge;
     writeFileSync(config, JSON.stringify({ judge: "jev", judges: { [name]: definition } }));
     const r = yield* resource(THREE, fakeUpdater(), { cli: { env: { LIVE_MINDMAP_CONFIG: config, LIVE_MINDMAP_JUDGE: "clef" } } });
+    yield* diagnostics.track(() => ({
+      requests: r.requests.length,
+      recordedRequests: r.requests.filter((request) => request.url.endsWith("/session/recorded")).length,
+      prepared: r.prepared.length,
+      stdoutChunks: r.deps.stdout.length,
+      stderrChunks: r.deps.stderr.length,
+      sessionEntries: existsSync(r.sessionsDir) ? readdirSync(r.sessionsDir).length : 0,
+    }));
+    diagnostics.stage = "cli";
     yield* r.cli(["recorded", r.file, "--judge", name]);
+    diagnostics.stage = "assertions";
 
     expect(r.requests.filter((request) => request.url.endsWith("/session/recorded")).map((request) => request.body)).toEqual([
       expect.objectContaining({ model: defaultClaude, judge }),
     ]);
     expect(r.prepared).toEqual([{ kind: "routed", judge }]);
+    diagnostics.stage = "cleanup";
   }));
 
   it.live("--judge off は環境変数の判定を使わず、judge の無い本文で録画を完了する", () => Effect.gen(function* () {

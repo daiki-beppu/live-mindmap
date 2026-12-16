@@ -6,6 +6,7 @@ import { basename, join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, DateTime, Deferred, Effect, Exit, Fiber, FileSystem, Layer, PlatformError } from "effect";
+import { ciTimeoutDiagnostics } from "./fixtures/ciTimeoutDiagnostics.ts";
 import { TestClock } from "effect/testing";
 import { DiffUpdater, mapOnlyReviewEvents, restoreState } from "../src/core/index.ts";
 import { buildReviewTimeline, snapshotAt } from "../src/core/reviewTimeline.ts";
@@ -433,14 +434,34 @@ describe("openLoggedSession のログと export.json", () => {
 
   it.effect("同時に push した発言は、push した順に log.jsonl へ並び、最後の export.json が最終のマップと発言を表す", () =>
     Effect.gen(function* () {
-      const { session, lines, exported } = yield* open();
+      const diagnostics = ciTimeoutDiagnostics("concurrent-push", "open");
+      const { session, lines, exported, dir, inputs, frames, published } = yield* open();
+      yield* diagnostics.track(() => {
+        const logTypes: Record<string, number> = {};
+        try {
+          for (const line of lines()) logTypes[line.type as string] = (logTypes[line.type as string] ?? 0) + 1;
+        } catch {
+          logTypes.unreadable = -1;
+        }
+        return {
+          updaterCalls: inputs.length,
+          frames: frames.length,
+          publishedSnapshots: published.length,
+          exportExists: existsSync(join(dir, EXPORT_FILE)),
+          logTypes,
+        };
+      });
+      diagnostics.stage = "push";
       const count = 30;
       yield* Effect.forEach(Array.from({ length: count }, (_, i) => i), (i) => session.push(remark(i)), { concurrency: "unbounded", discard: true });
+      diagnostics.stage = "idle";
       yield* session.idle;
+      diagnostics.stage = "assertions";
 
       const remarkIds = lines().filter((l) => l.type === "remark").map((l) => (l.remark as Remark).id);
       expect(remarkIds).toEqual(Array.from({ length: count }, (_, i) => `r${i}`));
       expect(exported()).toEqual(JSON.parse(JSON.stringify(yield* session.exportJson)));
+      diagnostics.stage = "cleanup";
     }));
 
   for (const file of [LOG_FILE, EXPORT_FILE]) {
