@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { SnapshotFrame, type Snapshot } from "../../server/src/core/snapshot.ts";
+import { SnapshotFrame, type Snapshot } from "../src/core/snapshot.ts";
 
-const e2eDir = join(import.meta.dirname, "..");
+const serverDir = join(import.meta.dirname, "..");
 const TIMEOUT = 60_000;
 const RunInfo = Schema.Struct({ port: Schema.Number, sessionsDir: Schema.String, filesPort: Schema.Number, events: Schema.Number });
 
@@ -29,7 +29,7 @@ async function unusedPort(): Promise<number> {
 
 async function launch(args: string[], webPort: number, options: { discussion?: string; claudeMissing?: string } = { discussion: "0" }) {
   const home = await mkdtemp(join(tmpdir(), "e2e-serve-test-"));
-  const runInfoPath = join(e2eDir, "../server/.run", `${webPort}.json`);
+  const runInfoPath = join(serverDir, ".run", `${webPort}.json`);
   if (existsSync(runInfoPath)) {
     await rm(home, { recursive: true, force: true });
     throw new Error(`run-info already exists: ${runInfoPath}`);
@@ -38,8 +38,8 @@ async function launch(args: string[], webPort: number, options: { discussion?: s
   let output = "";
   let spawnError: Error | undefined;
   let exit: { code: number | null; signal: NodeJS.Signals | null } | undefined;
-  const child = spawn(process.execPath, ["../server/test/fixtures/e2eServe.ts", ...args], {
-    cwd: e2eDir,
+  const child = spawn(process.execPath, ["test/fixtures/e2eServe.ts", ...args], {
+    cwd: serverDir,
     env: {
       ...process.env,
       HOME: home,
@@ -187,7 +187,7 @@ describe("e2e serve CLI", () => {
     const address = blocker.address();
     if (address === null || typeof address === "string") throw new Error("blocker has no TCP address");
     const webPort = address.port;
-    await mkdir(join(e2eDir, "../server/.run"), { recursive: true });
+    await mkdir(join(serverDir, ".run"), { recursive: true });
     const app = await launch(["--web-port", String(webPort), "--events", "2"], webPort);
     const roots = new Set<string>();
     let published = false;
