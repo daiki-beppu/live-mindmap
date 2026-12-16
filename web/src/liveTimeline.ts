@@ -4,43 +4,64 @@ import { timelineEvidenceSpeaker, timelineSectionsFromEntries, type TimelineEntr
 const parentAware = (snapshot: Snapshot): boolean =>
   snapshot.changes.every((change) => (change.change !== "追加" && change.change !== "移動") || change.parent !== undefined);
 
-const historicalTopics = (snapshot: Snapshot, map: MeetingMap): ReadonlyArray<string | undefined> => {
-  const parents = new Map<string, string>();
-  const kinds = new Map<string, Snapshot["changes"][number]["kind"]>();
-  const topics: Array<string | undefined> = [];
-  const topicAt = (id: string): string | undefined => {
-    const seen = new Set<string>();
-    for (let cur: string | undefined = id; cur !== undefined && !seen.has(cur);) {
-      seen.add(cur);
-      const node: MeetingMap["nodes"][string] | undefined = map.nodes[cur];
-      const kind = node?.kind ?? kinds.get(cur);
-      if (kind === undefined) return undefined;
-      if (kind === "議題") return cur;
-      const parent: string | null | undefined = parents.get(cur) ?? node?.parent;
-      cur = parent ?? undefined;
-    }
-    return undefined;
-  };
+type Change = Snapshot["changes"][number];
+type Parents = Map<string, string>;
+type Kinds = Map<string, Change["kind"]>;
 
-  let index = 0;
-  while (index < snapshot.changes.length) {
-    let end = index + 1;
-    while (end < snapshot.changes.length && snapshot.changes[end]!.round === snapshot.changes[index]!.round) end++;
-    const batch = snapshot.changes.slice(index, end);
-    for (const change of batch) {
-      if (change.change !== "統合") continue;
-      for (const from of change.from) {
-        for (const [child, parent] of parents) if (parent === from) parents.set(child, change.node);
+const roundBatches = (changes: readonly Change[]): Change[][] => {
+  const batches: Change[][] = [];
+  for (const change of changes) {
+    const current = batches.at(-1);
+    if (current?.[0]?.round === change.round) current.push(change);
+    else batches.push([change]);
+  }
+  return batches;
+};
+
+const reparentCombined = (parents: Parents, batch: readonly Change[]): void => {
+  for (const change of batch) {
+    if (change.change !== "統合") continue;
+    for (const from of change.from) {
+      for (const [child, parent] of parents) {
+        if (parent === from) parents.set(child, change.node);
       }
     }
+  }
+};
+
+const rememberBatch = (parents: Parents, kinds: Kinds, batch: readonly Change[]): void => {
+  for (const change of batch) {
+    kinds.set(change.node, change.kind);
+    if (change.parent !== undefined) parents.set(change.node, change.parent);
+  }
+};
+
+const topicAt = (map: MeetingMap, parents: Parents, kinds: Kinds, id: string): string | undefined => {
+  const seen = new Set<string>();
+  for (let cur: string | undefined = id; cur !== undefined && !seen.has(cur);) {
+    seen.add(cur);
+    const node: MeetingMap["nodes"][string] | undefined = map.nodes[cur];
+    const kind = node?.kind ?? kinds.get(cur);
+    if (kind === undefined) return undefined;
+    if (kind === "議題") return cur;
+    const parent: string | null | undefined = parents.get(cur) ?? node?.parent;
+    cur = parent ?? undefined;
+  }
+  return undefined;
+};
+
+const historicalTopics = (snapshot: Snapshot, map: MeetingMap): ReadonlyArray<string | undefined> => {
+  const parents: Parents = new Map();
+  const kinds: Kinds = new Map();
+  const topics: Array<string | undefined> = [];
+  let index = 0;
+  for (const batch of roundBatches(snapshot.changes)) {
+    reparentCombined(parents, batch);
+    rememberBatch(parents, kinds, batch);
     for (const change of batch) {
-      kinds.set(change.node, change.kind);
-      if (change.parent !== undefined) parents.set(change.node, change.parent);
+      topics[index] = topicAt(map, parents, kinds, change.node);
+      index++;
     }
-    batch.forEach((change, offset) => {
-      topics[index + offset] = topicAt(change.node);
-    });
-    index = end;
   }
   return topics;
 };
