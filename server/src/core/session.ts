@@ -221,9 +221,16 @@ function restoreScreen(replay: Replay, ledger: Ledger, event: typeof ScreenEvent
   return { ...replay, queue: ScreenQueue.receive(replay.queue, event, replay.diffUpdate.status === "paused") };
 }
 
+type ChangeObserver = (change: ChangeEntry, map: MeetingMap) => void;
+
+function observeNewChanges(observer: ChangeObserver | undefined, previousCount: number, state: ReflectionState): void {
+  if (!observer) return;
+  for (const change of state.history.changes.slice(previousCount)) observer(change, state.map);
+}
+
 export const restoreState = Effect.fnUntraced(function* (
   events: Iterable<unknown>,
-  onChange?: (change: ChangeEntry, map: MeetingMap) => void,
+  onChange?: ChangeObserver,
 ): Effect.fn.Return<SessionState & { readonly screens: RestoredScreens }, InvalidLogEvent> {
   let discussion = createDiscussionNoticeState();
   let agendaNotice = createAgendaNoticeState();
@@ -276,9 +283,7 @@ export const restoreState = Effect.fnUntraced(function* (
         try: () => ScreenQueue.consume(replay.queue, e, cutoff),
         catch: (error) => invalid(error instanceof Error ? error.message : String(error)),
       });
-      if (onChange) {
-        for (const change of state.history.changes.slice(replay.history.changes.length)) onChange(change, state.map);
-      }
+      observeNewChanges(onChange, replay.history.changes.length, state);
       ledger.known = state.ledger.known;
       ledger.processed = state.ledger.processed;
       replay = { ...replay, explainedTerms: state.explainedTerms, queue, map: state.map, history: state.history, diffUpdate: { status: "running" }, ...lastFailureField(e.error) };
