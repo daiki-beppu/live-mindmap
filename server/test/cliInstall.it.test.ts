@@ -54,7 +54,7 @@ describe("CLI install とサーバー", () => {
     const response = yield* Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/deps/check?names=chromium`));
     expect(response.status).toBe(200);
     expect(yield* Effect.tryPromise(() => response.json())).toEqual([installed]);
-  }).pipe(Effect.scoped));
+  }));
   it.live("標準出力が端末（人が読む）なら、エージェント向けの run_in_background の文を出さない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
     const server = yield* serverWith(dir, ManagedDeps.of({
@@ -72,7 +72,7 @@ describe("CLI install とサーバー", () => {
     yield* runCli(["install", "chromium"]).pipe(Effect.provide(deps), Effect.provideService(StdoutIsTty, true));
     expect(JSON.parse(stdout.join(""))).toEqual([installed]);
     expect(stderr.join("")).not.toContain("run_in_background");
-  }).pipe(Effect.scoped));
+  }));
   it.live("偽 ManagedDeps の段階を完了前に stderr へ出し、完了まで stdout と終了を保留する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
     const release = yield* Deferred.make<void>();
@@ -105,7 +105,7 @@ describe("CLI install とサーバー", () => {
     yield* Fiber.join(fiber);
     expect(JSON.parse(stdout.join(""))).toEqual([installed]);
     expect(ended).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("CLI 入口から偽 ManagedDeps に届き、items と exit 0 を返す", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -124,7 +124,7 @@ describe("CLI install とサーバー", () => {
     expect(requests).toEqual([["chromium"]]);
     expect(JSON.parse(result.stdout)).toEqual([installed]);
     expect(result.stderr).toContain("ダウンロード\n");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("進捗後の ManagedDepsFailed が実 HTTP を経て指定文面と exit 1 を返す", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -144,7 +144,7 @@ describe("CLI install とサーバー", () => {
     expect(result.stderr).toContain("導入に失敗しました: 最終行\n");
     expect(result.stdout).toBe("");
     expect(result.code).toBe(1);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("サーバー接続不能では指定文面と exit 1 を返し、管理導入へフォールバックしない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -153,7 +153,7 @@ describe("CLI install とサーバー", () => {
     expect(result.stdout).toBe("");
     expect(result.stderr).toContain("サーバーにつながりません（pnpm dev で起動）\n");
     expect(yield* Effect.tryPromise(() => readdir(dir))).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("状態確認 API は偽サービスへ委譲し、導入 API は不正入力を処理前に拒否する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -182,5 +182,5 @@ describe("CLI install とサーバー", () => {
     expect(response.status).toBe(200);
     expect(JSON.parse((yield* Effect.tryPromise(() => response.text())).trim())).toEqual({ type: "result", items: [installed] });
     expect(calls).toEqual([["chromium"], ["chromium"]]);
-  }).pipe(Effect.scoped));
+  }));
 });

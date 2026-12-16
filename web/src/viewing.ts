@@ -24,7 +24,7 @@ export type ViewingEvent =
   | { type: "arrow"; dir: ArrowDir; meta: boolean; ctrl: boolean; alt: boolean }
   | { type: "enter"; meta: boolean; ctrl: boolean; alt: boolean }
   | { type: "foldDot"; id: string }
-  | { type: "pointChange"; id: string }
+  | { type: "pointChange"; id: string; focus?: boolean | undefined }
   | { type: "idle" }
   | { type: "timeMoved" };
 
@@ -143,7 +143,8 @@ function reduceFoldToggle(state: ViewingState, event: Extract<ViewingEvent, { ty
 function reducePointChange(state: ViewingState, event: Extract<ViewingEvent, { type: "pointChange" }>, tree: VisibleTree): Reduced {
   const result = tree.fold === null ? null : refold(tree.fold, { type: "point", id: event.id });
   if (result === null) return { state: { ...state, selection: Option.some({ id: event.id, byKey: false }) }, input: UNRELATED, preserveIdleTimer: true };
-  return { state: { ...withHumanFolds(state, result.human), selection: Option.some({ id: result.select!, byKey: false }) }, input: { type: "pointedNode", id: event.id } };
+  const input = event.focus === false ? UNRELATED : { type: "pointedNode", id: event.id } as const;
+  return { state: { ...withHumanFolds(state, result.human), selection: Option.some({ id: result.select!, byKey: false }) }, input };
 }
 
 function reduceFitSubtree(state: ViewingState, event: Extract<ViewingEvent, { type: "key" }>, tree: VisibleTree): Reduced {

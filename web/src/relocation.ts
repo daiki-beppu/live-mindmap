@@ -15,6 +15,10 @@ function combineTargets(changes: readonly ChangeEntry[], since: number, until: n
   return resolved;
 }
 
+export function combinedTarget(changes: readonly ChangeEntry[], id: string): string | undefined {
+  return combineTargets(changes, 0, Number.MAX_SAFE_INTEGER).get(id);
+}
+
 export type PreviousView = ViewState & { selectedId: string | null };
 
 export function relocations(before: PreviousView, after: ViewState): Record<string, string> {

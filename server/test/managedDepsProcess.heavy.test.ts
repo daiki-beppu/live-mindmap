@@ -71,7 +71,7 @@ fs.writeFileSync = function (file, ...args) {
         await exit;
       }
     });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["npm", "browser", "leader"])("親だけ死亡した %s の生存中は拒否し、終了後に同じルートで回復する", (stage) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -120,7 +120,7 @@ fs.writeFileSync = function (file, ...args) {
         for (const worker of workers) await stopInstaller(worker);
       }
     });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["execution-before", "execution-after"])("%s の公開交差で旧ランナーは交代後の導入を開始しない", (point) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -152,7 +152,7 @@ fs.writeFileSync = function (file, ...args) {
         for (const worker of workers) await stopInstaller(worker);
       }
     });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["pid-read", "guard-read"])("独立プロセスの %s 回収交差は生存所有者と作業実体を保持する", (point) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -202,7 +202,7 @@ fs.writeFileSync = function (file, ...args) {
         if (second !== undefined) await stopInstaller(second);
       }
     });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("所有者記録の公開直後に死亡しても同じ管理ルートで再取得できる", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -226,7 +226,7 @@ fs.writeFileSync = function (file, ...args) {
         if (second !== undefined) await stopInstaller(second);
       }
     });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("解放中に新所有者が取得しても古い所有者は補助排他を削除しない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -258,7 +258,7 @@ fs.writeFileSync = function (file, ...args) {
         if (second !== undefined) await stopInstaller(second);
       }
     });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("死亡 pid の lock と .work 残骸を回収して導入する", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -275,7 +275,7 @@ fs.writeFileSync = function (file, ...args) {
     yield* install().pipe(Effect.provide(managedLayer(root, npm)));
     expect(yield* check.pipe(Effect.provide(managedLayer(root, npm)))).toMatchObject([installed]);
     expect(yield* Effect.tryPromise(() => readdir(join(root, "chromium")))).not.toContain(".work-abandoned");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("導入の中断は子プロセスを終了してから lock を解放し、次回導入できる", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -295,7 +295,7 @@ fs.writeFileSync = function (file, ...args) {
       yield* install();
       expect(yield* check).toMatchObject([installed]);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 
   // 回収前のゾンビだけのグループは、kill(-pgid, 0) で生存と見える（macOS は EPERM、Linux は成功。#1111）。親が回収を止めている間だけ
   // そう見えるグループを、実行記録の別グループとして足す。親は stdin が閉じるまで同期で止まり、閉じると終わってゾンビが init（launchd）に回収される。
@@ -330,13 +330,13 @@ try { fs.readSync(0, Buffer.alloc(1)); } catch {}
 
   it.live("中断の後片付けは、生存と見える回収前の子孫が消えるのを待ってから作業実体と lock を片付ける", () => Effect.gen(function* () {
     expect(yield* interruptWithZombie(true)).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("中断の後も期限内に子孫が消えなければ、作業実体と lock を残す", () => Effect.gen(function* () {
     const left = yield* interruptWithZombie(false);
     expect(left.some((name) => name.startsWith(".work-"))).toBe(true);
     expect(left).toContain("install.lock");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("死亡 lock の同時回収でも一つだけ導入し、競合側は所有 lock を削除しない", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -363,5 +363,5 @@ try { fs.readSync(0, Buffer.alloc(1)); } catch {}
       expect(String(failure?.failure)).toContain("導入中です");
       expect(yield* check).toMatchObject([installed]);
     }).pipe(Effect.provide(managedLayer(root, npm)));
-  }).pipe(Effect.scoped));
+  }));
 });

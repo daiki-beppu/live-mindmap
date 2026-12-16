@@ -6,19 +6,21 @@ import { NodeChildProcessSpawner, NodeFileSystem, NodePath, NodeRuntime, NodeSer
 import { Config, Effect, Layer, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import { createServer, type ViteDevServer } from "vite";
-import { AudioMix } from "../../server/src/audioMix.ts";
-import { Readings } from "../../server/src/readings.ts";
-import { MapCapture } from "../../server/src/capture.ts";
-import { Playwright } from "../../server/src/playwright.ts";
-import type { DiffInput, Op } from "../../server/src/core/index.ts";
-import { ReviewBuild } from "../../server/src/review.ts";
-import { realLayers, startup, type ServerOptions } from "../../server/src/server.ts";
-import { updaterLayer } from "../../server/test/fixtures/sessionLayers.ts";
-import { withFakeClaude } from "../../server/test/fixtures/readyManagedDeps.ts";
+import { AudioMix } from "../../src/audioMix.ts";
+import { Readings } from "../../src/readings.ts";
+import { MapCapture } from "../../src/capture.ts";
+import { Playwright } from "../../src/playwright.ts";
+import type { DiffInput, Op } from "../../src/core/index.ts";
+import { ReviewBuild } from "../../src/review.ts";
+import { realLayers, startup, type ServerOptions } from "../../src/server.ts";
+import { updaterLayer } from "./sessionLayers.ts";
+import { withFakeClaude } from "./readyManagedDeps.ts";
 
-const e2eDir = join(import.meta.dirname, "..");
-const webDir = join(e2eDir, "../web");
-const fakeHelper = join(e2eDir, "../server/test/fixtures/fake-helper.ts");
+const repoRoot = join(import.meta.dirname, "../../..");
+const runInfoDir = join(repoRoot, "server/.run");
+const webDir = join(repoRoot, "web");
+const fixtureDir = join(import.meta.dirname, "e2e");
+const fakeHelper = join(import.meta.dirname, "fake-helper.ts");
 const positiveInt = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0));
 
 const update = (input: DiffInput, discussion: boolean) => {
@@ -67,7 +69,7 @@ const program = Command.make("serve", {
   const claudeMissing = (yield* Config.String("LIVE_MINDMAP_VERIFY_CLAUDE_MISSING").pipe(Config.withDefault(""))) === "1";
   const webPortClaim = yield* Effect.acquireRelease(Effect.sync(() => createHttpServer()), closeServer);
   yield* listenOn(webPortClaim, webPort);
-  const runInfoPath = join(e2eDir, ".run", `${webPort}.json`);
+  const runInfoPath = join(runInfoDir, `${webPort}.json`);
   const root = yield* Effect.acquireRelease(
     Effect.sync(() => mkdtempSync(join(tmpdir(), "live-mindmap-e2e-"))),
     (dir) => Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
@@ -77,7 +79,7 @@ const program = Command.make("serve", {
   const sessionsDir = join(root, "sessions");
   const scriptPath = join(root, "script.json");
   const recordPath = join(root, "record.jsonl");
-  const fixture = yield* Effect.sync(() => JSON.parse(readFileSync(join(e2eDir, discussion ? "fixtures/discussion.json" : "fixtures/meeting.json"), "utf8")) as { apps: unknown; events: unknown[]; speakers: { before: number; [key: string]: unknown }[]; schedule?: unknown });
+  const fixture = yield* Effect.sync(() => JSON.parse(readFileSync(join(fixtureDir, discussion ? "discussion.json" : "meeting.json"), "utf8")) as { apps: unknown; events: unknown[]; speakers: { before: number; [key: string]: unknown }[]; schedule?: unknown });
   const playedEvents = fixture.events.slice(0, eventCount).flatMap((event, index) =>
     [...fixture.speakers.filter((speaker) => speaker.before === index).map(({ before: _before, ...speaker }) => speaker), event],
   );
@@ -87,7 +89,7 @@ const program = Command.make("serve", {
   });
 
   const helper = realHelper
-    ? { command: join(e2eDir, "../helper/.build/debug/live-mindmap-helper"), args: [] }
+    ? { command: join(repoRoot, "helper/.build/debug/live-mindmap-helper"), args: [] }
     : { command: process.execPath, args: [fakeHelper, scriptPath, recordPath] };
   const options: ServerOptions = { port: 0, sessionsDir, depsDir: join(sessionsDir, "../deps"), prepareUpdater: () => Effect.succeed({ layer: updaterLayer((input) => update(input, discussion)) }), helper };
   const exportServices = Layer.mergeAll(MapCapture.layer.pipe(Layer.provide(Playwright.layer)), ReviewBuild.layer, AudioMix.layer(helper).pipe(Layer.provide(layerChildProcessSpawner)), Readings.layer(helper).pipe(Layer.provide(layerChildProcessSpawner))).pipe(
@@ -117,7 +119,7 @@ const program = Command.make("serve", {
   const filesPort = address.port;
 
   yield* Effect.sync(() => {
-    mkdirSync(join(e2eDir, ".run"), { recursive: true });
+    mkdirSync(runInfoDir, { recursive: true });
     writeFileSync(runInfoPath, JSON.stringify({ port, sessionsDir, filesPort, events: eventCount }));
   });
 

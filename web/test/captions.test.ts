@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { it as effectIt } from "@effect/vitest";
 import { Clock, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { CAPTION_CONTINUE_GAP_S, createCaptionBoard, createRemarkSettler, SETTLE_QUIET_MS, type CaptionBubble, type CaptionsFrame, type HelperPartial, type Segment } from "../../server/src/core/index.ts";
@@ -473,28 +474,24 @@ describe("送信側の間引きを通した字幕（実際の relay → receiveC
   };
 
   const scenario = (body: (h: Harness) => Effect.Effect<void>) =>
-    Effect.runPromise(
-      Effect.scoped(
+    Effect.gen(function* () {
+      const sent: { at: number; frame: CaptionsFrame }[] = [];
+      let intervals: readonly Segment[] = [];
+      const relay = yield* createSpeakingRelay({
+        context: Effect.sync(() => ({ unreflected: [], held: [], intervals, previewLabel: (slot: number) => labels[slot] ?? "相手 Z" })),
+        send: (frame) => Clock.currentTimeMillis.pipe(Effect.map((at) => void sent.push({ at, frame }))),
+      });
+      const goto = (t: number) => Clock.currentTimeMillis.pipe(Effect.flatMap((now) => TestClock.adjust(t - now)));
+      const settled = (t: number, next: readonly Segment[]) =>
         Effect.gen(function* () {
-          const sent: { at: number; frame: CaptionsFrame }[] = [];
-          let intervals: readonly Segment[] = [];
-          const relay = yield* createSpeakingRelay({
-            context: Effect.sync(() => ({ unreflected: [], held: [], intervals, previewLabel: (slot: number) => labels[slot] ?? "相手 Z" })),
-            send: (frame) => Clock.currentTimeMillis.pipe(Effect.map((at) => void sent.push({ at, frame }))),
-          });
-          const goto = (t: number) => Clock.currentTimeMillis.pipe(Effect.flatMap((now) => TestClock.adjust(t - now)));
-          const settled = (t: number, next: readonly Segment[]) =>
-            Effect.gen(function* () {
-              yield* goto(t);
-              intervals = next;
-              yield* relay.speaker({ type: "speaker-settled", track: "相手", to: 11 });
-            });
-          const partial = (t: number, count: number) => Effect.andThen(goto(t), relay.partial(partialOf(count)));
-          const stateAt = (until: number) => sent.filter((s) => s.at <= until).reduce((state, s) => receiveCaptions(state, s.frame.bubbles, s.at), createCaptionState());
-          yield* body({ sent, goto, settled, partial, stateAt, setIntervals: (next) => void (intervals = next) });
-        }),
-      ).pipe(Effect.provide(TestClock.layer())),
-    );
+          yield* goto(t);
+          intervals = next;
+          yield* relay.speaker({ type: "speaker-settled", track: "相手", to: 11 });
+        });
+      const partial = (t: number, count: number) => Effect.andThen(goto(t), relay.partial(partialOf(count)));
+      const stateAt = (until: number) => sent.filter((s) => s.at <= until).reduce((state, s) => receiveCaptions(state, s.frame.bubbles, s.at), createCaptionState());
+      yield* body({ sent, goto, settled, partial, stateAt, setIntervals: (next) => void (intervals = next) });
+    });
   type Harness = {
     sent: { at: number; frame: CaptionsFrame }[];
     goto: (t: number) => Effect.Effect<void>;
@@ -504,7 +501,7 @@ describe("送信側の間引きを通した字幕（実際の relay → receiveC
     setIntervals: (next: readonly Segment[]) => void;
   };
 
-  it("[SCN-C4-2-P1] 間引きの間に区間が 2 回変わっても、表示前の 2 人の語は別の吹き出しになる", () =>
+  effectIt.effect("[SCN-C4-2-P1] 間引きの間に区間が 2 回変わっても、表示前の 2 人の語は別の吹き出しになる", () =>
     scenario((h) =>
       Effect.gen(function* () {
         yield* h.partial(0, 2);
@@ -525,7 +522,7 @@ describe("送信側の間引きを通した字幕（実際の relay → receiveC
       }),
     ));
 
-  it("[SCN-C4-2-N1] ラベル付きのフレームを実際に送った後は、区間が割れても分けない", () =>
+  effectIt.effect("[SCN-C4-2-N1] ラベル付きのフレームを実際に送った後は、区間が割れても分けない", () =>
     scenario((h) =>
       Effect.gen(function* () {
         h.setIntervals([{ slot: 0, start: 10, end: 10.45 }]);
@@ -541,7 +538,7 @@ describe("送信側の間引きを通した字幕（実際の relay → receiveC
       }),
     ));
 
-  it("[SCN-C4-2-P2] 送っていない比較を 2 回挟んでも、表示した文字は移らない", () =>
+  effectIt.effect("[SCN-C4-2-P2] 送っていない比較を 2 回挟んでも、表示した文字は移らない", () =>
     scenario((h) =>
       Effect.gen(function* () {
         yield* h.partial(0, 3);
@@ -559,7 +556,7 @@ describe("送信側の間引きを通した字幕（実際の relay → receiveC
       }),
     ));
 
-  it("[SCN-C4-2-P3] 1 段ずつ分けたフレームを毎回送っても、表示した文字は移らない", () =>
+  effectIt.effect("[SCN-C4-2-P3] 1 段ずつ分けたフレームを毎回送っても、表示した文字は移らない", () =>
     scenario((h) =>
       Effect.gen(function* () {
         yield* h.partial(0, 3);

@@ -103,7 +103,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     expect(table.header.slice(-9)).toEqual(added);
     expect(table.row.slice(-9)).toEqual(["4", "1", "1", "0", "2.0", "0", "1", "1", "2"]);
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each([
     { name: "旗なし", flags: [] },
@@ -118,7 +118,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     expect(table.header.slice(-9)).toEqual(["相手の人数", "混入の検出", "当たり", "誤検出", "検出まで", "誤ってつないだ", "正しくつないだ", "新しいラベル", "話者なし"]);
     expect(table.row.slice(-9)).toEqual(["2", "0", "0", "0", "—", "—", "—", "—", "—"]);
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--self の行を除いた台本と、オフライン出力を採点し、正解・取り違え・話者なし・DER・仮→確定・規則の効き目の表を 1 つ出し、本文を出さない", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(basicTimeline, basicEvents);
@@ -133,7 +133,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     expect(cell(table, "仮→確定")).toBeCloseTo(50, 0);
     expect([cell(table, "切った"), cell(table, "5秒で話者なし"), cell(table, "切れなかった")]).toEqual([0, 0, 0]);
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("規則の効き目は 0 のときも列を出し、旗なしでは「切った」が数えられる（2 人に切る）。DER は枠の確定区間の物差しで、旗に左右されない", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(fillTimeline, fillEvents);
@@ -146,7 +146,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     expect([cell(table, "切った"), cell(table, "5秒で話者なし"), cell(table, "切れなかった")]).toEqual([1, 0, 0]);
     expect(cell(table, "DER")).toBeCloseTo(25, 0);
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--without-fill は寄せる規則だけを外す: 断片が 3 つになって切った数が 2、途中の断片が話者なしになり、DER は変わらない", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(fillTimeline, fillEvents);
@@ -161,7 +161,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     expect(cell(after, "切った")).toBe(2);
     expect(cell(after, "DER")).toBeCloseTo(cell(before, "DER"), 5);
     expectNoBody(flagged.stdout, flagged.stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("正解では 2 人にまたがるのに 1 断片のまま出た発言を、切れなかった発言として数える（切った数は 0）", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(unsplitTimeline, unsplitEvents);
@@ -173,7 +173,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     expect([cell(table, "切った"), cell(table, "切れなかった")]).toEqual([0, 1]);
     expect(cell(table, "正解")).toBe(100);
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("5 秒の待ちを外す旗 --without-wait が中核に届く（時間切れの話者なし 1 → 0）", () => Effect.gen(function* () {
     const events: Line[] = [
@@ -192,7 +192,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     const after = parseTable(flagged.stdout);
     expect([cell(before, "5秒で話者なし"), cell(before, "話者なし")]).toEqual([1, 100]);
     expect([cell(after, "5秒で話者なし"), cell(after, "正解")]).toEqual([0, 100]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("--self が台本に無い話者だと非ゼロ終了し、台本の本文を出さない", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(basicTimeline, basicEvents);
@@ -202,7 +202,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     expect(code).not.toBe(0);
     expect(stdout).toBe("");
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("壊れた events の行は非ゼロ終了し、診断に行番号を持ち、行の原文（本文）を出さない", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(basicTimeline, basicEvents);
@@ -214,7 +214,7 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     expect(stdout).toBe("");
     expect(stderr).toContain("2 行目");
     expectNoBody(stdout, stderr);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("events のファイルが無いと非ゼロ終了し、パスを診断に出す", () => Effect.gen(function* () {
     const { timelinePath, eventsPath } = yield* setup(basicTimeline, basicEvents);
@@ -225,5 +225,5 @@ describe("speakerAccuracy の CLI（light IT）", () => {
     expect(code).not.toBe(0);
     expect(stdout).toBe("");
     expect(stderr).toContain(missing);
-  }).pipe(Effect.scoped));
+  }));
 });

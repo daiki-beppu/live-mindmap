@@ -125,7 +125,7 @@ describe("ライブの開始前の確かめ", () => {
     expect(result).toMatchObject({ code: 0, stderr: "補足なしで始めます\n" });
     expect(yield* r.status).toMatchObject({ status: "running" });
     expect(r.deps.load).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([false, true])("HTTP recorded noMap=%s は speech-ja 不足で開始を拒否する", (noMap) => Effect.gen(function* () {
     const r = yield* resource(false);
@@ -141,7 +141,7 @@ describe("ライブの開始前の確かめ", () => {
     });
     expect(yield* r.status).toEqual({ status: "none" });
     expect(existsSync(r.sessionsDir)).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("Issue #983: start --judge は知らない名前をサーバーへの要求より前に断り、鍵が無ければ server が 1 行知らせて判定なしで開始する", () => Effect.gen(function* () {
     vi.stubEnv("TYPESAFE_AI_API_KEY", "");
@@ -176,7 +176,7 @@ describe("ライブの開始前の確かめ", () => {
     expect((yield* cli(r.root, r.server.port, ["start", "--app", "us.zoom.xos", "--no-audio"], "claude")).code).toBe(0);
     expect(yield* r.status).toMatchObject({ status: "running" });
     expect(r.helpers.calls).toHaveLength(1);
-  }).pipe(Effect.scoped));
+  }));
   it.live("710-2: speech-ja 不足の resume は同じセッションの停止状態・ログを保持し、不足解消後に回復する", () => Effect.gen(function* () {
     const r = yield* resource(false);
     const started = yield* cli(r.root, r.server.port, ["start", "--app", "us.zoom.xos", "--no-audio"], "claude");
@@ -207,7 +207,7 @@ describe("ライブの開始前の確かめ", () => {
     expect(yield* r.status).toMatchObject({ status: "running", dir, restarts: 1 });
     expect(r.helpers.calls).toHaveLength(launches + 1);
     expect((yield* Effect.tryPromise(() => readFile(join(dir, "log.jsonl"), "utf8"))).startsWith(logBefore)).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
   it.live("C3: CLI check と start はヘルパーの確認失敗を exit 3 にする", () => Effect.gen(function* () {
     const r = yield* resource(false, true);
     const checked = yield* cli(r.root, r.server.port, ["check"], "claude");
@@ -224,7 +224,7 @@ describe("ライブの開始前の確かめ", () => {
     expect(existsSync(r.sessionsDir)).toBe(false);
     expect(r.deps.install).not.toHaveBeenCalled();
     expect(r.deps.load).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
   it.live("HTTP の必須不足は副作用前に503で拒否し、同じサーバーで不足解消後に開始できる", () => Effect.gen(function* () {
     const r = yield* resource(false);
     r.deps.state.claude = "missing";
@@ -240,7 +240,7 @@ describe("ライブの開始前の確かめ", () => {
     expect(accepted.status).toBe(200);
     expect(r.helpers.calls).toHaveLength(1);
     expect(yield* r.status).toMatchObject({ status: "running" });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([false, true])("CLI start no-audio=%s は必須不足を3行の stderr と exit 3 で返す", (noAudio) => Effect.gen(function* () {
     const r = yield* resource(false);
@@ -250,7 +250,7 @@ describe("ライブの開始前の確かめ", () => {
     expect(result).toEqual({ code: 3, stdout: "", stderr: refusal });
     expect(yield* r.status).toEqual({ status: "none" });
     expect(r.helpers.calls).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("check が ready でも SDK 読込失敗は start を exit 3 で止める", () => Effect.gen(function* () {
     const r = yield* resource(true);
@@ -260,7 +260,7 @@ describe("ライブの開始前の確かめ", () => {
     expect(r.deps.load).toHaveBeenCalledExactlyOnceWith("claude");
     expect(r.helpers.calls).toEqual([]);
     expect(yield* r.status).toEqual({ status: "none" });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("Chromium の不足は stderr に警告し、開始したフォルダを stdout に返す", () => Effect.gen(function* () {
     const r = yield* resource(false);
@@ -273,7 +273,7 @@ describe("ライブの開始前の確かめ", () => {
     expect(existsSync(join(dir, "log.jsonl"))).toBe(true);
     expect(r.helpers.calls).toHaveLength(1);
     expect(r.deps.install).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("HTTP は非 claude 経路の Claude 不足を optional と報告し、警告せず開始する", () => Effect.gen(function* () {
     const model: ExecutableModel = { name: "claude", route: "openai-compatible", model: "synthetic", url: "http://127.0.0.1:1/v1", local: false };
@@ -291,7 +291,7 @@ describe("ライブの開始前の確かめ", () => {
     expect(yield* Effect.tryPromise(() => response.json())).toMatchObject({ warnings: ["補足なしで始めます"] });
     expect(yield* r.status).toMatchObject({ status: "running" });
     expect(r.deps.load).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("同じセッションの resume は開始モデルを使い、不足時の停止状態とログを保持して回復する", () => Effect.gen(function* () {
     const r = yield* resource(false);
@@ -323,7 +323,7 @@ describe("ライブの開始前の確かめ", () => {
     const logAfter = yield* Effect.tryPromise(() => readFile(join(dir, "log.jsonl"), "utf8"));
     expect(logAfter.startsWith(logBefore)).toBe(true);
     expect(logAfter.trim().split("\n").map((line) => JSON.parse(line)).filter((event) => event.type === "start")).toHaveLength(1);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("互換モデルで開始したセッションは resume 時の CLI が Claude でも Claude を必須にしない", () => Effect.gen(function* () {
     const r = yield* resource(false);
@@ -334,7 +334,7 @@ describe("ライブの開始前の確かめ", () => {
     r.deps.state.claude = "missing";
     expect((yield* cli(r.root, r.server.port, ["resume"], "claude")).code).toBe(0);
     expect(yield* r.status).toMatchObject({ status: "running", restarts: 1 });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("依存が欠けても stop は確認せず同じセッションを書き出す", () => Effect.gen(function* () {
     const r = yield* resource(false);
@@ -348,7 +348,7 @@ describe("ライブの開始前の確かめ", () => {
     expect(stopped.stdout.split("\n")).toContain(join(started.stdout.trim(), "map.json"));
     expect(r.deps.check).toHaveBeenCalledTimes(checks);
     expect(yield* r.status).toEqual({ status: "none" });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("resume の確認待ち中に stop したセッションでは確認後も helper を起動しない", () => Effect.gen(function* () {
     const r = yield* resource(false);
@@ -370,7 +370,7 @@ describe("ライブの開始前の確かめ", () => {
     expect((yield* Fiber.join(resuming)).status).toBeGreaterThanOrEqual(400);
     expect(r.helpers.calls).toHaveLength(launches);
     expect(yield* r.status).toEqual({ status: "none" });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("check --for start は JSON の形を保持し開始も SDK 読込も導入もしない", () => Effect.gen(function* () {
     const r = yield* resource(false);
@@ -386,5 +386,5 @@ describe("ライブの開始前の確かめ", () => {
     expect(r.helpers.calls).toEqual([]);
     expect(r.deps.load).not.toHaveBeenCalled();
     expect(r.deps.install).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 });

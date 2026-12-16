@@ -27,7 +27,7 @@ describe("管理 SDK を使う AgentSdk", () => {
       expect(result.ops).toEqual([{ op: "noop", reason: "管理 SDK の応答" }]);
       expect(load).toHaveBeenCalledExactlyOnceWith("claude");
     }).pipe(Effect.provide(layerClaude("synthetic-model").pipe(Layer.provide(AgentSdk.layer.pipe(Layer.provide(deps))))));
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("管理 SDK の読込失敗を成功した AgentSdk に置き換えない", () => Effect.gen(function* () {
     const failure = new ManagedDepsFailed({ message: "管理 SDK がありません" });

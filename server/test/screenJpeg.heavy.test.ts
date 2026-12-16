@@ -69,5 +69,5 @@ describe.skipIf(process.platform !== "darwin")("ScreenJpeg の実物の Layer（
       expect(size.width).toBeLessThanOrEqual(1280);
       expect(size.height).toBeLessThanOrEqual(720);
       expect(Math.abs(size.width / size.height - 2560 / 1440)).toBeLessThan(0.02);
-    }).pipe(Effect.scoped));
+    }));
 });

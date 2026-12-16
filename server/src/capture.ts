@@ -34,7 +34,7 @@ export const withCapturePage = Effect.fnUntraced(function* <A, E, R>(
       try: () =>
         createViteServer({
           root: WEB_ROOT,
-          configFile: join(WEB_ROOT, "vite.config.ts"),
+          configFile: false,
           // Why: 設定の違う Vite は共有の .vite/deps を作り直す。このページは ws: false で 504 から戻れないので、撮影専用にする。ハッシュは NODE_ENV で変わるので名前に入れる。
           cacheDir: join(WEB_ROOT, `node_modules/.vite-capture-${process.env.NODE_ENV ?? "development"}`),
           logLevel: "silent",

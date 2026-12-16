@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findTestLayerViolations } from "../scripts/check-test-layers.ts";
-import type { SourceFile } from "../scripts/sourceFiles.ts";
+import type { SourceFile } from "../../scripts/sourceFiles.ts";
 
 const file = (path: string, content: string): SourceFile[] => [{ path, content }];
 const UNIT = "test/a.test.ts";

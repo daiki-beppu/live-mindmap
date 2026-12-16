@@ -1072,10 +1072,10 @@ describe("新しい入口（偽の Helpers・SessionSinks を受け取れるサ�
           expect([label, name, response.status >= 400 && response.status < 500]).toEqual([label, name, true]);
         }
 
-        expect((yield* logLines(dir)).filter((l) => l.type === "speaker-name").map((l) => [l.label, l.name])).toEqual([["相手 A", "鈴木"]]);
-        yield* Effect.tryPromise(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
-        expect(names(viewer.frames)).toHaveLength(before);
-        expect(names(viewer.frames).at(-1)).toEqual([{ label: "相手 A", name: "鈴木" }]);
+        expect((yield* speakerName(r, nameBody("相手 A", "佐藤"))).status).toBe(204);
+        yield* Effect.tryPromise(() => vi.waitFor(() => expect(names(viewer.frames).at(-1)).toEqual([{ label: "相手 A", name: "佐藤" }])));
+        expect((yield* logLines(dir)).filter((l) => l.type === "speaker-name").map((l) => [l.label, l.name])).toEqual([["相手 A", "鈴木"], ["相手 A", "佐藤"]]);
+        expect(names(viewer.frames)).toHaveLength(before + 1);
       }));
 
     for (const body of ['{}', '{"label":"相手 A"}', '{"name":"田中"}', '{"label":1,"name":"田中"}', '{"label":"相手 A","name":2}', '{"label":"相手 A","name":"田中","extra":1}', "not json", undefined]) {

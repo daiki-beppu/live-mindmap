@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readSources, reportViolations, type SourceFile } from "./sourceFiles.ts";
+import { readSources, reportViolations, type SourceFile } from "../../scripts/sourceFiles.ts";
 
 export type Violation = { path: string; line?: number; message: string };
 

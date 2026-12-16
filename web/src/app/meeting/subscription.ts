@@ -57,16 +57,16 @@ const reframeVoiceSubscription = Subscription.make("reframeVoice", reframeVoiceS
 
 export const subscriptions = (model: MeetingModel) => {
   const hasSession = Option.isSome(model.session);
-  const hasSelection = Option.exists(model.session, (s) =>
-    Option.isSome(s.reframe.result) && Option.isSome(s.reframe.surface) ? Option.isSome(s.reframe.surface.value.viewing.selection) : Option.isSome(s.mapSurface.viewing.selection));
+  const liveTimeline = Option.exists(model.session, (s) => s.viewMode === "timeline");
   const surfaceModel = Option.flatMap(model.session, (s) => {
-    if (Option.isSome(s.reframe.result) && Option.isSome(s.reframe.surface)) {
+    if (s.viewMode === "map" && Option.isSome(s.reframe.result) && Option.isSome(s.reframe.surface)) {
       return Option.some({ mode: "live" as const, snapshot: reframeSnapshot(s.reframe.result.value), speakerNames: {}, ...s.reframe.surface.value });
     }
     return Option.map(model.feed.snapshot, (snapshot) => ({ mode: "live" as const, snapshot, speakerNames: {}, ...s.mapSurface }));
   });
+  const hasSelection = Option.exists(surfaceModel, (surface) => Option.isSome(surface.viewing.selection));
   return [
-    hasSession && keySubscription("live", hasSelection),
+    hasSession && keySubscription("live", hasSelection, liveTimeline),
     hasSession && reframeVoiceSubscription,
     ...liveFeedSubscriptions(model.feed, (message) => message),
     ...mapSurfaceSubscriptions(surfaceModel, (message) => message),

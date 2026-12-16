@@ -152,5 +152,5 @@ describe("Antigravity CLI 実プロセス境界（heavy IT）", () => {
       root: { children: Array<{ text: string }> };
     };
     expect(exported.root.children.map((c) => c.text)).toContain("パイプ経由の議題");
-  }).pipe(Effect.scoped));
+  }));
 });

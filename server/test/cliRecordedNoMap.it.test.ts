@@ -109,7 +109,7 @@ describe("cli recorded --no-map", () => {
     }));
     yield* Fiber.interrupt(running);
     expect(r.prepareUpdater).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
   it.live("モデルの準備と呼び出しなしで全発言を保存し、フォルダだけを出力する", () => Effect.gen(function* () {
     const r = yield* resource(THREE);
     yield* r.cli(["recorded", r.file, "--no-map"]);
@@ -123,14 +123,14 @@ describe("cli recorded --no-map", () => {
     expect(readdirSync(dir).filter((name) => /^map[.-]/.test(name))).toEqual([]);
     expect(r.capture).not.toHaveBeenCalled();
     expect(r.build).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("モデル依存が未導入でも、モデルと判定の設定を解決せず開始できる", () => Effect.gen(function* () {
     const r = yield* resource(THREE, { missingModels: true });
     yield* r.cli(["recorded", r.file, "--no-map"], { LIVE_MINDMAP_MODEL: "undefined-model", LIVE_MINDMAP_JUDGE: "undefined-judge" });
     expect(remarks(onlyFolder(r.sessionsDir)).map((remark) => remark.text)).toEqual(THREE.remarks.map((remark) => remark.text));
     expect(r.prepareUpdater).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("HTTPのnoMap指定で全発言を保存し、終了時にもモデルを呼ばない", () => Effect.gen(function* () {
     const r = yield* resource(THREE);
@@ -143,7 +143,7 @@ describe("cli recorded --no-map", () => {
     expect(r.prepareUpdater).not.toHaveBeenCalled();
     expect(r.update).not.toHaveBeenCalled();
     expect(r.katakana).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("日本語・略語・保存済みの英単語を補正し、新しい英単語は記録して除外を通知する", () => Effect.gen(function* () {
     const r = yield* resource({ remarks: [], hold: true });
@@ -178,7 +178,7 @@ describe("cli recorded --no-map", () => {
     expect(r.readings.calls).toEqual([["港南店", "OJT"]]);
     expect(r.katakana).not.toHaveBeenCalled();
     expect(r.stderr.join("").split(/[\r\n]+/).some((line) => line.includes("Notion") && /補正/.test(line) && /対象外|除外|できな|できず|使えな|使わ|使いません|しません|外し/.test(line))).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("画面から追加した新しい英単語も読みなしで残し、CLIに補正からの除外を知らせる", () => Effect.gen(function* () {
     const r = yield* resource({ remarks: [], hold: true });
@@ -196,14 +196,14 @@ describe("cli recorded --no-map", () => {
     expect(r.readings.calls).toEqual([]);
     expect(r.katakana).not.toHaveBeenCalled();
     expect(r.stderr.join("").split(/[\r\n]+/).some((line) => line.includes("Notion") && /補正/.test(line) && /対象外|除外|できな|できず|使えな|使わ|使いません|しません|外し/.test(line))).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("recordedのhelpにno-mapの入口を表示する", () => Effect.gen(function* () {
     const r = yield* resource(THREE);
     yield* r.cli(["recorded", "--help"]);
     expect(r.stdout.join("")).toContain("--no-map");
     expect(r.requests).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("自分用の録音を渡し、時刻順の発言と相手の話者ラベルを保存する", () => Effect.gen(function* () {
     const r = yield* resource({ remarks: [], events: [
@@ -218,7 +218,7 @@ describe("cli recorded --no-map", () => {
       { track: "相手", text: "相手の発言", speaker: "相手 A" },
       { track: "自分", text: "自分の発言", speaker: "自分" },
     ]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { flag: "--model", args: ["--model", "claude"] },
@@ -232,7 +232,7 @@ describe("cli recorded --no-map", () => {
     expect(r.requests).toEqual([]);
     expect(r.helpers.calls).toEqual([]);
     expect(r.prepareUpdater).not.toHaveBeenCalled();
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { model: defaultClaude },
@@ -249,7 +249,7 @@ describe("cli recorded --no-map", () => {
     expect(r.helpers.calls).toEqual([]);
     expect(r.prepareUpdater).not.toHaveBeenCalled();
     expect(folders(r.sessionsDir)).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("Ctrl-Cで保存済みの発言を残し、マップを作らず予約を解放する", () => Effect.gen(function* () {
     const r = yield* resource({ ...THREE, hold: true, events: [
@@ -269,7 +269,7 @@ describe("cli recorded --no-map", () => {
     expect(r.update).not.toHaveBeenCalled();
     yield* r.cli(["status"]);
     expect(r.stdout.join("")).toContain("セッションなし");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("生成したフォルダをplayへ渡すと、指定済みの目的と議題も初期マップへ保持する", () => Effect.gen(function* () {
     const r = yield* resource(THREE);
@@ -308,5 +308,5 @@ describe("cli recorded --no-map", () => {
     expect(map.root.children.map((node) => node.text)).toEqual(THREE.remarks.map((remark) => remark.text));
     expect(map.root.children.flatMap((node) => node.evidence).map((remark) => remark.text)).toEqual(THREE.remarks.map((remark) => remark.text));
     for (const name of ["map.md", "map.json", "map.drawnix"]) expect(existsSync(join(replayed, name))).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 });

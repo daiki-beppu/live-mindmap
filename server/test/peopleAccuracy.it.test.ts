@@ -39,7 +39,7 @@ describe("人の採点CLI", () => {
     expect(capture.stderr).toHaveLength(1);
     expect(capture.stderr[0]).toContain(badPath);
     expect(capture.stderr[0]).not.toContain(secret);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("二つの保存済みセッションを別々に採点し、数値の表だけを出す", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -99,7 +99,7 @@ describe("人の採点CLI", () => {
     expect(column(second, "名前 付いたラベル")).toBe("1");
     expect(column(second, "誤った名前")).toBe("1");
     for (const output of [stdout, stderr]) for (const secret of secrets) expect(output).not.toContain(secret);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("推定名のないセッションの名前までをダッシュで出す", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -117,7 +117,7 @@ describe("人の採点CLI", () => {
     const header = cells(lines[0]!);
     expect(header).toContain("名前まで");
     expect(cells(lines[2]!)[header.indexOf("名前まで")]).toBe("—");
-  }).pipe(Effect.scoped));
+  }));
 });
 
 const at = (second: number) => `2026-01-01T00:00:0${second}Z`;
@@ -179,7 +179,7 @@ describe("人の採点CLIの逐次読込", () => {
       if (previous !== undefined) expect(stdout).toBe(previous);
       previous = stdout;
     }
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each([
     { source: "推定", remark: true, labels: "1", correct: "100.0%", seconds: "3.0" },
@@ -197,7 +197,7 @@ describe("人の採点CLIの逐次読込", () => {
     expect(row("名前 付いたラベル")).toBe(sample.labels);
     expect(row("名前 正しい")).toBe(sample.correct);
     expect(row("名前まで")).toBe(sample.seconds);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect.each(["schema", "JSON"])("後続セッションの改行なし最終行の%s不正は行番号付きで拒否し、表も本文も出さない", (kind) => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -226,5 +226,5 @@ describe("人の採点CLIの逐次読込", () => {
     const valid = yield* runCommand(command, [...args, second]);
     expect(valid.result._tag).toBe("Success");
     expect(valid.stdout.trimEnd().split("\n")).toHaveLength(4);
-  }).pipe(Effect.scoped));
+  }));
 });

@@ -183,7 +183,7 @@ describe("Antigravity CLI ルート", () => {
       "--input-format", "stream-json",
       "--output-format", "stream-json",
     ]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("バイナリ不在・初期化 ERROR・早期 EOF は UpdaterUnavailable で失敗しプロセスを閉じる", () => Effect.gen(function* () {
     const missing = scriptedSpawner([{ spawnFailure: "NotFound" }]);
@@ -213,7 +213,7 @@ describe("Antigravity CLI ルート", () => {
     expect(Result.isFailure(r3)).toBe(true);
     if (Result.isFailure(r3)) expect(r3.failure.message).toContain("auth required");
     expect(eof.spawned[0]!.closed).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("事前起動プロセスを Turn 1（判断軸ありでも）で再利用し、Layer.fresh の 2 回目は新規起動する", () => Effect.gen(function* () {
     const fake = scriptedSpawner([
@@ -243,7 +243,7 @@ describe("Antigravity CLI ルート", () => {
     }).pipe(Effect.provide(Layer.fresh(layer)));
     expect(second.ops).toEqual([{ op: "noop", reason: "fresh" }]);
     expect(fake.spawned).toHaveLength(2);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("Turn 1 は全マップ・Turn 2 は差分プロンプトを送り、コードフェンス JSON と累計 usage の差分を扱う", () => Effect.gen(function* () {
     const fake = scriptedSpawner([{
@@ -282,7 +282,7 @@ describe("Antigravity CLI ルート", () => {
     expect(fake.spawned[0]!.turns[0]).toContain("ツールは一切使わないでください");
     expect(fake.spawned[0]!.turns[1]).toContain("## 前回からのマップの変更");
     expect(fake.spawned[0]!.turns[1]).not.toContain("## 現在のマップ");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("criteria なしでは PlainDiffOperations が criteria 付き操作を拒み、criteria ありでは受理する", () => Effect.gen(function* () {
     const opWithCriteria = { op: "add", ref: "a1", parent: "root", kind: "論点", text: "選定", evidence: ["r1"], criteria: ["コスト"] };
@@ -300,7 +300,7 @@ describe("Antigravity CLI ルート", () => {
     const accepted = yield* updater.update(diffInput(emptyMap("定例"), [remark("r1", "選定")], ["コスト"]));
     expect(accepted.ops).toEqual([opWithCriteria]);
     expect(fake.spawned).toHaveLength(2);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("14 回の呼び出し後に新しいプロセスへ切り替え、累計 usage をリセットする", () => Effect.gen(function* () {
     const fake = scriptedSpawner([
@@ -331,7 +331,7 @@ describe("Antigravity CLI ルート", () => {
     expect(fake.spawned[0]!.closed).toBe(true);
     expect(renewed.ops).toEqual([{ op: "noop", reason: "renewed-1" }]);
     expect(renewed.usage).toEqual({ input: 50, cacheWrite: 0, cacheRead: 0, output: 5, model: "gemini-4-neon-medium" });
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("待機中の終了から復帰し、利用上限エラーは DiffUpdatePaused を返してプロセスを破棄する", () => Effect.gen(function* () {
     const fake = scriptedSpawner([
@@ -356,7 +356,7 @@ describe("Antigravity CLI ルート", () => {
     const recovered = yield* updater.update(diffInput(emptyMap("定例"), [remark("r3", "3")]));
     expect(recovered.ops).toEqual([{ op: "noop", reason: "recovered" }]);
     expect(fake.spawned).toHaveLength(3);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("katakana は空配列で起動せず、語があるときは単発プロセスで読みを取得して閉じる", () => Effect.gen(function* () {
     const fake = scriptedSpawner([
@@ -377,7 +377,7 @@ describe("Antigravity CLI ルート", () => {
     expect(readings).toEqual([{ surface: "Foldkit", katakana: "フォールドキット" }]);
     expect(fake.spawned).toHaveLength(2);
     expect(fake.spawned[1]!.closed).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("reframe は単発プロセスで観点とマップを送り、アウトラインを返して閉じる", () => Effect.gen(function* () {
     const answer = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] };
@@ -403,7 +403,7 @@ describe("Antigravity CLI ルート", () => {
     expect(fake.spawned[1]!.turns[0]).toContain("元のマップを変更せず");
     expect(fake.spawned[1]!.turns[0]).toContain("派ごとに、利点と欠点を並べて");
     expect(fake.spawned[1]!.turns[0]).toContain("フロントエンドの技術");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("Scope を閉じた後の update は欠陥として落ち、事前起動プロセスも閉じる", () => Effect.gen(function* () {
     const fake = scriptedSpawner([{}]);

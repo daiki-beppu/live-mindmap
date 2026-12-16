@@ -6,9 +6,10 @@ import { basename, join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, DateTime, Deferred, Effect, Exit, Fiber, FileSystem, Layer, PlatformError } from "effect";
+import { ciTimeoutDiagnostics } from "./fixtures/ciTimeoutDiagnostics.ts";
 import { TestClock } from "effect/testing";
 import { DiffUpdater, mapOnlyReviewEvents, restoreState } from "../src/core/index.ts";
-import { buildReviewTimeline, snapshotAt } from "../../web/src/reviewTimeline.ts";
+import { buildReviewTimeline, snapshotAt } from "../src/core/reviewTimeline.ts";
 import type { DiffInput, IntakeLogEvent, Remark, SpeakerNamesFrame } from "../src/core/index.ts";
 import { createSessionDir, EXPORT_FILE, LOG_FILE, openLoggedSession, openLoggedTranscriptSession } from "../src/sessionFiles.ts";
 import { updaterLayer } from "./fixtures/sessionLayers.ts";
@@ -157,7 +158,7 @@ for (const scenario of [
     }
     yield* Deferred.succeed(remainingRelease, undefined);
     yield* session.flush;
-  }).pipe(Effect.scoped));
+  }));
 }
 
 const remark = (n: number): Remark => ({ id: `r${n}`, track: "相手", start: n, end: n + 1, text: `発言${n}` });
@@ -247,7 +248,7 @@ describe("ログを開いたセッションの名前", () => {
     yield* session.nameSpeaker({ label: "相手 A", name: "田中", source: "手入力" });
     expect(names()).toHaveLength(3);
     expect(frames).toHaveLength(count);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("送り口なしでも推定名をログと export に保存する", () => Effect.gen(function* () {
     const dir = yield* sessionsDir;
@@ -269,7 +270,7 @@ describe("ログを開いたセッションの名前", () => {
       expect.objectContaining({ label: "相手 A", name: "たなか", source: "推定" }),
       expect.objectContaining({ label: "相手 A", name: "田中", source: "推定" }),
     ]);
-  }).pipe(Effect.scoped));
+  }));
 
   for (const noMap of [false, true]) {
     it.effect(`${noMap ? "地図なし" : "モデル付き"}でも手入力の初回設定・変更を追加発言なしで保存し、変化したときだけ名前を送る`, () => Effect.gen(function* () {
@@ -299,7 +300,7 @@ describe("ログを開いたセッションの名前", () => {
         expect.objectContaining({ label: "相手 A", name: "田中", source: "手入力", at: expect.any(String) }),
         expect.objectContaining({ label: "相手 A", name: "鈴木", source: "手入力", at: expect.any(String) }),
       ]);
-    }).pipe(Effect.scoped));
+    }));
   }
 
 });
@@ -323,7 +324,7 @@ describe("createSessionDir", () => {
         expect(time).toBeGreaterThanOrEqual(before - 1);
         expect(time).toBeLessThanOrEqual(after + 1);
       }
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("時刻を渡すと、フォルダ名はその時刻になる（今の時刻ではない）", () =>
     Effect.gen(function* () {
@@ -331,7 +332,7 @@ describe("createSessionDir", () => {
       const dir = yield* createSessionDir(root, DateTime.makeUnsafe("2026-10-01T01:02:03Z")).pipe(Effect.provide(NodeFileSystem.layer));
       expect(basename(dir)).toBe("2026-10-01T01-02-03.000Z");
       expect(readdirSync(root)).toEqual(["2026-10-01T01-02-03.000Z"]);
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("同じ名前のフォルダが既にあるときは使い回さず、-2、-3 を付けた新しいフォルダを作る。既にあるフォルダの中身は変わらない", () =>
     Effect.gen(function* () {
@@ -349,14 +350,14 @@ describe("createSessionDir", () => {
       expect(readFileSync(join(first, "相手.m4a"), "utf8")).toBe("前の音声");
       expect(readdirSync(second)).toEqual([]);
       expect(readdirSync(third)).toEqual([]);
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("sessionsDir がまだ無くても、親のフォルダごと作る", () =>
     Effect.gen(function* () {
       const root = yield* sessionsDir;
       const dir = yield* createSessionDir(join(root, "a", "b")).pipe(Effect.provide(NodeFileSystem.layer));
       expect(readdirSync(dir)).toEqual([]);
-    }).pipe(Effect.scoped));
+    }));
 });
 
 describe("openLoggedSession のログと export.json", () => {
@@ -378,7 +379,7 @@ describe("openLoggedSession のログと export.json", () => {
       expect(frames.filter((frame) => "type" in frame && frame.type === "diff-update")).toEqual([
         { type: "diff-update", state: { status: "running" } },
       ]);
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("logShiftMs を渡すと、log.jsonl の at と diff の call の時刻が、実時刻にそのずらし幅を足した値になる", () =>
     Effect.gen(function* () {
@@ -406,7 +407,7 @@ describe("openLoggedSession のログと export.json", () => {
       expect(Date.parse(call.startedAt)).toBeGreaterThanOrEqual(before + shift - 1);
       expect(Date.parse(lines[3]!.at as string)).toBeGreaterThanOrEqual(before + shift - 1);
       expect(existsSync(join(dir, "export.json"))).toBe(true);
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("at は行を書く時点の実時刻で、同じ appendLog を後から実行し直すと新しい時刻になる。export.json は書き直さない", () =>
     Effect.gen(function* () {
@@ -421,7 +422,7 @@ describe("openLoggedSession のログと export.json", () => {
       expect(a).toMatchObject({ type: "intake-stopped", code: 1, signal: null, stderrTail: ["行1"] });
       expect(Date.parse(b!.at as string)).toBeGreaterThan(Date.parse(a!.at as string));
       expect(readFileSync(join(dir, "export.json"), "utf8")).toBe(exportBefore);
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("同時に呼んだ appendLog は、呼んだ順に 1 行ずつ並ぶ（行が混ざらない・追い越さない）", () =>
     Effect.gen(function* () {
@@ -429,19 +430,39 @@ describe("openLoggedSession のログと export.json", () => {
       yield* Effect.forEach(Array.from({ length: 60 }, (_, i) => i), (i) => appendLog(note(i)), { concurrency: "unbounded", discard: true });
 
       expect(lines().slice(1).map((l) => l.code)).toEqual(Array.from({ length: 60 }, (_, i) => i));
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("同時に push した発言は、push した順に log.jsonl へ並び、最後の export.json が最終のマップと発言を表す", () =>
     Effect.gen(function* () {
-      const { session, lines, exported } = yield* open();
+      const diagnostics = ciTimeoutDiagnostics("concurrent-push", "open");
+      const { session, lines, exported, dir, inputs, frames, published } = yield* open();
+      yield* diagnostics.track(() => {
+        const logTypes: Record<string, number> = {};
+        try {
+          for (const line of lines()) logTypes[line.type as string] = (logTypes[line.type as string] ?? 0) + 1;
+        } catch {
+          logTypes.unreadable = -1;
+        }
+        return {
+          updaterCalls: inputs.length,
+          frames: frames.length,
+          publishedSnapshots: published.length,
+          exportExists: existsSync(join(dir, EXPORT_FILE)),
+          logTypes,
+        };
+      });
+      diagnostics.stage = "push";
       const count = 30;
       yield* Effect.forEach(Array.from({ length: count }, (_, i) => i), (i) => session.push(remark(i)), { concurrency: "unbounded", discard: true });
+      diagnostics.stage = "idle";
       yield* session.idle;
+      diagnostics.stage = "assertions";
 
       const remarkIds = lines().filter((l) => l.type === "remark").map((l) => (l.remark as Remark).id);
       expect(remarkIds).toEqual(Array.from({ length: count }, (_, i) => `r${i}`));
       expect(exported()).toEqual(JSON.parse(JSON.stringify(yield* session.exportJson)));
-    }).pipe(Effect.scoped));
+      diagnostics.stage = "cleanup";
+    }));
 
   for (const file of [LOG_FILE, EXPORT_FILE]) {
     it.effect(`${file} の書込失敗はパスと元のエラーを持つ型付き失敗として返る`, () => Effect.gen(function* () {
@@ -464,6 +485,6 @@ describe("openLoggedSession のログと export.json", () => {
         expect(Cause.hasDies(exit.cause)).toBe(false);
         expect(Cause.findError(exit.cause)).toMatchObject({ _tag: "Success", success: { path, cause: original } });
       }
-    }).pipe(Effect.scoped));
+    }));
   }
 });

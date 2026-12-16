@@ -8,7 +8,7 @@
     "server/bench/**/*.ts",
     "e2e/e2e.config.ts",
     "e2e/tests/**/*.e2e.ts",
-    "e2e/scripts/serve.ts",
+    "server/test/fixtures/e2eServe.ts",
     "server/test/fixtures/fake-helper.ts",
     "server/test/fixtures/chatgptWorker.ts",
     "server/test/fixtures/managedChromiumLaunch.ts",

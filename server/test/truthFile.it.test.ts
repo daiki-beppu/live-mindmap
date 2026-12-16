@@ -12,13 +12,13 @@ describe("readTextFile", () => {
     const path = join(dir, "a.txt");
     writeFileSync(path, "中身\n");
     expect(yield* readTextFile(path)).toBe("中身\n");
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 
   it.effect("読めないファイル（無い）は PlatformError で失敗する", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
     const failure = yield* Effect.flip(readTextFile(join(dir, "missing.txt")));
     expect(failure._tag).toBe("PlatformError");
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 });
 
 describe("正解ファイルを読む（cli と bench の共有）", () => {
@@ -28,7 +28,7 @@ describe("正解ファイルを読む（cli と bench の共有）", () => {
     const truth = { 決定: [], TODO: [{ from: 1, to: 2, keywords: [["求人", "採用"]] }] };
     writeFileSync(path, JSON.stringify(truth));
     expect(yield* readTruthFile(path)).toEqual(truth);
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 
   it.effect.each([
     { name: "JSON 構文", content: "{ not json" },
@@ -44,7 +44,7 @@ describe("正解ファイルを読む（cli と bench の共有）", () => {
     expect(failure.path).toBe(path);
     expect(failure.reason).not.toBe("");
     expect(failure.reason).not.toMatch(/\n/);
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 
   it.effect("形の誤りの理由は、人が直せる日本語（種別と件目つき）。cli の出力と同じ文面", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -52,7 +52,7 @@ describe("正解ファイルを読む（cli と bench の共有）", () => {
     writeFileSync(path, JSON.stringify({ 決定: [{ text: "x", from: 5, to: 2, keywords: ["x"] }], TODO: [] }));
     const failure = yield* Effect.flip(readTruthFile(path));
     expect(failure.reason).toBe("「決定」の 1 件目: from が to より大きい");
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 
   it.effect.each([
     { name: "決定のキーが無い", truth: { TODO: [] }, reason: "「決定」は配列で書く" },
@@ -66,14 +66,14 @@ describe("正解ファイルを読む（cli と bench の共有）", () => {
     writeFileSync(path, JSON.stringify(truth));
     const failure = yield* Effect.flip(readTruthFile(path));
     expect(failure.reason).toBe(reason);
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 
   it.effect("種別でないキーは読み捨てる", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
     const path = join(dir, "extra.truth.json");
     writeFileSync(path, JSON.stringify({ 決定: [], TODO: [], メモ: 1 }));
     expect(yield* readTruthFile(path)).toStrictEqual({ 決定: [], TODO: [] });
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 
   it.effect("読めないファイル（無い）も InvalidTruthFile で、理由に読めなかった原因が入る", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -82,7 +82,7 @@ describe("正解ファイルを読む（cli と bench の共有）", () => {
     expect(failure._tag).toBe("InvalidTruthFile");
     expect(failure.path).toBe(path);
     expect(failure.reason).toContain("ENOENT");
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 });
 
 describe("共有画面の正解ファイルを読む", () => {
@@ -98,7 +98,7 @@ describe("共有画面の正解ファイルを読む", () => {
     };
     writeFileSync(path, JSON.stringify(truth));
     expect(yield* readScreenTruthFile(path)).toEqual(truth);
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 
   it.effect.each([
     { name: "JSON 構文", content: "{ not json" },
@@ -116,7 +116,7 @@ describe("共有画面の正解ファイルを読む", () => {
     expect(failure.path).toBe(path);
     expect(failure.reason).not.toBe("");
     expect(failure.reason).not.toMatch(/\n/);
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 
   it.effect.each([
     { name: "話だけが配列でない", truth: { 指す発言: [], 話だけ: "x", 出てはいけない: [] }, reason: "「話だけ」は配列で書く" },
@@ -129,7 +129,7 @@ describe("共有画面の正解ファイルを読む", () => {
     writeFileSync(path, JSON.stringify(truth));
     const failure = yield* Effect.flip(readScreenTruthFile(path));
     expect(failure.reason).toBe(reason);
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 
   it.effect.each([
     { name: "指す発言のキーが無い", truth: { 話だけ: [], 出てはいけない: [] }, reason: "「指す発言」は配列で書く" },
@@ -144,14 +144,14 @@ describe("共有画面の正解ファイルを読む", () => {
     writeFileSync(path, JSON.stringify(truth));
     const failure = yield* Effect.flip(readScreenTruthFile(path));
     expect(failure.reason).toBe(reason);
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 
   it.effect("種別でないキーは読み捨てる", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
     const path = join(dir, "extra.screen.truth.json");
     writeFileSync(path, JSON.stringify({ 指す発言: [], 話だけ: [], 出てはいけない: [], メモ: 1 }));
     expect(yield* readScreenTruthFile(path)).toStrictEqual({ 指す発言: [], 話だけ: [], 出てはいけない: [] });
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 
   it.effect("読めないファイル（無い）も InvalidTruthFile で、理由に読めなかった原因が入る", () => Effect.gen(function* () {
     const dir = yield* temporaryDirectory;
@@ -160,5 +160,5 @@ describe("共有画面の正解ファイルを読む", () => {
     expect(failure._tag).toBe("InvalidTruthFile");
     expect(failure.path).toBe(path);
     expect(failure.reason).toContain("ENOENT");
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));
+  }).pipe(Effect.provide(NodeFileSystem.layer)));
 });

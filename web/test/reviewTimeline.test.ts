@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Effect } from "effect";
 import { mapOnlyReviewEvents, reviewSnapshot } from "../../server/src/core/index.ts";
-import { buildReviewTimeline, captionBubblesAt, chapterNameAt, formatHms, reviewChapters, reviewMarks, snapshotAt, topicNameOf } from "../src/reviewTimeline.ts";
+import { buildReviewTimeline, captionBubblesAt, chapterNameAt, formatHms, reviewChapters, reviewMarks, reviewTimelineSections, snapshotAt, topicNameOf } from "../../server/src/core/reviewTimeline.ts";
 import { supplementLog } from "../../server/test/fixtures/supplement.ts";
 
 const remark = (id: string, track: "自分" | "相手", start: number, end: number, text: string, speaker?: string) => ({
@@ -78,8 +78,8 @@ describe("buildReviewTimeline（反映の一覧・会議の長さ）", () => {
       diff(["r3"], [add("t3", "人事", ["r3"])]),
     ];
     const tl = buildReviewTimeline(log);
-    expect(tl.reflections.map((r) => r.at)).toEqual([30, 10, 30]);
-    expect(tl.reflectionTimes).toEqual([10, 30]);
+    expect(tl.reflections.map((r) => r.at)).toEqual([30, 30, 30]);
+    expect(tl.reflectionTimes).toEqual([30]);
   });
 });
 
@@ -457,6 +457,113 @@ describe("chapterNameAt（時刻の位置の章の名前）", () => {
   });
 });
 
+describe("reviewTimelineSections（時系列の一覧）", () => {
+  it("議題ごとの章に反映を時系列で入れ、各反映に根拠の発言を付ける", () => {
+    const tl = meeting(
+      [
+        { at: 10, ops: [addNode("a", "root", "議題", "A")] },
+        { at: 100, ops: [addNode("b", "root", "議題", "B")] },
+        { at: 200, ops: [addNode("t", "n1", "TODO", "資料を送る")] },
+      ],
+      260,
+    );
+
+    const sections = reviewTimelineSections(tl);
+    expect(sections.map((section) => ({ name: section.name, entries: section.entries.map((entry) => [entry.at, entry.change, entry.kind, entry.text]) }))).toEqual([
+      { name: "A", entries: [[10, "追加", "議題", "A"]] },
+      { name: "B", entries: [[100, "追加", "議題", "B"]] },
+      { name: "A", entries: [[200, "追加", "TODO", "資料を送る"]] },
+    ]);
+    expect(sections[0]?.entries[0]?.evidence).toEqual([{ id: "r1", start: 0, end: 10, track: "相手", speaker: "相手", text: "発言。" }]);
+  });
+
+  it("後の反映で増えた根拠は、前の項目に出さない", () => {
+    const tl = meeting(
+      [
+        { at: 10, ops: [addNode("a", "root", "議題", "A")] },
+        { at: 100, ops: [updateNode("n1", {})] },
+      ],
+      160,
+    );
+    const sections = reviewTimelineSections(tl);
+    expect(sections[0]?.entries.map((entry) => [entry.at, entry.evidence.map((remark) => remark.id)])).toEqual([
+      [10, ["r1"]],
+      [100, ["r1", "r2"]],
+    ]);
+  });
+
+  it("反映時刻が同じでも、後の反映の根拠を前の項目に混ぜない", () => {
+    const tl = buildReviewTimeline([
+      { at: "a", type: "start", title: "定例" },
+      remark("r1", "相手", 0, 10, "発言。"),
+      remark("r2", "自分", 5, 10, "応答。"),
+      diff(["r1"], [add("a", "A", ["r1"])]),
+      diff(["r2"], [updateNode("n1", { evidence: ["r2"] })]),
+    ]);
+    const entries = reviewTimelineSections(tl)[0]?.entries;
+    expect(entries?.map((entry) => entry.evidence.map((r) => r.id))).toEqual([["r1"], ["r1", "r2"]]);
+  });
+
+  it("決定済み化の項目には、決定した内容の根拠も付ける", () => {
+    const tl = meeting(
+      [
+        { at: 10, ops: [addNode("a", "root", "議題", "A"), addNode("p", "n1", "論点", "どうするか")] },
+        { at: 40, ops: [addNode("d", "n2", "決定", "これで行く")] },
+      ],
+      80,
+    );
+    const entry = reviewTimelineSections(tl).flatMap((section) => section.entries).find((e) => e.change === "決定済み化");
+    expect(entry?.evidence.map((remark) => remark.id)).toEqual(["r1", "r2"]);
+  });
+
+  it("反映時刻が逆転するログでは、後の反映の表示時刻を前の反映以降にそろえる", () => {
+    const tl = buildReviewTimeline([
+      { at: "a", type: "start", title: "定例" },
+      remark("r1", "相手", 0, 10, "早い発言。"),
+      remark("r2", "自分", 10, 30, "遅い発言。"),
+      diff(["r2"], [add("t1", "採用", ["r2"])]),
+      diff(["r1"], [add("t2", "予算", ["r1"])]),
+    ]);
+    const entries = reviewTimelineSections(tl).flatMap((section) => section.entries);
+    expect(entries.map((entry) => [entry.at, entry.text])).toEqual([
+      [30, "採用"],
+      [30, "予算"],
+    ]);
+    expect(snapshotAt(tl, 30).nodes.map((node) => node.text)).toEqual(["定例", "採用", "予算"]);
+  });
+
+  it("同じ round の補足が後にあっても、差分の項目の表示時刻は変えない", () => {
+    const tl = buildReviewTimeline([
+      { at: "a", type: "start", title: "定例" },
+      remark("r1", "相手", 0, 10, "発言。"),
+      diff(["r1"], [add("a", "A", ["r1"])]),
+      { type: "supplement", op: { op: "add", parent: "n1", text: "用語の説明", evidence: ["r1"], origin: "会議の外" }, category: "用語", term: "用語", ms: 2, reflectedAt: 80 },
+    ]);
+    expect(reviewTimelineSections(tl)[0]?.entries[0]?.at).toBe(10);
+  });
+
+  it("同じ反映で 2 つの議題が増えても、並んだ順に章を分ける", () => {
+    const tl = meeting([{ at: 10, ops: [addNode("a", "root", "議題", "A"), addNode("b", "root", "議題", "B")] }], 60);
+    const sections = reviewTimelineSections(tl);
+    expect(sections.map((section) => [section.name, section.entries.map((entry) => entry.text)])).toEqual([
+      ["A", ["A"]],
+      ["B", ["B"]],
+    ]);
+  });
+
+  it("議題がなければ、反映を「会議の流れ」1 つの章に入れる", () => {
+    const tl = meeting([{ at: 10, ops: [addNode("x", "root", "要点", "議題の外")] }], 60);
+    const sections = reviewTimelineSections(tl);
+    expect(sections).toHaveLength(1);
+    expect(sections[0]).toMatchObject({ name: "会議の流れ", start: 0, end: 60 });
+    expect(sections[0]?.entries.map((entry) => entry.text)).toEqual(["議題の外"]);
+  });
+
+  it("反映がなければ章も項目も出さない", () => {
+    expect(reviewTimelineSections(meeting([], 60))).toEqual([]);
+  });
+});
+
 describe("reviewMarks（決定・TODO の目印）", () => {
   it("決定と TODO の追加、論点が決定済みになった変化を、反映の時刻で出す。決定済み化は決定の目印", () => {
     const tl = meeting(
@@ -520,6 +627,13 @@ describe("マップだけの版の出来事（字幕が出ない）", () => {
       expect(captionBubblesAt(tl, t), `t=${t}`).toEqual([]);
       expect(captionBubblesAt(tl, t + 1), `t=${t + 1}`).toEqual([]);
     }
+  })));
+
+  it("マップだけの出来事では、時系列の根拠にも発言の文字を残さない", () => Effect.runPromise(Effect.gen(function* () {
+    const tl = buildReviewTimeline((yield* mapOnlyReviewEvents(events)));
+    const texts = reviewTimelineSections(tl).flatMap((section) => section.entries.flatMap((entry) => entry.evidence.map((remark) => remark.text)));
+    expect(texts.length).toBeGreaterThan(0);
+    expect(new Set(texts)).toEqual(new Set([""]));
   })));
 
   it("マップだけの出来事でも、反映の時刻・会議の長さ・各時刻のマップは元と同じ", () => Effect.runPromise(Effect.gen(function* () {

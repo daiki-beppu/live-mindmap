@@ -6,6 +6,7 @@ import { basename, join, relative, resolve } from "node:path";
 import { NodeHttpClient, NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Clock, ConfigProvider, Console, Context, Deferred, Effect, Fiber, Layer, Result, Stream, type Scope } from "effect";
+import { ciTimeoutDiagnostics } from "./fixtures/ciTimeoutDiagnostics.ts";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -237,7 +238,7 @@ describe("共有画面の OCR 失敗の終了通知", () => {
     expect(notices(r)).toEqual(["共有画面の文字を読めなかった画面: 1 / 2 枚"]);
     expect(exports).toBe(1);
     yield* Effect.promise(() => vi.waitFor(() => expect(closes).toBe(1)));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("録画の自然終了で失敗数と画像数を一度だけ知らせ、失敗画像も保存する", () => Effect.gen(function* () {
     const r = yield* resource({ remarks: [], events: screens });
@@ -253,7 +254,7 @@ describe("共有画面の OCR 失敗の終了通知", () => {
     if (typeof name !== "string") throw new Error("画像の保存先が必要");
     expect(readFileSync(join(dir, "screens", name))).toEqual(Buffer.from("jpeg-bytes"));
     expect(notices(r)).toEqual(["共有画面の文字を読めなかった画面: 1 / 2 枚"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("ライブの stop で失敗数を知らせ、新しいセッションへ数を持ち越さない", () => Effect.gen(function* () {
     const script: Script = { remarks: [], hold: true, events: screens };
@@ -266,7 +267,7 @@ describe("共有画面の OCR 失敗の終了通知", () => {
     yield* r.cli(["start", "--app", "us.zoom.xos", "--no-audio", "--no-screen"]);
     yield* r.cli(["stop"]);
     expect(notices(r)).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["stop", "Ctrl-C"] as const)("録画を %s で終えると保存前の先読み画像を数えず、一度だけ知らせる", (ending) => Effect.gen(function* () {
     const updating = yield* Deferred.make<void>();
@@ -292,7 +293,7 @@ describe("共有画面の OCR 失敗の終了通知", () => {
     }
     expect(sessionLog(r.sessionsDir).filter((line) => line.type === "screen").map((line) => line.start)).toEqual([1, 2, 3]);
     expect(notices(r)).toEqual(["共有画面の文字を読めなかった画面: 1 / 2 枚"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["recorded", "live"] as const)("%s で OCR 失敗が無ければ終了通知を出さない", (mode) => Effect.gen(function* () {
     const events = [{ type: "screen", start: 1, image: SCREEN_IMAGE, lines: [] }];
@@ -305,7 +306,7 @@ describe("共有画面の OCR 失敗の終了通知", () => {
     }
     expect(sessionLog(r.sessionsDir).filter((line) => line.type === "screen")).toHaveLength(1);
     expect(notices(r)).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 });
 
 describe("cli recorded <file>", () => {
@@ -319,7 +320,7 @@ describe("cli recorded <file>", () => {
     expect(calls.length).toBeGreaterThan(0);
     for (const input of calls) expect(input).toHaveProperty("criteria", criteria);
     expect(logLines(onlySession(r.sessionsDir)).find((line) => line.type === "start")).toHaveProperty("criteria", criteria);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("recorded --agenda は目的・順序付きの議題・予定時間を最初のモデル入力と開始ログへ渡す", () => Effect.gen(function* () {
     const calls: DiffInput[] = [];
@@ -353,7 +354,7 @@ describe("cli recorded <file>", () => {
     expect(progress.length).toBeGreaterThan(0);
     expect(progress.at(-1)).toBe("12:30 / 58:04  マップの更新 3 回");
     for (const line of progress) expect(line).toMatch(/^(\d+:\d\d|--:--) \/ (\d+:\d\d|--:--)  マップの更新 \d+ 回$/);
-  }).pipe(Effect.scoped));
+  }));
 
   describe("動画のファイル", () => {
     const stderrLines = (r: { deps: { stderr: string[] } }) => r.deps.stderr.join("").replaceAll("\r", "\n").split("\n").filter((l) => l.trim() !== "");
@@ -367,7 +368,7 @@ describe("cli recorded <file>", () => {
       expect(notice).toContain("--self");
       expect(stderrLines(r).filter((l) => l === "音声のトラックが 2 本あります。最初のトラックだけを使いました（分けたいときは --self を使えます）")).toHaveLength(1);
       expect(stderrLines(r).filter((l) => l === notice)).toHaveLength(1);
-    }).pipe(Effect.scoped));
+    }));
 
     it.live("音声のトラックが 1 本なら、知らせは出ない", () => Effect.gen(function* () {
       const r = yield* resource({ ...THREE, audioTracks: 1 }, fakeUpdater(), { fileName: "meeting.mp4" });
@@ -376,7 +377,7 @@ describe("cli recorded <file>", () => {
       const output = r.deps.stderr.join("");
       expect(output).not.toContain("--self");
       expect(output).not.toContain(formatAudioTracksNotice(2));
-    }).pipe(Effect.scoped));
+    }));
   });
 
   describe("--self（自分用の録音を足して、ライブと同じ 2 トラックで組む）", () => {
@@ -404,28 +405,28 @@ describe("cli recorded <file>", () => {
       expect(r.requests.filter((request) => request.url.endsWith("/session/recorded")).map((request) => request.body)).toEqual([
         expect.objectContaining({ file: resolve(r.file), selfFile: resolve(r.selfFile) }),
       ]);
-    }).pipe(Effect.scoped));
+    }));
 
     it.live("--self だけを渡す（メインのファイルが無い）と断る。引数の誤りとして返る", () => Effect.gen(function* () {
       const r = yield* resource(INTERLEAVED);
       const result = yield* Effect.result(r.cli(["recorded", "--self", r.selfFile]));
 
       expect(Result.isFailure(result)).toBe(true);
-    }).pipe(Effect.scoped));
+    }));
 
     it.live("--self に存在しないファイルを渡すと断る。引数の誤りとして返る", () => Effect.gen(function* () {
       const r = yield* resource(INTERLEAVED);
       const result = yield* Effect.result(r.cli(["recorded", r.file, "--self", join(r.root, "absent.m4a")]));
 
       expect(Result.isFailure(result)).toBe(true);
-    }).pipe(Effect.scoped));
+    }));
   });
 
   it.live("--title を HTTP 要求の題名へ渡す", () => Effect.gen(function* () {
     const r = yield* resource(THREE);
     yield* r.cli(["recorded", r.file, "--title", "週次会議"]);
     expect(r.requests.find((request) => request.url.endsWith("/session/recorded"))?.body).toMatchObject({ title: "週次会議" });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("--title を省くと、HTTP 要求の題名も省く", () => Effect.gen(function* () {
     const r = yield* resource(THREE);
@@ -434,7 +435,7 @@ describe("cli recorded <file>", () => {
     expect(body).toMatchObject({ file: resolve(r.file) });
     expect(body).not.toHaveProperty("title");
     expect(body).not.toHaveProperty("selfFile");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([0, 1])("ヘルパーが接続前コード%sで落ち続けて諦めると、CLIは進んだ位置と最後の標準エラーを出して失敗する", (code) => Effect.gen(function* () {
     const updating = yield* Deferred.make<void>();
@@ -455,7 +456,7 @@ describe("cli recorded <file>", () => {
     expect(failureText(result)).toContain(`（${code}）`);
     expect(failureText(result)).toContain(formatRecordedPosition(600, 3484));
     expect(failureText(result)).toContain("文字起こしのヘルパーが落ち続け、起動し直しを諦めました");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("Ctrl-Cで/session/stopを送り、map.*のパスを出し、statusはセッションなしになる", () => Effect.gen(function* () {
     const requests: string[] = [];
@@ -483,7 +484,7 @@ describe("cli recorded <file>", () => {
     const after = cliDependencies(r.sessionsDir, r.server.port);
     yield* runCli(["status"]).pipe(Effect.provide(after.layer));
     expect(after.stdout.join("")).toContain("セッションなし");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("ライブのセッションの最中は、先にstopを求める文面で断る", () => Effect.gen(function* () {
     const r = yield* resource({ remarks: [], hold: true });
@@ -493,7 +494,7 @@ describe("cli recorded <file>", () => {
     expect(String(Result.isFailure(result) ? result.failure : "")).toContain("セッションが進行中です（先に stop）");
 
     yield* r.cli(["stop"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("録画からのセッションの最中は、ライブの start も別の recorded も断る。resume も断る", () => Effect.gen(function* () {
     const stopSeen = { current: undefined as Deferred.Deferred<void> | undefined };
@@ -514,14 +515,14 @@ describe("cli recorded <file>", () => {
 
     yield* r.cli(["stop"]);
     yield* Fiber.join(running).pipe(Effect.ignore);
-  }).pipe(Effect.scoped));
+  }));
   it.live("--vocab の空行と空白を除き、解決したモデルと HTTP 要求へ渡す", () => Effect.gen(function* () {
     const r = yield* resource(THREE);
     const vocab = join(r.root, "vocab.txt");
     writeFileSync(vocab, "ヤマダ商事\n\n  アルファ \n");
     yield* r.cli(["recorded", r.file, "--vocab", vocab]);
     expect(r.requests.find((request) => request.url.endsWith("/session/recorded"))?.body).toMatchObject({ vocab: ["ヤマダ商事", "アルファ"], model: { route: "claude", local: false } });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("進み具合はセッションに入れた位置を出し、先読みした位置は出さない", () => Effect.gen(function* () {
     const gate = Effect.runSync(Deferred.make<void>());
@@ -542,7 +543,7 @@ describe("cli recorded <file>", () => {
     yield* eventually(() => { expect(r.deps.stderr.join("").replaceAll("\r", "\n")).toContain("12:30 / 58:05  マップの更新 3 回"); });
     yield* r.cli(["stop"]);
     yield* Fiber.join(running).pipe(Effect.ignore);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("finishedが無いままイベント列が閉じたら、CLIは失敗の文面を出す", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -552,7 +553,7 @@ describe("cli recorded <file>", () => {
     const result = yield* Effect.result(within(runCli(["recorded", join(root, "meeting.m4a")]).pipe(Effect.provide(deps.layer))));
     expect(Result.isFailure(result)).toBe(true);
     expect(failureText(result)).toContain("録画からのセッションが終わる前に接続が終了しました");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("開始の応答を受け取った後、started を読む前の Ctrl-C でも、停止を求めて map.* を書き出し、status はセッションなしになる", () => Effect.gen(function* () {
     const stalled = stalledRecordedBody();
@@ -566,7 +567,7 @@ describe("cli recorded <file>", () => {
     yield* runCli(["status"]).pipe(Effect.provide(after.layer));
     expect(after.stdout.join("")).toContain("セッションなし");
     expect(r.deps.stdout.join("")).toContain(join(dir, "map.md"));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("--model は名前で解決したモデルを HTTP 要求へ渡す", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -575,22 +576,34 @@ describe("cli recorded <file>", () => {
     const r = yield* resource(THREE, fakeUpdater(), { cli: { env: { LIVE_MINDMAP_CONFIG: config } } });
     yield* r.cli(["recorded", r.file, "--model", "fast"]);
     expect(r.requests.find((request) => request.url.endsWith("/session/recorded"))?.body).toMatchObject({ model: { name: "fast", route: "claude", model: "claude-haiku-5-5", local: false } });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("--judge は環境変数と設定より優先され、解決した判定のモデルを HTTP 越しに準備へ渡す", () => Effect.gen(function* () {
+    const diagnostics = ciTimeoutDiagnostics("--judge", "resource");
     const root = yield* temporaryDirectory;
     const config = join(root, "judge.config.json");
     const judge: JudgeModel = { name: "meeting-judge", route: "system-one", apiKeyEnv: "MEETING_JUDGE_KEY", url: "https://judge.invalid/systemone", model: "meeting", timeoutMs: 3500 };
     const { name, ...definition } = judge;
     writeFileSync(config, JSON.stringify({ judge: "jev", judges: { [name]: definition } }));
     const r = yield* resource(THREE, fakeUpdater(), { cli: { env: { LIVE_MINDMAP_CONFIG: config, LIVE_MINDMAP_JUDGE: "clef" } } });
+    yield* diagnostics.track(() => ({
+      requests: r.requests.length,
+      recordedRequests: r.requests.filter((request) => request.url.endsWith("/session/recorded")).length,
+      prepared: r.prepared.length,
+      stdoutChunks: r.deps.stdout.length,
+      stderrChunks: r.deps.stderr.length,
+      sessionEntries: existsSync(r.sessionsDir) ? readdirSync(r.sessionsDir).length : 0,
+    }));
+    diagnostics.stage = "cli";
     yield* r.cli(["recorded", r.file, "--judge", name]);
+    diagnostics.stage = "assertions";
 
     expect(r.requests.filter((request) => request.url.endsWith("/session/recorded")).map((request) => request.body)).toEqual([
       expect.objectContaining({ model: defaultClaude, judge }),
     ]);
     expect(r.prepared).toEqual([{ kind: "routed", judge }]);
-  }).pipe(Effect.scoped));
+    diagnostics.stage = "cleanup";
+  }));
 
   it.live("--judge off は環境変数の判定を使わず、judge の無い本文で録画を完了する", () => Effect.gen(function* () {
     const r = yield* resource(THREE, fakeUpdater(), { cli: { env: { LIVE_MINDMAP_JUDGE: "clef" } } });
@@ -601,7 +614,7 @@ describe("cli recorded <file>", () => {
     expect(bodies[0]).not.toHaveProperty("judge");
     expect(r.prepared).toEqual([{ kind: "single", model: defaultClaude }]);
     expect(r.deps.stdout.join("")).toContain(join(onlySession(r.sessionsDir), "map.md"));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("判定を省くと jev を送り、準備の鍵なし通知を開始時に 1 行だけ表示して録画を完了する", () => Effect.gen(function* () {
     const notice = missingKeyNotice({ name: "jev" }, ["TYPESAFE_AI_API_KEY"]);
@@ -615,7 +628,7 @@ describe("cli recorded <file>", () => {
     expect(lines.filter((line) => line === notice)).toHaveLength(1);
     expect(lines[0]).toBe(notice);
     expect(r.deps.stdout.join("")).toContain(join(onlySession(r.sessionsDir), "map.md"));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("ローカルモードで環境変数にクラウドの判定を明示すると、録画の開始要求を送る前に断る", () => Effect.gen(function* () {
     const r = yield* resource(THREE, fakeUpdater(), { cli: { apple: availableApple, env: { LIVE_MINDMAP_JUDGE: "jev" } } });
@@ -624,7 +637,7 @@ describe("cli recorded <file>", () => {
     expect(Result.isFailure(result)).toBe(true);
     expect(r.requests.filter((request) => request.url.endsWith("/session/recorded"))).toEqual([]);
     expect(r.prepared).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("ローカルモードで判定を省くと、Apple の single で録画を完了する", () => Effect.gen(function* () {
     const r = yield* resource(THREE, fakeUpdater(), { cli: { apple: availableApple, env: { LIVE_MINDMAP_JUDGE: undefined } } });
@@ -636,7 +649,7 @@ describe("cli recorded <file>", () => {
     expect(bodies[0]).not.toHaveProperty("judge");
     expect(r.prepared).toEqual([{ kind: "single", model }]);
     expect(r.deps.stdout.join("")).toContain(join(onlySession(r.sessionsDir), "map.md"));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("判断軸のあるローカル録画は軸を保存し、関係づけを行わないことを開始時に一度知らせる", () => Effect.gen(function* () {
     const r = yield* resource(THREE, fakeUpdater(), { cli: { apple: availableApple, env: { LIVE_MINDMAP_JUDGE: undefined } } });
@@ -645,7 +658,7 @@ describe("cli recorded <file>", () => {
     yield* r.cli(["recorded", r.file, "--local", "--criteria", file]);
     expect(r.deps.stderr.join("").split("\n").filter((line) => line.includes("判断軸"))).toHaveLength(1);
     expect(logLines(onlySession(r.sessionsDir)).find((line) => line.type === "start")).toHaveProperty("criteria", ["採用のしやすさ"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("share は録画からのセッションの最中も URL を出す", () => Effect.gen(function* () {
     const tunnel = fakeTunnel();
@@ -662,7 +675,7 @@ describe("cli recorded <file>", () => {
 
     yield* r.cli(["stop"]);
     yield* Fiber.join(running).pipe(Effect.ignore);
-  }).pipe(Effect.scoped));
+  }));
 });
 
 describe("cli recorded <file> ヘルパーが落ちたとき", () => {
@@ -681,7 +694,7 @@ describe("cli recorded <file> ヘルパーが落ちたとき", () => {
 
     expect(stderrLines(r).filter((l) => l === formatAudioTracksNotice(2))).toHaveLength(1);
     expect(stderrLines(r).filter((l) => l === formatScreenOffNotice())).toHaveLength(1);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("最初の起動に失敗したら、CLI は開始の失敗を返す", () => Effect.gen(function* () {
     const r = yield* resource({ ...THREE, failLaunch: true });
@@ -689,7 +702,7 @@ describe("cli recorded <file> ヘルパーが落ちたとき", () => {
 
     expect(Result.isFailure(result)).toBe(true);
     expect(failureText(result)).toContain("起動できない");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("サーバーとの接続が切れたら続けない。CLI は、途中までのセッションのフォルダと、もう一度 cli recorded を呼べば頭から組み直せることを出し、失敗で返る", () => Effect.gen(function* () {
     const r = yield* resource({ ...THREE, hold: true }, fakeUpdater(() => Effect.never));
@@ -703,7 +716,7 @@ describe("cli recorded <file> ヘルパーが落ちたとき", () => {
     expect(Result.isFailure(result)).toBe(true);
     expect(failureText(result)).toContain(dir);
     expect(failureText(result)).toContain("cli recorded");
-  }).pipe(Effect.scoped));
+  }));
 });
 
 describe("cli recorded <file> 動画の映像", () => {
@@ -724,7 +737,7 @@ describe("cli recorded <file> 動画の映像", () => {
     const notice = formatScreenOffNotice();
     expect(notice).toContain("映像");
     expect(stderrLines(r).filter((l) => l === notice)).toHaveLength(1);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("screen-off が無ければ、映像が読めないという知らせは出ない", () => Effect.gen(function* () {
     const r = yield* resource({
@@ -738,7 +751,7 @@ describe("cli recorded <file> 動画の映像", () => {
     yield* r.cli(["recorded", r.file]);
 
     expect(stderrLines(r).filter((l) => l === formatScreenOffNotice())).toHaveLength(0);
-  }).pipe(Effect.scoped));
+  }));
 
 });
 
@@ -767,7 +780,7 @@ describe("cli recorded <file> 差分更新の一時停止", () => {
     const lines = stderrLines(r);
     expect(lines.at(-1)).toBe("12:30 / 58:04  マップの更新 3 回");
     expect(lines.at(-1)).not.toContain(CHATGPT);
-  })).pipe(Effect.scoped), 60_000);
+  })), 60_000);
 
   const limitedOnLast = (retryAt: number) => {
     const calls: string[] = [];
@@ -785,7 +798,7 @@ describe("cli recorded <file> 差分更新の一時停止", () => {
     yield* runToEnd(r.cli(["recorded", r.file]));
     const lines = logLines(onlySession(r.sessionsDir));
     expect({ calls, resumed: lines.filter((l) => l.type === "diff-update-resumed").length }).toEqual({ calls: ["1回目", "再試行"], resumed: 1 });
-  })).pipe(Effect.scoped), 60_000);
+  })), 60_000);
 
   it.effect("読み終えた後の一時停止を待っている間の stop は、再試行を待たずに終える", () => withVirtualClock(() => Effect.gen(function* () {
     const { calls, updater } = limitedOnLast(RETRY_AT);
@@ -796,13 +809,13 @@ describe("cli recorded <file> 差分更新の一時停止", () => {
     yield* runToEnd(r.cli(["stop"]));
     yield* runToEnd(Fiber.join(running));
     expect(calls).toEqual(["1回目"]);
-  })).pipe(Effect.scoped), 60_000);
+  })), 60_000);
 
   it.live("一時停止がなければ、進み具合に理由は出ない", () => Effect.gen(function* () {
     const r = yield* resource(THREE);
     yield* r.cli(["recorded", r.file]);
     expect(stderrLines(r).some((line) => line.includes("利用上限"))).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 });
 
 describe("cli recorded <file> 話者分離（Issue #1094）", () => {
@@ -819,7 +832,7 @@ describe("cli recorded <file> 話者分離（Issue #1094）", () => {
 
     expect(remarksOf(logLines(onlySession(r.sessionsDir))).map((x) => ({ track: x.track, text: x.text }))).toEqual([{ track: "相手", text: "最初の発言です" }]);
     expect(remarkLines(r.sessionsDir)).toEqual([expect.objectContaining({ text: "最初の発言です", speaker: "相手 A" })]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("別の枠（slot 1）の区間に重なる発言には、別のラベル（相手 B）が付く", () => Effect.gen(function* () {
     const a = { start: 0, end: 2, text: "一人目の発言です" };
@@ -831,7 +844,7 @@ describe("cli recorded <file> 話者分離（Issue #1094）", () => {
     yield* r.cli(["recorded", r.file]);
 
     expect(remarkLines(r.sessionsDir).map((x) => [x.text, x.speaker])).toEqual([["一人目の発言です", "相手 A"], ["二人目の発言です", "相手 B"]]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("speaker-off では、`相手` の発言を 3 秒保留せずに（ヘルパーが動いている間に）話者なしで出し、端末に「話者分離なしで続ける」知らせを 1 回だけ出す", () => Effect.gen(function* () {
     const first = { start: 0, end: 2, text: "最初の発言です" };
@@ -850,14 +863,14 @@ describe("cli recorded <file> 話者分離（Issue #1094）", () => {
 
     yield* r.cli(["stop"]);
     yield* Fiber.join(running).pipe(Effect.ignore);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("話者分離が使えるときは、`話者分離なしで続ける` 知らせを出さない", () => Effect.gen(function* () {
     const first = { start: 0, end: 2, text: "最初の発言です" };
     const r = yield* resource({ remarks: [], events: [{ type: "file-duration", duration: 20 }, speakerSegment(0, 2), settled(2.5), ...remarkEvents(first)] });
     yield* r.cli(["recorded", r.file]);
     expect(stderrLines(r).some((l) => l.includes("話者分離なしで続け"))).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("録画からのセッションでも、ライブと同じ POST /session/speaker-name で振られたラベルに名前を付けられる（204）。log.jsonl に手入力の名前が残る", () => Effect.gen(function* () {
     const first = { start: 0, end: 2, text: "最初の発言です" };
@@ -875,7 +888,7 @@ describe("cli recorded <file> 話者分離（Issue #1094）", () => {
 
     yield* r.cli(["stop"]);
     yield* Fiber.join(running).pipe(Effect.ignore);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("ヘルパーを起動し直した後の新しい世代の slot 0 に、前のラベル（相手 A）を引き継がない（重心で照らし合わせるまで話者なし）。起動し直す前の世代の発言は 相手 A のまま", () => Effect.gen(function* () {
     const first = { start: 0, end: 2, text: "起動し直す前の発言です" };
@@ -893,7 +906,7 @@ describe("cli recorded <file> 話者分離（Issue #1094）", () => {
       ["起動し直す前の発言です", "相手 A"],
       ["起動し直した後の発言です", undefined],
     ]);
-  }).pipe(Effect.scoped));
+  }));
 });
 
 describe("cli recorded <file> 起動し直しをまたいだ話者のつなぎ直し（Issue #1095）", () => {
@@ -922,7 +935,7 @@ describe("cli recorded <file> 起動し直しをまたいだ話者のつなぎ�
       ["A に戻った発言です", "相手 A"],
       ["B に戻った発言です", "相手 B"],
     ]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("4 人が枠を入れ替えて戻っても、会議全体のラベルは 相手 A〜D のまま増えない（相手 E は出ない）。各発言は声に対応するラベルで出る", () => Effect.gen(function* () {
     const r = yield* resource(THREE, fakeUpdater(), {
@@ -944,5 +957,5 @@ describe("cli recorded <file> 起動し直しをまたいだ話者のつなぎ�
       ["五", "相手 D"], ["六", "相手 A"], ["七", "相手 B"], ["八", "相手 C"],
     ]);
     expect([...new Set(remarkLines(r.sessionsDir).map((x) => x.speaker))].sort()).toEqual(["相手 A", "相手 B", "相手 C", "相手 D"]);
-  }).pipe(Effect.scoped));
+  }));
 });

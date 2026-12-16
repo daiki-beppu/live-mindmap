@@ -2,7 +2,7 @@ import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { init as mapSurfaceInit, update as mapSurfaceUpdate } from "../src/app/mapSurface/main.ts";
 import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
-import { snapshotAt } from "../src/reviewTimeline.ts";
+import { snapshotAt } from "../../server/src/core/reviewTimeline.ts";
 import { foldView } from "../src/folding.ts";
 import { makeContext } from "../src/app/review/context.ts";
 import { init, ReviewModel as Model, makeUpdate } from "../src/app/review/main.ts";

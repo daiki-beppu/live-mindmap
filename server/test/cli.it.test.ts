@@ -1,5 +1,5 @@
 import { StartupChecks } from "../src/startupChecks.ts";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
@@ -412,7 +412,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
     } else {
       expect(r.deps.stderr).toEqual([]);
     }
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("711-2: 必須 Claude と任意 Chromium の版違いを stderr に警告して開始する", () => Effect.gen(function* () {
     const service = {
@@ -433,7 +433,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
     ].sort());
     expect(r.launches).toHaveLength(1);
     expect(existsSync(join(r.deps.stdout.join("").trim(), "log.jsonl"))).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { argv: ["check"], microphone: "authorized", screenCapture: true, state: "ready", warnings: [] },
@@ -457,7 +457,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
     expect(r.launches).toEqual([]);
     expect(r.deps.stderr).toEqual([]);
     expect(existsSync(r.sessionsDir)).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("C4: check --no-screen は画面の確認も項目も出さず、マイクは確認する", () => Effect.gen(function* () {
     const r = yield* resource("authorized", false);
@@ -468,7 +468,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
     expect(report.items.find((item: { name: string }) => item.name === "microphone")).toEqual({ name: "microphone", need: "optional", state: "ready" });
     expect(r.checks).toEqual([false]);
     expect(r.launches).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { microphone: "denied", warning: "マイクの許可がありません。自分の声が入りません" },
@@ -481,7 +481,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
     expect(r.launches[0]).toMatchObject({ kind: "run", screen: false });
     expect(r.checks).toEqual([false]);
     expect(existsSync(join(r.deps.stdout.join("").trim(), "log.jsonl"))).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 
   const vocabLinesOf = (sessionDir: string) =>
     readFileSync(join(sessionDir, "log.jsonl"), "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l)).filter((e) => e.type === "vocab");
@@ -499,7 +499,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
     expect(start).toMatchObject({ type: "start" });
     if (expected === undefined) expect(start).not.toHaveProperty("criteria");
     else expect(start).toHaveProperty("criteria", expected);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("start --agenda は目的と順序付きの議題を開始ログと初期マップへ保存する", () => Effect.gen(function* () {
     const r = yield* resource("authorized", false);
@@ -528,7 +528,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
     const result = yield* Effect.result(runCli(["resume", "--criteria", file]).pipe(Effect.provide(r.deps.layer)));
     expect(Result.isFailure(result)).toBe(true);
     expect(r.launches).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("640: start --vocab は 1 行 1 語で読み（空行は無視）、足した語として vocab の行に残す。読みは全語を 1 回のまとめた呼び出しで作る", () => Effect.gen(function* () {
     const readings = fakeReadings({ 港南店: "kounanten", ゼンデスク: "zendesuku" });
@@ -545,7 +545,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
       { surface: "読めない語", romaji: null, source: "user" },
     ]);
     expect(readings.calls).toEqual([["港南店", "読めない語", "ゼンデスク"]]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("640: --vocab を付けない start は、語を足さない（vocab の行も読みの呼び出しも無い）", () => Effect.gen(function* () {
     const readings = fakeReadings({ 港南店: "kounanten" });
@@ -554,7 +554,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
 
     expect(vocabLinesOf(r.deps.stdout.join("").trim())).toEqual([]);
     expect(readings.calls).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("640: 存在しないファイルを --vocab に渡した start は、セッションを始めずに失敗する", () => Effect.gen(function* () {
     const r = yield* resource("authorized", false);
@@ -562,7 +562,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
 
     expect(Result.isFailure(result)).toBe(true);
     expect(r.launches).toEqual([]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("title: セッションが無いときと空の題名では理由を出して失敗し、進行中のセッションでは題名を変えて stop の map.md の見出しにも出す", () => Effect.gen(function* () {
     const r = yield* resource("authorized", false);
@@ -576,7 +576,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
     yield* runCli(["stop"]).pipe(Effect.provide(r.deps.layer));
 
     expect(readFileSync(join(dir, "map.md"), "utf8").split("\n")[0]).toBe("# 2026-12-09 - 朝会");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("640: resume は --vocab を受け取らない", () => Effect.gen(function* () {
     const r = yield* resource("authorized", false);
@@ -585,7 +585,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
     const result = yield* Effect.result(runCli(["resume", "--vocab", file]).pipe(Effect.provide(r.deps.layer)));
 
     expect(Result.isFailure(result)).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 });
 
 const played = (deps: ReturnType<typeof dependencies>) => Effect.gen(function* () {
@@ -1786,8 +1786,11 @@ describe("CLI", () => {
         withRecordings(session, "相手.m4a", "自分.m4a");
         writeFileSync(join(session, "map.html"), "既存の map");
         writeFileSync(join(session, "map-audio.html"), "既存の map-audio");
+        const backdated = new Date(Date.now() - 10_000);
+        for (const entry of readdirSync(session, { withFileTypes: true })) {
+          if (entry.isFile()) utimesSync(join(session, entry.name), backdated, backdated);
+        }
         const before = snapshot(session);
-        yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
         yield* runCli(["review", "--self-only"]).pipe(Effect.provide(deps.layer));
 
@@ -2053,13 +2056,13 @@ describe("CLI", () => {
       expect(received.map((s) => s.round)).toEqual([0, 1, 2]);
       expect(received[0]!.changes).toEqual([]);
       expect(received[1]!.changes).toEqual([
-        { round: 1, at: 19.2, change: "追加", node: "n1", kind: "議題", text: "採用" },
-        { round: 1, at: 19.2, change: "追加", node: "n2", kind: "論点", text: "面接は何回か" },
+        { round: 1, at: 19.2, change: "追加", node: "n1", kind: "議題", text: "採用", parent: "root" },
+        { round: 1, at: 19.2, change: "追加", node: "n2", kind: "論点", text: "面接は何回か", parent: "n1" },
       ]);
       expect(last.changes).toEqual([
         ...received[1]!.changes,
         { round: 2, at: 28, change: "決定済み化", node: "n2", kind: "論点", text: "面接は何回か" },
-        { round: 2, at: 28, change: "追加", node: "n3", kind: "決定", text: "2 回にする" },
+        { round: 2, at: 28, change: "追加", node: "n3", kind: "決定", text: "2 回にする", parent: "n2" },
       ]);
       const n1 = last.nodes.find((x) => x.id === "n1")!;
       const r1 = last.remarks.find((r) => r.id === n1.evidence[0])!;

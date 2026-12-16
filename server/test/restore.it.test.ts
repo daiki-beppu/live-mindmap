@@ -40,10 +40,10 @@ describe("今の形式の log.jsonl（fixtures）からの復元", () => {
       expect(snap.nodes.find((n) => n.id === "n2")).toMatchObject({ pointStatus: "決定済み" });
       expect(snap.round).toBe(2);
       expect(snap.changes).toEqual([
-        { round: 1, at: 19, change: "追加", node: "n1", kind: "議題", text: "採用" },
-        { round: 1, at: 19, change: "追加", node: "n2", kind: "論点", text: "面接は何回か" },
+        { round: 1, at: 19, change: "追加", node: "n1", kind: "議題", text: "採用", parent: "root" },
+        { round: 1, at: 19, change: "追加", node: "n2", kind: "論点", text: "面接は何回か", parent: "n1" },
         { round: 2, at: 49, change: "決定済み化", node: "n2", kind: "論点", text: "面接は何回か" },
-        { round: 2, at: 49, change: "追加", node: "n3", kind: "決定", text: "2 回にする" },
+        { round: 2, at: 49, change: "追加", node: "n3", kind: "決定", text: "2 回にする", parent: "n2" },
       ]);
       expect(snap.remarks.map((r) => r.id)).toEqual(["r1", "r2", "r4"]);
       expect(snap.currentTopic).toBe("n1");

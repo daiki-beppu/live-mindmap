@@ -11,7 +11,7 @@ import { init, ReviewModel as Model, makeUpdate, snapshotOf, surfaceOf } from ".
 import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { initialPlayback, PLAYBACK_RATES } from "../src/reviewPlayback.ts";
-import { snapshotAt, topicNameOf } from "../src/reviewTimeline.ts";
+import { snapshotAt, topicNameOf } from "../../server/src/core/reviewTimeline.ts";
 import { MapSurfaceModel, displayedPositions as mapSurfaceDisplayedPositions, update as mapSurfaceUpdate } from "../src/app/mapSurface/main.ts";
 import { cameraFocus, fitViewport, screenPoint, USER_MAX_ZOOM } from "../src/camera.ts";
 import { NODE_WIDTH } from "../src/layout.ts";
@@ -139,6 +139,15 @@ describe("見返しの update: 反映の時刻への移動", () => {
     expect(result.model.mapSurface.size).toEqual(start.mapSurface.size);
     expect(result.model.mapSurface.cssNodeHeights).toEqual(start.mapSurface.cssNodeHeights);
     expect(result.commands ?? []).toEqual([]);
+  });
+
+  it("タイムラインに切り替え、タイムラインの項目の時刻へそのまま移動する", () => {
+    const switched = update(init(context), Message.SelectedViewMode({ viewMode: "timeline" }));
+    expect(switched.model.viewMode).toBe("timeline");
+
+    const jumped = update(switched.model, Message.JumpedToTime({ time: 5 }));
+    expect(jumped.model.playback.time).toBe(5);
+    expect(jumped.model.viewMode).toBe("timeline");
   });
 });
 

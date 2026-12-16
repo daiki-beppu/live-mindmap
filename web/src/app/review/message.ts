@@ -4,8 +4,11 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { pressedKeyFields } from "../keys/message.ts";
 
-export const TooltipKey = Schema.Literals(["prev", "toggle", "next", "mute", "captions", "rate", "side"]);
+export const TooltipKey = Schema.Literals(["prev", "toggle", "next", "mute", "captions", "rate", "side", "viewMode"]);
 export type TooltipKey = typeof TooltipKey.Type;
+
+export const ReviewViewMode = Schema.Literals(["map", "timeline"]);
+export type ReviewViewMode = typeof ReviewViewMode.Type;
 
 const controls = {
   ClickedPrev: {},
@@ -29,6 +32,8 @@ const controls = {
   ClosedKeyList: {},
   PressedKey: pressedKeyFields,
   ClickedMute: {},
+  SelectedViewMode: { viewMode: ReviewViewMode },
+  JumpedToTime: { time: Schema.Finite },
   ToggledCaptions: { isOpen: Schema.Boolean },
   ToggledSide: { isOpen: Schema.Boolean },
   MovedSeekPointer: { fraction: Schema.Finite },

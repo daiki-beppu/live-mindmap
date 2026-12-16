@@ -38,5 +38,5 @@ describe("モデル選択のプロセス入口（Issue #663）", () => {
     for (const name of ["claude", "apple", "fast"]) expect(lines[1]).toContain(name);
     expect(lines[1]).toContain(join(root, "config.json"));
     expect(existsSync(join(root, "sessions"))).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 });

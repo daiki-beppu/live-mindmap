@@ -55,7 +55,7 @@ describe("CLI のプロセス入口", () => {
       expect(result.stdout).toContain(`--${flag}`);
     }
     expect(result.stdout).toContain("exit code 3 = 開始に要るものが未導入");
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("引数の誤りは help と ERROR を一度だけ表示して exit 1", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
@@ -68,14 +68,14 @@ describe("CLI のプロセス入口", () => {
     expect(errors[0]).toBe("ERROR");
     expect(errors.length).toBeGreaterThan(1);
     for (const detail of errors.slice(1)) expect(detail).toMatch(/^\s+\S/);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("export のセッションなしは既存の日本語一行と exit 1", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
     const result = yield* runProcess(["export"], sessionsDir);
 
     expect(result).toEqual({ code: 1, stdout: "", stderr: `セッションがありません: ${sessionsDir}\n` });
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([
     { name: "JSON の構文", tail: "\n{broken\n", explanation: "3 行目が JSON として読めません" },
@@ -93,7 +93,7 @@ describe("CLI のプロセス入口", () => {
     expect(result.code, result.stderr).toBe(1);
     expect(result.stdout).toBe("");
     expect(result.stderr).toContain(explanation);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("pnpm cli 経由でも export の JSON を stdout に出して exit 0", () => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
@@ -106,5 +106,5 @@ describe("CLI のプロセス入口", () => {
 
     expect(result.code, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual(emptyExport);
-  }).pipe(Effect.scoped));
+  }));
 });

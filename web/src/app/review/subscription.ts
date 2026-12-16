@@ -1,7 +1,7 @@
 import { Option, Stream } from "effect";
 import { Subscription } from "effect/ui";
 import { HtmlSubscription } from "effect/ui/html";
-import { snapshotAt } from "../../reviewTimeline.ts";
+import { snapshotAt } from "../../../../server/src/core/reviewTimeline.ts";
 import { keySubscription } from "../keys/subscription.ts";
 import { subscriptions as mapSurfaceSubscriptions, idleElapsedStream } from "../mapSurface/subscription.ts";
 import { reviewScreenOf, type Context } from "./context.ts";

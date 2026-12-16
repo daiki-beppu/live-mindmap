@@ -46,7 +46,7 @@ describe("openLoggedSession の共有画面", () => {
       ]);
       expect(screens.every((l) => typeof l.at === "string")).toBe(true);
       expect(JSON.stringify(screens)).not.toContain("bytes");
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("pushScreen に渡した lines は log.jsonl の screen の行に残る。渡さなければキーが無く、diff の行の screens にも lines は載らない", () =>
     Effect.gen(function* () {
@@ -61,7 +61,7 @@ describe("openLoggedSession の共有画面", () => {
       expect("lines" in screens[1]!).toBe(false);
       const diff = lines().find((l) => l.type === "diff") as { input: { screens: Record<string, unknown>[] } };
       expect(diff.input.screens.map((s) => Object.keys(s).sort())).toEqual([["image", "start"], ["image", "start"]]);
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("同じ時刻の画像が重なっても上書きせず、別のファイルとして残る", () =>
     Effect.gen(function* () {
@@ -76,7 +76,7 @@ describe("openLoggedSession の共有画面", () => {
       expect(readdirSync(join(dir, "screens")).sort()).toEqual([...names].sort());
       expect(new Uint8Array(readFileSync(join(dir, "screens", names[0]!)))).toEqual(a);
       expect(new Uint8Array(readFileSync(join(dir, "screens", names[1]!)))).toEqual(b);
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("diff の行の input.screens は、添えた画面の { start, image: ファイル名 } で、そのファイルが screens/ に在る", () =>
     Effect.gen(function* () {
@@ -89,7 +89,7 @@ describe("openLoggedSession の共有画面", () => {
       const diff = lines().find((l) => l.type === "diff") as { input: { screens?: unknown } };
       expect(diff.input.screens).toEqual([{ start: 5, image: "0005.0.jpg" }]);
       expect(existsSync(join(dir, "screens", "0005.0.jpg"))).toBe(true);
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("images:false のモデルを渡しても screen は保存され、発言だけが updater に届く（Issue #665）", () =>
     Effect.gen(function* () {
@@ -110,7 +110,7 @@ describe("openLoggedSession の共有画面", () => {
       expect(screens[1]).toMatchObject({ start: 2, image: null });
       expect("screens" in inputs[0]!).toBe(false);
       expect("previousScreens" in inputs[0]!).toBe(false);
-    }).pipe(Effect.scoped));
+    }));
 
   it.effect("画面を 1 件も受けないセッションは screens/ を作らず、screen の行も無い", () =>
     Effect.gen(function* () {
@@ -121,5 +121,5 @@ describe("openLoggedSession の共有画面", () => {
       expect(inputs).toHaveLength(1);
       expect(existsSync(join(dir, "screens"))).toBe(false);
       expect(lines().some((l) => l.type === "screen")).toBe(false);
-    }).pipe(Effect.scoped));
+    }));
 });

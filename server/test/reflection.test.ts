@@ -310,7 +310,7 @@ describe("diff の反映", () => {
     expect(got.state.map.nextId).toBe(3);
     expect(got.state.history).toEqual({
       round: 3,
-      changes: [...saved.history.changes, { change: "追加", node: "n2", kind: "議題", text: "採用", round: 3, at: 30 }],
+      changes: [...saved.history.changes, { change: "追加", node: "n2", kind: "議題", text: "採用", parent: "root", round: 3, at: 30 }],
       currentTopic: "n2", lastChanged: "n2",
     });
     expect(got.refs).toEqual({ t2: "n2" });
@@ -349,7 +349,7 @@ describe("diff の反映", () => {
     expect(got.state.ledger.byId.get("r2")).toEqual(r2);
     expect(got.state.history).toEqual({
       round: 3,
-      changes: [...before.history.changes, { change: "追加", node: "n2", kind: "議題", text: "採用", round: 3, at: 20 }],
+      changes: [...before.history.changes, { change: "追加", node: "n2", kind: "議題", text: "採用", parent: "root", round: 3, at: 20 }],
       currentTopic: "n2", lastChanged: "n2",
     });
     expect(got.state.map.nodes.n2).toMatchObject({ touchedAt: 20, evidenceRound: 3 });
@@ -394,7 +394,7 @@ describe("diff の反映", () => {
     expect(got.state.ledger.processed).toEqual([...before.ledger.processed, spoken]);
     expect(got.state.history).toEqual({
       round: 4,
-      changes: [...before.history.changes, { change: "追加", node: "n2", kind: "議題", text: "採用", round: 4, at: 40 }],
+      changes: [...before.history.changes, { change: "追加", node: "n2", kind: "議題", text: "採用", parent: "root", round: 4, at: 40 }],
       currentTopic: "n2", lastChanged: "n2",
     });
     expect(got.state.map.nodes.n2).toMatchObject({ evidence: ["r2"], touchedAt: 40, evidenceRound: 4 });

@@ -29,7 +29,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 
 - **Spot digressions.** The AI marks topics unrelated to the meeting's purpose and clears the mark when their relevance becomes clear; live and review maps use dashed, slightly faded borders.
 
-- **Map a meeting live** (`cli start`).
+- **Map a meeting live** (`cli start`). Switch the live view between the map and a timeline of updates and evidence.
 - **Think alone with your own voice** (`cli solo`). Start a session without a meeting app. It transcribes only your microphone and does not capture a shared screen. It does not start without microphone permission.
 - **Rename a running session** (`cli title`). The map root, open views and the files written by `cli stop` use the new title.
 - **Tell speakers apart.** Your microphone is a separate track with echo cancellation; others are split into 相手 A–D on the Mac.
@@ -46,7 +46,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 - **Share the live view** (`cli share`). Limit access by email or domain.
 - **Publish the review page** (`cli publish`). Use your own Cloudflare account, with an expiry and a passphrase by default.
 - **List and withdraw publications** (`cli publish list`, `cli publish withdraw`). Inspect publication records or remove a published page before it expires.
-- **Export and review** (`cli stop`, `cli review`). Export Markdown, JSON, Drawnix, PNG, and a seekable `map.html` (with audio: `map-audio.html`).
+- **Export and review** (`cli stop`, `cli review`). Export Markdown, JSON, Drawnix, PNG, and a seekable `map.html` with map and timeline views (with audio: `map-audio.html`).
 - **Build from a recording** (`cli recorded`). Turn a recorded meeting into a session, or save corrected, speaker-labelled remarks without a model using `--no-map` and build the map later with `cli play`.
 - **Replay** (`cli play`, `cli restore`). Replay transcripts or past sessions, or restore the map from its log.
 - **Choose the model.** Use Claude (your Anthropic API key), a ChatGPT subscription, Antigravity (`agy` CLI), or Apple Intelligence in local mode; judges (Jev or Clef) route updates by complexity. While `pnpm dev` is running, `helper/.build/release/live-mindmap-helper settings` opens a native settings window for meeting-start defaults and the default diff-update and judge models, including no judge.

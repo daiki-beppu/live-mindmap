@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["e2e.config.ts", "scripts", "tests"]
+  "include": ["e2e.config.ts", "tests"]
 }

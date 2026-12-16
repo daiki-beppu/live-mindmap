@@ -62,7 +62,7 @@ describe("管理 cloudflared の導入", () => {
       resolve: Effect.succeed(fixture.artifact),
       download: (_url: string, destination: string) => Effect.tryPromise(async () => { downloads++; await copyFile(fixture.path, destination); }),
     } }).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, Layer.succeed(FileSystem.FileSystem, altered))))));
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped));
+  }).pipe(Effect.provide(NodeServices.layer)));
   it.live("831 C4: 環境解決の拒否を取得前に返す", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
     const root = join(dir, "deps");
@@ -79,7 +79,7 @@ describe("管理 cloudflared の導入", () => {
     expect(Result.isFailure(result)).toBe(true);
     if (Result.isFailure(result)) expect(result.failure.message).toContain("linux/arm64");
     expect(downloaded).toBe(false);
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("831 C5: 取得済みの旧実行ファイルは同じサービスで正常導入しても読める", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -99,7 +99,7 @@ describe("管理 cloudflared の導入", () => {
       expect(yield* Effect.tryPromise(() => realpath(published))).not.toBe(yield* Effect.tryPromise(() => realpath(acquired)));
       expect(yield* Effect.tryPromise(() => readFile(acquired, "utf8"))).toBe(CONTENT);
     }).pipe(Effect.provide(ManagedDeps.layer(options).pipe(Layer.provide(NodeServices.layer))));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each([false, true])("831 C3: ハッシュ不一致は取得まで到達して拒否し、旧版あり=%s の公開状態を保持して再試行できる", (hasOld) => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -140,7 +140,7 @@ describe("管理 cloudflared の導入", () => {
       expect(downloads).toEqual([fixture.artifact.url, fixture.artifact.url]);
       expect(yield* deps.check(["cloudflared"])).toEqual([installed]);
     }).pipe(Effect.provide(ManagedDeps.layer(options).pipe(Layer.provide(NodeServices.layer))));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live("831 C3: 取得中の競合を拒否し、中断後に旧版を保持して同じサービスで再導入できる", () => Effect.gen(function* () {
     const dir = yield* temporaryDeps;
@@ -177,7 +177,7 @@ describe("管理 cloudflared の導入", () => {
       expect((yield* Stream.runCollect(deps.install(["cloudflared"]))).at(-1)).toEqual({ type: "result", items: [installed] });
       expect(attempts).toBe(2);
     }).pipe(Effect.provide(ManagedDeps.layer(options).pipe(Layer.provide(NodeServices.layer))));
-  }).pipe(Effect.scoped));
+  }));
 
   it.live.each(["missing", "incomplete", "outside"] as const)("831 C5: %s の実行ファイル取得は失敗する", (condition) => Effect.gen(function* () {
     const root = yield* temporaryDeps;
@@ -202,5 +202,5 @@ describe("管理 cloudflared の導入", () => {
       return yield* (yield* ManagedDeps).executable("cloudflared");
     }).pipe(Effect.provide(ManagedDeps.layer({ root }).pipe(Layer.provide(NodeServices.layer))), Effect.result);
     expect(Result.isFailure(result)).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 });

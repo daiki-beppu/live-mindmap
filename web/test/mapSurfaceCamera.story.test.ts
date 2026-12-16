@@ -559,6 +559,16 @@ describe("更新後の畳み結果を共有する", () => {
     expect(after.viewing.selection).toEqual(Option.some({ id: "A1", byKey: false }));
     expectViewport(after.camera.viewport, nodeFocusViewport(nodeRect("A1", targetsOf(after), dimsOf(after)), start.camera.viewport.zoom, SIZE));
   });
+
+  it("統合で消えた変更項目を選ぶと、統合先を選ぶ", () => {
+    const merged = snap(baseNodes().filter((n) => n.id !== "A1"), {
+      round: 2,
+      currentTopic: "A",
+      changes: [{ change: "統合", node: "A2", kind: "論点", text: "A2", from: ["A1"], round: 2, at: 2 }],
+    });
+    const after = update(settle(merged), Message.ClickedChangeItem({ nodeId: "A1" })).model;
+    expect(after.viewing.selection).toEqual(Option.some({ id: "A2", byKey: false }));
+  });
 });
 
 describe("カメラの Model: 欄の初期値と本物の Schema", () => {

@@ -39,7 +39,7 @@ describe("speechEnds の Command", () => {
     expect(result._tag).toBe("Success");
     expect(stdout).toBe('[{"start":0,"end":2},{"start":3,"end":10}]\n');
     expect(recordedArgs(root)).toEqual(["-nostats", "-i", audio, "-af", "silencedetect=noise=-40dB:d=1.5", "-f", "null", "-"]);
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("ffmpeg が 0 以外の終了コードで終わったら、出力があっても録音を指す失敗にする", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -48,7 +48,7 @@ describe("speechEnds の Command", () => {
     const { result, stdout } = yield* runCommand(speechEndsCommand, [audio]);
     expect(taggedFailure(result)).toMatchObject({ _tag: "InvalidInputFile", path: audio });
     expect(stdout).toBe("");
-  }).pipe(Effect.scoped));
+  }));
 
   it.effect("ffmpeg が見つからなければ、ffmpeg を指す失敗にする", () => Effect.gen(function* () {
     const root = yield* temporaryDirectory;
@@ -56,7 +56,7 @@ describe("speechEnds の Command", () => {
     withFfmpeg(root, undefined);
     const { result } = yield* runCommand(speechEndsCommand, [audio]);
     expect(taggedFailure(result)).toMatchObject({ _tag: "InvalidInputFile", path: "ffmpeg" });
-  }).pipe(Effect.scoped));
+  }));
 });
 
 describe("sessionStats の Command", () => {
@@ -80,7 +80,7 @@ describe("sessionStats の Command", () => {
       expect(recordedArgs(root)).toEqual(["-nostats", "-i", join(dir, "相手.m4a"), "-af", "volumedetect", "-f", "null", "-"]);
       expect(stdout).toContain("録音 1 本・-23.5 dB");
       expect(stdout).toContain("長さ 66s");
-    }).pipe(Effect.scoped));
+    }));
 
     it.effect("ffmpeg が 0 以外の終了コードで終わっても、出力は読む", () => Effect.gen(function* () {
       const root = yield* temporaryDirectory;
@@ -89,6 +89,6 @@ describe("sessionStats の Command", () => {
       const { result, stdout } = yield* runCommand(statsCommand, [dir]);
       expect(result._tag).toBe("Success");
       expect(stdout).toContain("録音 1 本・-23.5 dB");
-    }).pipe(Effect.scoped));
+    }));
   });
 });

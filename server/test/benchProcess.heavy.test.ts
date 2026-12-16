@@ -17,5 +17,5 @@ describe("sttLatency.ts のプロセス", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]!.startsWith(`${file}: 入力ファイルを読めないか、形が違います（`)).toBe(true);
     expect(lines[0]!.endsWith("）")).toBe(true);
-  }).pipe(Effect.scoped));
+  }));
 });
