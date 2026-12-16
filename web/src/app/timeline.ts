@@ -2,7 +2,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { formatClock } from "../changes.ts";
 import { KIND_COLOR } from "../kinds.ts";
-import type { TimelineEntry, TimelineEvidence, TimelineSection } from "../reviewTimeline.ts";
+import type { TimelineEntry, TimelineEvidence, TimelineSection } from "../../../server/src/core/reviewTimeline.ts";
 
 export type TimelineActions<Msg> = {
   readonly hint: string;
