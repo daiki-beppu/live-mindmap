@@ -376,7 +376,7 @@ export const update = (model: MapSurfaceModel, message: MapSurfaceMessage): Retu
     ClickedNodeButtonWithoutPointer: ({ nodeId }) => clickedNode(model, nodeId),
     ClickedFoldDot: ({ nodeId }) => ({ model: applyViewing(model, { type: "foldDot", id: nodeId }) }),
     ClickedEdgeDot: ({ nodeId }) => ({ model: applyViewing(model, { type: "edgeDot", id: nodeId }) }),
-    ClickedChangeItem: ({ nodeId }) => ({ model: applyViewing(model, { type: "pointChange", id: nodeId }) }),
+    ClickedChangeItem: ({ nodeId, focus }) => ({ model: applyViewing(model, { type: "pointChange", id: nodeId, focus }) }),
     ClickedEvidenceClose: () => ({ model: applyViewing(model, { type: "deselect" }) }),
     ToggledSide: ({ isOpen }) => (isOpen === !model.viewing.sideHidden ? { model } : { model: applyViewing(model, { type: "side", meta: false, ctrl: false, alt: false }) }),
     WheeledMapSurface: ({ x, y, deltaX, deltaY, deltaMode, shiftKey, ctrlKey, metaKey, timeStamp }) => {

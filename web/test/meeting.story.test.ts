@@ -146,6 +146,15 @@ describe("会議中の update: キー（会議中の行だけ。見返しのキ�
     }
   });
 
+  it("タイムライン項目クリックは項目を選ぶだけで、隠れているマップのカメラを動かさない", () => {
+    const timeline = update(shown, keyMessage("T")).model;
+    const before = Option.getOrThrow(timeline.session).mapSurface;
+    const after = update(timeline, surfaceMessage(MapSurfaceMessage.ClickedChangeItem({ nodeId: "A1", focus: false }))).model;
+    const surface = Option.getOrThrow(after.session).mapSurface;
+    expect(surface.camera).toEqual(before.camera);
+    expect(Option.getOrUndefined(surface.viewing.selection)).toEqual({ id: "A1", byKey: false });
+  });
+
   it("C・E・? は、⌘・Ctrl・Option と一緒なら何も変えない", () => {
     for (const key of ["C", "E", "?"] as const) {
       for (const mods of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) {

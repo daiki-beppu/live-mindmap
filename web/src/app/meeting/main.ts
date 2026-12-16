@@ -269,8 +269,8 @@ export const view = (h: Html.H<MeetingMessage>, model: MeetingModel): View.Conte
                   onNone: () => null,
                   onSome: (snapshot) => timelineView(h, liveTimelineSections(snapshot, model.feed.speakerNames), {
                     hint: "項目や根拠の発言を選ぶと、その項目を選んで根拠を出します",
-                    entry: (entry) => MeetingMessage.ClickedChangeItem({ nodeId: entry.node }),
-                    evidence: (entry) => MeetingMessage.ClickedChangeItem({ nodeId: entry.node }),
+                    entry: (entry) => MeetingMessage.ClickedChangeItem({ nodeId: entry.node, focus: false }),
+                    evidence: (entry) => MeetingMessage.ClickedChangeItem({ nodeId: entry.node, focus: false }),
                   }),
                 }),
               )

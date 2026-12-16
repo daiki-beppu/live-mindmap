@@ -117,6 +117,7 @@ it("時系列ボタンと T キーでマップとタイムラインを切り替�
     expectScene(selector(".timeline")).toBeAbsent(),
     expectScene(selector(".map-surface")).toExist(),
     expectScene(selector(".live-view-toggle span")).toHaveText("タイムライン"),
+    expectScene(selector(".viewing-notice")).toBeAbsent(),
   );
 });
 
