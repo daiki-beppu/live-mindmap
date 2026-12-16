@@ -497,7 +497,7 @@ const vocabFlag = Flag.File("vocab", { mustExist: true }).pipe(
 );
 const criteriaFlag = Flag.File("criteria", { mustExist: true }).pipe(Flag.withDescription("判断軸のファイル（1 行に 1 軸、記載順が優先順）。開始時だけ指定できる"), Flag.optional);
 const liveVocabFlag = Flag.File("vocab", { mustExist: true }).pipe(
-  Flag.withDescription("利用者が足す語のファイル（1 行 1 語、表記\t読み で読み指定可、空行は無視）。省略すると設定の start.vocab の本文。足せるのは開始時だけ"),
+  Flag.withDescription("利用者が足す語のファイル（1 行 1 語、表記\\t読み で読み指定可、空行は無視）。省略すると設定の start.vocab の本文。足せるのは開始時だけ"),
   Flag.optional,
 );
 const liveCriteriaFlag = Flag.File("criteria", { mustExist: true }).pipe(
