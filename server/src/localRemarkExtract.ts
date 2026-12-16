@@ -183,8 +183,10 @@ const VERIFY_TODO_SYSTEM = `あなたは会議の発言から「会議後に誰�
 
 条件を満たさなければ 会議後の宿題か = false にし、案・課題・要点・不要 のいずれかを選ぶ。`;
 
-const SOLO_VERIFY_RULES = `
-壁打ちのとき: 「会議で合意済みか」は、話し手が自分の方針として明確に決めたかを意味する。「会議後」は、この壁打ちを終えた後を意味する。`;
+const SOLO_DECISION_VERIFY_RULES = `
+壁打ちのとき: 「会議で合意済みか」は、話し手が自分の方針として明確に決めたかを意味する。`;
+const SOLO_TODO_VERIFY_RULES = `
+壁打ちのとき: 「会議後」は、この壁打ちを終えた後を意味する。`;
 
 const decisionVerifySchema = Schema.Struct({
   根拠: Schema.NonEmptyString.check(Schema.isMaxLength(30)),
@@ -214,8 +216,10 @@ function verifyOutcomeRequest(kind: "決定" | "TODO", text: string, remark: Rem
     "## 検証する項目",
     `本文: ${text}`,
   ].join("\n");
+  const baseSystem = isDec ? VERIFY_DECISION_SYSTEM : VERIFY_TODO_SYSTEM;
+  const soloRules = isDec ? SOLO_DECISION_VERIFY_RULES : SOLO_TODO_VERIFY_RULES;
   return {
-    system: `${isDec ? VERIFY_DECISION_SYSTEM : VERIFY_TODO_SYSTEM}${usage === "solo" ? SOLO_VERIFY_RULES : ""}`,
+    system: `${baseSystem}${usage === "solo" ? soloRules : ""}`,
     prompt,
     schema: (isDec ? decisionVerifySchema : todoVerifySchema) as unknown as Schema.Codec<VerifyVerdict>,
     jsonSchema: isDec ? decisionVerifyJsonSchema : todoVerifyJsonSchema,
