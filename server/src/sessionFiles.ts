@@ -231,6 +231,7 @@ export type LoggedSessionOptions = {
   dir: string;
   title?: string;
   criteria?: readonly string[];
+  agenda?: import("./core/index.ts").Agenda;
   logShiftMs?: number;
   carriedTerms?: readonly string[];
   send?: SendFrame<NotIntakeFrame>;
@@ -238,7 +239,10 @@ export type LoggedSessionOptions = {
   onSpeakerName?: (event: SpeakerNameLogEvent) => Effect.Effect<void>;
 };
 
-const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, logShiftMs = 0, carriedTerms, send, onDiff, onSpeakerName, model }: Omit<LoggedSessionOptions, "model"> & { model: ExecutableModel | undefined }, updater: DiffUpdater["Service"] | undefined) {
+
+const isDisplayNotice = (event: LogEvent) => event.type === "discussion-notice" || event.type === "agenda-notice";
+
+const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, agenda, logShiftMs = 0, carriedTerms, send, onDiff, onSpeakerName, model }: Omit<LoggedSessionOptions, "model"> & { model: ExecutableModel | undefined }, updater: DiffUpdater["Service"] | undefined) {
   const fs = yield* FileSystem.FileSystem;
   const failed = yield* Deferred.make<SessionWriteFailed>();
   const writeFailure = Deferred.await(failed);
@@ -278,7 +282,7 @@ const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, logShift
             yield* send({ type: "speaker-names", names: Object.entries(json.speakerNames ?? {}).map(([label, name]) => ({ label, name })) });
           }
           if (event.type === "speaker-name" && onSpeakerName !== undefined) yield* onSpeakerName(event);
-          if (send && event.type === "discussion-notice") yield* send({ type: "discussion-notice", text: event.text });
+          if (send && isDisplayNotice(event)) yield* send({ type: "discussion-notice", text: event.text });
           if (send && event.type === "title") yield* Effect.flatMap(session.snapshot, (snapshot) => send({ type: "snapshot", snapshot }));
         })),
       reflected: (success) => Effect.gen(function* () {
@@ -296,7 +300,7 @@ const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, logShift
     }),
   );
   const images = supportsImages(model);
-  const options = { title: title ?? basename(dir), criteria, images, logShiftMs, carriedTerms };
+  const options = { title: title ?? basename(dir), criteria, agenda, images, logShiftMs, carriedTerms };
   const session = yield* (updater === undefined ? makeTranscriptSession(options) : makeSession(options).pipe(Effect.provideService(DiffUpdater, updater))).pipe(Effect.provide(log));
   yield* serialized(Effect.gen(function* () {
     yield* Ref.set(current, session);

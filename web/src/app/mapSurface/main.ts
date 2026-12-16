@@ -426,6 +426,14 @@ const digressionDescription = (node: SnapshotNode, openness: FoldView["openness"
 
 const supplementClasses = (node: SnapshotNode): string => node.kind === "補足" ? classes("map-node--supplement", node.origin === "会議の外" && "map-node--external") : "";
 
+function fixedInfoView<Msg>(h: Html.H<Msg>, node: SnapshotNode): View.Input<Msg> {
+  if (node.purpose === undefined && node.plannedMinutes === undefined) return null;
+  return h.span.class("map-node__fixed").children(
+    node.purpose === undefined ? null : h.span.class("map-node__purpose").children(`目的: ${node.purpose}`),
+    node.plannedMinutes === undefined ? null : h.span.class("map-node__planned").children(`予定 ${node.plannedMinutes} 分`),
+  );
+}
+
 function nodeBody<Msg>(h: Html.H<Msg>, node: SnapshotNode, view: FoldView | null, selected: boolean, speakerNames: SpeakerNames, criteria: readonly string[], toMsg: (m: MapSurfaceMessage) => Msg): View.Content<Msg> {
   const openness = view?.openness[node.id];
   const fold = openness?.state === "folded" || openness?.state === "bundle" ? openness : null;
@@ -446,6 +454,7 @@ function nodeBody<Msg>(h: Html.H<Msg>, node: SnapshotNode, view: FoldView | null
         .children(
           mark === null ? null : h.span.class("map-node__mark").children(mark),
           h.span.class("map-node__text").children(node.text),
+          fixedInfoView(h, node),
           person === null ? null : h.span.class("map-node__person").children(person),
           criteriaView(h, node, criteria),
           fold?.hint ? h.span.class("map-node__hint").children(fold.hint) : null,

@@ -55,6 +55,8 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .map-node__mark { flex: none; font-weight: 600; color: var(--kind-color); }
 .map-node__text { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .map-node__person { flex-basis: 100%; font-size: 12px; color: var(--color-gray-500); }
+.map-node__fixed { flex-basis: 100%; font-size: 12px; color: var(--color-gray-500); }
+.map-node__purpose, .map-node__planned { display: block; }
 .map-node__criteria { flex-basis: 100%; position: relative; font-size: 11px; line-height: 1.35; color: var(--color-gray-500); overflow-wrap: anywhere; }
 .map-node__criteria-reserve { display: block; visibility: hidden; }
 .map-node__criteria-reserve > span, .map-node__criteria-value > span { display: block; }

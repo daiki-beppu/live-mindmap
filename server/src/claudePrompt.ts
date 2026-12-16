@@ -51,7 +51,7 @@ const diffSystem = (mode: "stateful" | "stateless") => `あなたは会議のマ
 
 ## 脱線
 - 議題が、ルートの表す会議の目的に答えていないとき、add・updateにdigression: trueを指定する。議題以外には指定しない。脱線した話もマップに残す。
-- 迷うとき、まだ会議の目的が話に出ていない序盤は付けない。後の発言で目的との関わりが分かったら、既存の議題へのupdateでdigression: falseを返す。付け外しの根拠となる発言idをevidenceに入れ、印だけを変えるときはtextを渡さない。
+- メッセージに「会議の目的と事前の議題」があるときは、最初からその目的で判定する。ないときは、迷うときや会議の目的がまだ話に出ていない序盤は付けない。後の発言で目的との関わりが分かったら、既存の議題へのupdateでdigression: falseを返す。付け外しの根拠となる発言idをevidenceに入れ、印だけを変えるときはtextを渡さない。
 - 脱線した議題の子孫には指定しない。印は枝の付け根の議題一つだけ。新しい子を作って印を重ねない。
 - 済みを含めた既存の議題も見直す。省略した更新は現在の印を保つ。脱線の付け外しだけの更新では、済みや今の議題は変わらない。
 
@@ -114,6 +114,9 @@ const diffSystem = (mode: "stateful" | "stateless") => `あなたは会議のマ
 - 新しい議題に移ったばかりの応答では前の議題を閉じず、次の応答以降で閉じる。
 - 最後に触れた分は判断の材料であり、何分で閉じるという規則ではない。
 
+## 事前の目的と議題
+メッセージに「会議の目的と事前の議題」があるとき、それは開始前に利用者が入力した固定情報。目的をノードに作り直さず、同じ議題を新しく立てず、話が当てはまる既存の議題に根拠・子を足す。次の議題に進んだと分かったら前の議題を close する。予定時間は通知のための情報で、時間だけを理由に議題を閉じない。
+
 ## その他
 - 文字起こしには誤認識がある。意味が通るように読み替えてよいが、話されていない内容を足さない。
 - 根拠には「新しい発言」の id を使う。直前の発言は文脈を理解するためのもので、根拠に使ってよいのは新しい発言の続きとして必要な場合だけ。
@@ -158,7 +161,7 @@ function nodeLabel(map: MeetingMap, id: string, explicitPlanStatus = false): str
   const status = n.kind === "論点" ? `(${pointStatus(map, id)})`
     : n.kind === "案" && (n.planStatus === "却下" || explicitPlanStatus) ? `(${n.planStatus === "却下" ? "却下" : "検討中"})` : n.planStatus === "却下" ? "(却下)" : "";
   const digression = digressionLabel(n, explicitPlanStatus);
-  return `${n.id} ${n.kind}${status}${digression}: ${n.text}${n.kind === "TODO" ? todoSuffix(n) : ""}`;
+  return `${n.id} ${n.kind}${status}${digression}: ${n.text}${n.plannedMinutes === undefined ? "" : `（予定${n.plannedMinutes}分）`}${n.kind === "TODO" ? todoSuffix(n) : ""}`;
 }
 
 function digressionLabel(n: MapNode, explicit: boolean): string {
@@ -344,9 +347,26 @@ function renderTopicList(map: MeetingMap): string {
   ].join("\n");
 }
 
+const agendaPromptLines = (map: MeetingMap): string[] => {
+  const purpose = map.nodes[ROOT_ID]?.purpose;
+  const items = map.order
+    .map((id) => map.nodes[id])
+    .filter((node): node is MapNode & { readonly agendaIndex: number } => node?.agendaIndex !== undefined)
+    .sort((a, b) => a.agendaIndex - b.agendaIndex);
+  if (purpose === undefined && items.length === 0) return [];
+  return [
+    "## 会議の目的と事前の議題（利用者の入力・固定情報）",
+    ...(purpose === undefined ? [] : [`目的: ${purpose}`]),
+    ...items.map((node) => `- ${node.id} ${node.text}${node.plannedMinutes === undefined ? "" : `（予定${node.plannedMinutes}分）`}`),
+    "発言前から並べた議題。同じ議題を作り直さず、話が当てはまる既存の議題に根拠・子を足す。進行が移ったと分かったら前の議題を close する。",
+    "",
+  ];
+};
+
 export function buildPrompt({ map, recent, fresh, previousResponse, speakerNames, criteria }: DiffInput, previous?: MeetingMap): string {
   return [
     renderTopicList(map), "",
+    ...agendaPromptLines(map),
     ...(criteria?.length ? [
       "## 判断軸（上から優先順。会議の固定情報）",
       ...criteria.map((axis, i) => `${i + 1}. ${JSON.stringify(axis)}`),

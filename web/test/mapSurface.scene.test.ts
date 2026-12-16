@@ -500,6 +500,23 @@ describe("mapSurface の Scene: ノードの DOM は MapNode.tsx と同じ形・
     );
   });
 
+  describe("事前の目的と議題", () => {
+    const fixed = () => snap([
+      node("root", null, "会議", "定例", { purpose: "導入方針を決める" }),
+      node("A", "root", "議題", "現状確認", { plannedMinutes: 15 }),
+    ]);
+
+    it("目的をルートに、予定時間を議題に出す", () => {
+      scene(
+        app,
+        given(modelOf(fixed(), "still")),
+        measured({ root: 40, A: 64 }),
+        expectScene(selector('[data-node-id="root"] .map-node__purpose')).toHaveText("目的: 導入方針を決める"),
+        expectScene(selector('[data-node-id="A"] .map-node__planned')).toHaveText("予定 15 分"),
+      );
+    });
+  });
+
   describe("案の出した人と TODO の担当者", () => {
     const people = () => snap([
       node("root", null, "会議", "定例"),

@@ -1,0 +1,73 @@
+import { Schema } from "effect";
+import { emptyMap, type MeetingMap } from "./map.ts";
+
+export type AgendaItem = {
+  readonly text: string;
+  readonly plannedMinutes?: number;
+};
+export type Agenda = {
+  readonly purpose: string;
+  readonly items: readonly AgendaItem[];
+};
+
+export const AgendaItem = Schema.Struct({
+  text: Schema.NonEmptyString,
+  plannedMinutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+});
+export const Agenda = Schema.Struct({
+  purpose: Schema.NonEmptyString,
+  items: Schema.Array(AgendaItem).check(Schema.isMinLength(1)),
+});
+
+export type AgendaParseResult =
+  | { readonly ok: true; readonly agenda: Agenda }
+  | { readonly ok: false; readonly reason: string };
+
+const PURPOSE = /^目的\s*[:：]\s*(.+?)\s*$/;
+const ORDER_PREFIX = /^(?:\d+\s*[.．、)]|[-*•])\s+/;
+const PLANNED_MINUTES = /[（(]\s*(\d+)\s*分\s*[)）]\s*$/;
+
+export function parseAgendaText(input: string): AgendaParseResult {
+  const lines = input.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+  const purpose = lines[0]?.match(PURPOSE)?.[1]?.trim();
+  if (purpose === undefined || purpose === "") return { ok: false, reason: "1 行目は `目的: <会議の目的>` の形にしてください" };
+  const rows = lines.slice(1);
+  if (rows.length === 0) return { ok: false, reason: "目的の後に 1 行以上の議題を書いてください" };
+  const items: AgendaItem[] = [];
+  for (const [index, row] of rows.entries()) {
+    const item = parseAgendaItem(row, index + 2);
+    if (!item.ok) return item;
+    items.push(item.item);
+  }
+  return { ok: true, agenda: { purpose, items } };
+}
+
+const parseAgendaItem = (row: string, line: number): { readonly ok: true; readonly item: AgendaItem } | { readonly ok: false; readonly reason: string } => {
+  const withoutPrefix = row.replace(ORDER_PREFIX, "").trim();
+  const planned = withoutPrefix.match(PLANNED_MINUTES);
+  const text = (planned ? withoutPrefix.slice(0, planned.index).trim() : withoutPrefix).trim();
+  if (text === "") return { ok: false, reason: `${line} 行目の議題名が空です` };
+  const minutes = planned === null ? undefined : Number(planned[1]);
+  if (minutes !== undefined && (!Number.isSafeInteger(minutes) || minutes <= 0)) return { ok: false, reason: `${line} 行目の予定時間は 1 分以上の整数にしてください` };
+  return { ok: true, item: { text, ...(minutes === undefined ? {} : { plannedMinutes: minutes }) } };
+};
+
+export function mapWithAgenda(title: string, agenda?: Agenda): MeetingMap {
+  const map = emptyMap(title);
+  if (agenda === undefined) return map;
+  map.nodes.root!.purpose = agenda.purpose;
+  agenda.items.forEach((item, index) => {
+    const id = `n${map.nextId++}`;
+    map.nodes[id] = {
+      id,
+      parent: "root",
+      kind: "議題",
+      text: item.text,
+      evidence: [],
+      agendaIndex: index + 1,
+      ...(item.plannedMinutes === undefined ? {} : { plannedMinutes: item.plannedMinutes }),
+    };
+    map.order.push(id);
+  });
+  return map;
+}

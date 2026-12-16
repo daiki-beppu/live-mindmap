@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { children, emptyMap, InferredSpeakerName, ROOT_ID, type DiffInput, type MeetingMap, type Remark } from "./core/index.ts";
+import { children, emptyMap, InferredSpeakerName, ROOT_ID, type DiffInput, type MapNode, type MeetingMap, type Remark } from "./core/index.ts";
 import { nameOfSpeaker, remarkLine } from "./remarkLine.ts";
 
 export const SYSTEM = `あなたは会議のマインドマップに、新しい発言の内容を書き足す係です。
@@ -24,7 +24,7 @@ export const SYSTEM = `あなたは会議のマインドマップに、新しい
 
 脱線: ルートの表す会議の目的に答えていない議題の性質。新しい議題にも既存の議題にも指定できる。
 - 「脱線の確認用の議題」の全議題を見直す。済みや、今回選んだ議題以外も対象。脱線した議題の子孫には付けない。
-- 迷うとき、会議の目的がまだ話に出ていないときは付けない。後の発言で目的との関わりが分かったら外す。
+- 「会議の目的と事前の議題」がメッセージにあるときは、最初からその目的で判定する。ないときは、迷うときや会議の目的がまだ話に出ていないときは付けない。後の発言で目的との関わりが分かったら外す。
 - 変更するものだけ脱線の配列に入れる。idは既存の議題idか「新しい議題」、digressionは付けるならtrue、外すならfalse、evidenceは判断の根拠となる新しい発言の行のid。文が「なし」でも解除が必要なら返す。変更がなければ省略する。
 
 名前: 行頭の「相手 A」「相手 B」のラベルに付けられる名前。確かなときだけ配列に入れる。名前がない回は空配列。誤った名前は、名前がないより悪い。
@@ -77,7 +77,7 @@ export function digressionTopicsOf(map: MeetingMap) {
 
 export function classificationRequest(map: MeetingMap, recent: DiffInput["recent"], sentences: readonly Sentence[], speakerNames?: DiffInput["speakerNames"]) {
   const topics: string[] = [], points: string[] = [], closable: string[] = [];
-  const lines = [`- root 会議: ${map.nodes[ROOT_ID]!.text}`];
+  const lines = [`- root 会議: ${map.nodes[ROOT_ID]!.text}${map.nodes[ROOT_ID]!.purpose === undefined ? "" : `（目的: ${map.nodes[ROOT_ID]!.purpose}）`}`];
   const walk = (id: string, depth: number) => {
     for (const node of children(map, id)) {
       if (node.talkStatus || (node.kind !== "議題" && node.kind !== "論点")) continue;
@@ -105,7 +105,19 @@ export function classificationRequest(map: MeetingMap, recent: DiffInput["recent
     }))),
     文: Schema.Array(sentenceSchema(points)).check(Schema.isMinLength(sentences.length), Schema.isMaxLength(sentences.length)),
   });
+  const agendaItems = map.order
+    .map((id) => map.nodes[id])
+    .filter((node): node is MapNode & { readonly agendaIndex: number } => node?.agendaIndex !== undefined)
+    .sort((a, b) => a.agendaIndex - b.agendaIndex);
+  const agendaLines = map.nodes[ROOT_ID]!.purpose === undefined && agendaItems.length === 0 ? [] : [
+    "## 会議の目的と事前の議題（利用者の入力・固定情報）",
+    ...(map.nodes[ROOT_ID]!.purpose === undefined ? [] : [`目的: ${map.nodes[ROOT_ID]!.purpose}`]),
+    ...agendaItems.map((node) => `- ${node.id} ${node.text}${node.plannedMinutes === undefined ? "" : `（予定${node.plannedMinutes}分）`}`),
+    "発言前から並べた議題。話題が当てはまる既存の議題を選ぶ。進行が移ったと分かったら前の議題を「済み」に選ぶ。",
+    "",
+  ];
   const prompt = [
+    ...agendaLines,
     "## 現在のマップ（話し中の部分）", lines.join("\n"), "",
     "## 補足（削除の確認用。親の情報を含む）", JSON.stringify(supplements), "",
     "## 脱線の確認用の議題（済みも含む。ancestorsは親からルートまでのid）", JSON.stringify(digressionTopics), "",

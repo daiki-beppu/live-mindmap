@@ -6,7 +6,7 @@
 2. Run `live-mindmap apps` if you need the meeting app's bundle ID.
 3. For a browser meeting, ask the user to bring the meeting tab to the front before starting and to open the map view in a separate browser window.
 4. Run `live-mindmap start` with recording enabled. Do not ask about recording before starting. Pass `--no-audio` only when the user asks not to record. Informing other participants is the user's decision.
-5. Do not suggest `--criteria` or `--vocab` before starting. Write a file and pass those flags only when the user supplies criteria or terms.
+5. Do not suggest `--criteria`, `--agenda`, or `--vocab` before starting. Write a file and pass those flags only when the user supplies criteria, a purpose with agenda items, or terms.
 6. In the start report, state that audio is being recorded (unless `--no-audio` was requested) and name the diff-update model.
 
 ## Solo sessions (no meeting app)

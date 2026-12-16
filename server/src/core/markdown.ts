@@ -51,7 +51,8 @@ function outline(node: ExportNode, depth: number, names: SpeakerNames): string[]
     default:
       label = node.text;
   }
-  return [`${indent}- ${label}${criteriaLine(node)}${stamp(node)}`, ...node.children.flatMap((c) => outline(c, depth + 1, names))];
+  const planned = node.plannedMinutes === undefined ? "" : `（予定${node.plannedMinutes}分）`;
+  return [`${indent}- ${label}${planned}${criteriaLine(node)}${stamp(node)}`, ...node.children.flatMap((c) => outline(c, depth + 1, names))];
 }
 
 export function toMarkdown(exp: JsonExport): string {
@@ -72,6 +73,7 @@ export function toMarkdown(exp: JsonExport): string {
   return [
     `# ${exp.root.text}`,
     "",
+    ...(exp.root.purpose === undefined ? [] : [`目的：${exp.root.purpose}`, ""]),
     ...(exp.criteria?.length ? ["## 判断軸（優先順）", ...exp.criteria.map((axis, i) => `${i + 1}. ${axis}`), ""] : []),
     "## 決定",
     ...list(decisions),
