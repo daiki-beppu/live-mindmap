@@ -84,6 +84,11 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .map-node:hover .map-node__fold-dot { opacity: 1; }
 .map-node__fold-dot:focus-visible { opacity: 1; outline: 2px solid var(--color-yellow-400); }
 
+.live-view-toggle { position: absolute; top: 12px; right: 12px; z-index: 7; display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--color-gray-200); border-radius: 999px; background: rgb(255 255 255 / 0.94); color: var(--color-gray-700); font: inherit; font-size: 12px; line-height: 1; cursor: pointer; }
+.live-view-toggle:focus-visible { outline: 2px solid var(--color-yellow-400); outline-offset: 2px; }
+.live-view-toggle svg { flex: none; }
+.timeline-live { position: relative; width: 100%; height: 100%; overflow: hidden; }
+
 .side { flex: none; width: 300px; height: 100%; display: flex; flex-direction: column; border-left: 1px solid var(--color-gray-200); font-size: 13px; color: var(--color-gray-900); }
 .evidence, .todos, .changes { flex: 1; min-height: 0; box-sizing: border-box; padding: 12px; overflow-y: auto; }
 .reframe { flex: none; max-height: 45%; box-sizing: border-box; padding: 12px; overflow-y: auto; }

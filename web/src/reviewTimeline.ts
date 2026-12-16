@@ -170,7 +170,7 @@ export const timelineEvidenceIds = (map: MeetingMap, change: Snapshot["changes"]
   return [...new Set([...direct, ...decided])];
 };
 
-const evidenceSpeaker = (remark: Remark, names: SpeakerNames): string => {
+export const timelineEvidenceSpeaker = (remark: Remark, names: SpeakerNames): string => {
   const label = remark.speaker ?? remark.track;
   return label === "相手" ? label : (names[label] ?? label);
 };
@@ -189,13 +189,16 @@ export function reviewTimelineSections(timeline: ReviewTimeline): TimelineSectio
       const remark = remarksById.get(id);
       return remark === undefined
         ? []
-        : [{ id, start: remark.start, end: remark.end, track: remark.track, speaker: evidenceSpeaker(remark, timeline.speakerNames), text: remark.text }];
+        : [{ id, start: remark.start, end: remark.end, track: remark.track, speaker: timelineEvidenceSpeaker(remark, timeline.speakerNames), text: remark.text }];
     });
     const topicName = currentTopic === undefined ? undefined : map.nodes[currentTopic]?.text;
     entries.push({ ...change, at: atByRound.get(change.round) ?? change.at, key: `${change.round}-${change.node}-${change.change}-${entries.length}`, topic: currentTopic, topicName, evidence });
   });
-  if (entries.length === 0) return [];
+  return timelineSectionsFromEntries(entries, timeline.duration);
+}
 
+export function timelineSectionsFromEntries(entries: readonly TimelineEntry[], duration: number): TimelineSection[] {
+  if (entries.length === 0) return [];
   const groups: { topic: string; name: string; start: number; entries: TimelineEntry[] }[] = [];
   for (const entry of entries) {
     const topic = entry.topic ?? "";
@@ -207,6 +210,6 @@ export function reviewTimelineSections(timeline: ReviewTimeline): TimelineSectio
   return groups.map((group, index) => ({
     ...group,
     start: index === 0 ? 0 : group.start,
-    end: groups[index + 1]?.start ?? timeline.duration,
+    end: groups[index + 1]?.start ?? duration,
   }));
 }

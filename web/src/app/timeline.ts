@@ -1,14 +1,16 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { formatClock } from "../../changes.ts";
-import { KIND_COLOR } from "../../kinds.ts";
-import type { TimelineEntry } from "../../reviewTimeline.ts";
-import type { Context } from "./context.ts";
-import { ReviewMessage } from "./message.ts";
+import { formatClock } from "../changes.ts";
+import { KIND_COLOR } from "../kinds.ts";
+import type { TimelineEntry, TimelineEvidence, TimelineSection } from "../reviewTimeline.ts";
 
-type H = Html.H<ReviewMessage>;
+export type TimelineActions<Msg> = {
+  readonly hint: string;
+  readonly entry: (entry: TimelineEntry) => Msg;
+  readonly evidence: (entry: TimelineEntry, remark: TimelineEvidence) => Msg;
+};
 
-const evidenceView = (h: H, entry: TimelineEntry): View.Input<ReviewMessage> => {
+const evidenceView = <Msg>(h: Html.H<Msg>, entry: TimelineEntry, actions: TimelineActions<Msg>): View.Input<Msg> => {
   if (entry.evidence.length === 0) return null;
   return h.ul.class("timeline__evidence").children(
     entry.evidence.map((remark) =>
@@ -16,7 +18,7 @@ const evidenceView = (h: H, entry: TimelineEntry): View.Input<ReviewMessage> => 
         h.button
           .attr("type", "button")
           .class("timeline__evidence-button")
-          .on("click", ReviewMessage.JumpedToTime({ time: remark.start }))
+          .on("click", actions.evidence(entry, remark))
           .children(
             h.time.class("timeline__evidence-time").children(formatClock(remark.start)),
             h.span.class("timeline__speaker").children(remark.speaker),
@@ -27,30 +29,30 @@ const evidenceView = (h: H, entry: TimelineEntry): View.Input<ReviewMessage> => 
   );
 };
 
-const entryView = (h: H, entry: TimelineEntry): View.Content<ReviewMessage> =>
+const entryView = <Msg>(h: Html.H<Msg>, entry: TimelineEntry, actions: TimelineActions<Msg>): View.Content<Msg> =>
   h.li.key(entry.key).class("timeline__item").children(
     h.button
       .attr("type", "button")
       .class("timeline__entry")
-      .on("click", ReviewMessage.JumpedToTime({ time: entry.at }))
+      .on("click", actions.entry(entry))
       .children(
         h.time.class("timeline__time").children(formatClock(entry.at)),
         h.span.class("timeline__change").children(entry.change),
         h.span.class("timeline__kind").style({ "--kind-color": KIND_COLOR[entry.kind] }).children(entry.kind),
         h.span.class("timeline__text").children(entry.text),
       ),
-    evidenceView(h, entry),
+    evidenceView(h, entry, actions),
   );
 
-export const timelineView = (h: H, context: Context): View.Content<ReviewMessage> =>
+export const timelineView = <Msg>(h: Html.H<Msg>, sections: readonly TimelineSection[], actions: TimelineActions<Msg>): View.Content<Msg> =>
   h.div.class("timeline").attrs({ role: "region", "aria-labelledby": "timeline-heading" }).children(
     h.div.class("timeline__header").children(
       h.h2.id("timeline-heading").children("タイムライン"),
-      h.p.class("timeline__hint").children("項目や根拠の発言を選ぶと、その時刻へ移動します"),
+      h.p.class("timeline__hint").children(actions.hint),
     ),
-    context.timelineSections.length === 0
+    sections.length === 0
       ? h.p.class("timeline__empty").children("まだ時系列に並べる反映がありません")
-      : context.timelineSections.map((section, index) =>
+      : sections.map((section, index) =>
           h.section.key(`${section.topic}-${index}`).class("timeline__chapter").children(
             h.header.class("timeline__chapter-header").children(
               h.h3.class("timeline__chapter-title").children(section.name),
@@ -58,7 +60,7 @@ export const timelineView = (h: H, context: Context): View.Content<ReviewMessage
             ),
             section.entries.length === 0
               ? h.p.class("timeline__empty").children("この区切りでは反映がありません")
-              : h.ol.class("timeline__entries").children(section.entries.map((entry) => entryView(h, entry))),
+              : h.ol.class("timeline__entries").children(section.entries.map((entry) => entryView(h, entry, actions))),
           ),
         ),
   );

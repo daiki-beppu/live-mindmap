@@ -23,7 +23,7 @@ import { reviewScreenOf, type Context } from "./context.ts";
 import { controlsView } from "./controls.ts";
 import { ReviewMessage, TooltipKey, ReviewControls, isReviewControl, ReviewViewMode } from "./message.ts";
 import { ObserveAudio } from "./mount.ts";
-import { timelineView } from "./timeline.ts";
+import { timelineView } from "../timeline.ts";
 import { makeSubscriptions } from "./subscription.ts";
 
 export const ReviewModel = Schema.Struct({
@@ -162,6 +162,7 @@ export const makeUpdate = (context: Context) => {
     End: reviewKey("end"),
     M: reviewKey("mute"),
     R: (model) => ({ model }),
+    T: (model) => ({ model }),
   };
   const updateOwn = (model: ReviewModel, message: ReviewMessage): Return => {
     if (!isReviewControl(message)) return isMapSurfaceEvent(message) ? applySurface(model, message) : applyLayout(model, message);
@@ -226,7 +227,14 @@ export const makeView = (context: Context) => (h: Html.H<ReviewMessage>, model: 
         h,
         layout,
         {
-          map: (notice) => (model.viewMode === "timeline" ? timelineView(h, context) : mapSurfaceView(h, surface, { notice: () => notice }, toMapSurface)),
+          map: (notice) =>
+            model.viewMode === "timeline"
+              ? timelineView(h, context.timelineSections, {
+                  hint: "項目や根拠の発言を選ぶと、その時刻へ移動します",
+                  entry: (entry) => ReviewMessage.JumpedToTime({ time: entry.at }),
+                  evidence: (_entry, remark) => ReviewMessage.JumpedToTime({ time: remark.start }),
+                })
+              : mapSurfaceView(h, surface, { notice: () => notice }, toMapSurface),
           keyList: () => keyListView(h, model.keyListOpen, reviewScreenOf(context), () => ReviewMessage.ClosedKeyList()),
           side: () => sidePanelView(h, surface, toMapSurface),
         },

@@ -86,6 +86,40 @@ it.each([false, true])("堂々巡りの通知は初回と継続受信から画�
   );
 });
 
+it("時系列ボタンと T キーでマップとタイムラインを切り替え、タイムラインの項目から根拠を選べる", () => {
+  meetingScene(init(false),
+    snapshotFrame(SECOND), settle,
+    expectScene(selector(".map-surface")).toExist(),
+    expectScene(selector(".timeline")).toBeAbsent(),
+    expectScene(selector(".live-view-toggle span")).toHaveText("タイムライン"),
+    click(selector(".live-view-toggle")), settle,
+    expectScene(selector(".map-surface")).toBeAbsent(),
+    expectScene(selector(".timeline")).toExist(),
+    expectScene(selector(".live-view-toggle span")).toHaveText("マップ"),
+    tap((sim) => {
+      expect(texts(sim.html, ".timeline__chapter-title")).toEqual(["採用", "予算"]);
+      expect(texts(sim.html, ".timeline__quote")).toEqual(["採用の話をします", "面接は何回にしますか", "予算の話に移ります"]);
+    }),
+    click(selector(".timeline__entry")), settle,
+    tap((sim) => expect(texts(sim.html, ".evidence__text")).toEqual(["採用"])),
+    snapshotFrame({
+      ...SECOND,
+      nodes: [...SECOND.nodes, { id: "C", parent: "root", kind: "議題" as const, text: "連絡", evidence: ["r4"] }],
+      round: 3,
+      changes: [...SECOND.changes, { round: 3, at: 40, change: "追加" as const, node: "C", kind: "議題" as const, text: "連絡" }],
+      remarks: [...SECOND.remarks, { id: "r4", track: "相手" as const, start: 36, end: 40, text: "連絡事項です" }],
+      currentTopic: "C",
+      now: 40,
+    }),
+    settle,
+    tap((sim) => expect(texts(sim.html, ".timeline__chapter-title")).toEqual(["採用", "予算", "連絡"])),
+    press("T"), settle,
+    expectScene(selector(".timeline")).toBeAbsent(),
+    expectScene(selector(".map-surface")).toExist(),
+    expectScene(selector(".live-view-toggle span")).toHaveText("タイムライン"),
+  );
+});
+
 const WAITING = "サーバーを待っています";
 const NOTICE_CLASSES = ["intake-notice", "screen-notice", "tap-notice", "diff-update-notice", "self-pause-notice", "local-mode-notice", "local-mode-line"];
 

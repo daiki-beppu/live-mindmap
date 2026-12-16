@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import type { Snapshot } from "../../server/src/core/index.ts";
+import { liveTimelineSections } from "../src/liveTimeline.ts";
+
+const node = (id: string, parent: string | null, kind: Exclude<Snapshot["nodes"][number]["kind"], "補足">, text: string, evidence: string[] = []) => ({ id, parent, kind, text, evidence });
+const remark = (id: string, start: number, end: number, text: string, track: "相手" | "自分" = "相手", speaker?: string) => ({ id, track, start, end, text, ...(speaker === undefined ? {} : { speaker }) });
+
+const snapshot: Snapshot = {
+  nodes: [
+    node("root", null, "会議", "定例"),
+    node("A", "root", "議題", "採用", ["r1"]),
+    node("A1", "A", "論点", "面接は何回か", ["r2"]),
+    node("B", "root", "議題", "予算", ["r3"]),
+  ],
+  round: 2,
+  changes: [
+    { round: 1, at: 12, change: "追加", node: "A", kind: "議題", text: "採用" },
+    { round: 2, at: 24, change: "追加", node: "A1", kind: "論点", text: "面接は何回か" },
+    { round: 2, at: 30, change: "追加", node: "B", kind: "議題", text: "予算" },
+  ],
+  remarks: [remark("r1", 10, 12, "採用の話をします"), remark("r2", 20, 24, "面接は何回にしますか", "相手", "相手 A"), remark("r3", 26, 30, "予算の話に移ります")],
+  currentTopic: "B",
+  now: 30,
+};
+
+describe("liveTimelineSections", () => {
+  it("snapshot の changes を議題ごとの区切りにし、根拠の発言と話者名をつける", () => {
+    const sections = liveTimelineSections(snapshot, { "相手 A": "山口" });
+    expect(sections.map((section) => [section.name, section.start, section.end, section.entries.length])).toEqual([
+      ["採用", 0, 30, 2],
+      ["予算", 30, 30, 1],
+    ]);
+    expect(sections[0]?.entries[1]?.evidence[0]).toMatchObject({ id: "r2", speaker: "山口", text: "面接は何回にしますか" });
+  });
+
+  it("反映時点より後に終わる発言は根拠に出さない", () => {
+    const later: Snapshot = {
+      ...snapshot,
+      nodes: [node("root", null, "会議", "定例"), node("A", "root", "議題", "採用", ["r1", "later"])],
+      changes: [{ round: 1, at: 12, change: "追加", node: "A", kind: "議題", text: "採用" }],
+      remarks: [remark("r1", 10, 12, "採用の話をします"), remark("later", 12, 20, "あとで足された根拠")],
+      currentTopic: "A",
+      now: 20,
+    };
+    expect(liveTimelineSections(later, {})[0]?.entries[0]?.evidence.map((entry) => entry.id)).toEqual(["r1"]);
+  });
+
+  it("同じ snapshot と話者名では結果を使い回す", () => {
+    const names = {};
+    expect(liveTimelineSections(snapshot, names)).toBe(liveTimelineSections(snapshot, names));
+  });
+});

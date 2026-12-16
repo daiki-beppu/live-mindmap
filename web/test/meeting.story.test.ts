@@ -129,6 +129,23 @@ describe("会議中の update: キー（会議中の行だけ。見返しのキ�
     for (const key of ["=", "F", "E", "C", "?"] as const) expect(update(shown, keyMessage(key)).model, key).not.toEqual(shown);
   });
 
+  it("T はマップとタイムラインを反転し、2 回押すとマップへ戻る", () => {
+    const once = update(shown, keyMessage("T")).model;
+    expect(Option.getOrThrow(once.session).viewMode).toBe("timeline");
+    const twice = update(once, keyMessage("T")).model;
+    expect(Option.getOrThrow(twice.session).viewMode).toBe("map");
+  });
+
+  it("タイムライン表示の間は、隠れているマップを動かすキー（F・矢印・Enter・Esc）を空振りにする", () => {
+    const manual = update(shown, keyMessage("=")).model;
+    const timeline = update(manual, keyMessage("T")).model;
+    for (const key of ["F", "ArrowRight", "Enter", "Escape"] as const) {
+      const result = update(timeline, keyMessage(key));
+      expect(result.model, key).toEqual(timeline);
+      expect(names(result), key).toEqual([]);
+    }
+  });
+
   it("C・E・? は、⌘・Ctrl・Option と一緒なら何も変えない", () => {
     for (const key of ["C", "E", "?"] as const) {
       for (const mods of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) {

@@ -7,6 +7,7 @@ import { ReframeResult, type ReframeFrame } from "../../../../server/src/core/in
 import { UiStruct, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { displayBubbles } from "../../captions.ts";
+import { liveTimelineSections } from "../../liveTimeline.ts";
 import type { Camera } from "../../camera.ts";
 import { keyListView } from "../keys/keyList.ts";
 import type { KeyId } from "../keys/table.ts";
@@ -19,7 +20,9 @@ import { SessionLayoutModel, init as sessionLayoutInit, update as sessionLayoutU
 import { view as sidePanelView } from "../sidePanel/main.ts";
 import { RequestReframe, RequestReframeVoice, RequestSelfPause } from "./command.ts";
 import { reframeSnapshot } from "./reframeMap.ts";
-import { MeetingMessage, Controls, isControl, isSessionLayoutEvent } from "./message.ts";
+import { MeetingMessage, Controls, LiveViewMode, isControl, isSessionLayoutEvent } from "./message.ts";
+import { timelineView } from "../timeline.ts";
+import { MapIcon, TimelineIcon } from "../viewIcons.ts";
 import { subscriptions } from "./subscription.ts";
 
 export const ReframeState = Schema.Struct({
@@ -47,10 +50,12 @@ const initialReframe = (revision = 0): ReframeState => ({
   error: Option.none(),
 });
 
+
 const Session = Schema.Struct({
   mapSurface: MapSurfaceStored,
   sessionLayout: SessionLayoutModel.mapFields(Struct.omit(["captions", "screenNotice", "tapNotice", "discussionNotice", "viewingNotice", "local", "diffUpdate", "selfPaused"])),
   keyListOpen: Schema.Boolean,
+  viewMode: LiveViewMode,
   reframe: ReframeState,
 });
 
@@ -88,7 +93,7 @@ const activeCamera = (session: SessionModel): Camera =>
 
 export const meetingLayout = (feed: LiveFeedModel, session: SessionModel): SessionLayoutModel => ({
   ...session.sessionLayout,
-  viewingNotice: sessionLayoutViewingText(activeCamera(session).mode),
+  viewingNotice: session.viewMode === "timeline" ? Option.none() : sessionLayoutViewingText(activeCamera(session).mode),
   local: feed.local,
   diffUpdate: feed.diffUpdate,
   selfPaused: feed.selfPaused,
@@ -113,7 +118,7 @@ const applyLayout = (model: MeetingModel, event: LayoutMessage): Return => {
 const applySurface = (model: MeetingModel, event: MapSurfaceMessage, target: "active" | "original" = "active"): Return => {
   if (Option.isNone(model.session)) return { model };
   const session = model.session.value;
-  const useReframe = target === "active" && Option.isSome(session.reframe.result);
+  const useReframe = target === "active" && session.viewMode !== "timeline" && Option.isSome(session.reframe.result);
   const surface = useReframe ? reframeSurfaceOf(session, model.isMac) : originalSurfaceOf(model.feed, session);
   if (Option.isNone(surface)) return { model };
   const next = mapSurfaceUpdate(surface.value, event);
@@ -128,6 +133,10 @@ const applySurface = (model: MeetingModel, event: MapSurfaceMessage, target: "ac
 const withKeyList = (model: MeetingModel, keyListOpen: boolean): MeetingModel =>
   UiStruct.evolve(model, { session: Option.map((s: SessionModel) => ({ ...s, keyListOpen })) });
 
+const TIMELINE_INERT_SURFACE_KEYS = new Set(["PressedViewKey", "PressedArrowKey", "PressedEnterKey", "PressedEscapeKey"]);
+const applySurfaceKey = (model: MeetingModel, event: MapSurfaceMessage): Return =>
+  Option.exists(model.session, (s) => s.viewMode === "timeline") && TIMELINE_INERT_SURFACE_KEYS.has(event._tag) ? { model } : applySurface(model, event);
+
 const received = (model: MeetingModel, feed: LiveFeedModel): Return => {
   const before = model.feed;
   const withFeed = UiStruct.evolve(model, { feed });
@@ -135,7 +144,7 @@ const received = (model: MeetingModel, feed: LiveFeedModel): Return => {
     if (Option.isNone(feed.snapshot)) return { model: withFeed };
     const surface = startingSurface(mapSurfaceInit(feed.snapshot.value, "live", model.isMac), { startsNarrow: model.startsNarrow });
     const layout = { ...sessionLayoutInit(), captionsHidden: model.startsNarrow };
-    const session: SessionModel = { mapSurface: mapSurfaceToStored(surface), sessionLayout: stripLayout(layout), keyListOpen: false, reframe: initialReframe() };
+    const session: SessionModel = { mapSurface: mapSurfaceToStored(surface), sessionLayout: stripLayout(layout), keyListOpen: false, viewMode: "map", reframe: initialReframe() };
     const created = UiStruct.evolve(withFeed, { session: Option.some(session) });
     return applyLayout(created, LayoutMessage.ReceivedIntakeStatus({ status: feed.intake }));
   }
@@ -185,12 +194,14 @@ const applyReframeFrame = (model: MeetingModel, frame: ReframeFrame): MeetingMod
 const inert: KeyHandler<MeetingModel, Return> = (model) => ({ model });
 const keyListOpen = (model: MeetingModel) => Option.exists(model.session, (s) => s.keyListOpen);
 const toggledCaptions = (model: MeetingModel): MeetingModel => UiStruct.evolve(model, { session: Option.map((s: SessionModel) => ({ ...s, sessionLayout: { ...s.sessionLayout, captionsHidden: !s.sessionLayout.captionsHidden } })) });
+const withViewMode = (model: MeetingModel, viewMode: LiveViewMode): MeetingModel => UiStruct.evolve(model, { session: Option.map((s: SessionModel) => ({ ...s, viewMode })) });
 
 const KEY_HANDLERS: Record<KeyId, KeyHandler<MeetingModel, Return>> = {
-  ...surfaceKeys(applySurface),
-  Escape: (model, modifiers) => (keyListOpen(model) ? applySurface(withKeyList(model, false), MapSurfaceMessage.ToggledKeyList()) : applySurface(model, MapSurfaceMessage.PressedEscapeKey(modifiers))),
+  ...surfaceKeys(applySurfaceKey),
+  Escape: (model, modifiers) => (keyListOpen(model) ? applySurface(withKeyList(model, false), MapSurfaceMessage.ToggledKeyList()) : applySurfaceKey(model, MapSurfaceMessage.PressedEscapeKey(modifiers))),
   C: plainKey((model) => ({ model: toggledCaptions(model) })),
   "?": plainKey((model) => applySurface(withKeyList(model, !keyListOpen(model)), MapSurfaceMessage.ToggledKeyList())),
+  T: plainKey((model) => ({ model: Option.match(model.session, { onNone: () => model, onSome: (s) => withViewMode(model, s.viewMode === "timeline" ? "map" : "timeline") }) })),
   Space: inert, K: inert, J: inert, L: inert, ",": inert, ".": inert, "<": inert, ">": inert, Home: inert, End: inert,
   M: plainKey((model) => ({ model, commands: [RequestSelfPause.make({ paused: model.feed.selfPaused === false })] })),
   R: inert,
@@ -205,6 +216,7 @@ export const update = (model: MeetingModel, message: MeetingMessage): Return => 
   }
   return Controls.match(message, {
     ClosedKeyList: () => ({ model: withKeyList(model, false) }),
+    SelectedViewMode: ({ viewMode }) => ({ model: withViewMode(model, viewMode) }),
     CompletedRequestSelfPause: () => ({ model }),
     StartedReframeVoice: ({ at }) => {
       if (Option.isNone(model.session) || model.session.value.reframe.voice) return { model };
@@ -229,7 +241,7 @@ export const view = (h: Html.H<MeetingMessage>, model: MeetingModel): View.Conte
   Option.match(model.session, {
     onNone: () => h.p.class("waiting").children("サーバーを待っています"),
     onSome: (session) => {
-      const surface = Option.getOrThrow(surfaceOf(model.feed, session, model.isMac));
+      const surface = Option.getOrThrow(session.viewMode === "timeline" ? originalSurfaceOf(model.feed, session) : surfaceOf(model.feed, session, model.isMac));
       const toMapSurface = (message: MapSurfaceMessage) => message;
       const reframeNotice = Option.isNone(session.reframe.result)
         ? null
@@ -237,8 +249,34 @@ export const view = (h: Html.H<MeetingMessage>, model: MeetingModel): View.Conte
             h.span.children("観点で並べ替えたマップを表示中"),
             h.button.attr("type", "button").class("reframe-map-notice__close").on("click", MeetingMessage.ClosedReframe()).children("元のマップに戻る"),
           );
+      const nextViewMode = session.viewMode === "timeline" ? "map" : "timeline";
+      const viewModeButton = h.button
+        .attr("type", "button")
+        .class("live-view-toggle")
+        .attrs({
+          "aria-label": nextViewMode === "timeline" ? "タイムラインを表示" : "マップを表示",
+          "aria-pressed": session.viewMode === "timeline" ? "true" : "false",
+          title: "T で切り替え",
+        })
+        .on("click", MeetingMessage.SelectedViewMode({ viewMode: nextViewMode }))
+        .children(nextViewMode === "timeline" ? TimelineIcon(h) : MapIcon(h), h.span.children(nextViewMode === "timeline" ? "タイムライン" : "マップ"));
       const slots = {
-        map: (notice: View.Input<MeetingMessage, Html.Host>) => mapSurfaceView(h, surface, { notice: () => reframeNotice === null ? notice : h.div.class("map-overlay-stack").children(notice, reframeNotice) }, toMapSurface),
+        map: (notice: View.Input<MeetingMessage, Html.Host>) => [
+          session.viewMode === "timeline"
+            ? h.div.key("live-timeline").class("timeline-live").children(
+                h.div.class("map-overlays").children(notice),
+                Option.match(model.feed.snapshot, {
+                  onNone: () => null,
+                  onSome: (snapshot) => timelineView(h, liveTimelineSections(snapshot, model.feed.speakerNames), {
+                    hint: "項目や根拠の発言を選ぶと、その項目を選んで根拠を出します",
+                    entry: (entry) => MeetingMessage.ClickedChangeItem({ nodeId: entry.node }),
+                    evidence: (entry) => MeetingMessage.ClickedChangeItem({ nodeId: entry.node }),
+                  }),
+                }),
+              )
+            : mapSurfaceView(h, surface, { notice: () => reframeNotice === null ? notice : h.div.class("map-overlay-stack").children(notice, reframeNotice) }, toMapSurface),
+          viewModeButton,
+        ],
         keyList: () => keyListView(h, session.keyListOpen, "live", () => MeetingMessage.ClosedKeyList()),
         side: () => sidePanelView(h, surface, toMapSurface, {
           model: session.reframe,
