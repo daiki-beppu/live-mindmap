@@ -26,7 +26,7 @@ public final class SlotMixTracker: @unchecked Sendable {
 
     public func update(finalized segments: [SpeakerSegment]) -> (centroids: [(slot: Int, centroid: [Float])], mixed: [(slot: Int, at: Double)]) {
         let usable = segments
-            .filter { $0.isFinal && $0.end - $0.start >= SlotMixCriteria.minSegmentSeconds }
+            .filter { $0.isFinal }
             .sorted { ($0.start, $0.end, $0.slot) < ($1.start, $1.end, $1.slot) }
         var mixed: [(slot: Int, at: Double)] = []
         for segment in usable {
@@ -55,6 +55,7 @@ public final class SlotMixTracker: @unchecked Sendable {
         let from = segment.start + (segment.end - segment.start - length) / 2
         let lower = max(Int((from * Self.sampleRate).rounded()) - baseIndex, 0)
         let upper = min(Int(((from + length) * Self.sampleRate).rounded()) - baseIndex, samples.count)
+        // Compare sample counts because subtracting timestamps can make a 2 s window appear shorter.
         guard upper - lower >= Int(SlotMixCriteria.minSegmentSeconds * Self.sampleRate) else { return nil }
         return Array(samples[lower..<upper])
     }

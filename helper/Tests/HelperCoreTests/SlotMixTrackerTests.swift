@@ -53,6 +53,18 @@ struct SlotMixTrackerTests {
         #expect(embedder.calls.map(\.count) == [2 * rate])
     }
 
+    @Test("開始が 0.01 秒でも最初の 2 秒の窓で重心を返す")
+    func firstWindowAtFractionalStart() {
+        let embedder = FakeSpeakerEmbedder()
+        let tracker = SlotMixTracker(embedder: embedder)
+        tracker.append(samples16k: audio([(0, 3, 0.1)]))
+
+        let result = tracker.update(finalized: [final(2, 0.01, 2.01)])
+
+        #expect(embedder.calls.map(\.count) == [2 * rate])
+        #expect(result.centroids.map { $0.slot } == [2])
+    }
+
     @Test("仮の区間は埋め込みにしない（確定した区間だけ）")
     func tentativeSegmentsAreSkipped() {
         let embedder = FakeSpeakerEmbedder()
