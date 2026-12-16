@@ -9,7 +9,7 @@ import { foldView, keepTargetOf, type FoldView } from "../../folding.ts";
 import { KIND_COLOR, markOf } from "../../kinds.ts";
 import { layout, NODE_WIDTH, type Position } from "../../layout.ts";
 import { interpolate, startPositions } from "../../motion.ts";
-import { relocations } from "../../relocation.ts";
+import { combinedTarget, relocations } from "../../relocation.ts";
 import { INITIAL_VIEWING, reduceViewing, relocateSelection, ViewingState, type ViewingEvent, type VisibleTree } from "../../viewing.ts";
 import { RestartBlink } from "./command.ts";
 import { MapSurfaceMessage, MapSurfaceOutMessage } from "./message.ts";
@@ -376,7 +376,11 @@ export const update = (model: MapSurfaceModel, message: MapSurfaceMessage): Retu
     ClickedNodeButtonWithoutPointer: ({ nodeId }) => clickedNode(model, nodeId),
     ClickedFoldDot: ({ nodeId }) => ({ model: applyViewing(model, { type: "foldDot", id: nodeId }) }),
     ClickedEdgeDot: ({ nodeId }) => ({ model: applyViewing(model, { type: "edgeDot", id: nodeId }) }),
-    ClickedChangeItem: ({ nodeId, focus }) => ({ model: applyViewing(model, { type: "pointChange", id: nodeId, focus }) }),
+    ClickedChangeItem: ({ nodeId, focus }) => {
+      const exists = model.snapshot.nodes.some((node) => node.id === nodeId);
+      const target = exists ? nodeId : (combinedTarget(model.snapshot.changes, nodeId) ?? nodeId);
+      return { model: applyViewing(model, { type: "pointChange", id: target, focus }) };
+    },
     ClickedEvidenceClose: () => ({ model: applyViewing(model, { type: "deselect" }) }),
     ToggledSide: ({ isOpen }) => (isOpen === !model.viewing.sideHidden ? { model } : { model: applyViewing(model, { type: "side", meta: false, ctrl: false, alt: false }) }),
     WheeledMapSurface: ({ x, y, deltaX, deltaY, deltaMode, shiftKey, ctrlKey, metaKey, timeStamp }) => {
