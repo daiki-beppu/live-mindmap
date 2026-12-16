@@ -24,30 +24,30 @@ struct SettledPositionTests {
             + Array(repeating: Float(0.51), count: 8) + Array(repeating: Float(0.5), count: 8), frameCount: 3)
         let expected = (0..<8).map { SpeakerSegment(start: 0.01, end: 0.02, slot: $0, isFinal: true) }
         #expect(update.segments == expected)
-        #expect(update.closedUtterances.isEmpty)
+        #expect(update.embeddingWindows.isEmpty)
         #expect(update.settled == 0.03)
         #expect(update.audioRetainedFrom == 0.03)
     }
 
-    @Test("塊をまたいで続く活動は塊ごとの確定区間をすぐに出して位置を進め、閉じた時に通しの発話として返す")
+    @Test("塊をまたいで続く活動は塊ごとの確定区間をすぐに出して位置を進め、短い発話は閉じた時に通しの埋め込み窓として返す")
     func openSegmentAdvancesSettledAndRetainsAudioUntilClosed() {
         var timeline = SpeakerSegmentTimeline()
         let first = timeline.append(probabilities: probabilities([[], [7], [7]]), frameCount: 3)
         #expect(first.segments == [SpeakerSegment(start: 0.01, end: 0.03, slot: 7, isFinal: true)])
         #expect(first.settled == 0.03)
-        #expect(first.closedUtterances.isEmpty)
+        #expect(first.embeddingWindows.isEmpty)
         #expect(first.audioRetainedFrom == 0.01)
 
         let second = timeline.append(probabilities: probabilities([[7], [7]]), frameCount: 2)
         #expect(second.segments == [SpeakerSegment(start: 0.03, end: 0.05, slot: 7, isFinal: true)])
         #expect(second.settled == 0.05)
-        #expect(second.closedUtterances.isEmpty)
+        #expect(second.embeddingWindows.isEmpty)
         #expect(second.audioRetainedFrom == 0.01)
 
         let closed = timeline.append(probabilities: probabilities([[]]), frameCount: 1)
         #expect(closed.segments.isEmpty)
         #expect(closed.settled == 0.06)
-        #expect(closed.closedUtterances == [SpeakerSegment(start: 0.01, end: 0.05, slot: 7, isFinal: true)])
+        #expect(closed.embeddingWindows == [SpeakerSegment(start: 0.01, end: 0.05, slot: 7, isFinal: true)])
         #expect(closed.audioRetainedFrom == 0.06)
     }
 
@@ -60,21 +60,21 @@ struct SettledPositionTests {
             SpeakerSegment(start: 0.01, end: 0.03, slot: 7, isFinal: true),
         ])
         #expect(first.settled == 0.03)
-        #expect(first.closedUtterances == [SpeakerSegment(start: 0.01, end: 0.02, slot: 7, isFinal: true)])
+        #expect(first.embeddingWindows == [SpeakerSegment(start: 0.01, end: 0.02, slot: 7, isFinal: true)])
         #expect(first.audioRetainedFrom == 0.03)
 
         let next = timeline.append(probabilities: probabilities([[0]]), frameCount: 1)
         #expect(next.segments == [SpeakerSegment(start: 0.03, end: 0.04, slot: 0, isFinal: true)])
         #expect(next.settled == 0.04)
-        #expect(next.closedUtterances.isEmpty)
+        #expect(next.embeddingWindows.isEmpty)
         #expect(next.audioRetainedFrom == 0.03)
 
         let ended = timeline.finish()
-        #expect(ended.closedUtterances == [SpeakerSegment(start: 0.03, end: 0.04, slot: 0, isFinal: true)])
+        #expect(ended.embeddingWindows == [SpeakerSegment(start: 0.03, end: 0.04, slot: 0, isFinal: true)])
         #expect(ended.audioRetainedFrom == 0.04)
     }
 
-    @Test("発話の途中に重なりが入ると、重なりを除外して前後の単独区間を別の closedUtterances として返す")
+    @Test("発話の途中に重なりが入ると、重なりを除外して前後の単独区間を別の embeddingWindows として返す")
     func overlapInMiddleSplitsSoloUtterances() {
         var timeline = SpeakerSegmentTimeline()
         let update = timeline.append(
@@ -85,12 +85,45 @@ struct SettledPositionTests {
             SpeakerSegment(start: 0, end: 0.06, slot: 2, isFinal: true),
             SpeakerSegment(start: 0.02, end: 0.04, slot: 5, isFinal: true),
         ])
-        #expect(update.closedUtterances == [
+        #expect(update.embeddingWindows == [
             SpeakerSegment(start: 0, end: 0.02, slot: 2, isFinal: true),
             SpeakerSegment(start: 0.04, end: 0.06, slot: 2, isFinal: true),
         ])
         #expect(update.settled == 0.07)
         #expect(update.audioRetainedFrom == 0.07)
+    }
+
+    @Test("単独発話が続いても、2 秒で最初の埋め込み窓を出し、それ以降は 10 秒ごとに区切る")
+    func continuousSoloYieldsEmbeddingWindowsBeforeSilence() {
+        var timeline = SpeakerSegmentTimeline()
+        let first = timeline.append(probabilities: probabilities(Array(repeating: [2], count: 100)), frameCount: 100)
+        #expect(first.embeddingWindows.isEmpty)
+        #expect(first.audioRetainedFrom == 0)
+
+        let second = timeline.append(probabilities: probabilities(Array(repeating: [2], count: 100)), frameCount: 100)
+        #expect(second.embeddingWindows == [SpeakerSegment(start: 0, end: 2, slot: 2, isFinal: true)])
+        #expect(second.audioRetainedFrom == 2)
+
+        let continued = timeline.append(probabilities: probabilities(Array(repeating: [2], count: 500)), frameCount: 500)
+        #expect(continued.embeddingWindows.isEmpty)
+        #expect(continued.audioRetainedFrom == 2)
+
+        let closed = timeline.append(probabilities: probabilities([[]]), frameCount: 1)
+        #expect(closed.embeddingWindows == [SpeakerSegment(start: 2, end: 7, slot: 2, isFinal: true)])
+        #expect(closed.audioRetainedFrom == 7.01)
+    }
+
+    @Test("12 秒の単独発話では、埋め込み窓が重ならず、終了時に同じ音声を二度出さない")
+    func longSoloEmbeddingWindowsDoNotOverlap() {
+        var timeline = SpeakerSegmentTimeline()
+        let update = timeline.append(probabilities: probabilities(Array(repeating: [2], count: 1200)), frameCount: 1200)
+
+        #expect(update.embeddingWindows == [
+            SpeakerSegment(start: 0, end: 2, slot: 2, isFinal: true),
+            SpeakerSegment(start: 2, end: 12, slot: 2, isFinal: true),
+        ])
+        #expect(update.audioRetainedFrom == 12)
+        #expect(timeline.finish().embeddingWindows.isEmpty)
     }
 
     @Test("無音の塊でも処理した末尾まで位置が進む")
@@ -99,33 +132,33 @@ struct SettledPositionTests {
         for count in 1...3 {
             let update = timeline.append(probabilities: probabilities(Array(repeating: [], count: 10)), frameCount: 10)
             #expect(update.segments.isEmpty)
-            #expect(update.closedUtterances.isEmpty)
+            #expect(update.embeddingWindows.isEmpty)
             #expect(update.settled == Double(count) / 10)
             #expect(update.audioRetainedFrom == Double(count) / 10)
         }
     }
 
-    @Test("終了時は未閉鎖区間を closedUtterances として返し、segments は重複させない。再度終了しても空")
+    @Test("終了時は未閉鎖区間を embeddingWindows として返し、segments は重複させない。再度終了しても空")
     func trailingUtterancesCloseAtTheEndWithoutDuplicatingSegments() {
         var timeline = SpeakerSegmentTimeline()
         let first = timeline.append(probabilities: probabilities([[2], [2], [2]]), frameCount: 3)
         #expect(first.segments == [SpeakerSegment(start: 0, end: 0.03, slot: 2, isFinal: true)])
-        #expect(first.closedUtterances.isEmpty)
+        #expect(first.embeddingWindows.isEmpty)
         #expect(first.audioRetainedFrom == 0)
 
         let empty = timeline.append(probabilities: [], frameCount: 0)
         #expect(empty.segments.isEmpty)
-        #expect(empty.closedUtterances.isEmpty)
+        #expect(empty.embeddingWindows.isEmpty)
 
         let ended = timeline.finish()
         #expect(ended.segments.isEmpty)
-        #expect(ended.closedUtterances == [SpeakerSegment(start: 0, end: 0.03, slot: 2, isFinal: true)])
+        #expect(ended.embeddingWindows == [SpeakerSegment(start: 0, end: 0.03, slot: 2, isFinal: true)])
         #expect(ended.settled == 0.03)
         #expect(ended.audioRetainedFrom == 0.03)
 
         let again = timeline.finish()
         #expect(again.segments.isEmpty)
-        #expect(again.closedUtterances.isEmpty)
+        #expect(again.embeddingWindows.isEmpty)
     }
 
     @Test("入力なしで終了しても区間を作らない")
@@ -133,7 +166,7 @@ struct SettledPositionTests {
         var timeline = SpeakerSegmentTimeline()
         let ended = timeline.finish()
         #expect(ended.segments.isEmpty)
-        #expect(ended.closedUtterances.isEmpty)
+        #expect(ended.embeddingWindows.isEmpty)
         #expect(ended.settled == 0)
         #expect(ended.audioRetainedFrom == 0)
     }
