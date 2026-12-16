@@ -2,11 +2,12 @@ import { INITIAL_SELF_PAUSE_STATE, SelfPauseSeq } from "../src/core/selfPause.ts
 import { createServer, type Server } from "node:net";
 import type { IncomingMessage } from "node:http";
 import { describe, expect, it, vi } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
+import { Clock, Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { ChildProcessSpawner, type ChildProcess } from "effect/process";
 import { TestClock } from "effect/testing";
 import { WebSocketServer } from "ws";
 import { CreatePortProbe, HELPER_CONTROL_TOKEN_ENV, HELPER_STOP_TIMEOUT_MS, Helpers } from "../src/helpers.ts";
+import { trackingClock, virtualNow } from "./fixtures/virtualTime.ts";
 import { plainArgs, plainEnv } from "./fixtures/fakeSpawner.ts";
 
 const waitForCondition = (predicate: () => boolean) =>
@@ -71,19 +72,23 @@ describe("Helpers の接続の再試行（10ms から 200ms で頭打ちにな�
       const counter = { connections: 0 };
       const helpers = yield* Helpers.pipe(Effect.provide(Helpers.layer({ command: "fake", args: [] }).pipe(Layer.provide(countingSpawner(counter)))));
       const stopRequested = yield* Deferred.make<void>();
-      const waitFor = (n: number) =>
-        Effect.tryPromise(() => vi.waitFor(() => expect(counter.connections).toBe(n), { timeout: 2_000, interval: 1 }));
-
-      const fiber = yield* Effect.forkChild(Effect.scoped(helpers.launch({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }, stopRequested)));
-      yield* waitFor(1);
+      const pending: number[] = [];
+      const fiber = yield* Effect.scoped(helpers.launch({ kind: "run", app: "test.app", screen: true, selfPause: INITIAL_SELF_PAUSE_STATE }, stopRequested)).pipe(
+        Effect.provideService(Clock.Clock, yield* trackingClock(pending)),
+        Effect.forkChild,
+      );
 
       let connections = 1;
       for (const interval of [10, 20, 40, 80, 160, 200, 200, 200]) {
+        // TCP の切断通知は実 I/O。accept 後にクライアントが再試行を予約するまで仮想時計を進めない。
+        yield* waitForCondition(() => pending.length > 0);
+        expect(pending).toEqual([(yield* virtualNow) + interval]);
         yield* TestClock.adjust(interval - 1);
         expect(counter.connections).toBe(connections);
         yield* TestClock.adjust(1);
         connections++;
-        yield* waitFor(connections);
+        yield* waitForCondition(() => counter.connections >= connections);
+        expect(counter.connections).toBe(connections);
       }
 
       yield* Fiber.interrupt(fiber);
