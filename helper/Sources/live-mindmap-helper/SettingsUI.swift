@@ -39,12 +39,18 @@ private final class SettingsViewModel {
     }
 
     func reload() {
+        guard saveTask == nil else { return }
         loadTask?.cancel()
         loadTask = Task { await load() }
     }
 
+    func cancelRequests() {
+        loadTask?.cancel()
+        saveTask?.cancel()
+    }
+
     func saveTapped() {
-        guard saveTask == nil else { return }
+        guard loadTask == nil, saveTask == nil else { return }
         saveTask = Task {
             await self.save()
             self.saveTask = nil
@@ -100,8 +106,14 @@ private final class SettingsViewModel {
     }
 
     private func load() async {
+        guard !Task.isCancelled else { return }
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            if !Task.isCancelled {
+                isLoading = false
+                loadTask = nil
+            }
+        }
         errorMessage = nil
         noticeMessage = nil
         do {
@@ -110,16 +122,18 @@ private final class SettingsViewModel {
             apply(loaded)
         } catch is CancellationError {
         } catch let error as SettingsClientError {
+            guard !Task.isCancelled else { return }
             status = nil
             errorMessage = error.message
         } catch {
+            guard !Task.isCancelled else { return }
             status = nil
             errorMessage = "設定を読めません\n\(error.localizedDescription)"
         }
     }
 
     private func save() async {
-        guard let status, status.valid, !saving, hasChanges else { return }
+        guard !Task.isCancelled, let status, status.valid, !saving, hasChanges else { return }
         saving = true
         defer { saving = false }
         errorMessage = nil
@@ -502,6 +516,12 @@ private struct NativeSettingsView: View {
 }
 
 private final class SettingsApplicationDelegate: NSObject, NSApplicationDelegate {
+    var model: SettingsViewModel?
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model?.cancelRequests()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
@@ -538,6 +558,7 @@ func runSettingsUI(client: SettingsClient) {
     application.mainMenu = settingsMenu()
 
     let model = SettingsViewModel(client: client)
+    delegate.model = model
     let hosting = NSHostingController(rootView: NativeSettingsView(model: model))
     let window = NSWindow(contentViewController: hosting)
     window.title = "live-mindmap 設定"
