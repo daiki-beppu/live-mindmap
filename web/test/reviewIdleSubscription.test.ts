@@ -1,6 +1,6 @@
-import { Effect, Fiber, Option, Stream } from "effect";
+import { Effect, Fiber, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { makeContext } from "../src/app/review/context.ts";
 import { init, makeUpdate, type ReviewModel as Model } from "../src/app/review/main.ts";
 import { ReviewMessage as Message } from "../src/app/review/message.ts";
@@ -122,60 +122,68 @@ describe("見返しの 10 秒のタイマー: キーの一覧の開閉での計�
 });
 
 describe("見返しの 10 秒のタイマー: stream", () => {
-  const waitUntil = Effect.fnUntraced(function* (condition: () => boolean, description: string) {
-    const deadline = performance.now() + 2000;
-    while (!condition()) {
-      if (performance.now() >= deadline) return yield* Effect.die(new Error(`待機期限: ${description}`));
-      yield* Effect.yieldNow;
+  type Collector<A> = A[] & { queue: Queue.Queue<A>; taken: number };
+
+  const makeCollector = Effect.fnUntraced(function* <A>(): Effect.fn.Return<Collector<A>> {
+    const queue = yield* Queue.make<A>();
+    const collected = [] as unknown as Collector<A>;
+    Object.defineProperty(collected, "queue", { value: queue });
+    Object.defineProperty(collected, "taken", { value: 0, writable: true });
+    return collected;
+  });
+
+  const waitForMessages = Effect.fnUntraced(function* <A>(collected: Collector<A>, count: number) {
+    while (collected.taken < count) {
+      yield* Queue.take(collected.queue);
+      collected.taken += 1;
     }
   });
-  const run = (deps: { isWaiting: boolean; stamp: number }, body: (collected: Array<typeof Message.Type>, fiber: Fiber.Fiber<void, unknown>) => Effect.Effect<void>) =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const collected: Array<typeof Message.Type> = [];
-        const clock = yield* TestClock.testClockWith((testClock) => Effect.succeed(testClock));
-        const stream = Stream.map(idleElapsedStream({ isWaiting: deps.isWaiting, afterMs: REVIEW_IDLE_MS }), (message) => message);
-        const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m))));
-        if (deps.isWaiting) {
-          yield* waitUntil(() => clock.stateUnsafe().sleeps.some(([at]) => at === REVIEW_IDLE_MS), "idle timer の登録");
-        } else {
-          yield* Fiber.join(fiber);
-        }
-        yield* body(collected, fiber);
-        yield* Fiber.interrupt(fiber);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
 
-  it("待つ間は、9,999ms では何も出さず、10,000ms ちょうどで ElapsedIdleTime を 1 回出す", async () => {
-    await run({ isWaiting: true, stamp: 1 }, (collected) =>
+  const run = Effect.fnUntraced(function* (
+    deps: { isWaiting: boolean; stamp: number },
+    body: (collected: Collector<Message>, fiber: Fiber.Fiber<void, unknown>) => Effect.Effect<void, never, import("effect/Scope").Scope>,
+  ) {
+    const collected = yield* makeCollector<Message>();
+    const clock = yield* TestClock.testClockWith(Effect.succeed);
+    const stream = Stream.map(idleElapsedStream({ isWaiting: deps.isWaiting, afterMs: REVIEW_IDLE_MS }), (message) => message);
+    const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m)).pipe(Effect.andThen(Queue.offer(collected.queue, m)))));
+    if (deps.isWaiting) {
+      yield* TestClock.adjust(0);
+      if (!clock.stateUnsafe().sleeps.some(([at]) => at === REVIEW_IDLE_MS)) return yield* Effect.die(new Error("idle timer の登録"));
+    } else {
+      yield* Fiber.join(fiber);
+    }
+    yield* body(collected, fiber).pipe(Effect.ensuring(Fiber.interrupt(fiber)));
+  });
+
+  it.effect("待つ間は、9,999ms では何も出さず、10,000ms ちょうどで ElapsedIdleTime を 1 回出す", () =>
+    run({ isWaiting: true, stamp: 1 }, (collected) =>
       Effect.gen(function* () {
         yield* TestClock.adjust(REVIEW_IDLE_MS - 1);
         expect(collected).toEqual([]);
         yield* TestClock.adjust(1);
+        yield* waitForMessages(collected, 1);
         expect(collected).toEqual([idleMessage()]);
         yield* TestClock.adjust(REVIEW_IDLE_MS * 3);
         expect(collected).toEqual([idleMessage()]);
       }),
-    );
-  });
+    ));
 
-  it("待たない（止めていない）ときは、時間が経っても何も出さない", async () => {
-    await run({ isWaiting: false, stamp: 1 }, (collected) =>
+  it.effect("待たない（止めていない）ときは、時間が経っても何も出さない", () =>
+    run({ isWaiting: false, stamp: 1 }, (collected) =>
       Effect.gen(function* () {
         yield* TestClock.adjust(REVIEW_IDLE_MS * 6);
         expect(collected).toEqual([]);
       }),
-    );
-  });
+    ));
 
-  it("待っている最中に止める（依存が変わって作り直される）と、その待ちは出さない", async () => {
-    await run({ isWaiting: true, stamp: 1 }, (collected, fiber) =>
+  it.effect("待っている最中に止める（依存が変わって作り直される）と、その待ちは出さない", () =>
+    run({ isWaiting: true, stamp: 1 }, (collected, fiber) =>
       Effect.gen(function* () {
         yield* TestClock.adjust(REVIEW_IDLE_MS - 1);
         yield* Fiber.interrupt(fiber);
         yield* TestClock.adjust(REVIEW_IDLE_MS * 3);
         expect(collected).toEqual([]);
       }),
-    );
-  });
+    ));
 });

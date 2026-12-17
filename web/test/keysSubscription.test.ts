@@ -1,5 +1,5 @@
 import { Effect, Fiber, Option, Stream } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { bindingsOf, type Screen } from "../src/app/keys/table.ts";
 import { keyPressStream } from "../src/app/keys/subscription.ts";
 import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
@@ -7,7 +7,7 @@ import { init, makeUpdate } from "../src/app/review/main.ts";
 import { ReviewMessage as Message } from "../src/app/review/message.ts";
 import { makeSubscriptions } from "../src/app/review/subscription.ts";
 import { audioContext, plainContext } from "./reviewHarness.ts";
-import { element, eventOfBinding, fakeDocument, keydown, pressEach, fireKeyEvent, waitForKeyStream, type FakeKeyEvent, type KeyInit } from "./keysHarness.ts";
+import { element, eventOfBinding, keydown, pressEach, fireKeyEvent, startKeyStream, type FakeKeyEvent, type KeyInit } from "./keysHarness.ts";
 
 const SCREENS: readonly Screen[] = ["live", "review", "reviewAudio"];
 const NO_MODIFIERS = { metaKey: false, ctrlKey: false, altKey: false };
@@ -15,57 +15,57 @@ const pressed = (key: string) => Message.PressedKey({ key: key as never, ...NO_M
 
 const press = (screen: Screen, events: readonly FakeKeyEvent[], hasSelection = false) =>
   pressEach((target) => keyPressStream({ screen, hasSelection: () => hasSelection, target }), events);
-const pressOne = async (screen: Screen, init: KeyInit, hasSelection = false) => {
+const pressOne = Effect.fnUntraced(function* (screen: Screen, init: KeyInit, hasSelection = false) {
   const event = keydown(init);
-  const { perEvent } = await press(screen, [event], hasSelection);
+  const { perEvent } = yield* press(screen, [event], hasSelection);
   return { messages: perEvent[0]!, event };
-};
+});
 
 describe("表のすべてのバインディングで Message が届く（押したままの繰り返しでも）", () => {
-  it.each(SCREENS)("%s: 表のバインディングごとに、その key の PressedKey が 1 つだけ届く。repeat: true でも同じ", async (screen) => {
+  it.effect.each(SCREENS)("%s: 表のバインディングごとに、その key の PressedKey が 1 つだけ届く。repeat: true でも同じ", (screen) => Effect.gen(function*() {
     const bindings = bindingsOf(screen);
     const plain = bindings.map((b) => eventOfBinding(b.keys));
     const held = bindings.map((b) => eventOfBinding(b.keys, { repeat: true }));
-    const { perEvent: first } = await press(screen, plain);
-    const { perEvent: repeated } = await press(screen, held);
+    const { perEvent: first } = yield* press(screen, plain);
+    const { perEvent: repeated } = yield* press(screen, held);
     bindings.forEach((b, i) => {
       expect(first[i], b.keys).toEqual([pressed(b.key)]);
       expect(repeated[i], `${b.keys} (repeat)`).toEqual([pressed(b.key)]);
     });
-  });
+  }));
 
-  it.each(SCREENS)("%s: 届いた Message に載る修飾キーは、押されていない（false）", async (screen) => {
-    const { perEvent } = await press(screen, bindingsOf(screen).map((b) => eventOfBinding(b.keys)));
+  it.effect.each(SCREENS)("%s: 届いた Message に載る修飾キーは、押されていない（false）", (screen) => Effect.gen(function*() {
+    const { perEvent } = yield* press(screen, bindingsOf(screen).map((b) => eventOfBinding(b.keys)));
     for (const messages of perEvent) for (const m of messages) expect(m).toMatchObject(NO_MODIFIERS);
-  });
+  }));
 
-  it("その画面の表に無い行は届かない: 会議中は見返しのキー（Space K J L , . < > Home End）、音声なしの見返しは M を受けない。会議中の M は自分の休止として届く", async () => {
+  it.effect("その画面の表に無い行は届かない: 会議中は見返しのキー（Space K J L , . < > Home End）、音声なしの見返しは M を受けない。会議中の M は自分の休止として届く", () => Effect.gen(function*() {
     const reviewOnly = [" ", "k", "j", "l", ",", ".", "<", ">", "Home", "End"];
-    const live = await press("live", reviewOnly.map((key) => keydown({ key })));
+    const live = yield* press("live", reviewOnly.map((key) => keydown({ key })));
     live.perEvent.forEach((messages, i) => expect(messages, reviewOnly[i]).toEqual([]));
-    const liveMute = await press("live", [keydown({ key: "m" })]);
+    const liveMute = yield* press("live", [keydown({ key: "m" })]);
     expect(liveMute.perEvent).toEqual([[pressed("M")]]);
-    const review = await press("review", [keydown({ key: "m" }), keydown({ key: "M", shiftKey: true })]);
+    const review = yield* press("review", [keydown({ key: "m" }), keydown({ key: "M", shiftKey: true })]);
     expect(review.perEvent).toEqual([[], []]);
-    const audio = await press("reviewAudio", [keydown({ key: "m" })]);
+    const audio = yield* press("reviewAudio", [keydown({ key: "m" })]);
     expect(audio.perEvent).toEqual([[pressed("M")]]);
-  });
+  }));
 
-  it("ライブのタイムラインでは上下キーをブラウザのスクロールに残し、T は切り替えキーとして受ける", async () => {
+  it.effect("ライブのタイムラインでは上下キーをブラウザのスクロールに残し、T は切り替えキーとして受ける", () => Effect.gen(function*() {
     const up = keydown({ key: "ArrowUp" });
     const down = keydown({ key: "ArrowDown" });
     const toggle = keydown({ key: "t" });
-    const { perEvent } = await pressEach((target) => keyPressStream({ screen: "live", hasSelection: () => false, target, liveTimeline: true }), [up, down, toggle]);
+    const { perEvent } = yield* pressEach((target) => keyPressStream({ screen: "live", hasSelection: () => false, target, liveTimeline: true }), [up, down, toggle]);
     expect(perEvent).toEqual([[], [], [pressed("T")]]);
     expect(up.preventDefault).not.toHaveBeenCalled();
     expect(down.preventDefault).not.toHaveBeenCalled();
     expect(toggle.preventDefault).toHaveBeenCalledTimes(1);
-  });
+  }));
 
-  it("走り終えると、document の keydown の listener が残らない", async () => {
-    const { listenersAfter } = await press("review", [keydown({ key: "f" })]);
+  it.effect("走り終えると、document の keydown の listener が残らない", () => Effect.gen(function*() {
+    const { listenersAfter } = yield* press("review", [keydown({ key: "f" })]);
     expect(listenersAfter).toBe(0);
-  });
+  }));
 });
 
 describe("倍率・位置・一覧のキーの配列ごとの形（JIS の ^・US の +・Shift 付きの ? < >）", () => {
@@ -92,150 +92,143 @@ describe("倍率・位置・一覧のキーの配列ごとの形（JIS の ^・U
     ["Shift + ArrowUp", { key: "ArrowUp", shiftKey: true }, "Shift+ArrowUp"],
   ];
 
-  it.each(cases)("%s → %s", async (_label, init, id) => {
+  it.effect.each(cases)("%s → %s", ([_label, init, id]) => Effect.gen(function*() {
     const isReviewKey = id === "<" || id === ">";
     for (const screen of SCREENS) {
-      const { messages } = await pressOne(screen, init);
+      const { messages } = yield* pressOne(screen, init);
       expect(messages, screen).toEqual(isReviewKey && screen === "live" ? [] : [pressed(id)]);
     }
-  });
+  }));
 
-  it("修飾キーは厳密に照合する: ⌘・Ctrl・Option を押していると届かない。F は Shift 付きでも届かない", async () => {
+  it.effect("修飾キーは厳密に照合する: ⌘・Ctrl・Option を押していると届かない。F は Shift 付きでも届かない", () => Effect.gen(function*() {
     const inits: KeyInit[] = [{ key: "=", metaKey: true }, { key: "f", ctrlKey: true }, { key: "Escape", altKey: true }, { key: "F", shiftKey: true }, { key: "ArrowLeft", metaKey: true }, { key: "j", ctrlKey: true }];
-    const { perEvent } = await press("reviewAudio", inits.map((init) => keydown(init)));
+    const { perEvent } = yield* press("reviewAudio", inits.map((init) => keydown(init)));
     expect(perEvent).toEqual(inits.map(() => []));
-  });
+  }));
 });
 
 describe("入力欄の中・既に取り消されたイベント", () => {
-  it("入力欄（input・textarea・select・contenteditable）の中のキーには反応しない。日本語入力の道も同じ", async () => {
+  it.effect("入力欄（input・textarea・select・contenteditable）の中のキーには反応しない。日本語入力の道も同じ", () => Effect.gen(function*() {
     const editable = [element("input"), element("textarea"), element("select"), element("div", [], true)];
     const events = editable.flatMap((target) => [keydown({ key: "f", target }), keydown({ key: "Escape", target }), keydown({ key: "Process", code: "KeyF", isComposing: true, target })]);
-    const { perEvent } = await press("reviewAudio", events);
+    const { perEvent } = yield* press("reviewAudio", events);
     expect(perEvent).toEqual(events.map(() => []));
     for (const event of events) expect(event.preventDefault).not.toHaveBeenCalled();
-  });
+  }));
 
-  it("既に defaultPrevented のイベントは受けない（普通の道も日本語入力の道も）", async () => {
-    const { perEvent } = await press("review", [keydown({ key: "f", defaultPrevented: true }), keydown({ key: "Process", code: "KeyF", isComposing: true, defaultPrevented: true })]);
+  it.effect("既に defaultPrevented のイベントは受けない（普通の道も日本語入力の道も）", () => Effect.gen(function*() {
+    const { perEvent } = yield* press("review", [keydown({ key: "f", defaultPrevented: true }), keydown({ key: "Process", code: "KeyF", isComposing: true, defaultPrevented: true })]);
     expect(perEvent).toEqual([[], []]);
-  });
+  }));
 
-  it("普通の道は、受けたキーの既定動作を取り消す。表に無いキーは取り消さない", async () => {
+  it.effect("普通の道は、受けたキーの既定動作を取り消す。表に無いキーは取り消さない", () => Effect.gen(function*() {
     const hit = keydown({ key: "f" });
     const miss = keydown({ key: "q" });
-    await press("review", [hit, miss]);
+    yield* press("review", [hit, miss]);
     expect(hit.preventDefault).toHaveBeenCalledTimes(1);
     expect(miss.preventDefault).not.toHaveBeenCalled();
-  });
+  }));
 });
 
 describe("Enter: 選んだノードの開閉に使うときだけ既定動作を取り消す", () => {
   const nodeButton = () => element("button", ["map-node__button"]);
 
-  it("ノード本体のボタンの中: 選択があれば届き、既定動作を取り消す", async () => {
-    const { messages, event } = await pressOne("review", { key: "Enter", target: nodeButton() }, true);
+  it.effect("ノード本体のボタンの中: 選択があれば届き、既定動作を取り消す", () => Effect.gen(function*() {
+    const { messages, event } = yield* pressOne("review", { key: "Enter", target: nodeButton() }, true);
     expect(messages).toEqual([pressed("Enter")]);
     expect(event.preventDefault).toHaveBeenCalledTimes(1);
-  });
+  }));
 
-  it("ノード本体のボタンの中: 選択が無ければ届かず、取り消さない（ボタンの click で選べる）", async () => {
-    const { messages, event } = await pressOne("review", { key: "Enter", target: nodeButton() }, false);
+  it.effect("ノード本体のボタンの中: 選択が無ければ届かず、取り消さない（ボタンの click で選べる）", () => Effect.gen(function*() {
+    const { messages, event } = yield* pressOne("review", { key: "Enter", target: nodeButton() }, false);
     expect(messages).toEqual([]);
     expect(event.preventDefault).not.toHaveBeenCalled();
-  });
+  }));
 
-  it("ほかのボタン・リンクの中: 届かず、取り消さない（そのボタンを従来どおり押せる）", async () => {
+  it.effect("ほかのボタン・リンクの中: 届かず、取り消さない（そのボタンを従来どおり押せる）", () => Effect.gen(function*() {
     for (const target of [element("button", ["review__button"]), element("a")]) {
-      const { messages, event } = await pressOne("review", { key: "Enter", target }, true);
+      const { messages, event } = yield* pressOne("review", { key: "Enter", target }, true);
       expect(messages).toEqual([]);
       expect(event.preventDefault).not.toHaveBeenCalled();
     }
-  });
+  }));
 
-  it("ボタンの外（フォーカスなしに当たる要素）: 選択があれば届き、取り消す。選択が無くても届く", async () => {
+  it.effect("ボタンの外（フォーカスなしに当たる要素）: 選択があれば届き、取り消す。選択が無くても届く", () => Effect.gen(function*() {
     for (const hasSelection of [true, false]) {
-      const { messages, event } = await pressOne("review", { key: "Enter", target: element("div") }, hasSelection);
+      const { messages, event } = yield* pressOne("review", { key: "Enter", target: element("div") }, hasSelection);
       expect(messages).toEqual([pressed("Enter")]);
       expect(event.preventDefault).toHaveBeenCalledTimes(1);
     }
-  });
+  }));
 
-  it("会議中の stream でも同じ（Enter は両方の画面で効く）", async () => {
-    const { messages } = await pressOne("live", { key: "Enter" }, true);
+  it.effect("会議中の stream でも同じ（Enter は両方の画面で効く）", () => Effect.gen(function*() {
+    const { messages } = yield* pressOne("live", { key: "Enter" }, true);
     expect(messages).toEqual([pressed("Enter")]);
-  });
+  }));
 });
 
 describe("Enter: 選択の有無は keydown のたびに読む（張り直さない）", () => {
-  const pressWhile = (steps: readonly boolean[]) =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const doc = fakeDocument();
-        let hasSelection = false;
-        const collected: Array<typeof Message.Type> = [];
-        const stream = keyPressStream({ screen: "review", hasSelection: () => hasSelection, target: doc as unknown as EventTarget });
-        const fiber = yield* Effect.forkChild(Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m))));
-        yield* waitForKeyStream(doc, fiber);
-        const perStep: Array<{ messages: Array<typeof Message.Type>; prevented: boolean }> = [];
-        for (const selected of steps) {
-          hasSelection = selected;
-          const event = keydown({ key: "Enter", target: element("button", ["map-node__button"]) });
-          const before = collected.length;
-          yield* fireKeyEvent(doc, event, collected, before);
-          perStep.push({ messages: collected.slice(before), prevented: event.preventDefault.mock.calls.length > 0 });
-        }
-        yield* Fiber.interrupt(fiber);
-        return perStep;
-      }),
-    );
+  const pressWhile = Effect.fnUntraced(function* (steps: readonly boolean[]) {
+    let hasSelection = false;
+    const { doc, fiber, collected } = yield* startKeyStream((target) => keyPressStream({ screen: "review", hasSelection: () => hasSelection, target }));
+    const perStep: Array<{ messages: Array<typeof Message.Type>; prevented: boolean }> = [];
+    for (const selected of steps) {
+      hasSelection = selected;
+      const event = keydown({ key: "Enter", target: element("button", ["map-node__button"]) });
+      const before = collected.messages.length;
+      yield* fireKeyEvent(doc, event, collected);
+      perStep.push({ messages: collected.messages.slice(before), prevented: event.preventDefault.mock.calls.length > 0 });
+    }
+    yield* Fiber.interrupt(fiber);
+    return perStep;
+  });
 
-  it("選択なし → あり: 同じ stream のまま、ノード本体のボタンの中の Enter が届き、既定動作を取り消す", async () => {
-    expect(await pressWhile([false, true])).toEqual([
+  it.effect("選択なし → あり: 同じ stream のまま、ノード本体のボタンの中の Enter が届き、既定動作を取り消す", () => Effect.gen(function*() {
+    expect(yield* pressWhile([false, true])).toEqual([
       { messages: [], prevented: false },
       { messages: [pressed("Enter")], prevented: true },
     ]);
-  });
+  }));
 
-  it("選択あり → なし: 同じ stream のまま、同じ Enter は譲られる（届かず、取り消さない）", async () => {
-    expect(await pressWhile([true, false])).toEqual([
+  it.effect("選択あり → なし: 同じ stream のまま、同じ Enter は譲られる（届かず、取り消さない）", () => Effect.gen(function*() {
+    expect(yield* pressWhile([true, false])).toEqual([
       { messages: [pressed("Enter")], prevented: true },
       { messages: [], prevented: false },
     ]);
-  });
+  }));
 });
 
 describe("Space: 開閉の丸の中では譲る", () => {
-  it("開閉の丸（隠れた数の丸・畳む丸）の中: 届かず、取り消さない（ボタンの click を残す）", async () => {
+  it.effect("開閉の丸（隠れた数の丸・畳む丸）の中: 届かず、取り消さない（ボタンの click を残す）", () => Effect.gen(function*() {
     for (const cls of ["map-node__count--pressable", "map-node__fold-dot"]) {
-      const { messages, event } = await pressOne("review", { key: " ", target: element("button", [cls]) });
+      const { messages, event } = yield* pressOne("review", { key: " ", target: element("button", [cls]) });
       expect(messages, cls).toEqual([]);
       expect(event.preventDefault, cls).not.toHaveBeenCalled();
     }
-  });
+  }));
 
-  it("丸の外: 届き、既定動作を取り消す", async () => {
+  it.effect("丸の外: 届き、既定動作を取り消す", () => Effect.gen(function*() {
     for (const target of [element("div"), element("button", ["map-node__button"])]) {
-      const { messages, event } = await pressOne("review", { key: " ", target });
+      const { messages, event } = yield* pressOne("review", { key: " ", target });
       expect(messages).toEqual([pressed("Space")]);
       expect(event.preventDefault).toHaveBeenCalledTimes(1);
     }
-  });
+  }));
 
-  it("K は丸の中でも届く（譲るのは Space だけ）", async () => {
-    const { messages } = await pressOne("review", { key: "k", target: element("button", ["map-node__fold-dot"]) });
+  it.effect("K は丸の中でも届く（譲るのは Space だけ）", () => Effect.gen(function*() {
+    const { messages } = yield* pressOne("review", { key: "k", target: element("button", ["map-node__fold-dot"]) });
     expect(messages).toEqual([pressed("K")]);
-  });
+  }));
 
-  it("会議中は Space を受けない", async () => {
-    const { messages, event } = await pressOne("live", { key: " " });
+  it.effect("会議中は Space を受けない", () => Effect.gen(function*() {
+    const { messages, event } = yield* pressOne("live", { key: " " });
     expect(messages).toEqual([]);
     expect(event.preventDefault).not.toHaveBeenCalled();
-  });
+  }));
 });
 
 describe("日本語入力がオンのとき: 半角に直して同じ表で照合し、同じ Message を出す", () => {
-  it("key が Process のイベントは code から直す: KeyF → F、Slash（Shift）→ ?、Equal → =", async () => {
+  it.effect("key が Process のイベントは code から直す: KeyF → F、Slash（Shift）→ ?、Equal → =", () => Effect.gen(function*() {
     const cases: ReadonlyArray<readonly [KeyInit, string]> = [
       [{ key: "Process", code: "KeyF", isComposing: true }, "F"],
       [{ key: "Process", code: "Slash", shiftKey: true, isComposing: true }, "?"],
@@ -244,13 +237,13 @@ describe("日本語入力がオンのとき: 半角に直して同じ表で照�
       [{ key: "Unidentified", code: "KeyE", isComposing: true }, "E"],
     ];
     for (const [init, id] of cases) {
-      const { messages, event } = await pressOne("reviewAudio", init);
+      const { messages, event } = yield* pressOne("reviewAudio", init);
       expect(messages, `${init.code}`).toEqual([pressed(id)]);
       expect(event.preventDefault, `${init.code}`).toHaveBeenCalledTimes(1);
     }
-  });
+  }));
 
-  it("全角の字（ｆ ＝ ０）と、変換中の半角の字は、半角のキーとして受ける", async () => {
+  it.effect("全角の字（ｆ ＝ ０）と、変換中の半角の字は、半角のキーとして受ける", () => Effect.gen(function*() {
     const cases: ReadonlyArray<readonly [KeyInit, string]> = [
       [{ key: "ｆ", code: "KeyF", isComposing: true }, "F"],
       [{ key: "＝", code: "Equal" }, "="],
@@ -258,70 +251,70 @@ describe("日本語入力がオンのとき: 半角に直して同じ表で照�
       [{ key: "f", code: "KeyF", isComposing: true }, "F"],
     ];
     for (const [init, id] of cases) {
-      const { messages } = await pressOne("review", init);
+      const { messages } = yield* pressOne("review", init);
       expect(messages, `${init.key}`).toEqual([pressed(id)]);
     }
-  });
+  }));
 
-  it("変換中の Space は Space（丸の外）として受ける。丸の中では譲る（届かず、取り消さない）", async () => {
-    const outside = await pressOne("review", { key: "Process", code: "Space", isComposing: true });
+  it.effect("変換中の Space は Space（丸の外）として受ける。丸の中では譲る（届かず、取り消さない）", () => Effect.gen(function*() {
+    const outside = yield* pressOne("review", { key: "Process", code: "Space", isComposing: true });
     expect(outside.messages).toEqual([pressed("Space")]);
     expect(outside.event.preventDefault).toHaveBeenCalledTimes(1);
-    const inside = await pressOne("review", { key: "Process", code: "Space", isComposing: true, target: element("button", ["map-node__fold-dot"]) });
+    const inside = yield* pressOne("review", { key: "Process", code: "Space", isComposing: true, target: element("button", ["map-node__fold-dot"]) });
     expect(inside.messages).toEqual([]);
     expect(inside.event.preventDefault).not.toHaveBeenCalled();
-  });
+  }));
 
-  it("押したままの繰り返し（repeat: true）でも届く", async () => {
-    const { messages } = await pressOne("review", { key: "Process", code: "Equal", isComposing: true, repeat: true });
+  it.effect("押したままの繰り返し（repeat: true）でも届く", () => Effect.gen(function*() {
+    const { messages } = yield* pressOne("review", { key: "Process", code: "Equal", isComposing: true, repeat: true });
     expect(messages).toEqual([pressed("=")]);
-  });
+  }));
 
-  it("その画面の表に無いキーは届かず、取り消さない（会議中の J・音声なしの M・表に無い X）", async () => {
+  it.effect("その画面の表に無いキーは届かず、取り消さない（会議中の J・音声なしの M・表に無い X）", () => Effect.gen(function*() {
     const cases: ReadonlyArray<readonly [Screen, string]> = [
       ["live", "KeyJ"],
       ["review", "KeyM"],
       ["review", "KeyX"],
     ];
     for (const [screen, code] of cases) {
-      const { messages, event } = await pressOne(screen, { key: "Process", code, isComposing: true });
+      const { messages, event } = yield* pressOne(screen, { key: "Process", code, isComposing: true });
       expect(messages, `${screen} ${code}`).toEqual([]);
       expect(event.preventDefault, `${screen} ${code}`).not.toHaveBeenCalled();
     }
-  });
+  }));
 
-  it("修飾キーは厳密に照合する: Ctrl を押した変換中の F は届かず、取り消さない", async () => {
-    const { messages, event } = await pressOne("review", { key: "Process", code: "KeyF", isComposing: true, ctrlKey: true });
+  it.effect("修飾キーは厳密に照合する: Ctrl を押した変換中の F は届かず、取り消さない", () => Effect.gen(function*() {
+    const { messages, event } = yield* pressOne("review", { key: "Process", code: "KeyF", isComposing: true, ctrlKey: true });
     expect(messages).toEqual([]);
     expect(event.preventDefault).not.toHaveBeenCalled();
-  });
+  }));
 
-  it("1 回の keydown で Message は 1 つだけ（普通の道と日本語入力の道が重ならない）", async () => {
+  it.effect("1 回の keydown で Message は 1 つだけ（普通の道と日本語入力の道が重ならない）", () => Effect.gen(function*() {
     const events = [keydown({ key: "f" }), keydown({ key: "Process", code: "KeyF", isComposing: true }), keydown({ key: "＝", code: "Equal" })];
-    const { perEvent } = await press("review", events);
+    const { perEvent } = yield* press("review", events);
     expect(perEvent.map((messages) => messages.length)).toEqual([1, 1, 1]);
-  });
+  }));
 
-  it("送り直さない: dispatchEvent も stopImmediatePropagation も呼ばない（document・window・イベントの対象・イベント）", async () => {
+  it.effect("送り直さない: dispatchEvent も stopImmediatePropagation も呼ばない（document・window・イベントの対象・イベント）", () => Effect.gen(function*() {
     const events = [
       keydown({ key: "Process", code: "KeyF", isComposing: true }),
       keydown({ key: "＝", code: "Equal" }),
       keydown({ key: "Process", code: "Space", isComposing: true }),
       keydown({ key: "Process", code: "KeyX", isComposing: true }),
     ];
-    const { doc } = await press("review", events);
+    const { doc } = yield* press("review", events);
     expect(doc.dispatchEvent).not.toHaveBeenCalled();
     expect((doc.defaultView as { dispatchEvent: ReturnType<typeof vi.fn> }).dispatchEvent).not.toHaveBeenCalled();
     for (const event of events) {
       expect(event.target.dispatchEvent).not.toHaveBeenCalled();
       expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
     }
-  });
+  }));
 
-  it("走り終えると、日本語入力の道の listener も残らない", async () => {
-    const { listenersAfter } = await press("review", [keydown({ key: "Process", code: "KeyF", isComposing: true })]);
+  it.effect("走り終えると、日本語入力の道の listener も残らない", () => Effect.gen(function*() {
+    const { listenersAfter } = yield* press("review", [keydown({ key: "Process", code: "KeyF", isComposing: true })]);
     expect(listenersAfter).toBe(0);
-  });
+  }));
 });
 
 describe("見返しの Subscription の keys: 依存と、画面の決まり方", () => {
@@ -329,30 +322,23 @@ describe("見返しの Subscription の keys: 依存と、画面の決まり方"
     makeSubscriptions(context)(model).find((s): s is Exclude<typeof s, false> => s !== false && s.name === "keys");
   afterEach(() => vi.unstubAllGlobals());
 
-  const runKeys = (context: typeof plainContext, hasSelection: boolean, inits: readonly KeyInit[]) =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const doc = fakeDocument();
-        vi.stubGlobal("document", doc);
-        const collected: Array<typeof Message.Type> = [];
-        const base = init(context);
-        const model: ReturnType<typeof init> = hasSelection
-          ? { ...base, mapSurface: { ...base.mapSurface, viewing: { ...base.mapSurface.viewing, selection: Option.some({ id: "n1", byKey: false }) } } }
-          : base;
-        const sub = keysSubOf(context, model)!;
-        const fiber = yield* Effect.forkChild(Stream.runForEach(sub.stream as Stream.Stream<typeof Message.Type>, (m) => Effect.sync(() => void collected.push(m))));
-        yield* waitForKeyStream(doc, fiber);
-        const perEvent: Array<Array<typeof Message.Type>> = [];
-        for (const init of inits) {
-          const event = keydown(init);
-          const before = collected.length;
-          yield* fireKeyEvent(doc, event, collected, before);
-          perEvent.push(collected.slice(before));
-        }
-        yield* Fiber.interrupt(fiber);
-        return perEvent;
-      }) as Effect.Effect<Array<Array<typeof Message.Type>>>,
-    );
+  const runKeys = Effect.fnUntraced(function* (context: typeof plainContext, hasSelection: boolean, inits: readonly KeyInit[]) {
+    const base = init(context);
+    const model: ReturnType<typeof init> = hasSelection
+      ? { ...base, mapSurface: { ...base.mapSurface, viewing: { ...base.mapSurface.viewing, selection: Option.some({ id: "n1", byKey: false }) } } }
+      : base;
+    const sub = keysSubOf(context, model)!;
+    const { doc, fiber, collected } = yield* startKeyStream(() => sub.stream as Stream.Stream<typeof Message.Type>, { stubDocument: true });
+    const perEvent: Array<Array<typeof Message.Type>> = [];
+    for (const init of inits) {
+      const event = keydown(init);
+      const before = collected.messages.length;
+      yield* fireKeyEvent(doc, event, collected);
+      perEvent.push(collected.messages.slice(before));
+    }
+    yield* Fiber.interrupt(fiber);
+    return perEvent;
+  });
 
   it("依存は hasSelection だけ: 選んでいなければ false、ノードを選ぶと true", () => {
     const update = makeUpdate(plainContext);
@@ -363,15 +349,15 @@ describe("見返しの Subscription の keys: 依存と、画面の決まり方"
     expect(keysSubOf(plainContext, selected)?.deps).toEqual([true]);
   });
 
-  it("録音なしの見返しは M を受けず、録音つきの見返しは M を受ける（画面は Context の音声の有無で決まる）", async () => {
+  it.effect("録音なしの見返しは M を受けず、録音つきの見返しは M を受ける（画面は Context の音声の有無で決まる）", () => Effect.gen(function*() {
     const inits: KeyInit[] = [{ key: "m" }, { key: "f" }];
-    expect(await runKeys(plainContext, false, inits)).toEqual([[], [pressed("F")]]);
-    expect(await runKeys(audioContext, false, inits)).toEqual([[pressed("M")], [pressed("F")]]);
-  });
+    expect(yield* runKeys(plainContext, false, inits)).toEqual([[], [pressed("F")]]);
+    expect(yield* runKeys(audioContext, false, inits)).toEqual([[pressed("M")], [pressed("F")]]);
+  }));
 
-  it("hasSelection が Enter の可否に届く（ノード本体のボタンの中の Enter は、選択があるときだけ）", async () => {
+  it.effect("hasSelection が Enter の可否に届く（ノード本体のボタンの中の Enter は、選択があるときだけ）", () => Effect.gen(function*() {
     const inits: KeyInit[] = [{ key: "Enter", target: element("button", ["map-node__button"]) }];
-    expect(await runKeys(plainContext, false, inits)).toEqual([[]]);
-    expect(await runKeys(plainContext, true, inits)).toEqual([[pressed("Enter")]]);
-  });
+    expect(yield* runKeys(plainContext, false, inits)).toEqual([[]]);
+    expect(yield* runKeys(plainContext, true, inits)).toEqual([[pressed("Enter")]]);
+  }));
 });

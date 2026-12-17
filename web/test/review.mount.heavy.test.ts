@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll } from "@effect/vitest";
+import { Effect } from "effect";
+import { afterAll, describe, expect, it } from "vitest";
 import { join } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { embedReviewLog } from "../../server/src/core/index.ts";
@@ -11,19 +13,19 @@ let blinkPages: ReviewPages;
 let longReviewPath: string;
 let criteriaReviewPath: string;
 let browser: Browser;
-beforeAll(async () => {
-  const template = await buildReviewTemplateHtml();
-  pages = await prepareReviewPages(template);
-  blinkPages = await prepareReviewPages(template, join(import.meta.dirname, "fixtures/reviewBlink.log.jsonl"));
+beforeAll(() => Effect.gen(function*() {
+  const template = yield* Effect.promise(() => buildReviewTemplateHtml());
+  pages = yield* Effect.promise(() => prepareReviewPages(template));
+  blinkPages = yield* Effect.promise(() => prepareReviewPages(template, join(import.meta.dirname, "fixtures/reviewBlink.log.jsonl")));
   longReviewPath = join(pages.plainPath, "..", "long-map.html");
-  await writeFile(longReviewPath, embedReviewLog(template, [
+  yield* Effect.promise(() => writeFile(longReviewPath, embedReviewLog(template, [
     { type: "start", at: "2026-10-01T00:00:00.000Z", title: "長い会議" },
     { type: "remark", at: "2026-10-01T00:58:55.000Z", remark: { id: "r1", track: "相手", start: 3532, end: 3535, text: "次回の打ち合わせはオンラインで開きます" } },
     { type: "diff", at: "2026-10-01T00:58:55.000Z", input: { recent: [], fresh: ["r1"], nodeCount: 0 }, ops: [{ op: "add", ref: "t1", parent: "root", kind: "議題", text: "次回の打ち合わせの日程と参加方法を決める", evidence: ["r1"] }], dropped: [] },
-  ]));
+  ])));
   criteriaReviewPath = join(pages.plainPath, "..", "criteria-map.html");
   const criteria = ["採用のしやすさ", "運用負荷"];
-  await writeFile(criteriaReviewPath, embedReviewLog(template, [
+  yield* Effect.promise(() => writeFile(criteriaReviewPath, embedReviewLog(template, [
     { type: "start", at: "2026-10-01T00:00:00.000Z", title: "判断軸の見返し", criteria },
     ...[2, 4, 6, 8].flatMap((second, index) => [
       { type: "remark", at: `2026-10-01T00:00:0${second}.000Z`, remark: { id: `r${index}`, track: "相手", start: second - 1, end: second, text: "合成の発言" } },
@@ -32,9 +34,9 @@ beforeAll(async () => {
         { op: "add", ref: "a", parent: "t", kind: "案", text: "試験導入", evidence: ["r0"] },
       ] : [{ op: "update", node: "n2", evidence: [`r${index}`], criteria: index === 3 ? [] : [criteria[index - 1]] }] },
     ]),
-  ]));
-  browser = await launchBrowser();
-}, TIMEOUT);
+  ])));
+  browser = yield* launchBrowser;
+}), TIMEOUT);
 afterAll(async () => {
   await browser?.close();
   await pages.dispose();

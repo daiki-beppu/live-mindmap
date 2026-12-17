@@ -1,11 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll } from "@effect/vitest";
+import { Effect } from "effect";
+import { afterAll, describe, expect, it } from "vitest";
 import { PAGE_VIEWPORT, settled, TIMEOUT } from "./reviewPage.ts";
 import { launchBrowser, withContext, type Browser, type Page } from "./browser.ts";
 
 let browser: Browser;
-beforeAll(async () => {
-  browser = await launchBrowser();
-}, TIMEOUT);
+beforeAll(() => Effect.gen(function*() {
+  browser = yield* launchBrowser;
+}), TIMEOUT);
 afterAll(async () => {
   await browser?.close();
 });

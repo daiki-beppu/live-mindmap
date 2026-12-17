@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Predicate, Queue, Result, Schema, SchemaIssue, Stream } from "effect";
+import { Clock, Context, Effect, Layer, Option, Predicate, Queue, Result, Schema, SchemaIssue, Stream } from "effect";
 import { Subscription } from "effect/ui";
 import type { ServerRoutes } from "../../../../server/src/serverProtocol.ts";
 import { nextCaptionDeadline } from "../../captions.ts";
@@ -27,17 +27,30 @@ const liveFeedUrl = (): string => `${location.protocol === "https:" ? "wss" : "w
 
 type SocketEvent = { kind: "connected" } | { kind: "frame"; data: string } | { kind: "disconnected" };
 
-const connection: Stream.Stream<SocketEvent> = Stream.callback<SocketEvent>((queue) =>
+export class LiveFeedBrowser extends Context.Service<LiveFeedBrowser, {
+  readonly url: () => string;
+  readonly openSocket: (url: string) => WebSocket;
+}>()("web/app/liveFeed/LiveFeedBrowser") {
+  static readonly layer = Layer.succeed(LiveFeedBrowser, {
+    url: liveFeedUrl,
+    openSocket: (url) => new WebSocket(url),
+  });
+}
+
+const connection: Stream.Stream<SocketEvent, never, LiveFeedBrowser> = Stream.callback<SocketEvent, never, LiveFeedBrowser>((queue) =>
   Effect.acquireRelease(
-    Effect.sync(() => {
-      const ws = new WebSocket(liveFeedUrl());
-      ws.onopen = () => void Queue.offerUnsafe(queue, { kind: "connected" });
-      ws.onmessage = (event) => void Queue.offerUnsafe(queue, { kind: "frame", data: String(event.data) });
-      ws.onclose = () => {
-        Queue.offerUnsafe(queue, { kind: "disconnected" });
-        Queue.endUnsafe(queue);
-      };
-      return ws;
+    Effect.gen(function* () {
+      const browser = yield* LiveFeedBrowser;
+      return yield* Effect.sync(() => {
+        const ws = browser.openSocket(browser.url());
+        ws.onopen = () => void Queue.offerUnsafe(queue, { kind: "connected" });
+        ws.onmessage = (event) => void Queue.offerUnsafe(queue, { kind: "frame", data: String(event.data) });
+        ws.onclose = () => {
+          Queue.offerUnsafe(queue, { kind: "disconnected" });
+          Queue.endUnsafe(queue);
+        };
+        return ws;
+      });
     }),
     (ws) =>
       Effect.sync(() => {
@@ -63,7 +76,7 @@ const toMessage = (event: SocketEvent): Effect.Effect<LiveFeedMessage | undefine
   });
 };
 
-export const liveFeedStream: Stream.Stream<LiveFeedMessage> = Stream.forever(
+export const liveFeedStream: Stream.Stream<LiveFeedMessage, never, LiveFeedBrowser> = Stream.forever(
   Stream.concat(Stream.mapEffect(connection, toMessage).pipe(Stream.filter(Predicate.isNotUndefined)), Stream.drain(Stream.fromEffect(Effect.sleep(RECONNECT_MS)))),
 );
 

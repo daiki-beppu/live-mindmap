@@ -1,5 +1,5 @@
-import { Option, Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { Effect, Option, Schema } from "effect";
+import { describe, expect, it } from "@effect/vitest";
 import { init as mapSurfaceInit, update as mapSurfaceUpdate } from "../src/app/mapSurface/main.ts";
 import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import { snapshotAt } from "../../server/src/core/reviewTimeline.ts";
@@ -368,52 +368,52 @@ describe("日本語入力がオンのとき・押したままの繰り返し: �
   const update = plainUpdate;
   const start = withSelection(update, measured(plainContext, update));
 
-  const viaStream = async (inits: readonly KeyInit[]) => {
-    const { perEvent } = await pressEach((target) => keyPressStream({ screen, hasSelection: () => true, target }), inits.map((init) => keydown(init)));
+  const viaStream = Effect.fnUntraced(function* (inits: readonly KeyInit[]) {
+    const { perEvent } = yield* pressEach((target) => keyPressStream({ screen, hasSelection: () => true, target }), inits.map((init) => keydown(init)));
     return { messages: perEvent.flat() as Message[], model: feed(update, start, perEvent.flat() as Message[]) };
-  };
+  });
   const direct = (...messages: Message[]) => feed(update, start, messages);
 
-  it("変換中（key が Process）の F で全体を見る状態になり、もう一度の F で変わったところを見る状態になる", async () => {
+  it.effect("変換中（key が Process）の F で全体を見る状態になり、もう一度の F で変わったところを見る状態になる", () => Effect.gen(function*() {
     const f = { key: "Process", code: "KeyF", isComposing: true };
-    const once = await viaStream([f]);
+    const once = yield* viaStream([f]);
     expect(once.model.mapSurface.camera.mode).toBe("overview");
     expect(once.model).toEqual(direct(keyOf("F")));
-    const twice = await viaStream([f, f]);
+    const twice = yield* viaStream([f, f]);
     expect(twice.model.mapSurface.camera.mode).toBe("diff");
     expect(twice.model).toEqual(direct(keyOf("F"), keyOf("F")));
-  });
+  }));
 
-  it("全角の ＝（拡大）と、変換中の Process の Equal は、半角の = と同じ結果になる", async () => {
+  it.effect("全角の ＝（拡大）と、変換中の Process の Equal は、半角の = と同じ結果になる", () => Effect.gen(function*() {
     const expected = direct(keyOf("="));
     expect(expected.mapSurface.camera).not.toEqual(start.mapSurface.camera);
-    expect((await viaStream([{ key: "＝", code: "Equal" }])).model).toEqual(expected);
-    expect((await viaStream([{ key: "Process", code: "Equal", isComposing: true }])).model).toEqual(expected);
-  });
+    expect((yield* viaStream([{ key: "＝", code: "Equal" }])).model).toEqual(expected);
+    expect((yield* viaStream([{ key: "Process", code: "Equal", isComposing: true }])).model).toEqual(expected);
+  }));
 
-  it("変換中の Slash（Shift）は ? として受けて、キーの一覧が開く", async () => {
-    const { model } = await viaStream([{ key: "Process", code: "Slash", shiftKey: true, isComposing: true }]);
+  it.effect("変換中の Slash（Shift）は ? として受けて、キーの一覧が開く", () => Effect.gen(function*() {
+    const { model } = yield* viaStream([{ key: "Process", code: "Slash", shiftKey: true, isComposing: true }]);
     expect(model.keyListOpen).toBe(true);
-  });
+  }));
 
-  it("キーを押したままの繰り返し（repeat: true の keydown）でも、1 回ごとに結果が積み上がる: = を 3 回で 3 段、1 回とは違う", async () => {
+  it.effect("キーを押したままの繰り返し（repeat: true の keydown）でも、1 回ごとに結果が積み上がる: = を 3 回で 3 段、1 回とは違う", () => Effect.gen(function*() {
     const held = { key: "=", repeat: true };
-    const three = await viaStream([held, held, held]);
+    const three = yield* viaStream([held, held, held]);
     expect(three.messages).toHaveLength(3);
     expect(three.model).toEqual(direct(keyOf("="), keyOf("="), keyOf("=")));
-    const one = await viaStream([held]);
+    const one = yield* viaStream([held]);
     expect(three.model.mapSurface.camera.viewport).not.toEqual(one.model.mapSurface.camera.viewport);
-  });
+  }));
 
-  it("押したままの矢印も、1 回ごとに選択が動く（繰り返し 2 回 = 矢印を 2 回押した結果）", async () => {
+  it.effect("押したままの矢印も、1 回ごとに選択が動く（繰り返し 2 回 = 矢印を 2 回押した結果）", () => Effect.gen(function*() {
     const held = { key: "ArrowRight", repeat: true };
-    const twice = await viaStream([held, held]);
+    const twice = yield* viaStream([held, held]);
     expect(twice.model).toEqual(direct(keyOf("ArrowRight"), keyOf("ArrowRight")));
-  });
+  }));
 
-  it("押したままの J（10 秒戻る）は、録音つきでも 1 回ごとに <audio> へ時刻を書く", async () => {
+  it.effect("押したままの J（10 秒戻る）は、録音つきでも 1 回ごとに <audio> へ時刻を書く", () => Effect.gen(function*() {
     const audioStart = stateAt(audioContext, 100);
-    const { perEvent } = await pressEach((target) => keyPressStream({ screen: "reviewAudio", hasSelection: () => false, target }), [keydown({ key: "j", repeat: true }), keydown({ key: "j", repeat: true })]);
+    const { perEvent } = yield* pressEach((target) => keyPressStream({ screen: "reviewAudio", hasSelection: () => false, target }), [keydown({ key: "j", repeat: true }), keydown({ key: "j", repeat: true })]);
     const seeks: unknown[] = [];
     let model = audioStart;
     for (const message of perEvent.flat() as Message[]) {
@@ -422,15 +422,15 @@ describe("日本語入力がオンのとき・押したままの繰り返し: �
       seeks.push(...argsOf(result.commands, "SeekAudio"));
     }
     expect(seeks).toEqual([{ time: 90 }, { time: 80 }]);
-  });
+  }));
 
-  it("表のすべてのバインディングを流して update に渡しても、Model は本物の Schema を通る", async () => {
+  it.effect("表のすべてのバインディングを流して update に渡しても、Model は本物の Schema を通る", () => Effect.gen(function*() {
     const inits = bindingsOf("reviewAudio").map((b) => eventOfBinding(b.keys));
-    const { perEvent } = await pressEach((target) => keyPressStream({ screen: "reviewAudio", hasSelection: () => true, target }), inits);
+    const { perEvent } = yield* pressEach((target) => keyPressStream({ screen: "reviewAudio", hasSelection: () => true, target }), inits);
     let model = withSelection(audioUpdate, measured(audioContext, audioUpdate));
     for (const message of perEvent.flat() as Message[]) {
       model = audioUpdate(model, message).model;
       expect(Schema.is(Model)(model), JSON.stringify(message)).toBe(true);
     }
-  });
+  }));
 });
