@@ -18,8 +18,32 @@ jobs:
       save-shared-caches: false
       save-main-caches: false
 
+  unit-shuffle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version: 26
+      - uses: pnpm/setup@v3
+        timeout-minutes: 5
+        with:
+          install: false
+      - run: pnpm install --frozen-lockfile
+        timeout-minutes: 5
+      - env:
+          SHUFFLE_SEED: ${{ github.run_number }}
+        run: |
+          echo "unit shuffle seed=$SHUFFLE_SEED"
+          status=0
+          pnpm --dir server test --sequence.shuffle --sequence.seed "$SHUFFLE_SEED" || status=$?
+          pnpm --dir web test --sequence.shuffle --sequence.seed "$SHUFFLE_SEED" || status=$?
+          exit "$status"
+
   notify-failure:
-    needs: [tests]
+    needs: [tests, unit-shuffle]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-slim
     timeout-minutes: 5
