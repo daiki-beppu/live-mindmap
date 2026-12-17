@@ -51,6 +51,7 @@ export function embedReviewLicenses(html: string, licenses: string): string {
   return html.slice(0, at) + element + html.slice(at);
 }
 
+// レビューの同期 API を保つため、以下の 2 関数ではメモリ上のイベントだけで完結する復元処理を runSync で実行する。
 export function reviewSnapshot(events: readonly unknown[]): Snapshot {
   return Effect.runSync(Effect.map(restoreState(events), snapshotOf));
 }

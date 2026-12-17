@@ -54,8 +54,13 @@ describe("会議の要約", () => {
   });
 
   it("normalizeMeetingSummaryOutput は配列を object として扱わない", () => {
-    const output = normalizeMeetingSummaryOutput([]) as Record<string, unknown>;
+    const output: unknown[] = [];
+    expect(normalizeMeetingSummaryOutput(output)).toBe(output);
     expect(Object.keys(output)).toEqual([]);
+
+    const item: unknown[] = [];
+    normalizeMeetingSummaryOutput({ topics: [{ decisions: [item] }] });
+    expect(Object.keys(item)).toEqual([]);
   });
 
   it("描画は XML を逃がし、brief と alerts では背景欄を出さない", () => {

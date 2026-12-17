@@ -51,6 +51,7 @@ export const modelReadings = (katakana: DiffUpdater["Service"]["katakana"], read
 
 export type SessionVocabulary = {
   correct: (settled: SettledRemark) => Effect.Effect<CorrectedRemark>;
+  // 外側で追加を開始し、内側で完了を待つ。ライブ中は処理を進め、再生時は補正前に追加を待つため。
   addUser: (words: ReadonlyArray<string>) => Effect.Effect<Effect.Effect<void, SessionWriteFailed>>;
   addScreen: (lines: ReadonlyArray<string> | undefined, from?: number) => Effect.Effect<Effect.Effect<void, SessionWriteFailed>>;
   settled: Effect.Effect<void>;
