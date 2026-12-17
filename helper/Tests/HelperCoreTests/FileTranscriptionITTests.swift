@@ -246,15 +246,14 @@ struct FileTranscriptionITTests {
 
     private static func receiveHeader(of url: URL) async throws -> (duration: String, tracks: String) {
         let header = try await readFileHeader(of: url)
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        await broadcastFileHeader(header, on: server)
+        return try await withServer { (server, port) async throws in
+            await broadcastFileHeader(header, on: server)
 
-        let task = helperSocketTask(port: port)
-        task.resume()
-        defer { task.cancel(with: .goingAway, reason: nil) }
-        return (try await receiveText(task), try await receiveText(task))
+            let task = helperSocketTask(port: port)
+            task.resume()
+            defer { task.cancel(with: .goingAway, reason: nil) }
+            return (try await receiveText(task), try await receiveText(task))
+        }
     }
 
     private static func receiveText(_ task: URLSessionWebSocketTask) async throws -> String {

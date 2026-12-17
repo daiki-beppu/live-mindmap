@@ -326,38 +326,37 @@ struct FileDiarizationITTests {
         let diarization = await FileDiarization.prepare(diarizer, from: 0) { _ in }
         let feed = try #require(diarization.feed)
         let log = PullLog()
-        let server = WebSocketServer(port: 0)
-        _ = try await server.start()
+        try await withServer { (server, port) async throws in
 
-        let diarizing = Task { await diarization.run() }
-        let relaying = Task {
-            try await relayFileSession(
-                theirs: FileSessionSource(url: theirs, transcriber: PullingTranscriber("相手", log: log), from: 0),
-                mine: FileSessionSource(url: mine, transcriber: PullingTranscriber("自分", log: log), from: 0),
-                to: server, theirsDiarization: feed)
-        }
-        defer {
+            let diarizing = Task { await diarization.run() }
+            let relaying = Task {
+                try await relayFileSession(
+                    theirs: FileSessionSource(url: theirs, transcriber: PullingTranscriber("相手", log: log), from: 0),
+                    mine: FileSessionSource(url: mine, transcriber: PullingTranscriber("自分", log: log), from: 0),
+                    to: server, theirsDiarization: feed)
+            }
+            defer {
+                gate.open()
+                diarizing.cancel()
+                relaying.cancel()
+            }
+            try await waitUntil("話者分離が最初の入力を受け取る") { diarizer.heardEnd > 0 }
+            try await Task.sleep(for: .milliseconds(500))
+
+            let diarizerPosition = diarizer.heardEnd
+            let widest = log.widest
+            try #require(diarizerPosition + 2 * widest < 20)
+            #expect(log.maxEnd(of: "相手") <= diarizerPosition + widest + 0.001)
+            #expect(log.maxEnd(of: "自分") <= diarizerPosition + 2 * widest + 0.001,
+                "自分が話者分離の位置 \(diarizerPosition) 秒より先の \(log.maxEnd(of: "自分")) 秒まで読んだ")
+
             gate.open()
-            diarizing.cancel()
-            relaying.cancel()
+            try await relaying.value
+            await diarizing.value
+            #expect(abs(log.maxEnd(of: "相手") - 30) < 0.01)
+            #expect(abs(log.maxEnd(of: "自分") - 20) < 0.01)
+            #expect(abs(diarizer.heardSeconds - 30) < 0.01, "話者分離が受け取った音声の合計が \(diarizer.heardSeconds) 秒")
+            await server.stop()
         }
-        defer { Task { await server.stop() } }
-        try await waitUntil("話者分離が最初の入力を受け取る") { diarizer.heardEnd > 0 }
-        try await Task.sleep(for: .milliseconds(500))
-
-        let diarizerPosition = diarizer.heardEnd
-        let widest = log.widest
-        try #require(diarizerPosition + 2 * widest < 20)
-        #expect(log.maxEnd(of: "相手") <= diarizerPosition + widest + 0.001)
-        #expect(log.maxEnd(of: "自分") <= diarizerPosition + 2 * widest + 0.001,
-            "自分が話者分離の位置 \(diarizerPosition) 秒より先の \(log.maxEnd(of: "自分")) 秒まで読んだ")
-
-        gate.open()
-        try await relaying.value
-        await diarizing.value
-        #expect(abs(log.maxEnd(of: "相手") - 30) < 0.01)
-        #expect(abs(log.maxEnd(of: "自分") - 20) < 0.01)
-        #expect(abs(diarizer.heardSeconds - 30) < 0.01, "話者分離が受け取った音声の合計が \(diarizer.heardSeconds) 秒")
-        await server.stop()
     }
 }

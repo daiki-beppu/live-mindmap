@@ -6,37 +6,36 @@ import HelperCore
 struct RelayITTests {
     @Test("途中結果と確定結果が、イベントとして接続先に届く")
     func resultsReachClient() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { (server, port) async throws in
 
-        let task = helperSocketTask(port: port)
-        task.resume()
-        defer { task.cancel(with: .goingAway, reason: nil) }
-        try await awaitTestEvent("WebSocket client の登録") { await server.waitForClient() }
+            let task = helperSocketTask(port: port)
+            task.resume()
+            defer { task.cancel(with: .goingAway, reason: nil) }
+            try await awaitTestEvent("WebSocket client の登録") { await server.waitForClient() }
 
-        let results = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
-            continuation.yield(TranscriptionResult(text: "こんに", isFinal: false, start: 0, end: 1))
-            continuation.yield(TranscriptionResult(text: "こんにちは", isFinal: true, start: 0, end: 2))
-            continuation.finish()
-        }
-        try await relay(results, track: .相手, to: server, duplicates: nil)
+            let results = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
+                continuation.yield(TranscriptionResult(text: "こんに", isFinal: false, start: 0, end: 1))
+                continuation.yield(TranscriptionResult(text: "こんにちは", isFinal: true, start: 0, end: 2))
+                continuation.finish()
+            }
+            try await relay(results, track: .相手, to: server, duplicates: nil)
 
-        var received: [String] = []
-        for _ in 0..<2 {
-            guard case .string(let text) = try await task.receive() else { Issue.record("テキストフレームでない"); return }
-            received.append(text)
-        }
-        let expected = [
-            try HelperEvent.partial(track: .相手, start: 0, end: 1, text: "こんに", duplicate: false, words: transcriptWords("こんに"), wordTimes: []).jsonString(),
-            try HelperEvent.remark(track: .相手, start: 0, end: 2, text: "こんにちは", duplicate: false, words: transcriptWords("こんにちは"), wordTimes: []).jsonString(),
-        ]
-        #expect(received == expected)
-        for text in received {
-            let object = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-            let words = try #require(object["words"] as? [[String: Any]])
-            #expect(!words.isEmpty)
-            #expect(Set(words[0].keys) == ["surface", "romaji", "location", "length"])
+            var received: [String] = []
+            for _ in 0..<2 {
+                guard case .string(let text) = try await task.receive() else { Issue.record("テキストフレームでない"); return }
+                received.append(text)
+            }
+            let expected = [
+                try HelperEvent.partial(track: .相手, start: 0, end: 1, text: "こんに", duplicate: false, words: transcriptWords("こんに"), wordTimes: []).jsonString(),
+                try HelperEvent.remark(track: .相手, start: 0, end: 2, text: "こんにちは", duplicate: false, words: transcriptWords("こんにちは"), wordTimes: []).jsonString(),
+            ]
+            #expect(received == expected)
+            for text in received {
+                let object = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+                let words = try #require(object["words"] as? [[String: Any]])
+                #expect(!words.isEmpty)
+                #expect(Set(words[0].keys) == ["surface", "romaji", "location", "length"])
+            }
         }
     }
 }
@@ -77,129 +76,124 @@ private func finishedStream(_ results: [TranscriptionResult]) -> AsyncThrowingSt
 struct MultiTrackRelayITTests {
     @Test("自分と相手の結果が、トラック違いの同じ形のイベントとして 1 つの接続先に届く")
     func bothTracksReachSameClient() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        let task = try await connect(to: server, port: port)
-        defer { task.cancel(with: .goingAway, reason: nil) }
+        try await withServer { (server, port) async throws in
+            let task = try await connect(to: server, port: port)
+            defer { task.cancel(with: .goingAway, reason: nil) }
 
-        let mine = finishedStream([
-            TranscriptionResult(text: "は", isFinal: false, start: 0, end: 1),
-            TranscriptionResult(text: "はい", isFinal: true, start: 0.5, end: 1.5),
-        ])
-        let theirs = finishedStream([
-            TranscriptionResult(text: "こんに", isFinal: false, start: 0, end: 1),
-            TranscriptionResult(text: "こんにちは", isFinal: true, start: 0.25, end: 2),
-        ])
-        try await relay(tracks: [(.自分, mine), (.相手, theirs)], to: server, duplicates: nil)
+            let mine = finishedStream([
+                TranscriptionResult(text: "は", isFinal: false, start: 0, end: 1),
+                TranscriptionResult(text: "はい", isFinal: true, start: 0.5, end: 1.5),
+            ])
+            let theirs = finishedStream([
+                TranscriptionResult(text: "こんに", isFinal: false, start: 0, end: 1),
+                TranscriptionResult(text: "こんにちは", isFinal: true, start: 0.25, end: 2),
+            ])
+            try await relay(tracks: [(.自分, mine), (.相手, theirs)], to: server, duplicates: nil)
 
-        let received = try await receiveTexts(task, count: 4)
-        let expectedMine = [
-            try HelperEvent.partial(track: .自分, start: 0, end: 1, text: "は", duplicate: false, words: transcriptWords("は"), wordTimes: []).jsonString(),
-            try HelperEvent.remark(track: .自分, start: 0.5, end: 1.5, text: "はい", duplicate: false, words: transcriptWords("はい"), wordTimes: []).jsonString(),
-        ]
-        let expectedTheirs = [
-            try HelperEvent.partial(track: .相手, start: 0, end: 1, text: "こんに", duplicate: false, words: transcriptWords("こんに"), wordTimes: []).jsonString(),
-            try HelperEvent.remark(track: .相手, start: 0.25, end: 2, text: "こんにちは", duplicate: false, words: transcriptWords("こんにちは"), wordTimes: []).jsonString(),
-        ]
-        #expect(Set(received) == Set(expectedMine + expectedTheirs))
-        #expect(received.filter(expectedMine.contains) == expectedMine)
-        #expect(received.filter(expectedTheirs.contains) == expectedTheirs)
+            let received = try await receiveTexts(task, count: 4)
+            let expectedMine = [
+                try HelperEvent.partial(track: .自分, start: 0, end: 1, text: "は", duplicate: false, words: transcriptWords("は"), wordTimes: []).jsonString(),
+                try HelperEvent.remark(track: .自分, start: 0.5, end: 1.5, text: "はい", duplicate: false, words: transcriptWords("はい"), wordTimes: []).jsonString(),
+            ]
+            let expectedTheirs = [
+                try HelperEvent.partial(track: .相手, start: 0, end: 1, text: "こんに", duplicate: false, words: transcriptWords("こんに"), wordTimes: []).jsonString(),
+                try HelperEvent.remark(track: .相手, start: 0.25, end: 2, text: "こんにちは", duplicate: false, words: transcriptWords("こんにちは"), wordTimes: []).jsonString(),
+            ]
+            #expect(Set(received) == Set(expectedMine + expectedTheirs))
+            #expect(received.filter(expectedMine.contains) == expectedMine)
+            #expect(received.filter(expectedTheirs.contains) == expectedTheirs)
+        }
     }
 
     @Test("両トラックの結果の語の区間が、同じ形で接続先に届く（判定器なし）")
     func wordTimesReachClientOnBothTracks() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        let task = try await connect(to: server, port: port)
-        defer { task.cancel(with: .goingAway, reason: nil) }
+        try await withServer { (server, port) async throws in
+            let task = try await connect(to: server, port: port)
+            defer { task.cancel(with: .goingAway, reason: nil) }
 
-        let times = [WordTime(utf16Offset: 0, utf16Length: 2, start: 1, end: 1.5)]
-        let mine = finishedStream([TranscriptionResult(text: "はい", isFinal: true, start: 1, end: 1.5, wordTimes: times)])
-        let theirs = finishedStream([TranscriptionResult(text: "はい", isFinal: true, start: 1, end: 1.5, wordTimes: times)])
-        try await relay(tracks: [(.自分, mine), (.相手, theirs)], to: server, duplicates: nil)
+            let times = [WordTime(utf16Offset: 0, utf16Length: 2, start: 1, end: 1.5)]
+            let mine = finishedStream([TranscriptionResult(text: "はい", isFinal: true, start: 1, end: 1.5, wordTimes: times)])
+            let theirs = finishedStream([TranscriptionResult(text: "はい", isFinal: true, start: 1, end: 1.5, wordTimes: times)])
+            try await relay(tracks: [(.自分, mine), (.相手, theirs)], to: server, duplicates: nil)
 
-        let received = try await receiveTexts(task, count: 2)
-        var tracks: Set<String> = []
-        for text in received {
-            let object = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-            tracks.insert(try #require(object["track"] as? String))
-            let got = try #require(object["wordTimes"] as? [[String: Any]])
-            #expect(NSArray(array: got).isEqual(to: [["location": 0, "length": 2, "start": 1.0, "end": 1.5]]))
+            let received = try await receiveTexts(task, count: 2)
+            var tracks: Set<String> = []
+            for text in received {
+                let object = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+                tracks.insert(try #require(object["track"] as? String))
+                let got = try #require(object["wordTimes"] as? [[String: Any]])
+                #expect(NSArray(array: got).isEqual(to: [["location": 0, "length": 2, "start": 1.0, "end": 1.5]]))
+            }
+            #expect(tracks == ["自分", "相手"])
         }
-        #expect(tracks == ["自分", "相手"])
     }
 
     @Test("一方のトラックが先に正常に終わっても、もう一方は流れ続ける")
     func otherTrackKeepsRunningAfterOneFinishes() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        let task = try await connect(to: server, port: port)
-        defer { task.cancel(with: .goingAway, reason: nil) }
+        try await withServer { (server, port) async throws in
+            let task = try await connect(to: server, port: port)
+            defer { task.cancel(with: .goingAway, reason: nil) }
 
-        let finishedEarly = finishedStream([])
-        let late = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
-            Task {
-                try? await Task.sleep(for: .milliseconds(300))
-                continuation.yield(TranscriptionResult(text: "あとから", isFinal: true, start: 1, end: 2))
-                continuation.finish()
+            let finishedEarly = finishedStream([])
+            let late = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    continuation.yield(TranscriptionResult(text: "あとから", isFinal: true, start: 1, end: 2))
+                    continuation.finish()
+                }
             }
-        }
-        try await relay(tracks: [(.自分, finishedEarly), (.相手, late)], to: server, duplicates: nil)
+            try await relay(tracks: [(.自分, finishedEarly), (.相手, late)], to: server, duplicates: nil)
 
-        let received = try await receiveTexts(task, count: 1)
-        #expect(received == [try HelperEvent.remark(track: .相手, start: 1, end: 2, text: "あとから", duplicate: false, words: transcriptWords("あとから"), wordTimes: []).jsonString()])
+            let received = try await receiveTexts(task, count: 1)
+            #expect(received == [try HelperEvent.remark(track: .相手, start: 1, end: 2, text: "あとから", duplicate: false, words: transcriptWords("あとから"), wordTimes: []).jsonString()])
+        }
     }
 
     @Test("一方のトラックがエラーで終わったら、そのエラーを返し、終わらないもう一方の流れも終わる")
     func errorFromOneTrackStopsTheOther() async throws {
-        let server = WebSocketServer(port: 0)
-        _ = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { (server, port) async throws in
 
-        let terminated = TerminationFlag()
-        let neverEnding = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
-            continuation.onTermination = { _ in terminated.set() }
-        }
-        let failing = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
-            continuation.finish(throwing: TrackFailure())
-        }
+            let terminated = TerminationFlag()
+            let neverEnding = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
+                continuation.onTermination = { _ in terminated.set() }
+            }
+            let failing = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
+                continuation.finish(throwing: TrackFailure())
+            }
 
-        do {
-            try await relay(tracks: [(.自分, failing), (.相手, neverEnding)], to: server, duplicates: nil)
-            Issue.record("エラーで終わるはずが、正常に戻った")
-        } catch let error as TrackFailure {
-            #expect(error == TrackFailure())
-        }
+            do {
+                try await relay(tracks: [(.自分, failing), (.相手, neverEnding)], to: server, duplicates: nil)
+                Issue.record("エラーで終わるはずが、正常に戻った")
+            } catch let error as TrackFailure {
+                #expect(error == TrackFailure())
+            }
 
-        for _ in 0..<100 where !terminated.isSet { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(terminated.isSet)
+            for _ in 0..<100 where !terminated.isSet { try await Task.sleep(for: .milliseconds(50)) }
+            #expect(terminated.isSet)
+        }
     }
 
     @Test("エラーで終わるのが相手側でも、そのエラーを返し、自分側も終わる")
     func errorFromSecondTrackStopsTheFirst() async throws {
-        let server = WebSocketServer(port: 0)
-        _ = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { (server, port) async throws in
 
-        let terminated = TerminationFlag()
-        let neverEnding = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
-            continuation.onTermination = { _ in terminated.set() }
-        }
-        let failing = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
-            continuation.finish(throwing: TrackFailure())
-        }
+            let terminated = TerminationFlag()
+            let neverEnding = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
+                continuation.onTermination = { _ in terminated.set() }
+            }
+            let failing = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
+                continuation.finish(throwing: TrackFailure())
+            }
 
-        do {
-            try await relay(tracks: [(.自分, neverEnding), (.相手, failing)], to: server, duplicates: nil)
-            Issue.record("エラーで終わるはずが、正常に戻った")
-        } catch let error as TrackFailure {
-            #expect(error == TrackFailure())
-        }
+            do {
+                try await relay(tracks: [(.自分, neverEnding), (.相手, failing)], to: server, duplicates: nil)
+                Issue.record("エラーで終わるはずが、正常に戻った")
+            } catch let error as TrackFailure {
+                #expect(error == TrackFailure())
+            }
 
-        for _ in 0..<100 where !terminated.isSet { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(terminated.isSet)
+            for _ in 0..<100 where !terminated.isSet { try await Task.sleep(for: .milliseconds(50)) }
+            #expect(terminated.isSet)
+        }
     }
 }
