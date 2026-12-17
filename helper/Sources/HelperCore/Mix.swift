@@ -144,6 +144,7 @@ private func overlaidComposition(of inputs: [URL], reportSkipped: (String) -> Vo
     let composition = AVMutableComposition()
     var inserted = 0
     for url in inputs {
+        try Task.checkCancellation()
         let asset = AVURLAsset(url: url)
         let tracks: [AVAssetTrack]
         let duration: CMTime
@@ -151,6 +152,7 @@ private func overlaidComposition(of inputs: [URL], reportSkipped: (String) -> Vo
             tracks = try await asset.loadTracks(withMediaType: .audio)
             duration = try await asset.load(.duration)
         } catch {
+            try Task.checkCancellation()
             throw MixError("録音を読めない: \(url.lastPathComponent) (\(error.localizedDescription))")
         }
         guard let source = tracks.first, duration.isNumeric, duration > .zero else {
@@ -163,6 +165,7 @@ private func overlaidComposition(of inputs: [URL], reportSkipped: (String) -> Vo
         do {
             try target.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: source, at: .zero)
         } catch {
+            try Task.checkCancellation()
             throw MixError("録音を重ねられない: \(url.lastPathComponent) (\(error.localizedDescription))")
         }
         inserted += 1
