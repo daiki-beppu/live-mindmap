@@ -29,8 +29,12 @@ public actor WebSocketServer {
         if case .running = lifecycle { return true }
         return false
     }
-    private var clientWaiters: [CheckedContinuation<Void, Never>] = []
-    private var closeWaiters: [CheckedContinuation<Void, Never>] = []
+    private var isClosing: Bool {
+        if case .closing = lifecycle { return true }
+        return false
+    }
+    private var clientWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var closeWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private let closeDeadline: Duration
     private let queue = DispatchQueue(label: "live-mindmap.websocket")
     private var retained: [HelperEventRetentionSlot: HelperEvent] = [:]
@@ -133,8 +137,26 @@ public actor WebSocketServer {
 
     public func waitForClient() async {
         if !clients.isEmpty || !isRunning { return }
-        await withCheckedContinuation { clientWaiters.append($0) }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                if Task.isCancelled || !clients.isEmpty || !isRunning {
+                    continuation.resume()
+                } else {
+                    clientWaiters[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelClientWaiter(id) }
+        }
     }
+
+    private func cancelClientWaiter(_ id: UUID) {
+        clientWaiters.removeValue(forKey: id)?.resume()
+    }
+
+    var pendingClientWaiterCount: Int { clientWaiters.count }
+    var pendingCloseWaiterCount: Int { closeWaiters.count }
 
     private func send(_ text: String, to connection: NWConnection) {
         enqueue(Data(text.utf8), metadata: NWProtocolWebSocket.Metadata(opcode: .text), identifier: "text", to: connection)
@@ -155,16 +177,31 @@ public actor WebSocketServer {
         })
     }
 
-    private func resumeAll(_ waiters: inout [CheckedContinuation<Void, Never>]) {
+    private func resumeAll(_ waiters: inout [UUID: CheckedContinuation<Void, Never>]) {
         let pending = waiters
         waiters.removeAll()
-        for waiter in pending { waiter.resume() }
+        for (_, waiter) in pending { waiter.resume() }
     }
 
     public func stop() async {
         if isRunning { beginClosing() }
         guard case .closing = lifecycle else { return }
-        await withCheckedContinuation { closeWaiters.append($0) }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                if Task.isCancelled || !isClosing {
+                    continuation.resume()
+                } else {
+                    closeWaiters[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelCloseWaiter(id) }
+        }
+    }
+
+    private func cancelCloseWaiter(_ id: UUID) {
+        closeWaiters.removeValue(forKey: id)?.resume()
     }
 
     private func beginClosing() {

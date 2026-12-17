@@ -181,6 +181,7 @@ private func transcribeFile(file: String, selfFile: String?, port: UInt16, close
 
     let work = Task {
         await server.waitForClient()
+        try Task.checkCancellation()
         try await diarization.run {
             try await relayFileSession(theirs: theirs, mine: mine, to: server, gate: gate, theirsDiarization: diarization.feed)
         }

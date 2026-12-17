@@ -12,6 +12,14 @@ private func waitForClients(_ server: WebSocketServer, count: Int) async throws 
     }
 }
 
+private func waitForCondition(_ condition: String, _ check: @Sendable () async -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !(await check()) {
+        if ContinuousClock.now >= deadline { throw WebSocketTestError.conditionTimedOut(condition) }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
 private func receiveText(_ task: URLSessionWebSocketTask) async throws -> String {
     switch try await task.receive() {
     case .string(let text): return text
@@ -23,6 +31,7 @@ private func receiveText(_ task: URLSessionWebSocketTask) async throws -> String
 private enum WebSocketTestError: Error {
     case binaryFrame
     case clientCountTimedOut(expected: Int, actual: Int)
+    case conditionTimedOut(String)
 }
 
 private func markerEvent() -> HelperEvent {
@@ -196,6 +205,79 @@ private func maskedCloseReply(echoing payload: [UInt8]) -> [UInt8] {
 
 @Suite("localhost の WebSocket", .timeLimit(.minutes(1)))
 struct WebSocketServerITTests {
+    @Test("waitForClient を cancel すると waiter から外れ、後から接続しても残らない")
+    func waitForClientCancellationDropsWaiter() async throws {
+        let server = WebSocketServer(port: 0)
+        let port = try await server.start()
+        defer { Task { await server.stop() } }
+
+        let waiting = Task { await server.waitForClient() }
+        try await waitForCondition("waitForClient の waiter が登録される") { await server.pendingClientWaiterCount == 1 }
+        waiting.cancel()
+        try await waitForCondition("cancel で waiter が外れる") { await server.pendingClientWaiterCount == 0 }
+        await waiting.value
+
+        let client = helperSocketTask(port: port)
+        defer { client.cancel(with: .goingAway, reason: nil) }
+        try await waitForClients(server, count: 1)
+        #expect(await server.pendingClientWaiterCount == 0)
+    }
+
+    @Test("waitForClient の cancel と接続成立が競合しても待機は一度だけ終わる")
+    func waitForClientCancellationAndConnectionRace() async throws {
+        for _ in 0..<10 {
+            let server = WebSocketServer(port: 0)
+            let port = try await server.start()
+            let waiting = Task { await server.waitForClient() }
+            try await waitForCondition("waitForClient の waiter が登録される") { await server.pendingClientWaiterCount == 1 }
+
+            waiting.cancel()
+            let client = helperSocketTask(port: port)
+            try await waitForClients(server, count: 1)
+            await waiting.value
+            #expect(await server.pendingClientWaiterCount == 0)
+
+            client.cancel(with: .goingAway, reason: nil)
+            await server.stop()
+        }
+    }
+
+    @Test("接続・停止・cancel が競合しても全 waiter が終了する")
+    func concurrentConnectStopAndCancel() async throws {
+        let server = WebSocketServer(port: 0)
+        let port = try await server.start()
+        let first = Task { await server.waitForClient() }
+        let second = Task { await server.waitForClient() }
+        try await waitForCondition("2 件の waiter が登録される") { await server.pendingClientWaiterCount == 2 }
+        let client = helperSocketTask(port: port)
+        defer { client.cancel(with: .goingAway, reason: nil) }
+        let stopping = Task { await server.stop() }
+        first.cancel()
+        await first.value
+        await second.value
+        await stopping.value
+        #expect(await server.pendingClientWaiterCount == 0)
+        #expect(await server.pendingCloseWaiterCount == 0)
+    }
+
+    @Test("stop を待つ Task を cancel しても waiter だけ外れ、close handshake は続く")
+    func stopCancellationDropsOnlyWaiter() async throws {
+        let server = WebSocketServer(port: 0, token: testSocketToken, closeDeadline: .milliseconds(200), writeStderr: { _ in })
+        let port = try await server.start()
+        let reader = Task { await runSlowReader(port: port, answersClose: false) }
+        try await waitForClients(server, count: 1)
+
+        let stopping = Task { await server.stop() }
+        try await waitForCondition("stop の waiter が登録される") { await server.pendingCloseWaiterCount == 1 }
+        stopping.cancel()
+        try await waitForCondition("cancel で stop の waiter が外れる") { await server.pendingCloseWaiterCount == 0 }
+        await stopping.value
+
+        try await waitForCondition("cancel 後も close 処理が終わる") { await server.clientCount == 0 }
+        #expect(await server.pendingCloseWaiterCount == 0)
+        #expect(await reader.value.closeCode == 1000)
+    }
+
     @Test("初回接続では保持枠を表の順に送り、その後に接続前の発言・話者イベントを送信順で届ける")
     func firstClientReceivesRetainedTableThenBufferedEvents() async throws {
         let server = WebSocketServer(port: 0)
