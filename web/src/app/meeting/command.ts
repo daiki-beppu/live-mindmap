@@ -1,42 +1,52 @@
 import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
-import { ReframeResult } from "../../../../server/src/core/index.ts";
-import type { ReframeBody, ReframeVoiceBody, SelfPauseBody } from "../../../../server/src/serverProtocol.ts";
-import { postJsonToServer, postToServer } from "../serverRequest.ts";
+import { ServerWrites } from "../serverWrites.ts";
 import { MeetingMessage } from "./message.ts";
 
-export const RequestSelfPause = Command.make(
+export class RequestSelfPause extends Command.Service<RequestSelfPause>()(
   "RequestSelfPause",
-  { args: { paused: Schema.Boolean } },
-  ({ paused }) =>
-    postToServer("/session/self-pause", { paused } satisfies typeof SelfPauseBody["Encoded"]).pipe(
-      Effect.ignore({ log: "Debug", message: "自分の一時停止を server に送れない" }),
-      Effect.as(MeetingMessage.CompletedRequestSelfPause()),
-    ),
-);
+  { args: { paused: Schema.Boolean }, success: MeetingMessage },
+) {
+  static readonly layer = this.toLayer(Effect.gen(function* () {
+    const writes = yield* ServerWrites;
+    return ({ paused }: { readonly paused: boolean }) =>
+      writes.selfPause(paused).pipe(
+        Effect.ignore({ log: "Debug", message: "自分の一時停止を server に送れない" }),
+        Effect.as(MeetingMessage.CompletedRequestSelfPause()),
+      );
+  }));
+}
 
 const failureText = (error: { readonly _tag: string; readonly message?: string; readonly status?: number }): string => {
   if (error._tag === "ServerUnreachable") return "サーバーに届きません";
-  if (error._tag === "ServerRejected") return error.message ?? `サーバーが HTTP ${error.status} を返しました`;
+  if (error._tag === "ServerRejected") return error.message || `サーバーが HTTP ${error.status} を返しました`;
   return error.message ?? "まとめ直しに失敗しました";
 };
 
-export const RequestReframeVoice = Command.make(
+export class RequestReframeVoice extends Command.Service<RequestReframeVoice>()(
   "RequestReframeVoice",
-  { args: { active: Schema.Boolean, at: Schema.Finite } },
-  ({ active, at }) =>
-    postToServer("/session/reframe-voice", { active, at } satisfies typeof ReframeVoiceBody["Encoded"]).pipe(
-      Effect.ignore({ log: "Debug", message: "音声でのまとめ直し指示を server に送れない" }),
-      Effect.as(MeetingMessage.CompletedRequestReframeVoice()),
-    ),
-);
+  { args: { active: Schema.Boolean, at: Schema.Finite }, success: MeetingMessage },
+) {
+  static readonly layer = this.toLayer(Effect.gen(function* () {
+    const writes = yield* ServerWrites;
+    return ({ active, at }: { readonly active: boolean; readonly at: number }) =>
+      writes.reframeVoice(active, at).pipe(
+        Effect.ignore({ log: "Debug", message: "音声でのまとめ直し指示を server に送れない" }),
+        Effect.as(MeetingMessage.CompletedRequestReframeVoice()),
+      );
+  }));
+}
 
-export const RequestReframe = Command.make(
+export class RequestReframe extends Command.Service<RequestReframe>()(
   "RequestReframe",
-  { args: { requestId: Schema.Number, instruction: Schema.String } },
-  ({ requestId, instruction }) =>
-    postJsonToServer("/session/reframe", { instruction } satisfies typeof ReframeBody["Encoded"], ReframeResult).pipe(
-      Effect.map((result) => MeetingMessage.ReceivedReframeResult({ requestId, result })),
-      Effect.catch((error) => Effect.succeed(MeetingMessage.FailedReframe({ requestId, message: failureText(error) }))),
-    ),
-);
+  { args: { requestId: Schema.Number, instruction: Schema.String }, success: MeetingMessage },
+) {
+  static readonly layer = this.toLayer(Effect.gen(function* () {
+    const writes = yield* ServerWrites;
+    return ({ requestId, instruction }: { readonly requestId: number; readonly instruction: string }) =>
+      writes.reframe(instruction).pipe(
+        Effect.map((result) => MeetingMessage.ReceivedReframeResult({ requestId, result })),
+        Effect.catch((error) => Effect.succeed(MeetingMessage.FailedReframe({ requestId, message: failureText(error) }))),
+      );
+  }));
+}

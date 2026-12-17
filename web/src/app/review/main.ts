@@ -1,8 +1,8 @@
 import { appHead } from "../appHead.ts";
 import { SessionLayoutMessage as LayoutMessage } from "../sessionLayout/message.ts";
-import type { Command, Component as UiComponent } from "effect/ui";
+import { Command, Component as UiComponent } from "effect/ui";
 import { isMapSurfaceEvent } from "../mapSurface/message.ts";
-import { Option, Schema, Struct } from "effect";
+import { Effect, Option, Schema, Struct } from "effect";
 import { UiStruct, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Snapshot } from "../../../../server/src/core/index.ts";
@@ -17,6 +17,7 @@ import { MapSurfaceMessage } from "../mapSurface/message.ts";
 import { plainKey, surfaceKeys, type KeyHandler } from "../mapSurface/keys.ts";
 import { Flags, startingSurface, WIDE } from "../startFlags.ts";
 import { SessionLayoutModel, captionsVisible as sessionLayoutCaptionsVisible, init as sessionLayoutInit, update as sessionLayoutUpdate, view as sessionLayoutView, viewingText as sessionLayoutViewingText } from "../sessionLayout/main.ts";
+import { RequestSpeakerName } from "../sessionLayout/command.ts";
 import { view as sidePanelView } from "../sidePanel/main.ts";
 import { PauseAudio, PlayAudio, ReleaseFocus, ReleaseFocusAfterMenuClose, REVIEW_AUDIO_ID, SeekAudio, WriteAudioSettings } from "./command.ts";
 import { reviewScreenOf, type Context } from "./context.ts";
@@ -73,7 +74,7 @@ export const reviewLayout = (context: Context, model: ReviewModel): SessionLayou
 
 type Return = {
   readonly model: ReviewModel;
-  readonly commands?: ReadonlyArray<Command.Command<ReviewMessage | UiComponent.Noop, never>>;
+  readonly commands?: ReadonlyArray<Command.Command<ReviewMessage | UiComponent.Noop, RequestSpeakerName>>;
 };
 
 export const makeUpdate = (context: Context) => {
@@ -253,7 +254,7 @@ export const makeComponent = (context: Context) => {
   const update = makeUpdate(context);
   const view = makeView(context);
   const subscriptions = makeSubscriptions(context);
-  return Html.component({
+  const component = Html.component({
     name: "Review",
     props: Schema.Struct({ startFlags: Schema.optional(Flags), initial: Schema.optional(ReviewModel) }),
     model: ReviewModel,
@@ -269,4 +270,6 @@ export const makeComponent = (context: Context) => {
     head: appHead,
     view,
   });
+  // reviewLayout は nameEdit を常に none にするため、この command は発行されない。型上の依存だけを局所で閉じ、server 書き込みには接続しない
+  return component.pipe(UiComponent.provide(RequestSpeakerName.toLayer(() => Effect.succeed(LayoutMessage.CompletedRequestSpeakerName()))));
 };
