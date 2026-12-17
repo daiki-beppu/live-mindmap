@@ -57,7 +57,7 @@ private func isRecordingName(_ name: String, track: Track) -> Bool {
 }
 
 /// キャンセルされたときは部分出力を消し、`CancellationError` を投げる。
-/// 正常完了とキャンセルが競合したときは、sample pump で先に決まった結果を採用する。
+/// 正常完了とキャンセルが競合したときは、pump 後の最終キャンセル確認を通過したら writer の終了結果を採用する。
 public func mixRecordings(
     _ inputs: [URL],
     to output: URL,
@@ -158,7 +158,7 @@ func mixRecordings(
         reader.cancelReading()
         writer.cancelWriting()
         try? FileManager.default.removeItem(at: output)
-        if error is CancellationError { throw CancellationError() }
+        if Task.isCancelled || error is CancellationError { throw CancellationError() }
         if let mixError = error as? MixError { throw mixError }
         throw MixError("書き込みに失敗: \(describe(error))")
     }

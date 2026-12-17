@@ -23,6 +23,8 @@ final class AVMediaBlockingLimiter: Sendable {
     func withPermit<T>(_ operation: () async throws -> T) async throws -> T {
         try await acquire()
         do {
+            // permit の引き渡しと cancel が重なった場合も、許可を返してから抜ける。
+            try Task.checkCancellation()
             let value = try await operation()
             release()
             return value
