@@ -4,7 +4,7 @@ import { collectLogs } from "./debugLogs.ts";
 import { fakeServerWritesLayer } from "./serverWritesFake.ts";
 import { RequestReframe, RequestReframeVoice, RequestSelfPause } from "../src/app/meeting/command.ts";
 import { MeetingMessage as Message } from "../src/app/meeting/message.ts";
-import { ServerRejected, ServerUnreachable } from "../src/app/serverRequest.ts";
+import { ServerRejected, ServerResponseInvalid, ServerUnreachable } from "../src/app/serverRequest.ts";
 
 const selfPause = (writes: Parameters<typeof fakeServerWritesLayer>[0], paused: boolean) =>
   RequestSelfPause.make({ paused }).effect.pipe(
@@ -50,6 +50,15 @@ describe("RequestReframeVoice の実行", () => {
     expect(reframeVoice).toHaveBeenCalledWith(true, 12);
     expect(result).toEqual(Message.CompletedRequestReframeVoice());
   }));
+
+  it.effect("音声指示の失敗は Debug ログに残し、完了の Message を返す", () => Effect.gen(function*() {
+    const writes = fakeServerWritesLayer({ reframeVoice: () => Effect.fail(new ServerRejected({ status: 409 })) });
+    const { result, logs } = yield* collectLogs(RequestReframeVoice.make({ active: false, at: 12 }).effect.pipe(
+      Effect.provide(RequestReframeVoice.layer.pipe(Layer.provideMerge(writes))),
+    ));
+    expect(result).toEqual(Message.CompletedRequestReframeVoice());
+    expect(logs).toContainEqual({ level: "Debug", message: "音声でのまとめ直し指示を server に送れない" });
+  }));
 });
 
 const reframeResult = { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] };
@@ -71,8 +80,13 @@ describe("RequestReframe の実行", () => {
     expect(message).toEqual(Message.FailedReframe({ requestId: 1, message: "進行中のセッションがありません" }));
   }));
 
-  it.effect("応答が不正なら失敗の Message を返す", () => Effect.gen(function*() {
+  it.effect("エラー本文がなければ HTTP status を返す", () => Effect.gen(function*() {
     const message = yield* reframe({ reframe: () => Effect.fail(new ServerRejected({ status: 500 })) });
     expect(message).toEqual(Message.FailedReframe({ requestId: 1, message: "サーバーが HTTP 500 を返しました" }));
+  }));
+
+  it.effect("不正な応答の理由を失敗の Message に写す", () => Effect.gen(function*() {
+    const message = yield* reframe({ reframe: () => Effect.fail(new ServerResponseInvalid({ message: "応答が不正です" })) });
+    expect(message).toEqual(Message.FailedReframe({ requestId: 1, message: "応答が不正です" }));
   }));
 });
