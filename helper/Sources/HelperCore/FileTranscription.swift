@@ -130,10 +130,10 @@ struct FileAudioSource {
 fileprivate actor FileReadingActor {
     static let shared = FileReadingActor()
 
-    nonisolated let queue = DispatchSerialQueue(label: "live-mindmap.file-reading")
-    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+    private static let queue = DispatchSerialQueue(label: "live-mindmap.file-reading")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
 
-    nonisolated private init() {}
+    private init() {}
 }
 
 public func fileDuration(of url: URL) async throws -> Double {

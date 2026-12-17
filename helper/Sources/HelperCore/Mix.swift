@@ -40,10 +40,10 @@ public func mixInputs(inSession session: URL, track: Track?) throws -> [URL] {
 actor MixExecutionActor {
     static let shared = MixExecutionActor()
 
-    nonisolated let queue = DispatchSerialQueue(label: "live-mindmap.mix")
-    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+    private static let queue = DispatchSerialQueue(label: "live-mindmap.mix")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
 
-    nonisolated private init() {}
+    private init() {}
 }
 
 private func isRecordingName(_ name: String, track: Track) -> Bool {
