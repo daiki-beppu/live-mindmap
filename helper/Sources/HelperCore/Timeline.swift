@@ -1,6 +1,9 @@
 import AVFoundation
 import CoreAudio
 
+/// AVAudioPCMBuffer は可変で Sendable ではない。producer は再利用する入力をコピーしてから
+/// 渡し、公開後は producer・consumer ともにサンプルと frameLength を変更しない。
+/// ownedCopy() は確保失敗時に元の値を返すため、その結果も読み取り専用として扱う。
 public struct CapturedAudio: @unchecked Sendable {
     public let buffer: AVAudioPCMBuffer
     public let hostTime: UInt64

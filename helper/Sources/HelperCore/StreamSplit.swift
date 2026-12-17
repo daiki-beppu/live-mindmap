@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Synchronization
 
 
 public func split(
@@ -34,16 +35,15 @@ public func split(
     return (first, second)
 }
 
-private final class ReaderCount: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count: Int
+private final class ReaderCount: Sendable {
+    private let count: Mutex<Int>
 
-    init(_ count: Int) { self.count = count }
+    init(_ count: Int) { self.count = Mutex(count) }
 
     func release() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        count -= 1
-        return count == 0
+        count.withLock { count in
+            count -= 1
+            return count == 0
+        }
     }
 }

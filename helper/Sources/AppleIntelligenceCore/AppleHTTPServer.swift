@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Synchronization
 
 public actor AppleHTTPServer {
     private let generate: @Sendable (AppleGenerationRequest) async throws -> AppleGenerationResult
@@ -256,14 +257,14 @@ private struct HTTPRequestError: Error {
     let message: String
 }
 
-private final class HTTPResumeOnce: @unchecked Sendable {
-    private let lock = NSLock()
-    private var resumed = false
+private final class HTTPResumeOnce: Sendable {
+    private let resumed = Mutex(false)
+
     func take() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if resumed { return false }
-        resumed = true
-        return true
+        resumed.withLock { resumed in
+            if resumed { return false }
+            resumed = true
+            return true
+        }
     }
 }

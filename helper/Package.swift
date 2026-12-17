@@ -2,6 +2,7 @@
 import PackageDescription
 
 let optimizeForScreenComparisonInTests: SwiftSetting = .unsafeFlags(["-O"], .when(configuration: .debug))
+let strictConcurrency: SwiftSetting = .enableUpcomingFeature("StrictConcurrency")
 
 let webrtcAPM = "\(Context.packageDirectory)/.deps/webrtc-apm"
 let webrtcAPMLibraries = [
@@ -27,7 +28,7 @@ let package = Package(
         .target(
             name: "HelperCore",
             dependencies: ["CWebRTCAPM", .product(name: "FluidAudio", package: "FluidAudio")],
-            swiftSettings: [optimizeForScreenComparisonInTests]
+            swiftSettings: [optimizeForScreenComparisonInTests, strictConcurrency]
         ),
         .target(
             name: "CWebRTCAPM",
@@ -39,12 +40,12 @@ let package = Package(
             ],
             linkerSettings: [.unsafeFlags(webrtcAPMLibraries)]
         ),
-        .executableTarget(name: "live-mindmap-helper", dependencies: ["HelperCore"]),
-        .target(name: "AppleIntelligenceCore"),
-        .executableTarget(name: "live-mindmap-apple", dependencies: ["AppleIntelligenceCore"]),
-        .testTarget(name: "HelperCoreTests", dependencies: ["HelperCore", "AppleIntelligenceCore"], exclude: ["Fixtures"]),
-        .executableTarget(name: "stt-bench", dependencies: ["HelperCore"]),
-        .testTarget(name: "SttBenchTests", dependencies: ["stt-bench", "HelperCore"]),
+        .executableTarget(name: "live-mindmap-helper", dependencies: ["HelperCore"], swiftSettings: [strictConcurrency]),
+        .target(name: "AppleIntelligenceCore", swiftSettings: [strictConcurrency]),
+        .executableTarget(name: "live-mindmap-apple", dependencies: ["AppleIntelligenceCore"], swiftSettings: [strictConcurrency]),
+        .testTarget(name: "HelperCoreTests", dependencies: ["HelperCore", "AppleIntelligenceCore"], exclude: ["Fixtures"], swiftSettings: [strictConcurrency]),
+        .executableTarget(name: "stt-bench", dependencies: ["HelperCore"], swiftSettings: [strictConcurrency]),
+        .testTarget(name: "SttBenchTests", dependencies: ["stt-bench", "HelperCore"], swiftSettings: [strictConcurrency]),
     ],
     swiftLanguageModes: [.v5]
 )
