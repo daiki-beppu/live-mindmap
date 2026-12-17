@@ -4,7 +4,17 @@ import AppleIntelligenceCore
 @main
 struct AppleMain {
     static func parkUntilParentTerminates() async throws -> Never {
-        while true { try await Task.sleep(for: .seconds(3600)) }
+        let parent = getppid()
+        while true {
+            if parentTerminated(parent) { exit(0) }
+            try await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    static func parentTerminated(_ parent: pid_t) -> Bool {
+        if getppid() != parent { return true }
+        guard kill(parent, 0) != 0 else { return false }
+        return errno == ESRCH
     }
 
     static func emit(_ object: [String: Any]) throws {

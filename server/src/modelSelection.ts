@@ -108,6 +108,7 @@ export const appleRefusal = (macState: Readonly<Record<string, unknown>>): reado
     case "appleIntelligenceNotEnabled": return [prefix + "Apple Intelligence がオフです", "システム設定 > Apple Intelligence と Siri でオンにしてください"];
     case "deviceNotEligible": return [prefix + "Apple Intelligence に対応していない機種です", "Apple Intelligence に対応した Mac を使ってください"];
     case "modelNotReady": return [prefix + "Apple Intelligence のモデルを準備中です", "しばらく待ってからやり直してください（システム設定 > Apple Intelligence と Siri で進み具合を見られます）"];
+    case "unsupportedContextSize": return [prefix + "Apple Intelligence の文脈長が 8192 ではありません", "macOS と Xcode を更新してからやり直してください"];
     default: return [oneLine(prefix + `Apple Intelligence を使えません（${reason}）`), "システム設定の状態を確認してからやり直してください"];
   }
 };

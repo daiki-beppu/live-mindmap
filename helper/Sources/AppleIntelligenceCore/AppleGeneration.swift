@@ -25,8 +25,12 @@ public enum AppleGeneration {
         let os = "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
         var status: [String: String]
         if #available(macOS 27, *) {
-            switch SystemLanguageModel.default.availability {
-            case .available: status = ["status": "available"]
+            let model = SystemLanguageModel.default
+            switch model.availability {
+            case .available:
+                status = model.contextSize == 8192
+                    ? ["status": "available"]
+                    : ["status": "unavailable", "reason": "unsupportedContextSize"]
             case .unavailable(let reason):
                 let name: String
                 switch reason {
