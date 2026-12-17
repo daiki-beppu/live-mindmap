@@ -32,6 +32,20 @@ public func mixInputs(inSession session: URL, track: Track?) throws -> [URL] {
     return selected.sorted().map { session.appendingPathComponent($0) }
 }
 
+
+// mix の状態更新と reader / writer の寿命管理は serial queue に揃える。`Provider.next()` /
+// `Receiver.append()` の blocking 待ちは actor の再入で並び得るので、同時実行数は
+// AVMediaBlockingLimiter 側で絞る。
+@globalActor
+actor MixExecutionActor {
+    static let shared = MixExecutionActor()
+
+    private static let queue = DispatchSerialQueue(label: "live-mindmap.mix")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
+
+    private init() {}
+}
+
 private func isRecordingName(_ name: String, track: Track) -> Bool {
     if name == recordingFileName(track: track, attempt: 1) { return true }
     let prefix = "\(track.rawValue)-"
@@ -43,7 +57,7 @@ private func isRecordingName(_ name: String, track: Track) -> Bool {
 }
 
 /// キャンセルされたときは部分出力を消し、`CancellationError` を投げる。
-/// 正常完了とキャンセルが競合したときは、sample pump で先に決まった結果を採用する。
+/// 正常完了とキャンセルが競合したときは、pump 後の最終キャンセル確認を通過したら writer の終了結果を採用する。
 public func mixRecordings(
     _ inputs: [URL],
     to output: URL,
@@ -54,6 +68,7 @@ public func mixRecordings(
     try await mixRecordings(inputs, to: output, reportSkipped: reportSkipped, pumpStarted: nil)
 }
 
+@MixExecutionActor
 func mixRecordings(
     _ inputs: [URL],
     to output: URL,
@@ -88,7 +103,7 @@ func mixRecordings(
     ])
     reader.timeRange = CMTimeRange(start: .zero, duration: duration)
     guard reader.canAdd(mixOutput) else { throw MixError("混ぜた音を読み出せない") }
-    reader.add(mixOutput)
+    let provider = reader.outputProvider(for: mixOutput)
 
     let writer = try AVAssetWriter(outputURL: output, fileType: .m4a)
     let outputSettings: [String: Any] = [
@@ -101,42 +116,51 @@ func mixRecordings(
     guard writer.canApply(outputSettings: outputSettings, forMediaType: .audio), writer.canAdd(input) else {
         throw MixError("32 kbps・24 kHz・モノラルの AAC で書けない")
     }
-    writer.add(input)
+    let receiver = writer.inputReceiver(for: input)
     writer.shouldOptimizeForNetworkUse = true
 
-    guard reader.startReading() else { throw MixError("読み出しを始められない: \(describe(reader.error))") }
-    guard writer.startWriting() else {
+    do {
+        try reader.start()
+    } catch {
+        throw MixError("読み出しを始められない: \(describe(error))")
+    }
+    do {
+        try writer.start()
+    } catch {
         reader.cancelReading()
-        throw MixError("書き込みを始められない: \(describe(writer.error))")
+        throw MixError("書き込みを始められない: \(describe(error))")
     }
     writer.startSession(atSourceTime: .zero)
 
-    let pump = SamplePump(reader: reader, writer: writer, output: mixOutput, input: input, started: pumpStarted)
-    let pumpResult = await withTaskCancellationHandler {
-        await pump.run()
-    } onCancel: {
-        pump.cancel()
-    }
-
-    if pumpResult == .cancelled {
+    do {
+        try await withTaskCancellationHandler {
+            var didReportStart = false
+            while let sample = try await avMediaBlockingLimiter.withPermit { try await provider.next() } {
+                try Task.checkCancellation()
+                if !didReportStart {
+                    didReportStart = true
+                    pumpStarted?()
+                }
+                try await avMediaBlockingLimiter.withPermit { try await receiver.append(sample) }
+            }
+            receiver.finish()
+        } onCancel: {
+            reader.cancelReading()
+            writer.cancelWriting()
+        }
+        try Task.checkCancellation()
+        if reader.status == .failed { throw MixError("録音を読み出せない: \(describe(reader.error))") }
+        await writer.finishWriting()
+        guard writer.status == .completed else {
+            throw MixError("書き込みに失敗: \(describe(writer.error))")
+        }
+    } catch {
         reader.cancelReading()
         writer.cancelWriting()
         try? FileManager.default.removeItem(at: output)
-        throw CancellationError()
-    }
-    if pumpResult == .failed || reader.status == .failed {
-        let failure = writer.status == .failed
-            ? "書き込みに失敗: \(describe(writer.error))"
-            : "録音を読み出せない: \(describe(reader.error))"
-        reader.cancelReading()
-        writer.cancelWriting()
-        try? FileManager.default.removeItem(at: output)
-        throw MixError(failure)
-    }
-    await writer.finishWriting()
-    guard writer.status == .completed else {
-        try? FileManager.default.removeItem(at: output)
-        throw MixError("書き込みに失敗: \(describe(writer.error))")
+        if Task.isCancelled || error is CancellationError { throw CancellationError() }
+        if let mixError = error as? MixError { throw mixError }
+        throw MixError("書き込みに失敗: \(describe(error))")
     }
 }
 
@@ -176,99 +200,4 @@ private func overlaidComposition(of inputs: [URL], reportSkipped: (String) -> Vo
 
 private func describe(_ error: Error?) -> String {
     error.map { $0.localizedDescription } ?? "不明"
-}
-
-private enum SamplePumpResult {
-    case finished
-    case failed
-    case cancelled
-}
-
-private final class SamplePump: @unchecked Sendable {
-    private let reader: AVAssetReader
-    private let writer: AVAssetWriter
-    private let output: AVAssetReaderAudioMixOutput
-    private let input: AVAssetWriterInput
-    private let started: (@Sendable () -> Void)?
-    private let queue = DispatchQueue(label: "live-mindmap.mix")
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<SamplePumpResult, Never>?
-    private var result: SamplePumpResult?
-    private var didReportStart = false
-
-    init(reader: AVAssetReader, writer: AVAssetWriter, output: AVAssetReaderAudioMixOutput, input: AVAssetWriterInput, started: (@Sendable () -> Void)?) {
-        self.reader = reader
-        self.writer = writer
-        self.output = output
-        self.input = input
-        self.started = started
-    }
-
-    func run() async -> SamplePumpResult {
-        await withCheckedContinuation { continuation in
-            lock.lock()
-            if let result {
-                lock.unlock()
-                continuation.resume(returning: result)
-                return
-            }
-            self.continuation = continuation
-            lock.unlock()
-
-            input.requestMediaDataWhenReady(on: queue) { [self] in
-                if !didReportStart {
-                    didReportStart = true
-                    started?()
-                }
-                while input.isReadyForMoreMediaData, !hasResult {
-                    if let sample = output.copyNextSampleBuffer() {
-                        if !input.append(sample) {
-                            reader.cancelReading()
-                            finish(.failed)
-                            return
-                        }
-                    } else {
-                        input.markAsFinished()
-                        finish(reader.status == .failed ? .failed : .finished)
-                        return
-                    }
-                }
-            }
-        }
-    }
-
-    func cancel() {
-        lock.lock()
-        guard result == nil else {
-            lock.unlock()
-            return
-        }
-        result = .cancelled
-        let continuation = self.continuation
-        self.continuation = nil
-        lock.unlock()
-
-        queue.async { [self] in
-            reader.cancelReading()
-            writer.cancelWriting()
-            continuation?.resume(returning: .cancelled)
-        }
-    }
-
-    private var hasResult: Bool {
-        lock.withLock { result != nil }
-    }
-
-    private func finish(_ outcome: SamplePumpResult) {
-        lock.lock()
-        guard result == nil else {
-            lock.unlock()
-            return
-        }
-        result = outcome
-        let continuation = self.continuation
-        self.continuation = nil
-        lock.unlock()
-        continuation?.resume(returning: outcome)
-    }
 }

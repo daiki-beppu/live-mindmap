@@ -24,17 +24,17 @@ actor FileScreenReader {
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     private let reader: AVAssetReader
-    private let output: AVAssetReaderTrackOutput
+    private let provider: FileSampleProvider
     private let imageContext = CIContext()
     private var thinner = ScreenFrameThinner()
     private var detector = ScreenChangeDetector.withoutTabDetection()
     private var lastTime: Double
     private var finished = false
 
-    private init(reader: AVAssetReader, output: AVAssetReaderTrackOutput, startingAt: Double, queue: DispatchSerialQueue) {
+    private init(reader: AVAssetReader, provider: FileSampleProvider, startingAt: Double, queue: DispatchSerialQueue) {
         self.queue = queue
         self.reader = reader
-        self.output = output
+        self.provider = provider
         self.lastTime = startingAt
     }
 
@@ -69,11 +69,15 @@ actor FileScreenReader {
             let output = AVAssetReaderTrackOutput(
                 track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
             guard reader.canAdd(output) else { return .unreadable("映像を BGRA として読み出せない") }
-            reader.add(output)
+            let provider = reader.outputProvider(for: output)
             if startingAt > 0 { reader.timeRange = CMTimeRange(start: CMTime(seconds: startingAt, preferredTimescale: 600), duration: .positiveInfinity) }
-            guard reader.startReading() else { return .unreadable(reader.error?.localizedDescription ?? "不明") }
+            do {
+                try reader.start()
+            } catch {
+                return .unreadable(error.localizedDescription)
+            }
             started = true
-            return .reading(FileScreenReader(reader: reader, output: output, startingAt: startingAt, queue: queue))
+            return .reading(FileScreenReader(reader: reader, provider: provider, startingAt: startingAt, queue: queue))
         } catch {
             return .unreadable(error.localizedDescription)
         }
@@ -95,45 +99,53 @@ actor FileScreenReader {
         case end
     }
 
-    func step() -> Step {
+    func step() async -> Step {
         dispatchPrecondition(condition: .onQueue(queue))
         func snapshot(_ events: [HelperEvent]) -> Step {
             .frame(events: events, time: lastTime, allEventsSentBefore: detector.fileProgress)
         }
-        if finished || Task.isCancelled { return .end }
-        if let sample = output.copyNextSampleBuffer() {
-            let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-            guard time.isFinite, thinner.admits(time), let rendered = render(sample) else { return snapshot([]) }
-            lastTime = time
-            let frame = ScreenFrame(luma: rendered.luma, time: time, title: nil)
-            let events = detector.fileScreenEvent(for: frame, encode: { screenShot(of: rendered.image) })
-            return snapshot(events)
-        }
-        finished = true
-        guard !Task.isCancelled else { return .end }
-        if reader.status == .failed {
-            printScreenError("動画の映像を最後まで読めなかった（音声だけで続ける）: \(reader.error?.localizedDescription ?? "不明")")
+        func readFailure(_ error: Error?) -> Step {
+            printScreenError("動画の映像を最後まで読めなかった（音声だけで続ける）: \(error?.localizedDescription ?? "不明")")
             var events = detector.screenEvent(windowGoneAt: lastTime)
             events.append(.screenOff(start: lastTime, reason: .許可なし))
             return snapshot(events)
         }
+        if finished || Task.isCancelled { return .end }
+        do {
+            if let sample = try await avMediaBlockingLimiter.withPermit { try await provider.next() } {
+                let time = sample.presentationTimeStamp.seconds
+                guard time.isFinite, thinner.admits(time), let rendered = render(sample) else { return snapshot([]) }
+                lastTime = time
+                let frame = ScreenFrame(luma: rendered.luma, time: time, title: nil)
+                let events = detector.fileScreenEvent(for: frame, encode: { screenShot(of: rendered.image) })
+                return snapshot(events)
+            }
+        } catch {
+            finished = true
+            return readFailure(error)
+        }
+        finished = true
+        guard !Task.isCancelled else { return .end }
+        if reader.status == .failed { return readFailure(reader.error) }
         let events = detector.finish()
         return events.isEmpty ? .end : snapshot(events)
     }
 
-    private func render(_ sample: CMSampleBuffer) -> (luma: [UInt8], image: CGImage)? {
-        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sample) else { return nil }
-        let source = CIImage(cvPixelBuffer: pixelBuffer)
-        let width = Int(source.extent.width)
-        let height = Int(source.extent.height)
-        guard width > 0, height > 0 else { return nil }
-        let size = fitScreenSize(width: width, height: height)
-        let fitted = (size.width, size.height) == (width, height)
-            ? source
-            : source.transformed(by: CGAffineTransform(scaleX: Double(size.width) / Double(width), y: Double(size.height) / Double(height)))
-        let rect = CGRect(x: 0, y: 0, width: size.width, height: size.height)
-        guard let image = imageContext.createCGImage(fitted, from: rect), let luma = lumaGrid(of: image) else { return nil }
-        return (luma: luma, image: image)
+    private func render(_ sample: CMReadySampleBuffer<CMSampleBuffer.DynamicContent>) -> (luma: [UInt8], image: CGImage)? {
+        sample.withUnsafeSampleBuffer { unsafeSample in
+            guard let pixelBuffer = CMSampleBufferGetImageBuffer(unsafeSample) else { return nil }
+            let source = CIImage(cvPixelBuffer: pixelBuffer)
+            let width = Int(source.extent.width)
+            let height = Int(source.extent.height)
+            guard width > 0, height > 0 else { return nil }
+            let size = fitScreenSize(width: width, height: height)
+            let fitted = (size.width, size.height) == (width, height)
+                ? source
+                : source.transformed(by: CGAffineTransform(scaleX: Double(size.width) / Double(width), y: Double(size.height) / Double(height)))
+            let rect = CGRect(x: 0, y: 0, width: size.width, height: size.height)
+            guard let image = imageContext.createCGImage(fitted, from: rect), let luma = lumaGrid(of: image) else { return nil }
+            return (luma: luma, image: image)
+        }
     }
 }
 
