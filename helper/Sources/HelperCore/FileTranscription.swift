@@ -133,7 +133,7 @@ fileprivate actor FileReadingActor {
     nonisolated let queue = DispatchSerialQueue(label: "live-mindmap.file-reading")
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
-    private init() {}
+    nonisolated private init() {}
 }
 
 public func fileDuration(of url: URL) async throws -> Double {
