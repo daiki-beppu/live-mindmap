@@ -202,7 +202,9 @@ describe("差分更新の query の使い回し", () => {
       expect(texts(created[0]!)[0]).toBe(buildPrompt(growing(1)));
       expect(texts(created[0]!)[1]).not.toBe(buildPrompt(growing(2)));
       expect(first.ops).toEqual(noop("q0-m0"));
+      expect(first.query).toEqual({ generation: 1, call: 1 });
       expect(second.ops).toEqual(noop("q0-m1"));
+      expect(second.query).toEqual({ generation: 1, call: 2 });
     }));
 
   it.effect("QUERY_RENEW_CALLS 回目までは同じ query を使い、次の 1 回で古い query を閉じて新しい query を開く。開き直したあとも、その回の入力のマップ全体を送る", () =>
@@ -223,6 +225,7 @@ describe("差分更新の query の使い回し", () => {
       expect(created[0]!.messages).toHaveLength(QUERY_RENEW_CALLS);
       expect(contents(created[1]!)).toEqual([buildPrompt(input(next))]);
       expect(output.ops).toEqual(noop("q1-m0"));
+      expect(output.query).toEqual({ generation: 2, call: 1 });
     }));
 
   it.effect("開き直したあとも、回数は数え直されて、次の QUERY_RENEW_CALLS 回は同じ query を使う", () =>

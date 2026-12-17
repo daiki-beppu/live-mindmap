@@ -73,6 +73,7 @@ type Open = {
   readonly query: Query;
   readonly output: AsyncIterator<SDKMessage>;
   readonly calls: number;
+  readonly generation: number;
   readonly usage: SessionUsage;
   readonly sent?: MeetingMap;
 };
@@ -88,6 +89,7 @@ export const layerClaude = (model: string) => Layer.effect(
     };
     const sessionScope = yield* Scope.Scope;
     const current = yield* Ref.make(Option.none<Open>());
+    const queryGenerations = yield* Ref.make(0);
     const retainedScreens = yield* Ref.make<readonly ScreenChange[]>([]);
     const closed = yield* Ref.make(false);
     yield* Effect.addFinalizer(() => Ref.set(closed, true));
@@ -116,8 +118,9 @@ export const layerClaude = (model: string) => Layer.effect(
 
     const open = Effect.fn("claude.open")(function* (criteria: readonly string[] | undefined, usage: SessionUsage) {
       const scope = yield* Scope.fork(sessionScope, "sequential");
+      const generation = yield* Ref.updateAndGet(queryGenerations, (n) => n + 1);
       return yield* acquireQuery(diffSystem(usage), criteria?.length ? CRITERIA_OUTPUT_SCHEMA : OUTPUT_SCHEMA).pipe(
-        Effect.map((q): Open => ({ scope, ...q, calls: 0, usage })),
+        Effect.map((q): Open => ({ scope, ...q, calls: 0, generation, usage })),
         Scope.provide(scope),
         Effect.tapError(() => Scope.close(scope, Exit.void)),
       );
@@ -203,7 +206,8 @@ export const layerClaude = (model: string) => Layer.effect(
         if (screens.length) yield* Ref.set(retainedScreens, [...retained, ...screens].slice(-RETAINED_SCREENS_MAX));
         yield* Queue.offer(o.input, { type: "user", message: { role: "user", content }, parent_tool_use_id: null });
         yield* advance(o, (x) => ({ ...x, sent: input.map }));
-        return yield* awaitResult(o);
+        const result = yield* awaitResult(o);
+        return { ...result, query: { generation: o.generation, call: o.calls + 1 } };
       }).pipe(
         Effect.onError(() => discard(o)),
       );

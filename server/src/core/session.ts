@@ -55,6 +55,11 @@ export const DiffUsage = Schema.Struct({
   model: Schema.String,
 });
 export type DiffUsage = typeof DiffUsage["Type"];
+export const DiffQuery = Schema.Struct({
+  generation: Schema.Int,
+  call: Schema.Int,
+});
+export type DiffQuery = typeof DiffQuery["Type"];
 const JudgeRecord = Schema.Struct({
   model: Schema.String,
   ms: Schema.Finite,
@@ -62,7 +67,7 @@ const JudgeRecord = Schema.Struct({
   failure: Schema.optionalKey(Schema.String),
 });
 type JudgeRecord = typeof JudgeRecord["Type"];
-export type DiffResult = Omit<DiffOutput, "ops"> & { readonly ops: Op[]; readonly usage?: DiffUsage; readonly judge?: JudgeRecord; readonly supplement?: SupplementAsk };
+export type DiffResult = Omit<DiffOutput, "ops"> & { readonly ops: Op[]; readonly usage?: DiffUsage; readonly judge?: JudgeRecord; readonly query?: DiffQuery; readonly supplement?: SupplementAsk };
 export type DiffUpdateFailure = DiffUpdateError & { readonly judge?: JudgeRecord };
 
 export type KatakanaAsk = (words: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<KatakanaAnswer>, DiffUpdateError>;
@@ -110,6 +115,7 @@ export const DiffEvent = Schema.Struct({
   processedRemarks: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   usage: Schema.optionalKey(DiffUsage),
   judge: Schema.optionalKey(JudgeRecord),
+  query: Schema.optionalKey(DiffQuery),
   call: Schema.optionalKey(Schema.Struct({ startedAt: Schema.String, endedAt: Schema.String })),
 });
 
@@ -644,11 +650,11 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
           ),
           Effect.flatMap(({ exit, call }) =>
             exit.pipe(
-              Effect.flatMap(({ ops, usage, judge, processedRemarks, names, supplement }) => {
+              Effect.flatMap(({ ops, usage, judge, query, processedRemarks, names, supplement }) => {
                 const count = processedRemarks ?? fresh.length;
                 return !Number.isInteger(count) || count <= 0 || count > fresh.length
                   ? Effect.fail({ _tag: "InvalidProcessedRemarks", message: "反映数が入力の発言数に対して不正です", ...(judge === undefined ? {} : { judge }) })
-                  : Effect.succeed({ ok: true as const, ops, names, usage, judge, processedRemarks, supplement, count, call: call as CallTimes | undefined });
+                  : Effect.succeed({ ok: true as const, ops, names, usage, judge, query, processedRemarks, supplement, count, call: call as CallTimes | undefined });
               }),
               Effect.catchCause((cause) => Effect.map(classifyUnlessInterrupt(cause), (failure) => ({ ...failure, call: call as CallTimes | undefined }))),
             ),
@@ -695,7 +701,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
           const { event, dropped, accepted, before, reflectedAt } = yield* Ref.modify(ref, (s) => {
             const byId = new Map(s.remarks.map((r) => [r.id, r]));
             const ops = attributePeople(outcome.ops, byId);
-            const event: typeof DiffEvent.Type = { type: "diff", input, ops, dropped: [], ...presentFields(outcome, ["processedRemarks", "usage", "judge", "call"]) };
+            const event: typeof DiffEvent.Type = { type: "diff", input, ops, dropped: [], ...presentFields(outcome, ["processedRemarks", "usage", "judge", "query", "call"]) };
             const applied = reflectDiff({ map: s.map, explainedTerms: s.explainedTerms, criteria: s.criteria, history: s, ledger: { byId, known: s.known, processed: s.processed } }, event);
             const screenQueue = ScreenQueue.consume(s.screenQueue, event, cutoff);
             const accepted = acceptInferredNames(outcome.names, applied.state.ledger.known, byId);

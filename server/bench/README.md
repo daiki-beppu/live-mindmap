@@ -560,5 +560,11 @@ node bench/skillEval.ts --help
 ## eval ではないもの
 
 - `sessionStats.ts` は数えるだけで、eval ではない。
+- `tokenStats.ts` は保存済みログのモデル呼び出しを件数とトークン数だけで集計する。発言本文・ノード本文・画面 OCR の行は集計にも出力にも使わない。`diff` と `supplement` の `usage`、diff の noop・画像添付・振り分け先・query の代を数える。`katakana` と `summary` は現行の実行では usage をログに残さないので、記録を足したログだけが集計できる。金額は出さないので、費用は公式の単価を掛けて出す。
+
+```sh
+pnpm --filter @live-mindmap/server exec node bench/tokenStats.ts <セッションのフォルダ>...
+```
+
 - `mapShape.ts` も形を数えるだけで、モデルを呼ばない。
 - `server/test/eval.it.test.ts` はモデルを呼ばない決定的なテストで、普通のテストとして層に入る。
