@@ -31,6 +31,7 @@ public actor AppleHTTPServer {
     }
 
     public func start() async throws -> UInt16 {
+        guard !stopping, listenerTask == nil else { throw AppleError.invalid("HTTP server は再起動できません") }
         let listener = try NetworkListener(
             using: .parameters {
                 TCP()
@@ -70,11 +71,11 @@ public actor AppleHTTPServer {
     /// 期限を過ぎても生成が残る場合は、待たずに戻る。cancel された待機 Task だけを外し、shutdown 自体は止めない。
     public func stop() async {
         beginStopping()
-        guard !stopFinished, !connections.isEmpty else { return }
+        guard !stopFinished else { return }
         let id = UUID()
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                if Task.isCancelled || stopFinished || connections.isEmpty {
+                if Task.isCancelled || stopFinished {
                     continuation.resume()
                 } else {
                     stopWaiters[id] = continuation
@@ -88,6 +89,7 @@ public actor AppleHTTPServer {
     private func finishListenerTask() {
         listenerTask = nil
         listener = nil
+        finishStoppingIfDrained()
     }
 
     private func beginStopping() {
@@ -107,7 +109,7 @@ public actor AppleHTTPServer {
     }
 
     private func finishStoppingIfDrained() {
-        guard stopping, connections.isEmpty else { return }
+        guard stopping, listenerTask == nil, connections.isEmpty else { return }
         finishStopping()
     }
 
