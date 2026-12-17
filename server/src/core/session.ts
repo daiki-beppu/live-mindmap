@@ -145,7 +145,7 @@ export class InvalidLogEvent extends Schema.TaggedError<InvalidLogEvent>()("Inva
   reason: Schema.String,
 }) {
   override get message(): string {
-    return `出来事 ${this.index} 行目を読めません: ${this.reason}`;
+    return `出来事 ${this.index + 1} 件目を読めません: ${this.reason}`;
   }
 }
 

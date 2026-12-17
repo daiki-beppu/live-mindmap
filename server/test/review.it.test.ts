@@ -123,7 +123,7 @@ describe("review の書き出し", () => {
     ));
 
     expect(error).toBeInstanceOf(ReviewPageFailed);
-    expect(error.message).toContain("出来事 2 行目を読めません");
+    expect(error.message).toContain("出来事 3 件目を読めません");
     expect(error.message).toContain("op");
     expect(existsSync(join(dir, "map-only.html"))).toBe(false);
   }));

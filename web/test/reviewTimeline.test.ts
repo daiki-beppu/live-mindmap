@@ -1,3 +1,4 @@
+import { decodeEmbeddedReviewEvents } from "../src/app/review/embedded.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { mapOnlyReviewEvents, reviewSnapshot } from "../../server/src/core/index.ts";
@@ -32,6 +33,10 @@ const events = [
 ];
 
 describe("buildReviewTimeline の入力境界", () => {
+  it.each(["[", "null", "{}"])("不正な JSON または配列でない埋め込みログ %s を拒否する", (text) => {
+    expect(() => decodeEmbeddedReviewEvents(text)).toThrow();
+  });
+
   it.each([
     { name: "null", event: null },
     { name: "配列", event: [] },
@@ -40,6 +45,7 @@ describe("buildReviewTimeline の入力境界", () => {
   ])("既知の種類ではない $name は従来どおり読み飛ばす", ({ event }) => {
     const tl = buildReviewTimeline([{ type: "start", title: "定例" }, event, remark("r1", "相手", 0, 5, "あ。")]);
     expect(tl.duration).toBe(5);
+    expect(snapshotAt(tl, 5).nodes[0]?.text).toBe("定例");
   });
 
   it.each([
@@ -47,7 +53,7 @@ describe("buildReviewTimeline の入力境界", () => {
     { name: "diff の必須項目欠落", event: { type: "diff", input: 5 } },
     { name: "supplement の必須項目欠落", event: { type: "supplement", op: null, category: null } },
   ])("不正な既知イベント（$name）はイベント index を持つエラーになる", ({ event }) => {
-    expect(() => buildReviewTimeline([{ type: "start", title: "定例" }, { type: "intake", note: "読み飛ばす" }, event])).toThrow(/出来事 2 行目/);
+    expect(() => buildReviewTimeline([{ type: "start", title: "定例" }, { type: "intake", note: "読み飛ばす" }, event])).toThrow(/出来事 3 件目/);
   });
 
   it("未知の種類を含む従来形式のログは読み飛ばして復元する", () => {

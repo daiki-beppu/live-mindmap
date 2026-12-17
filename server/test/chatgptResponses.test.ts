@@ -329,6 +329,12 @@ describe("ChatGPT Responses（C03）", () => {
       login: false,
     },
     {
+      name: "code が null の認証失敗",
+      terminal: { type: "response.failed", response: { error: { type: "authentication_error", code: null, message: "token expired" } } },
+      expected: ["type: authentication_error", "message: token expired"],
+      login: true,
+    },
+    {
       name: "認証失敗",
       terminal: { type: "error", error: { type: "authentication_error", message: "token expired" } },
       expected: ["type: authentication_error", "message: token expired"],

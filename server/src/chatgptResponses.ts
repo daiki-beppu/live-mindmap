@@ -71,12 +71,17 @@ const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   Predicate.isObject(value) && !Array.isArray(value);
 
 const firstString = (...values: readonly (string | undefined)[]) => values.find((value) => value !== undefined);
-const nonEmpty = (value: string | undefined) => value !== undefined && value.trim() !== "" ? value : undefined;
+const decodeString = Schema.decodeUnknownOption(Schema.String);
+const nonEmpty = (input: unknown) => {
+  const value = Option.getOrUndefined(decodeString(input));
+  return value !== undefined && value.trim() !== "" ? value : undefined;
+};
 
+// code が null でも、他の項目や認証エラーの判定を失わないよう個別に検証する。
 const ErrorDetail = Schema.Struct({
-  type: Schema.optionalKey(Schema.String),
-  code: Schema.optionalKey(Schema.String),
-  message: Schema.optionalKey(Schema.String),
+  type: Schema.optionalKey(Schema.Unknown),
+  code: Schema.optionalKey(Schema.Unknown),
+  message: Schema.optionalKey(Schema.Unknown),
 });
 const IncompleteDetail = Schema.Struct({ reason: Schema.optionalKey(Schema.String) });
 const decodeErrorDetail = Schema.decodeUnknownOption(ErrorDetail);
@@ -87,11 +92,10 @@ const incompleteReasonOf = (value: unknown) => nonEmpty(Option.getOrUndefined(de
 
 const streamFailure = (value: typeof Event.Type) => {
   const error = detailOf(value.response?.error ?? value.error);
-  const body = detailOf(value);
   const details = [`event: ${value.type}`];
   const type = nonEmpty(error?.type);
-  const code = firstString(nonEmpty(error?.code), nonEmpty(body?.code));
-  const message = firstString(nonEmpty(error?.message), nonEmpty(body?.message));
+  const code = firstString(nonEmpty(error?.code), nonEmpty(value.code));
+  const message = firstString(nonEmpty(error?.message), nonEmpty(value.message));
   const reason = incompleteReasonOf(value.response?.incomplete_details);
   if (type !== undefined) details.push(`type: ${chatgptErrorDetail(type)}`);
   if (code !== undefined) details.push(`code: ${chatgptErrorDetail(code)}`);

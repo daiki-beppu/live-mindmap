@@ -1,3 +1,4 @@
+import { decodeEmbeddedReviewEvents } from "./app/review/embedded.ts";
 import { Option, Schema } from "effect";
 import { CAPTURE_SNAPSHOT_GLOBAL } from "../../server/src/core/capture.ts";
 import { REVIEW_AUDIO_ELEMENT_ID, REVIEW_LOG_ELEMENT_ID, Snapshot } from "../../server/src/core/index.ts";
@@ -7,7 +8,6 @@ import { runReview } from "./app/review/entry.ts";
 import "./styles.css";
 
 const decodeSnapshot = Schema.decodeUnknownSync(Snapshot);
-const decodeEmbeddedReviewEvents = Schema.decodeUnknownSync(Schema.Array(Schema.Unknown));
 
 // capture 用 snapshot と review HTML 埋め込みログは生成経路が別なので、ここで個別に検証する
 const capturedInput = (globalThis as Record<string, unknown>)[CAPTURE_SNAPSHOT_GLOBAL] as unknown;
@@ -24,7 +24,7 @@ const isMac = navigator.userAgent.indexOf("Mac") >= 0;
 if (captured) {
   runCapture({ container: root, snapshot: captured });
 } else if (reviewLog != null) {
-  runReview({ container: root, events: decodeEmbeddedReviewEvents(JSON.parse(reviewLog)), maybeAudioUrl: Option.fromNullishOr(audioUrl), isMac });
+  runReview({ container: root, events: decodeEmbeddedReviewEvents(reviewLog), maybeAudioUrl: Option.fromNullishOr(audioUrl), isMac });
 } else {
   runMeeting({ container: root, isMac });
 }
