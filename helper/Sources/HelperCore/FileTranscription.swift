@@ -127,7 +127,7 @@ struct FileAudioSource {
 // `next()` は async API でも、macOS 26 の実装ではデコード待ちが呼び出し側の executor に残ることがある。
 // 多数のファイル読み出しが cooperative pool を埋めないよう、音声ファイルの読み出しは専用の serial queue に残す。
 @globalActor
-private actor FileReadingActor {
+fileprivate actor FileReadingActor {
     static let shared = FileReadingActor()
 
     nonisolated let queue = DispatchSerialQueue(label: "live-mindmap.file-reading")
@@ -346,7 +346,7 @@ public func transcribeFile(
     at url: URL, with transcriber: any FileTranscriber, alignment: FileReadingAlignment.Reader? = nil, from: Double = 0, gate: FileReadingGate? = nil,
     diarization: FileDiarizationFeed? = nil
 ) async throws -> AsyncThrowingStream<TranscriptionResult, Error> {
-    let loudness = FileLoudness(source: try await FileAudioSource.open(url))
+    let loudness = await FileLoudness(source: try await FileAudioSource.open(url))
     let results = try await transcriber.transcribe(FileAudioInputs(url: url, alignment: alignment, from: from, gate: gate, diarization: diarization))
     let (stream, continuation) = AsyncThrowingStream.makeStream(of: TranscriptionResult.self, throwing: Error.self)
     let task = Task {
