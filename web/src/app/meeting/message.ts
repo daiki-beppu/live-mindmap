@@ -20,8 +20,8 @@ const controls = {
   ChangedReframeDraft: { draft: Schema.String },
   SubmittedReframe: {},
   ClosedReframe: {},
-  ReceivedReframeResult: { requestId: Schema.Number, result: ReframeResult },
-  FailedReframe: { requestId: Schema.Number, message: Schema.String },
+  ReceivedReframeResult: { requestId: Schema.Finite, result: ReframeResult },
+  FailedReframe: { requestId: Schema.Finite, message: Schema.String },
 } as const;
 
 export const Controls = UiSchema.TaggedEnum(controls);

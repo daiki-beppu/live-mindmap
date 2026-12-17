@@ -13,7 +13,7 @@ import { INITIAL_VIEWING, type ViewingState } from "../src/viewing.ts";
 import { foldingActions } from "./foldingActions.ts";
 import { attrOf, elementsOf, styleOf as parseStyle, type VNode } from "./sceneTree.ts";
 
-type MapSurfaceModel = typeof Model.Type;
+type MapSurfaceModel = Model;
 
 const node = (id: string, parent: string | null, kind: Exclude<SnapshotNode["kind"], "補足"> = "議題", extra: Partial<Exclude<SnapshotNode, { kind: "補足" }>> = {}): Exclude<SnapshotNode, { kind: "補足" }> => ({ id, parent, kind, text: id, evidence: parent ? ["r1"] : [], ...extra });
 const snap = (nodes: SnapshotNode[], extra: Partial<Snapshot> = {}): Snapshot => ({ nodes, round: 3, changes: [], remarks: [], ...extra });

@@ -62,12 +62,12 @@ const waitForReconnectTimer = Effect.gen(function* () {
 });
 
 type LiveFeedHarness = {
-  readonly collected: Collector<typeof Message.Type>;
+  readonly collected: Collector<Message>;
   readonly fiber: Fiber.Fiber<void, unknown>;
   readonly connections: Queue.Queue<FakeWebSocket>;
 };
 
-const startLiveFeed = Effect.fnUntraced(function* (stream: Stream.Stream<typeof Message.Type, never, LiveFeedBrowser>): Effect.fn.Return<LiveFeedHarness, never, import("effect/Scope").Scope> {
+const startLiveFeed = Effect.fnUntraced(function* (stream: Stream.Stream<Message, never, LiveFeedBrowser>): Effect.fn.Return<LiveFeedHarness, never, import("effect/Scope").Scope> {
   const connections = yield* Queue.make<FakeWebSocket>();
   const browserLayer = Layer.succeed(LiveFeedBrowser, {
     location: () => testLocation,
@@ -77,7 +77,7 @@ const startLiveFeed = Effect.fnUntraced(function* (stream: Stream.Stream<typeof 
       return socket as unknown as WebSocket;
     },
   });
-  const collected = yield* makeCollector<typeof Message.Type>();
+  const collected = yield* makeCollector<Message>();
   const fiber = yield* Effect.forkChild(
     Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m)).pipe(Effect.andThen(Queue.offer(collected.queue, m)))).pipe(Effect.provide(browserLayer)),
   );
@@ -85,7 +85,7 @@ const startLiveFeed = Effect.fnUntraced(function* (stream: Stream.Stream<typeof 
   return { collected, fiber, connections };
 });
 
-const run = Effect.fnUntraced(function* <A>(body: (collected: Collector<typeof Message.Type>, fiber: Fiber.Fiber<void, unknown>, connections: Queue.Queue<FakeWebSocket>) => Effect.Effect<A, never, import("effect/Scope").Scope>): Effect.fn.Return<A, never, import("effect/Scope").Scope> {
+const run = Effect.fnUntraced(function* <A>(body: (collected: Collector<Message>, fiber: Fiber.Fiber<void, unknown>, connections: Queue.Queue<FakeWebSocket>) => Effect.Effect<A, never, import("effect/Scope").Scope>): Effect.fn.Return<A, never, import("effect/Scope").Scope> {
   const { collected, fiber, connections } = yield* startLiveFeed(liveFeedStream);
   return yield* body(collected, fiber, connections).pipe(Effect.ensuring(Fiber.interrupt(fiber)));
 });
@@ -204,7 +204,7 @@ describe("事実を Message にする", () => {
 
 type LogEntry = ReturnType<typeof Logger.formatStructured.log>;
 
-const runPage = Effect.fnUntraced(function* (body: (messages: Collector<typeof Message.Type>, logs: LogEntry[], connections: Queue.Queue<FakeWebSocket>) => Effect.Effect<void, never, import("effect/Scope").Scope>) {
+const runPage = Effect.fnUntraced(function* (body: (messages: Collector<Message>, logs: LogEntry[], connections: Queue.Queue<FakeWebSocket>) => Effect.Effect<void, never, import("effect/Scope").Scope>) {
   vi.resetModules();
   const { liveFeedStream: pageStream } = yield* Effect.promise(() => import("../src/app/liveFeed/subscription.ts"));
   const logs: LogEntry[] = [];
@@ -215,7 +215,7 @@ const runPage = Effect.fnUntraced(function* (body: (messages: Collector<typeof M
 
 const warningSentence = (type: string) => `読めない画面の更新「${type}」を読み飛ばしました。server と画面の版がずれています。画面を読み込み直してください`;
 const warningText = (entry: LogEntry) => JSON.stringify({ message: entry.message, cause: entry.cause, annotations: entry.annotations });
-const flushFrames = Effect.fnUntraced(function* (messages: Collector<typeof Message.Type>, status: "stopped" | "running") {
+const flushFrames = Effect.fnUntraced(function* (messages: Collector<Message>, status: "stopped" | "running") {
   sockets().at(-1)!.receive(JSON.stringify({ type: "intake", status }));
   for (;;) {
     yield* Queue.take(messages.queue);
@@ -469,7 +469,7 @@ describe("止めたとき", () => {
 
 describe("字幕の期限", () => {
   const collect = Effect.fnUntraced(function* (deadline: number | null) {
-    const collected = yield* makeCollector<typeof Message.Type>();
+    const collected = yield* makeCollector<Message>();
     const clock = yield* TestClock.testClockWith(Effect.succeed);
     const fiber = yield* Effect.forkChild(
       Stream.runForEach(captionDeadlineStream(deadline), (m) => Effect.sync(() => void collected.push(m)).pipe(Effect.andThen(Queue.offer(collected.queue, m)))),

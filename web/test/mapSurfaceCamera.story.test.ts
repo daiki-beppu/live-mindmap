@@ -37,7 +37,7 @@ import { foldView, keepTargetOf } from "../src/folding.ts";
 import { layout, NODE_WIDTH } from "../src/layout.ts";
 import { type ViewKey } from "../src/viewing.ts";
 
-type MapSurfaceModel = typeof Model.Type;
+type MapSurfaceModel = Model;
 
 const node = (id: string, parent: string | null, kind: Exclude<SnapshotNode["kind"], "補足"> = "議題", extra: Partial<Exclude<SnapshotNode, { kind: "補足" }>> = {}): Exclude<SnapshotNode, { kind: "補足" }> => ({ id, parent, kind, text: id, evidence: parent ? ["r1"] : [], ...extra });
 const snap = (nodes: SnapshotNode[], extra: Partial<Snapshot> = {}): Snapshot => ({ nodes, round: 1, changes: [], remarks: [], ...extra });
@@ -70,7 +70,7 @@ const SMALL = { width: 300, height: 200 };
 const measure = (size = SIZE, cssNodeHeights: Record<string, number> = HEIGHTS) => Message.MeasuredMapSurface({ ...size, cssNodeHeights });
 
 const settle = (snapshot: Snapshot, mode: MapSurfaceModel["mode"] = "live", size = SIZE): MapSurfaceModel => update(init(snapshot, mode, false), measure(size)).model;
-type Msg = typeof Message.Type;
+type Msg = Message;
 const run = (start: MapSurfaceModel, ...messages: Array<Msg>): MapSurfaceModel => messages.reduce((m, next) => update(m, next).model, start);
 
 const wheel = (over: Partial<typeof Message.cases.WheeledMapSurface.Type> = {}) =>

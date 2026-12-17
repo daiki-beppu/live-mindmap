@@ -39,7 +39,7 @@ export class RequestReframeVoice extends Command.Service<RequestReframeVoice>()(
 
 export class RequestReframe extends Command.Service<RequestReframe>()(
   "RequestReframe",
-  { args: { requestId: Schema.Number, instruction: Schema.String }, success: MeetingMessage },
+  { args: { requestId: Schema.Finite, instruction: Schema.String }, success: MeetingMessage },
 ) {
   static readonly layer = this.toLayer(Effect.gen(function* () {
     const writes = yield* ServerWrites;

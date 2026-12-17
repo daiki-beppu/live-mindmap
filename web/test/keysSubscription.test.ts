@@ -172,7 +172,7 @@ describe("Enter: 選択の有無は keydown のたびに読む（張り直さな
   const pressWhile = Effect.fnUntraced(function* (steps: readonly boolean[]) {
     let hasSelection = false;
     const { doc, fiber, collected } = yield* startKeyStream((target) => keyPressStream({ screen: "review", hasSelection: () => hasSelection, target }));
-    const perStep: Array<{ messages: Array<typeof Message.Type>; prevented: boolean }> = [];
+    const perStep: Array<{ messages: Array<Message>; prevented: boolean }> = [];
     for (const selected of steps) {
       hasSelection = selected;
       const event = keydown({ key: "Enter", target: element("button", ["map-node__button"]) });
@@ -328,8 +328,8 @@ describe("見返しの Subscription の keys: 依存と、画面の決まり方"
       ? { ...base, mapSurface: { ...base.mapSurface, viewing: { ...base.mapSurface.viewing, selection: Option.some({ id: "n1", byKey: false }) } } }
       : base;
     const sub = keysSubOf(context, model)!;
-    const { doc, fiber, collected } = yield* startKeyStream(() => sub.stream as Stream.Stream<typeof Message.Type>, { stubDocument: true });
-    const perEvent: Array<Array<typeof Message.Type>> = [];
+    const { doc, fiber, collected } = yield* startKeyStream(() => sub.stream as Stream.Stream<Message>, { stubDocument: true });
+    const perEvent: Array<Array<Message>> = [];
     for (const init of inits) {
       const event = keydown(init);
       perEvent.push(yield* fireKeyEvent(doc, event, collected));

@@ -20,7 +20,10 @@
           "outdatedApi": "error",
           "unstableApiUsage": "off",
           "lazyEffect": "error",
-          "instanceOfSchema": "error"
+          "instanceOfSchema": "error",
+          "schemaNumber": "error",
+          "schemaClassMissingBrand": "off", // 採用判断は issue #2213 と PR #2234
+          "unnecessaryTypeofType": "error"
         }
       }
     ]

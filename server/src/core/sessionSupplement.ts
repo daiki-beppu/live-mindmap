@@ -73,7 +73,7 @@ export const forkSupplementWorker = Effect.fnUntraced(function* (
     }));
     const startedAt = yield* Clock.currentTimeMillis;
     const answer = yield* trigger.ask(input);
-    const decoded = yield* Schema.decodeUnknownEffect(SupplementOutput)(answer);
+    const decoded = yield* Schema.decodeEffect(SupplementOutput)(answer);
     const ms = (yield* Clock.currentTimeMillis) - startedAt;
     const result: Pending = { row: { type: "supplement", ...decoded, ...(answer.usage === undefined ? {} : { usage: answer.usage }), ms }, targets: trigger.input.targets };
     const invalid = validateSupplement(result, yield* read);
