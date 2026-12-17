@@ -240,9 +240,8 @@ jobs:
           key: managed-claude-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/managed-deps/claude/package-lock.json') }}
       - run: pnpm --filter @live-mindmap/server deps:install claude
         timeout-minutes: 5
-      - run: |
-          mkdir -p "$RUNNER_TEMP/test-artifacts"
-          pnpm --dir server test:external --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-artifacts/server-external.json"
+      - run: mkdir -p "$RUNNER_TEMP/test-artifacts"
+      - run: pnpm --dir server test:external --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-artifacts/server-external.json"
         timeout-minutes: 5
       - if: failure()
         uses: actions/upload-artifact@v7
@@ -351,9 +350,8 @@ jobs:
           key: ${{ steps.swift.outputs.build-key }}-${{ hashFiles('helper/Sources/**', 'helper/Tests/**', 'helper/scripts/build-webrtc-apm.sh') }}
           restore-keys: ${{ steps.swift.outputs.build-key }}-
       # checkout で mtime が変わるので、中身のハッシュで比べて変わっていないファイルはコンパイルしない
-      - run: |
-          mkdir -p "$RUNNER_TEMP/test-artifacts"
-          swift build --build-tests -Xswiftc -enable-incremental-file-hashing 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-build.log"
+      - run: mkdir -p "$RUNNER_TEMP/test-artifacts"
+      - run: swift build --build-tests -Xswiftc -enable-incremental-file-hashing 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-build.log"
         timeout-minutes: 10
         working-directory: helper
       - name: unit

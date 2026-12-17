@@ -21,7 +21,7 @@ function withBuildFixture(check: (fixture: ReturnType<typeof buildFixture>) => v
 function buildFixture(dir: string) {
   const bin = join(dir, "bin");
   const home = join(dir, "home");
-  for (const path of [bin, home, join(dir, "scripts"), dirname(join(dir, library))]) {
+  for (const path of [bin, home, join(dir, "scripts"), join(dir, "test-artifacts"), dirname(join(dir, library))]) {
     mkdirSync(path, { recursive: true });
   }
   copyFileSync(join(root, "helper/scripts/build-webrtc-apm.sh"), join(dir, "scripts/build-webrtc-apm.sh"));
@@ -77,6 +77,7 @@ exit 99
     npm_config_globalconfig: join(home, "empty.npmrc"),
     PNPM_CONFIG_OFFLINE: "true",
     APM_TEST_ROOT: dir,
+    RUNNER_TEMP: dir,
   };
   return {
     manifest(platform: string | null) {
