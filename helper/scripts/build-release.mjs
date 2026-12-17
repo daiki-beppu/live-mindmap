@@ -55,6 +55,12 @@ function fingerprint() {
   return hash.digest("hex");
 }
 
+function binPath() {
+  // SwiftPM 6.4 の Swift Build は成果物の既定位置を公開 contract にしない。参照は常に
+  // `--show-bin-path` から取り、`.build/release` は利用者向けの互換リンクとしてだけ扱う。
+  return output("swift", ["build", "-c", "release", "--show-bin-path"]);
+}
+
 function cacheLocation() {
   if (process.platform !== "darwin" || existsSync(join(helper, ".swiftpm"))
     || existsSync(join(helper, "Packages"))
@@ -140,7 +146,7 @@ if (key && cache) {
   try {
     const dest = join(cache, key);
     if (!usable(dest) && key === fingerprint()) {
-      const source = realpathSync(release);
+      const source = realpathSync(binPath());
       if (source.startsWith(build + "/")) {
         const lock = JSON.parse(readFileSync(join(helper, "Package.resolved"), "utf8"));
         for (const pin of lock.pins) {
