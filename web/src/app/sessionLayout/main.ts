@@ -49,7 +49,7 @@ export const init = (): SessionLayoutModel => ({
 
 type Return = {
   readonly model: SessionLayoutModel;
-  readonly commands?: ReadonlyArray<Command.Command<SessionLayoutMessage | UiComponent.Noop, never>>;
+  readonly commands?: ReadonlyArray<Command.Command<SessionLayoutMessage | UiComponent.Noop, RequestSpeakerName>>;
 };
 
 export const update = (model: SessionLayoutModel, message: SessionLayoutMessage): Return =>

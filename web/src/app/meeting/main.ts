@@ -1,8 +1,8 @@
 import { appHead } from "../appHead.ts";
 import { SessionLayoutMessage as LayoutMessage } from "../sessionLayout/message.ts";
-import type { Command, Component as UiComponent } from "effect/ui";
+import { Command, Component as UiComponent } from "effect/ui";
 import { isMapSurfaceEvent } from "../mapSurface/message.ts";
-import { Option, Schema, Struct } from "effect";
+import { Layer, Option, Schema, Struct } from "effect";
 import { ReframeResult, type ReframeFrame } from "../../../../server/src/core/index.ts";
 import { UiStruct, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -19,6 +19,8 @@ import { Flags, startingSurface, WIDE } from "../startFlags.ts";
 import { SessionLayoutModel, init as sessionLayoutInit, update as sessionLayoutUpdate, view as sessionLayoutView, viewingText as sessionLayoutViewingText } from "../sessionLayout/main.ts";
 import { view as sidePanelView } from "../sidePanel/main.ts";
 import { RequestReframe, RequestReframeVoice, RequestSelfPause } from "./command.ts";
+import { RequestSpeakerName } from "../sessionLayout/command.ts";
+import { ServerWrites } from "../serverWrites.ts";
 import { reframeSnapshot } from "./reframeMap.ts";
 import { MeetingMessage, Controls, LiveViewMode, isControl, isSessionLayoutEvent } from "./message.ts";
 import { timelineView } from "../timeline.ts";
@@ -64,7 +66,7 @@ export type MeetingModel = typeof MeetingModel.Type;
 type SessionModel = typeof Session.Type;
 type Return = {
   readonly model: MeetingModel;
-  readonly commands?: ReadonlyArray<Command.Command<MeetingMessage | UiComponent.Noop, never>>;
+  readonly commands?: ReadonlyArray<Command.Command<MeetingMessage | UiComponent.Noop, RequestReframe | RequestReframeVoice | RequestSelfPause | RequestSpeakerName>>;
 };
 
 export const init = (isMac: boolean, { startsNarrow }: Flags = WIDE): MeetingModel => ({ feed: liveFeedInit(), isMac, startsNarrow, session: Option.none() });
@@ -289,7 +291,7 @@ export const view = (h: Html.H<MeetingMessage>, model: MeetingModel): View.Conte
     },
   });
 
-export const Component = Html.component({
+const MeetingComponent = Html.component({
   name: "Meeting",
   props: Schema.Struct({ isMac: Schema.Boolean, startFlags: Schema.optional(Flags), initial: Schema.optional(MeetingModel) }),
   model: MeetingModel,
@@ -304,3 +306,12 @@ export const Component = Html.component({
   head: appHead,
   view,
 });
+
+const writeCommands = Layer.mergeAll(
+  RequestReframe.layer,
+  RequestReframeVoice.layer,
+  RequestSelfPause.layer,
+  RequestSpeakerName.layer,
+).pipe(Layer.provide(ServerWrites.layer));
+
+export const Component = MeetingComponent.pipe(UiComponent.provide(writeCommands));
