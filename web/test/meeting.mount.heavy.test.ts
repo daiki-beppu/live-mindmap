@@ -501,7 +501,7 @@ describe("会議中（Effect UI 版）の寸法", () => {
       await expect.poll(async () => (await bubbleWidths()).every((w) => w > 0), { timeout: 5_000 }).toBe(true);
       const [shortWidth, longWidth] = await bubbleWidths();
       near(shortWidth!, longWidth!, "短い文と長い文の吹き出しの幅");
-      await page.waitForTimeout(500);
+      await expect.poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 5_000 }).toBe(0);
       await page.evaluate(() => {
         const slides: { id: string | null; transform: boolean }[] = [];
         (window as unknown as { __slides: typeof slides }).__slides = slides;
@@ -594,7 +594,7 @@ describe("会議中（Effect UI 版）の寸法", () => {
         });
       await send(["a", "b"]);
       await wait(2);
-      await page.waitForTimeout(500);
+      await expect.poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 5_000 }).toBe(0);
       await recordAnimations(page);
 
       await send(["a", "b", "c"]);

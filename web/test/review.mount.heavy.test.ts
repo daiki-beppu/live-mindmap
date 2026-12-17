@@ -512,7 +512,7 @@ describe("見返し（Effect UI 版）の開いたときの右の列と字幕", 
       const page = await openReviewPage(context, pages.audioPath, { audio: true });
       expect(await shown(page)).toEqual(SHOWN);
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.waitForTimeout(300);
+      await settled(page);
       expect(await shown(page)).toEqual(SHOWN);
     }),
     TIMEOUT,
