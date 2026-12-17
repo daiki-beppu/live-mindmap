@@ -142,11 +142,17 @@ const result = spawnSync("swift", args, { cwd: dirname(helper), stdio: "inherit"
 if (result.error) throw result.error;
 if (result.status !== 0) process.exit(result.status ?? 1);
 
+// キャッシュなしの初回ビルドでも従来の実行パスを最新の成果物に向ける。
+const source = realpathSync(binPath());
+if (!usable(source)) throw new Error("Swift release products are missing: " + source);
+if (!usable(release) || realpathSync(release) !== source) {
+  if (!restore(source)) throw new Error("Cannot update Swift release link: " + release);
+}
+
 if (key && cache) {
   try {
     const dest = join(cache, key);
     if (!usable(dest) && key === fingerprint()) {
-      const source = realpathSync(binPath());
       if (source.startsWith(build + "/")) {
         const lock = JSON.parse(readFileSync(join(helper, "Package.resolved"), "utf8"));
         for (const pin of lock.pins) {
