@@ -28,12 +28,12 @@ public final class ProcessTap {
     }
 
     private struct IOProcObservations {
-        var receivedFrames = false
         var mainSubDeviceUID: String?
     }
 
     private let lifecycle = Mutex(Lifecycle())
     private let observations = Mutex(IOProcObservations())
+    private let receivedFrames = Atomic(false)
     private let targets: [AudioProcess]
     private let queue = DispatchQueue(label: "live-mindmap.process-tap")
 
@@ -46,11 +46,13 @@ public final class ProcessTap {
     }
 
     public var hasReceivedFrames: Bool {
-        observations.withLock { $0.receivedFrames }
+        receivedFrames.load(ordering: .acquiring)
     }
 
     private func markFramesReceived() {
-        observations.withLock { $0.receivedFrames = true }
+        if !receivedFrames.load(ordering: .relaxed) {
+            receivedFrames.store(true, ordering: .releasing)
+        }
     }
 
     public func start() throws -> AsyncThrowingStream<CapturedAudio, Error> {
@@ -127,7 +129,9 @@ public final class ProcessTap {
         return stream
     }
 
-    /// IOProc のバッファは再利用されるので、コピーして流す。
+    /// IOProc のバッファは再利用されるので、コピーして流す。consumer が `AVAudioPCMBuffer` の解放を
+    /// 通知する契約はないため、reuse ring では読み出し中の音声を上書きし得る。backlog は黙って捨てず
+    /// error にする現行契約を崩さない限り、計測で deadline 超過が出るまでは copy を維持する。
     private static func copyBuffer(_ list: UnsafePointer<AudioBufferList>, format: AVAudioFormat) -> AVAudioPCMBuffer? {
         let source = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
         guard let first = source.first, first.mDataByteSize > 0 else { return nil }
