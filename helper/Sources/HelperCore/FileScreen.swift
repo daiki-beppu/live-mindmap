@@ -20,6 +20,9 @@ actor FileScreenReader {
         case reading(FileScreenReader)
     }
 
+    private nonisolated let queue: DispatchSerialQueue
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
     private let reader: AVAssetReader
     private let provider: FileSampleProvider
     private let imageContext = CIContext()
@@ -28,13 +31,15 @@ actor FileScreenReader {
     private var lastTime: Double
     private var finished = false
 
-    private init(reader: AVAssetReader, provider: FileSampleProvider, startingAt: Double) {
+    private init(reader: AVAssetReader, provider: FileSampleProvider, startingAt: Double, queue: DispatchSerialQueue) {
+        self.queue = queue
         self.reader = reader
         self.provider = provider
         self.lastTime = startingAt
     }
 
-    deinit {
+    isolated deinit {
+        dispatchPrecondition(condition: .onQueue(queue))
         reader.cancelReading()
     }
 
@@ -47,11 +52,17 @@ actor FileScreenReader {
             return .unreadable(error.localizedDescription)
         }
         guard let track = tracks.first else { return .noVideo }
-        return start(asset, track, startingAt: startingAt)
+        let queue = DispatchSerialQueue(label: "live-mindmap.file-screen")
+        return await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(returning: start(asset, track, startingAt: startingAt, queue: queue))
+            }
+        }
     }
 
-    private static func start(_ asset: AVURLAsset, _ track: AVAssetTrack, startingAt: Double) -> Opened {
+    private static func start(_ asset: AVURLAsset, _ track: AVAssetTrack, startingAt: Double, queue: DispatchSerialQueue) -> Opened {
         do {
+            dispatchPrecondition(condition: .onQueue(queue))
             let reader = try AVAssetReader(asset: asset)
             var started = false
             defer { if !started { reader.cancelReading() } }
@@ -66,19 +77,21 @@ actor FileScreenReader {
                 return .unreadable(error.localizedDescription)
             }
             started = true
-            return .reading(FileScreenReader(reader: reader, provider: provider, startingAt: startingAt))
+            return .reading(FileScreenReader(reader: reader, provider: provider, startingAt: startingAt, queue: queue))
         } catch {
             return .unreadable(error.localizedDescription)
         }
     }
 
     func cancel() {
+        dispatchPrecondition(condition: .onQueue(queue))
         finished = true
         reader.cancelReading()
     }
 
     var readerStatus: AVAssetReader.Status {
-        reader.status
+        dispatchPrecondition(condition: .onQueue(queue))
+        return reader.status
     }
 
     enum Step {
@@ -87,6 +100,7 @@ actor FileScreenReader {
     }
 
     func step() async -> Step {
+        dispatchPrecondition(condition: .onQueue(queue))
         func snapshot(_ events: [HelperEvent]) -> Step {
             .frame(events: events, time: lastTime, allEventsSentBefore: detector.fileProgress)
         }

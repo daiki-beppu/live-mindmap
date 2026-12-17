@@ -124,8 +124,17 @@ struct FileAudioSource {
     }
 }
 
-// `outputProvider.next()` は async API で、旧 `copyNextSampleBuffer()` のように cooperative thread を
-// 止めて待たない。Issue #1086 で必要だったファイル読み出し専用キューは置かない。
+// `next()` は async API でも、macOS 26 の実装ではデコード待ちが呼び出し側の executor に残ることがある。
+// 多数のファイル読み出しが cooperative pool を埋めないよう、音声ファイルの読み出しは専用の serial queue に残す。
+@globalActor
+private actor FileReadingActor {
+    static let shared = FileReadingActor()
+
+    nonisolated let queue = DispatchSerialQueue(label: "live-mindmap.file-reading")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    private init() {}
+}
 
 public func fileDuration(of url: URL) async throws -> Double {
     try await duration(of: FileAudioSource.open(url), path: url.path)
@@ -201,25 +210,27 @@ public struct FileAudioInputs: AsyncSequence {
                 if Task.isCancelled { throw CancellationError() }
                 if reading == nil { reading = try await Reading.open(url, from: from) }
                 guard let reading else { return nil }
-                try await alignment?.waitTurn(start: reading.position)
+                let startPosition = await reading.position
+                try await alignment?.waitTurn(start: startPosition)
                 try await gate?.waitOpen()
                 let input = try await reading.nextInput()
-                if input != nil { try await alignment?.waitUntilScreenEventsSent(before: reading.position) }
+                let position = await reading.position
+                if input != nil { try await alignment?.waitUntilScreenEventsSent(before: position) }
                 if let input, let diarization {
                     let buffer = input.buffer
-                    try await diarization.send(buffer: buffer, start: reading.position - Double(buffer.frameLength) / buffer.format.sampleRate)
+                    try await diarization.send(buffer: buffer, start: position - Double(buffer.frameLength) / buffer.format.sampleRate)
                 }
                 if input == nil {
                     finished = true
                     await alignment?.finish()
                     await diarization?.finish()
                 } else {
-                    await alignment?.advance(to: reading.position)
+                    await alignment?.advance(to: position)
                 }
                 return input
             } catch {
                 finished = true
-                reading?.reader.cancelReading()
+                await reading?.cancel()
                 await alignment?.finish()
                 await diarization?.finish()
                 throw error
@@ -227,6 +238,7 @@ public struct FileAudioInputs: AsyncSequence {
         }
     }
 
+    @FileReadingActor
     fileprivate final class Reading {
         let source: FileAudioSource
         let reader: AVAssetReader
@@ -243,6 +255,10 @@ public struct FileAudioInputs: AsyncSequence {
         }
 
         deinit { reader.cancelReading() }
+
+        func cancel() {
+            reader.cancelReading()
+        }
 
         var position: Double { Double(framesRead) / source.sampleRate }
 
@@ -276,6 +292,7 @@ public struct FileAudioInputs: AsyncSequence {
     }
 }
 
+@FileReadingActor
 final class FileLoudness {
     private let source: FileAudioSource
     private static let margin = 0.25
