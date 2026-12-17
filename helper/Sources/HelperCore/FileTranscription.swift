@@ -293,7 +293,7 @@ public struct FileAudioInputs: AsyncSequence {
 }
 
 @FileReadingActor
-final class FileLoudness {
+fileprivate final class FileLoudness {
     private let source: FileAudioSource
     private static let margin = 0.25
 
