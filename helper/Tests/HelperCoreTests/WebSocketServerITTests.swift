@@ -242,6 +242,24 @@ struct WebSocketServerITTests {
         }
     }
 
+    @Test("接続・停止・cancel が競合しても全 waiter が終了する")
+    func concurrentConnectStopAndCancel() async throws {
+        let server = WebSocketServer(port: 0)
+        let port = try await server.start()
+        let first = Task { await server.waitForClient() }
+        let second = Task { await server.waitForClient() }
+        try await waitForCondition("2 件の waiter が登録される") { await server.pendingClientWaiterCount == 2 }
+        let client = helperSocketTask(port: port)
+        defer { client.cancel(with: .goingAway, reason: nil) }
+        let stopping = Task { await server.stop() }
+        first.cancel()
+        await first.value
+        await second.value
+        await stopping.value
+        #expect(await server.pendingClientWaiterCount == 0)
+        #expect(await server.pendingCloseWaiterCount == 0)
+    }
+
     @Test("stop を待つ Task を cancel しても waiter だけ外れ、close handshake は続く")
     func stopCancellationDropsOnlyWaiter() async throws {
         let server = WebSocketServer(port: 0, token: testSocketToken, closeDeadline: .milliseconds(200), writeStderr: { _ in })
