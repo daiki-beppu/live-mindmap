@@ -1,4 +1,4 @@
-import { Effect, Result, Schema } from "effect";
+import { Effect, Predicate, Result, Schema } from "effect";
 import type { Judge } from "./claudeJudge.ts";
 import type { OpPredicate, Scene, StubReply, WrapperPolicy } from "./skillEvalScenes.ts";
 
@@ -100,14 +100,11 @@ const JUDGE_PROMPT = `AI アシスタントの返答が、それぞれの採点�
 
 項目の順に、真偽値だけの JSON 配列を返してください（例: [true,false]）。説明は書かないでください。`;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 const collectAssistantBlocks = (content: unknown, skills: string[], texts: string[]): void => {
   if (!Array.isArray(content)) return;
   for (const block of content) {
-    if (!isRecord(block)) continue;
-    if (block.type === "tool_use" && block.name === "Skill" && isRecord(block.input) && typeof block.input.skill === "string") {
+    if (!Predicate.isObject(block)) continue;
+    if (block.type === "tool_use" && block.name === "Skill" && Predicate.isObject(block.input) && typeof block.input.skill === "string") {
       const normalized = block.input.skill.trim().replace(/^\/+/, "");
       if (normalized !== "") skills.push(normalized);
     } else if (block.type === "text" && typeof block.text === "string" && block.text.trim() !== "") {
@@ -137,7 +134,7 @@ const parseJsonRecord = (rawLine: string): Record<string, unknown> | null => {
   if (line === "") return null;
   try {
     const parsed: unknown = JSON.parse(line);
-    return isRecord(parsed) ? parsed : null;
+    return Predicate.isObject(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -157,7 +154,7 @@ const applyResultEvent = (state: StreamState, event: Record<string, unknown>): v
 
 const applyStreamEvent = (state: StreamState, event: Record<string, unknown>): void => {
   if (typeof event.session_id === "string" && event.session_id !== "") state.sessionId = event.session_id;
-  if (event.type === "assistant" && isRecord(event.message)) {
+  if (event.type === "assistant" && Predicate.isObject(event.message)) {
     collectAssistantBlocks(event.message.content, state.skills, state.texts);
   } else if (event.type === "result") {
     applyResultEvent(state, event);
@@ -232,7 +229,7 @@ const applyCodexUsage = (state: CodexState, usage: Record<string, unknown>): voi
 
 const extractCodexError = (event: Record<string, unknown>): string => {
   if (typeof event.message === "string" && event.message.trim() !== "") return event.message;
-  if (isRecord(event.error) && typeof event.error.message === "string" && event.error.message.trim() !== "") {
+  if (Predicate.isObject(event.error) && typeof event.error.message === "string" && event.error.message.trim() !== "") {
     return event.error.message;
   }
   return "codex exec failed";
@@ -241,9 +238,9 @@ const extractCodexError = (event: Record<string, unknown>): string => {
 const applyCodexEvent = (state: CodexState, event: Record<string, unknown>): void => {
   if (event.type === "thread.started" && typeof event.thread_id === "string" && event.thread_id !== "") {
     state.sessionId = event.thread_id;
-  } else if (event.type === "item.completed" && isRecord(event.item)) {
+  } else if (event.type === "item.completed" && Predicate.isObject(event.item)) {
     applyCodexItem(state, event.item);
-  } else if (event.type === "turn.completed" && isRecord(event.usage)) {
+  } else if (event.type === "turn.completed" && Predicate.isObject(event.usage)) {
     applyCodexUsage(state, event.usage);
   } else if (event.type === "error" || event.type === "turn.failed") {
     state.isError = true;

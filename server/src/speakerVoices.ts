@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { Config, DateTime, Effect, FileSystem, Schema } from "effect";
+import { Clock, Config, DateTime, Effect, FileSystem, Schema } from "effect";
 import { emptySpeakerVoiceStore, forgetSpeakerVoice, SpeakerVoiceStore, upsertSpeakerVoice } from "./core/index.ts";
 import { withFileLock } from "./fileLock.ts";
 import { errorMessage } from "./truthFile.ts";
@@ -53,7 +53,7 @@ export const rememberSpeakerVoices = Effect.fnUntraced(function* (path: string, 
         id,
         name: voice.name,
         centroid: voice.centroid,
-        updatedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+        updatedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
       }, { updateId: voice.updateId, requiredId: voice.requiredId, excludedIds });
       const written = store.speakers.find((speaker, index) => speaker !== before[index]);
       if (written !== undefined) claimed.set(written.id, written.name);

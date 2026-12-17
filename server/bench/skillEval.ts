@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeRuntime } from "@effect/platform-node";
-import { Effect, Option, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import { exitNaturally } from "../src/exitNaturally.ts";
 import { claudeJudge, type Judge } from "./claudeJudge.ts";
@@ -107,7 +107,7 @@ const runCompareEval = Effect.fnUntraced(function* <ET, RT, RJ>(
   const modelLabel = opts.model ?? "default";
 
   const mapping: BlindMapping = {
-    createdAt: new Date().toISOString(),
+    createdAt: DateTime.formatIso(yield* DateTime.now),
     model: modelLabel,
     runs: opts.runs,
     sceneIds: opts.scenes.map((scene) => scene.id),

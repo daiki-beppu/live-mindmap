@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { MeetingSummary, speakerOf, type MeetingSummaryInput } from "./core/index.ts";
 import { mapPromptTreeLines } from "./mapPrompt.ts";
 import { withoutNumericBounds } from "./promptSchema.ts";
@@ -7,8 +7,7 @@ import { fmtTime } from "./remarkLine.ts";
 export const SUMMARY_JSON_SCHEMA = Schema.toJsonSchemaDocument(MeetingSummary, { onExcessProperty: "error" }).schema;
 
 type AppleConverted = { readonly schema: unknown; readonly nullable: boolean };
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const nullBranch = (value: unknown): boolean => isRecord(value) && value.type === "null";
+const nullBranch = (value: unknown): boolean => Predicate.isObject(value) && value.type === "null";
 
 const convertAppleChildren = (nodes: readonly unknown[]) => nodes.map((child) => appleNullableSchema(child).schema);
 
@@ -22,7 +21,7 @@ const appleAnyOfSchema = (node: Record<string, unknown>): AppleConverted | undef
 };
 
 const appleObjectSchema = (node: Record<string, unknown>): AppleConverted | undefined => {
-  if (node.type !== "object" || !isRecord(node.properties)) return undefined;
+  if (node.type !== "object" || !Predicate.isObject(node.properties)) return undefined;
   const properties: Record<string, unknown> = {};
   const nullableKeys = new Set<string>();
   for (const [key, child] of Object.entries(node.properties)) {
@@ -37,7 +36,7 @@ const appleObjectSchema = (node: Record<string, unknown>): AppleConverted | unde
 // Apple Intelligence の GenerationSchema は null 型を持てない。nullable な必須プロパティは省略可にし、受け取った JSON へ null を戻す。
 const appleNullableSchema = (node: unknown): AppleConverted => {
   if (Array.isArray(node)) return { schema: convertAppleChildren(node), nullable: false };
-  if (!isRecord(node)) return { schema: node, nullable: false };
+  if (!Predicate.isObject(node)) return { schema: node, nullable: false };
   const anyOf = appleAnyOfSchema(node);
   if (anyOf !== undefined) return anyOf;
   const object = appleObjectSchema(node);
@@ -57,16 +56,16 @@ const summaryItemKeys = ["decisions", "todos", "unresolved", "issues", "notes"] 
 
 const normalizeSummaryItems = (items: unknown) => {
   if (!Array.isArray(items)) return;
-  for (const item of items) if (isRecord(item)) fillNull(item, nullableItemKeys);
+  for (const item of items) if (Predicate.isObject(item)) fillNull(item, nullableItemKeys);
 };
 
 const normalizeSummaryTopic = (topic: unknown) => {
-  if (!isRecord(topic)) return;
+  if (!Predicate.isObject(topic)) return;
   for (const key of summaryItemKeys) normalizeSummaryItems(topic[key]);
 };
 
 export const normalizeMeetingSummaryOutput = (value: unknown): unknown => {
-  if (!isRecord(value)) return value;
+  if (!Predicate.isObject(value)) return value;
   fillNull(value, ["headline", "omitted"]);
   if (Array.isArray(value.topics)) for (const topic of value.topics) normalizeSummaryTopic(topic);
   return value;

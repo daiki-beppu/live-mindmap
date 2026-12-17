@@ -2,7 +2,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect, Schema, Scope, Stream } from "effect";
+import { Clock, Effect, Schema, Scope, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { Judge } from "./claudeJudge.ts";
 import { spawnText } from "./spawnText.ts";
@@ -74,8 +74,8 @@ const unusedPort = (): Effect.Effect<number, SkillEvalHarnessFailed> =>
   });
 
 const waitForServerReady = Effect.fnUntraced(function* (runInfoPath: string, timeoutMs = 30_000): Effect.fn.Return<RunningServer, SkillEvalHarnessFailed> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  const deadline = (yield* Clock.currentTimeMillis) + timeoutMs;
+  while ((yield* Clock.currentTimeMillis) < deadline) {
     if (existsSync(runInfoPath)) {
       const info = yield* Effect.try({
         try: () => decodeRunInfo(readFileSync(runInfoPath, "utf8")),

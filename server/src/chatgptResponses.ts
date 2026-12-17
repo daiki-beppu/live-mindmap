@@ -67,9 +67,6 @@ const FORBIDDEN_EXTRA_BODY_KEYS = new Set([
   "messages",
 ]);
 
-const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
-  Predicate.isObject(value) && !Array.isArray(value);
-
 const firstString = (...values: readonly (string | undefined)[]) => values.find((value) => value !== undefined);
 const decodeString = Schema.decodeUnknownOption(Schema.String);
 const nonEmpty = (input: unknown) => {
@@ -109,12 +106,12 @@ const streamFailure = (value: typeof Event.Type) => {
 };
 
 const mapSchemaRecord = (value: unknown): Record<string, unknown> | undefined =>
-  isPlainRecord(value)
+  Predicate.isObject(value)
     ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toStrictJsonSchema(v)]))
     : undefined;
 
 const toStrictJsonSchema = (node: unknown): unknown => {
-  if (!isPlainRecord(node)) return node;
+  if (!Predicate.isObject(node)) return node;
   const record: Record<string, unknown> = { ...node };
   const properties = mapSchemaRecord(record.properties);
   if (properties !== undefined) record.properties = properties;
@@ -181,7 +178,7 @@ const responsesRequestBody = (
   const safeExtra = extra === undefined
     ? {}
     : Object.fromEntries(Object.entries(extra).filter(([key]) => !FORBIDDEN_EXTRA_BODY_KEYS.has(key)));
-  const extraText = isPlainRecord(extra?.text) ? extra.text : undefined;
+  const extraText = Predicate.isObject(extra?.text) ? extra.text : undefined;
   return {
     ...safeExtra,
     model: model.model,

@@ -92,6 +92,7 @@ export const command = Command.make(
       catch: (e) => new ReplaySessionFailed({ path: tmpdir(), reason: describe(e) }),
     });
     const dir = yield* createSessionDir(tmp).pipe(Effect.mapError((e) => new ReplaySessionFailed({ path: tmp, reason: fileReason(e) })));
+    // CPU だけで巻き戻す同期 replay の到着時刻なので、Effect Clock ではなく performance.now の生の経過時間を使う。
     const diffEndsMs: number[] = [];
     const { session } = yield* openLoggedSession({
       model: defaultClaude,

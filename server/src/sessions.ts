@@ -500,6 +500,7 @@ export class Sessions extends Context.Service<Sessions, {
           ? { noMap: true as const, ...yield* checks.prepare({ entry: "recorded", noMap: true }).pipe(Effect.provideService(Helpers, helpers)) }
           : { noMap: false as const, ...yield* prepareMap(input.plan, { mode: "recorded" }, scope) };
         const warnings = [...prepared.warnings, ...criteriaNotice(input.criteria, !prepared.noMap && prepared.model.local)];
+        // 録画 session の dir と logShiftMs は既存の壁時計ログ形式に合わせる。TestClock でずれると実ファイルの時刻と食い違う。
         const now = DateTime.nowUnsafe();
         const created = yield* helpers.creationDate(input.file).pipe(
           Effect.catchTag("HelperCreationDateFailure", (failure) =>

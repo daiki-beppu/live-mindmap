@@ -124,6 +124,7 @@ export const SupplementEvent = Schema.Struct({
   error: Schema.optionalKey(Schema.String),
 });
 
+// ログの時刻は保存済み session を壁時計で並べる公開形式なので、Effect の Clock に寄せず実時刻を使う。
 export const logTimestamp = (shiftMs = 0): string => DateTime.formatIso(DateTime.addDuration(DateTime.nowUnsafe(), shiftMs));
 export const VocabEvent = Schema.Struct({
   type: Schema.Literal("vocab"),
