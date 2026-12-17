@@ -280,136 +280,132 @@ struct WebSocketServerITTests {
 
     @Test("初回接続では保持枠を表の順に送り、その後に接続前の発言・話者イベントを送信順で届ける")
     func firstClientReceivesRetainedTableThenBufferedEvents() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        let retained: [HelperEvent] = [
-            .origin(hostTime: 42),
-            .screen(start: 2, image: "latest", lines: []),
-            .screenOff(start: 3, reason: .許可なし),
-            .tapSilent(start: 10),
-            .selfPause(.paused(.manual), start: 3),
-            .selfPauseState(.initial, handled: .none),
-            .speakerOff(start: 1, reason: .モデルなし),
-            .fileDuration(duration: 120),
-            .fileAudioTracks(count: 2),
-        ]
-        let buffered: [HelperEvent] = [
-            .partial(track: .相手, start: 0, end: 1, text: "途中", duplicate: false, words: [], wordTimes: []),
-            .speaker(track: .相手, start: 0, end: 1, slot: 0, isFinal: true),
-            .remark(track: .相手, start: 0, end: 1, text: "発言", duplicate: false, words: [], wordTimes: []),
-            .speakerSettled(track: .相手, to: 1),
-            .speakerMixed(track: .相手, slot: 0, start: 1),
-            .speakerCentroid(track: .相手, slot: 0, centroid: [1, 0]),
-        ]
-        for (index, event) in retained.reversed().enumerated() {
-            await server.send(event)
-            if index < buffered.count { await server.send(buffered[index]) }
-        }
-        let first = helperSocketTask(port: port)
-        first.resume()
-        defer { first.cancel(with: .goingAway, reason: nil) }
-        try await waitForClients(server, count: 1)
-        await server.send(markerEvent())
-        for event in retained + buffered + [markerEvent()] {
-            #expect(try await receiveText(first) == event.jsonString())
-        }
+        try await withServer { server, port in
+            let retained: [HelperEvent] = [
+                .origin(hostTime: 42),
+                .screen(start: 2, image: "latest", lines: []),
+                .screenOff(start: 3, reason: .許可なし),
+                .tapSilent(start: 10),
+                .selfPause(.paused(.manual), start: 3),
+                .selfPauseState(.initial, handled: .none),
+                .speakerOff(start: 1, reason: .モデルなし),
+                .fileDuration(duration: 120),
+                .fileAudioTracks(count: 2),
+            ]
+            let buffered: [HelperEvent] = [
+                .partial(track: .相手, start: 0, end: 1, text: "途中", duplicate: false, words: [], wordTimes: []),
+                .speaker(track: .相手, start: 0, end: 1, slot: 0, isFinal: true),
+                .remark(track: .相手, start: 0, end: 1, text: "発言", duplicate: false, words: [], wordTimes: []),
+                .speakerSettled(track: .相手, to: 1),
+                .speakerMixed(track: .相手, slot: 0, start: 1),
+                .speakerCentroid(track: .相手, slot: 0, centroid: [1, 0]),
+            ]
+            for (index, event) in retained.reversed().enumerated() {
+                await server.send(event)
+                if index < buffered.count { await server.send(buffered[index]) }
+            }
+            let first = helperSocketTask(port: port)
+            first.resume()
+            defer { first.cancel(with: .goingAway, reason: nil) }
+            try await waitForClients(server, count: 1)
+            await server.send(markerEvent())
+            for event in retained + buffered + [markerEvent()] {
+                #expect(try await receiveText(first) == event.jsonString())
+            }
 
-        let second = helperSocketTask(port: port)
-        second.resume()
-        defer { second.cancel(with: .goingAway, reason: nil) }
-        try await waitForClients(server, count: 2)
-        await server.send(markerEvent())
-        for event in retained + [markerEvent()] {
-            #expect(try await receiveText(second) == event.jsonString())
+            let second = helperSocketTask(port: port)
+            second.resume()
+            defer { second.cancel(with: .goingAway, reason: nil) }
+            try await waitForClients(server, count: 2)
+            await server.send(markerEvent())
+            for event in retained + [markerEvent()] {
+                #expect(try await receiveText(second) == event.jsonString())
+            }
         }
     }
 
     @Test("同じserverで初回配送後に全接続が切れても、通常イベントの蓄積を再開しない")
     func disconnectedServerDoesNotBufferAgain() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        let url = URL(string: "ws://127.0.0.1:\(port)")!
-        let origin = HelperEvent.origin(hostTime: 42)
-        let before = HelperEvent.speakerSettled(track: .相手, to: 1)
-        await server.send(origin)
-        await server.send(before)
-        let first = helperSocketTask(url)
-        first.resume()
-        defer { first.cancel(with: .goingAway, reason: nil) }
-        try await waitForClients(server, count: 1)
-        #expect(try await receiveText(first) == origin.jsonString())
-        #expect(try await receiveText(first) == before.jsonString())
-        first.cancel(with: .goingAway, reason: nil)
-        try await waitForClients(server, count: 0)
-        await server.send(.speakerSettled(track: .相手, to: 2))
-        let latest = HelperEvent.origin(hostTime: 43)
-        await server.send(latest)
+        try await withServer { server, port in
+            let url = URL(string: "ws://127.0.0.1:\(port)")!
+            let origin = HelperEvent.origin(hostTime: 42)
+            let before = HelperEvent.speakerSettled(track: .相手, to: 1)
+            await server.send(origin)
+            await server.send(before)
+            let first = helperSocketTask(url)
+            first.resume()
+            defer { first.cancel(with: .goingAway, reason: nil) }
+            try await waitForClients(server, count: 1)
+            #expect(try await receiveText(first) == origin.jsonString())
+            #expect(try await receiveText(first) == before.jsonString())
+            first.cancel(with: .goingAway, reason: nil)
+            try await waitForClients(server, count: 0)
+            await server.send(.speakerSettled(track: .相手, to: 2))
+            let latest = HelperEvent.origin(hostTime: 43)
+            await server.send(latest)
 
-        let second = helperSocketTask(url)
-        second.resume()
-        defer { second.cancel(with: .goingAway, reason: nil) }
-        try await waitForClients(server, count: 1)
-        await server.send(markerEvent())
-        #expect(try await receiveText(second) == latest.jsonString())
-        #expect(try await receiveText(second) == markerEvent().jsonString())
+            let second = helperSocketTask(url)
+            second.resume()
+            defer { second.cancel(with: .goingAway, reason: nil) }
+            try await waitForClients(server, count: 1)
+            await server.send(markerEvent())
+            #expect(try await receiveText(second) == latest.jsonString())
+            #expect(try await receiveText(second) == markerEvent().jsonString())
+        }
     }
 
     @Test("エンコード失敗は種類を診断へ書いて一件だけ捨て、正常な後続を送る", arguments: [false, true])
     func encodingFailureDoesNotStopDelivery(_ connected: Bool) async throws {
         let diagnostics = SendDiagnostics()
-        let server = WebSocketServer(port: 0, writeStderr: { diagnostics.write($0) })
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        let client = helperSocketTask(port: port)
-        defer { client.cancel(with: .goingAway, reason: nil) }
-        if connected {
-            client.resume()
-            try await waitForClients(server, count: 1)
+        try await withServer(writeStderr: { diagnostics.write($0) }) { server, port in
+            let client = helperSocketTask(port: port)
+            defer { client.cancel(with: .goingAway, reason: nil) }
+            if connected {
+                client.resume()
+                try await waitForClients(server, count: 1)
+            }
+            let duration = HelperEvent.fileDuration(duration: 120)
+            await server.send(duration)
+            await server.send(.fileDuration(duration: .infinity))
+            await server.send(.partial(track: .相手, start: .nan, end: 1, text: "invalid", duplicate: false, words: [], wordTimes: []))
+            await server.send(markerEvent())
+            if !connected {
+                client.resume()
+                try await waitForClients(server, count: 1)
+            }
+            #expect(try await receiveText(client) == duration.jsonString())
+            #expect(try await receiveText(client) == markerEvent().jsonString())
+            #expect(diagnostics.text.contains("helper event file-duration:"))
+            #expect(diagnostics.text.contains("partial"))
         }
-        let duration = HelperEvent.fileDuration(duration: 120)
-        await server.send(duration)
-        await server.send(.fileDuration(duration: .infinity))
-        await server.send(.partial(track: .相手, start: .nan, end: 1, text: "invalid", duplicate: false, words: [], wordTimes: []))
-        await server.send(markerEvent())
-        if !connected {
-            client.resume()
-            try await waitForClients(server, count: 1)
-        }
-        #expect(try await receiveText(client) == duration.jsonString())
-        #expect(try await receiveText(client) == markerEvent().jsonString())
-        #expect(diagnostics.text.contains("helper event file-duration:"))
-        #expect(diagnostics.text.contains("partial"))
     }
 
     @Test("closeで確定した保留画像は、配送タスク完了直後にサーバーを止めても最後まで届く")
     func closingRelayFinishesPendingScreenSends() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        let emitter = ScreenEventEmitter(bundleID: "com.google.Chrome", writeStderr: { _ in })
-        let relay = Task { await relayScreenEvents(emitter.events, to: server) }
-        defer { emitter.close() }
-        let client = helperSocketTask(port: port)
-        client.maximumMessageSize = 2 * 1024 * 1024
-        client.resume()
-        defer { client.cancel(with: .goingAway, reason: nil) }
-        try await waitForClients(server, count: 1)
-        let receiving = Task {
-            var received: [String] = []
-            for _ in 0..<4 { received.append(try await receiveText(client)) }
-            // URLSession は受信を待っている間しか close に返事をしない
-            _ = try? await client.receive()
-            return received
-        }
-        defer { receiving.cancel() }
+        try await withServer { server, port in
+            let emitter = ScreenEventEmitter(bundleID: "com.google.Chrome", writeStderr: { _ in })
+            let relay = Task { await relayScreenEvents(emitter.events, to: server) }
+            defer { emitter.close() }
+            let client = helperSocketTask(port: port)
+            client.maximumMessageSize = 2 * 1024 * 1024
+            client.resume()
+            defer { client.cancel(with: .goingAway, reason: nil) }
+            try await waitForClients(server, count: 1)
+            let receiving = Task {
+                var received: [String] = []
+                for _ in 0..<4 { received.append(try await receiveText(client)) }
+                // URLSession は受信を待っている間しか close に返事をしない
+                _ = try? await client.receive()
+                return received
+            }
+            defer { receiving.cancel() }
 
-        let expected = try emitClosingScreens(to: emitter)
-        await relay.value
-        await server.stop()
-        #expect(try await receiving.value == expected)
-        #expect(client.closeCode == .normalClosure)
+            let expected = try emitClosingScreens(to: emitter)
+            await relay.value
+            await server.stop()
+            #expect(try await receiving.value == expected)
+            #expect(client.closeCode == .normalClosure)
+        }
     }
 
     @Test("読むのが遅いクライアントにも、stop の前に送ったフレームがすべて届き、close コード 1000 で閉じてから、同時に呼んだ stop がどちらも戻る")
@@ -454,127 +450,122 @@ struct WebSocketServerITTests {
 
     @Test("仮画像は接続中へ配送し、後続接続には復帰または継続中の最新画面を再送する", arguments: [false, true])
     func delayedProvisionalImageKeepsLatestRetainedScreen(_ returnsToGmail: Bool) async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        let emitter = ScreenEventEmitter(bundleID: "com.google.Chrome", writeStderr: { _ in })
-        let relay = Task { await relayScreenEvents(emitter.events, to: server) }
-        defer { emitter.close() }
-        let url = URL(string: "ws://127.0.0.1:\(port)")!
-        let first = helperSocketTask(url)
-        first.resume()
-        defer { first.cancel(with: .goingAway, reason: nil) }
-        try await waitForClients(server, count: 1)
-        for (time, title, value, image) in [(0.0, "Gmail", UInt8(30), "gmail"), (1, "Meet - abc", 200, "meet"), (2, "Meet - abc", 200, "unused")] {
-            emitter.emit(ScreenFrame(luma: [UInt8](repeating: value, count: screenGridWidth * screenGridHeight), time: time, title: title)) {
-                ScreenShot(image: image, lines: [image + " OCR"])
+        try await withServer { server, port in
+            let emitter = ScreenEventEmitter(bundleID: "com.google.Chrome", writeStderr: { _ in })
+            let relay = Task { await relayScreenEvents(emitter.events, to: server) }
+            defer { emitter.close() }
+            let url = URL(string: "ws://127.0.0.1:\(port)")!
+            let first = helperSocketTask(url)
+            first.resume()
+            defer { first.cancel(with: .goingAway, reason: nil) }
+            try await waitForClients(server, count: 1)
+            for (time, title, value, image) in [(0.0, "Gmail", UInt8(30), "gmail"), (1, "Meet - abc", 200, "meet"), (2, "Meet - abc", 200, "unused")] {
+                emitter.emit(ScreenFrame(luma: [UInt8](repeating: value, count: screenGridWidth * screenGridHeight), time: time, title: title)) {
+                    ScreenShot(image: image, lines: [image + " OCR"])
+                }
             }
-        }
-        for time in stride(from: 60.0, through: 80, by: 0.25) {
-            emitter.emit(ScreenFrame(luma: [UInt8](repeating: returnsToGmail ? 30 : 200, count: screenGridWidth * screenGridHeight), time: time, title: returnsToGmail ? "Gmail" : "Meet - abc")) {
-                ScreenShot(image: "gmail-return", lines: ["gmail-return OCR"])
+            for time in stride(from: 60.0, through: 80, by: 0.25) {
+                emitter.emit(ScreenFrame(luma: [UInt8](repeating: returnsToGmail ? 30 : 200, count: screenGridWidth * screenGridHeight), time: time, title: returnsToGmail ? "Gmail" : "Meet - abc")) {
+                    ScreenShot(image: "gmail-return", lines: ["gmail-return OCR"])
+                }
             }
+            emitter.close()
+            await relay.value
+            let meet = HelperEvent.screen(start: 1, image: "meet", lines: ["meet OCR"], meetingTabTitle: "Gmail")
+            #expect(try await receiveText(first) == meet.jsonString())
+            #expect(try await receiveText(first) == HelperEvent.screen(start: 0, image: "gmail", lines: ["gmail OCR"], meetingTabTitle: "Gmail").jsonString())
+            let latest = returnsToGmail ? HelperEvent.screen(start: 60, image: "gmail-return", lines: ["gmail-return OCR"], meetingTabTitle: "Gmail") : meet
+            if returnsToGmail { #expect(try await receiveText(first) == latest.jsonString()) }
+            let late = helperSocketTask(url)
+            late.resume()
+            defer { late.cancel(with: .goingAway, reason: nil) }
+            #expect(try await receiveText(late) == latest.jsonString())
+            try await waitForClients(server, count: 2)
+            await server.send(markerEvent())
+            #expect(try await receiveText(first) == markerEvent().jsonString())
+            #expect(try await receiveText(late) == markerEvent().jsonString())
         }
-        emitter.close()
-        await relay.value
-        let meet = HelperEvent.screen(start: 1, image: "meet", lines: ["meet OCR"], meetingTabTitle: "Gmail")
-        #expect(try await receiveText(first) == meet.jsonString())
-        #expect(try await receiveText(first) == HelperEvent.screen(start: 0, image: "gmail", lines: ["gmail OCR"], meetingTabTitle: "Gmail").jsonString())
-        let latest = returnsToGmail ? HelperEvent.screen(start: 60, image: "gmail-return", lines: ["gmail-return OCR"], meetingTabTitle: "Gmail") : meet
-        if returnsToGmail { #expect(try await receiveText(first) == latest.jsonString()) }
-        let late = helperSocketTask(url)
-        late.resume()
-        defer { late.cancel(with: .goingAway, reason: nil) }
-        #expect(try await receiveText(late) == latest.jsonString())
-        try await waitForClients(server, count: 2)
-        await server.send(markerEvent())
-        #expect(try await receiveText(first) == markerEvent().jsonString())
-        #expect(try await receiveText(late) == markerEvent().jsonString())
     }
 
     @Test("画像とnullはstartで保持を選び、同時刻は到着順、他の保持枠は維持する", arguments: [0.0, 1, 2], [false, true])
     func screenRetentionUsesStart(_ start: Double, _ absent: Bool) async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        let origin = HelperEvent.origin(hostTime: 42)
-        await server.send(origin)
-        let old = HelperEvent.screen(start: 1, image: "first", lines: ["first OCR"])
-        let arriving = HelperEvent.screen(start: start, image: absent ? nil : "arriving", lines: absent ? nil : ["arriving OCR"])
-        let off = HelperEvent.screenOff(start: 3, reason: .許可なし)
-        await server.send(old)
-        await server.send(arriving)
-        if absent && start >= 1 {
-            await server.send(.screen(start: 0, image: "delayed", lines: ["delayed OCR"]))
+        try await withServer { server, port in
+            let origin = HelperEvent.origin(hostTime: 42)
+            await server.send(origin)
+            let old = HelperEvent.screen(start: 1, image: "first", lines: ["first OCR"])
+            let arriving = HelperEvent.screen(start: start, image: absent ? nil : "arriving", lines: absent ? nil : ["arriving OCR"])
+            let off = HelperEvent.screenOff(start: 3, reason: .許可なし)
+            await server.send(old)
+            await server.send(arriving)
+            if absent && start >= 1 {
+                await server.send(.screen(start: 0, image: "delayed", lines: ["delayed OCR"]))
+            }
+            await server.send(off)
+            let late = helperSocketTask(port: port)
+            late.resume()
+            defer { late.cancel(with: .goingAway, reason: nil) }
+            #expect(try await receiveText(late) == origin.jsonString())
+            #expect(try await receiveText(late) == (start < 1 ? old : arriving).jsonString())
+            #expect(try await receiveText(late) == off.jsonString())
+            try await waitForClients(server, count: 1)
+            await server.send(markerEvent())
+            #expect(try await receiveText(late) == markerEvent().jsonString())
         }
-        await server.send(off)
-        let late = helperSocketTask(port: port)
-        late.resume()
-        defer { late.cancel(with: .goingAway, reason: nil) }
-        #expect(try await receiveText(late) == origin.jsonString())
-        #expect(try await receiveText(late) == (start < 1 ? old : arriving).jsonString())
-        #expect(try await receiveText(late) == off.jsonString())
-        try await waitForClients(server, count: 1)
-        await server.send(markerEvent())
-        #expect(try await receiveText(late) == markerEvent().jsonString())
     }
 
     @Test("接続したクライアントが send したイベントをテキストフレームで受け取る")
     func clientReceivesEvent() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { server, port in
 
-        let task = helperSocketTask(port: port)
-        task.resume()
-        defer { task.cancel(with: .goingAway, reason: nil) }
-        try await waitForClients(server, count: 1)
+            let task = helperSocketTask(port: port)
+            task.resume()
+            defer { task.cancel(with: .goingAway, reason: nil) }
+            try await waitForClients(server, count: 1)
 
-        let event = HelperEvent.partial(track: .相手, start: 1, end: 2, text: "こんに", duplicate: false, words: transcriptWords("こんに"), wordTimes: [])
-        await server.send(event)
-        #expect(try await receiveText(task) == event.jsonString())
+            let event = HelperEvent.partial(track: .相手, start: 1, end: 2, text: "こんに", duplicate: false, words: transcriptWords("こんに"), wordTimes: [])
+            await server.send(event)
+            #expect(try await receiveText(task) == event.jsonString())
+        }
     }
 
     @Test("接続中の全クライアントに同じイベントが届く")
     func sendReachesEveryClient() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { server, port in
 
-        let url = URL(string: "ws://127.0.0.1:\(port)")!
-        let first = helperSocketTask(url)
-        let second = helperSocketTask(url)
-        first.resume()
-        second.resume()
-        defer {
-            first.cancel(with: .goingAway, reason: nil)
-            second.cancel(with: .goingAway, reason: nil)
+            let url = URL(string: "ws://127.0.0.1:\(port)")!
+            let first = helperSocketTask(url)
+            let second = helperSocketTask(url)
+            first.resume()
+            second.resume()
+            defer {
+                first.cancel(with: .goingAway, reason: nil)
+                second.cancel(with: .goingAway, reason: nil)
+            }
+            try await waitForClients(server, count: 2)
+
+            let event = HelperEvent.remark(track: .相手, start: 1, end: 2, text: "了解です", duplicate: false, words: transcriptWords("了解です"), wordTimes: [])
+            await server.send(event)
+            #expect(try await receiveText(first) == event.jsonString())
+            #expect(try await receiveText(second) == event.jsonString())
         }
-        try await waitForClients(server, count: 2)
-
-        let event = HelperEvent.remark(track: .相手, start: 1, end: 2, text: "了解です", duplicate: false, words: transcriptWords("了解です"), wordTimes: [])
-        await server.send(event)
-        #expect(try await receiveText(first) == event.jsonString())
-        #expect(try await receiveText(second) == event.jsonString())
     }
 
     @Test("イベントは send した順に届く")
     func preservesOrder() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { server, port in
 
-        let task = helperSocketTask(port: port)
-        task.resume()
-        defer { task.cancel(with: .goingAway, reason: nil) }
-        try await waitForClients(server, count: 1)
+            let task = helperSocketTask(port: port)
+            task.resume()
+            defer { task.cancel(with: .goingAway, reason: nil) }
+            try await waitForClients(server, count: 1)
 
-        let events = ["あ", "あい", "あいう"].map { HelperEvent.partial(track: .相手, start: 0, end: 1, text: $0, duplicate: false, words: transcriptWords($0), wordTimes: []) }
-        let expected = try events.map { try $0.jsonString() }
-        for event in events { await server.send(event) }
-        var received: [String] = []
-        for _ in expected { received.append(try await receiveText(task)) }
-        #expect(received == expected)
+            let events = ["あ", "あい", "あいう"].map { HelperEvent.partial(track: .相手, start: 0, end: 1, text: $0, duplicate: false, words: transcriptWords($0), wordTimes: []) }
+            let expected = try events.map { try $0.jsonString() }
+            for event in events { await server.send(event) }
+            var received: [String] = []
+            for _ in expected { received.append(try await receiveText(task)) }
+            #expect(received == expected)
+        }
     }
 
     @Test("クライアントがいなくても send は失敗しない")
@@ -588,15 +579,14 @@ struct WebSocketServerITTests {
 
     @Test("切断したクライアントは一覧から外れる")
     func disconnectedClientIsRemoved() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { server, port in
 
-        let task = helperSocketTask(port: port)
-        task.resume()
-        try await waitForClients(server, count: 1)
-        task.cancel(with: .goingAway, reason: nil)
-        try await waitForClients(server, count: 0)
+            let task = helperSocketTask(port: port)
+            task.resume()
+            try await waitForClients(server, count: 1)
+            task.cancel(with: .goingAway, reason: nil)
+            try await waitForClients(server, count: 0)
+        }
     }
 
     @Test("stop の後は新しい接続を受け付けない（listener を cancel する）")
@@ -614,85 +604,81 @@ struct WebSocketServerITTests {
 
     @Test("保持するイベントを、後から接続したクライアントにも送る（register の受信開始より前に届く）")
     func retainedEventReachesLateJoiningClient() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { server, port in
 
-        let event = HelperEvent.origin(hostTime: 9_007_199_254_740_993)
-        await server.send(event)
+            let event = HelperEvent.origin(hostTime: 9_007_199_254_740_993)
+            await server.send(event)
 
-        let task = helperSocketTask(port: port)
-        task.resume()
-        defer { task.cancel(with: .goingAway, reason: nil) }
+            let task = helperSocketTask(port: port)
+            task.resume()
+            defer { task.cancel(with: .goingAway, reason: nil) }
 
-        #expect(try await receiveText(task) == event.jsonString())
+            #expect(try await receiveText(task) == event.jsonString())
+        }
     }
 
     @Test("保持するイベントは、すでに接続しているクライアントにも通常のイベントと同じく届く")
     func retainedEventReachesConnectedClient() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { server, port in
 
-        let task = helperSocketTask(port: port)
-        task.resume()
-        defer { task.cancel(with: .goingAway, reason: nil) }
-        try await waitForClients(server, count: 1)
+            let task = helperSocketTask(port: port)
+            task.resume()
+            defer { task.cancel(with: .goingAway, reason: nil) }
+            try await waitForClients(server, count: 1)
 
-        let event = HelperEvent.origin(hostTime: 1)
-        await server.send(event)
-        #expect(try await receiveText(task) == event.jsonString())
+            let event = HelperEvent.origin(hostTime: 1)
+            await server.send(event)
+            #expect(try await receiveText(task) == event.jsonString())
+        }
     }
 
     @Test("種類ごとに最新の 1 件だけを覚え、後から接続したクライアントには origin → 最後の screen の順で届く（古い screen は届かない）")
     func retainedKeepsLatestPerKindForLateJoiningClient() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { server, port in
 
-        let origin = HelperEvent.origin(hostTime: 42)
-        let older = HelperEvent.screen(start: 1, image: "b2xkZXI=", lines: nil)
-        let latest = HelperEvent.screen(start: 2, image: "bGF0ZXN0", lines: nil)
-        await server.send(origin)
-        await server.send(older)
-        await server.send(latest)
+            let origin = HelperEvent.origin(hostTime: 42)
+            let older = HelperEvent.screen(start: 1, image: "b2xkZXI=", lines: nil)
+            let latest = HelperEvent.screen(start: 2, image: "bGF0ZXN0", lines: nil)
+            await server.send(origin)
+            await server.send(older)
+            await server.send(latest)
 
-        let task = helperSocketTask(port: port)
-        task.resume()
-        defer { task.cancel(with: .goingAway, reason: nil) }
+            let task = helperSocketTask(port: port)
+            task.resume()
+            defer { task.cancel(with: .goingAway, reason: nil) }
 
-        #expect(try await receiveText(task) == origin.jsonString())
-        #expect(try await receiveText(task) == latest.jsonString())
+            #expect(try await receiveText(task) == origin.jsonString())
+            #expect(try await receiveText(task) == latest.jsonString())
 
-        let marker = HelperEvent.partial(track: .相手, start: 3, end: 4, text: "次", duplicate: false, words: transcriptWords("次"), wordTimes: [])
-        await server.send(marker)
-        #expect(try await receiveText(task) == marker.jsonString())
+            let marker = HelperEvent.partial(track: .相手, start: 3, end: 4, text: "次", duplicate: false, words: transcriptWords("次"), wordTimes: [])
+            await server.send(marker)
+            #expect(try await receiveText(task) == marker.jsonString())
+        }
     }
 
     @Test("screen を覚えても、origin は上書きされず、origin だけ覚えていても screen は届かない")
     func retainedKindsDoNotOverwriteEachOther() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { server, port in
 
-        let origin = HelperEvent.origin(hostTime: 7)
-        await server.send(origin)
+            let origin = HelperEvent.origin(hostTime: 7)
+            await server.send(origin)
 
-        let first = helperSocketTask(port: port)
-        first.resume()
-        defer { first.cancel(with: .goingAway, reason: nil) }
-        #expect(try await receiveText(first) == origin.jsonString())
-        try await waitForClients(server, count: 1)
+            let first = helperSocketTask(port: port)
+            first.resume()
+            defer { first.cancel(with: .goingAway, reason: nil) }
+            #expect(try await receiveText(first) == origin.jsonString())
+            try await waitForClients(server, count: 1)
 
-        let screen = HelperEvent.screen(start: 5, image: "c2NyZWVu", lines: nil)
-        await server.send(screen)
-        #expect(try await receiveText(first) == screen.jsonString())
+            let screen = HelperEvent.screen(start: 5, image: "c2NyZWVu", lines: nil)
+            await server.send(screen)
+            #expect(try await receiveText(first) == screen.jsonString())
 
-        let second = helperSocketTask(port: port)
-        second.resume()
-        defer { second.cancel(with: .goingAway, reason: nil) }
-        #expect(try await receiveText(second) == origin.jsonString())
-        #expect(try await receiveText(second) == screen.jsonString())
+            let second = helperSocketTask(port: port)
+            second.resume()
+            defer { second.cancel(with: .goingAway, reason: nil) }
+            #expect(try await receiveText(second) == origin.jsonString())
+            #expect(try await receiveText(second) == screen.jsonString())
+        }
     }
 
     @Test("接続中のクライアントがいる状態で stop すると、接続が閉じて clientCount が 0 になる")
@@ -714,20 +700,19 @@ struct WebSocketServerITTests {
 
     @Test("クライアントが送ったテキストは messages に届いた順で流れる")
     func clientMessagesReachMessagesStream() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { server, port in
 
-        let task = helperSocketTask(port: port)
-        task.resume()
-        defer { task.cancel(with: .goingAway, reason: nil) }
-        try await waitForClients(server, count: 1)
+            let task = helperSocketTask(port: port)
+            task.resume()
+            defer { task.cancel(with: .goingAway, reason: nil) }
+            try await waitForClients(server, count: 1)
 
-        try await task.send(.string(#"{"type":"self-pause","paused":true}"#))
-        try await task.send(.string(#"{"type":"self-pause","paused":false}"#))
-        var iterator = server.messages.makeAsyncIterator()
-        #expect(await iterator.next() == #"{"type":"self-pause","paused":true}"#)
-        #expect(await iterator.next() == #"{"type":"self-pause","paused":false}"#)
+            try await task.send(.string(#"{"type":"self-pause","paused":true}"#))
+            try await task.send(.string(#"{"type":"self-pause","paused":false}"#))
+            var iterator = server.messages.makeAsyncIterator()
+            #expect(await iterator.next() == #"{"type":"self-pause","paused":true}"#)
+            #expect(await iterator.next() == #"{"type":"self-pause","paused":false}"#)
+        }
     }
 
     @Test("stop すると messages の流れが終わる")
@@ -741,19 +726,18 @@ struct WebSocketServerITTests {
 
     @Test("接続前に覚えた self-pause は後から接続したクライアントに届き、同じ種類は最新の 1 件に置き換わる")
     func retainedSelfPauseReachesLateJoiningClient() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { server, port in
 
-        let paused = HelperEvent.selfPause(.paused(.manual), start: 3)
-        let resumed = HelperEvent.selfPause(.resumed(.manual), start: 9)
-        await server.send(paused)
-        await server.send(resumed)
+            let paused = HelperEvent.selfPause(.paused(.manual), start: 3)
+            let resumed = HelperEvent.selfPause(.resumed(.manual), start: 9)
+            await server.send(paused)
+            await server.send(resumed)
 
-        let task = helperSocketTask(port: port)
-        task.resume()
-        defer { task.cancel(with: .goingAway, reason: nil) }
-        #expect(try await receiveText(task) == resumed.jsonString())
+            let task = helperSocketTask(port: port)
+            task.resume()
+            defer { task.cancel(with: .goingAway, reason: nil) }
+            #expect(try await receiveText(task) == resumed.jsonString())
+        }
     }
 
     struct Intruder: Sendable, CustomTestStringConvertible {
@@ -776,63 +760,60 @@ struct WebSocketServerITTests {
         ]
     )
     func rejectsUnauthenticatedConnection(_ intruder: Intruder) async throws {
-        let server = WebSocketServer(port: 0, writeStderr: { _ in })
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        let origin = HelperEvent.origin(hostTime: 42)
-        let screen = HelperEvent.screen(start: 2, image: "latest", lines: ["社外秘"])
-        await server.send(origin)
-        await server.send(screen)
-        await server.send(markerEvent())
+        try await withServer(writeStderr: { _ in }) { server, port in
+            let origin = HelperEvent.origin(hostTime: 42)
+            let screen = HelperEvent.screen(start: 2, image: "latest", lines: ["社外秘"])
+            await server.send(origin)
+            await server.send(screen)
+            await server.send(markerEvent())
 
-        let reader = Task { await runSlowReader(port: port, headers: intruder.headers, hello: intruder.hello) }
-        try await Task.sleep(for: .milliseconds(300))
-        await server.send(markerEvent())
-        let outcome = await reader.value
+            let reader = Task { await runSlowReader(port: port, headers: intruder.headers, hello: intruder.hello) }
+            try await Task.sleep(for: .milliseconds(300))
+            await server.send(markerEvent())
+            let outcome = await reader.value
 
-        #expect(outcome.texts.isEmpty)
-        #expect(outcome.ending != .socketError(errno: EAGAIN))
-        #expect(await server.clientCount == 0)
+            #expect(outcome.texts.isEmpty)
+            #expect(outcome.ending != .socketError(errno: EAGAIN))
+            #expect(await server.clientCount == 0)
 
-        let client = helperSocketTask(port: port)
-        defer { client.cancel(with: .goingAway, reason: nil) }
-        for event in [origin, screen, markerEvent(), markerEvent()] {
-            #expect(try await receiveText(client) == event.jsonString())
+            let client = helperSocketTask(port: port)
+            defer { client.cancel(with: .goingAway, reason: nil) }
+            for event in [origin, screen, markerEvent(), markerEvent()] {
+                #expect(try await receiveText(client) == event.jsonString())
+            }
         }
     }
 
     @Test("hello を送らない接続は、ハンドシェイクが通ってもイベントを 1 件も受け取らず、数に入らない")
     func connectionWithoutHelloReceivesNothing() async throws {
-        let server = WebSocketServer(port: 0, writeStderr: { _ in })
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        await server.send(.origin(hostTime: 42))
+        try await withServer(writeStderr: { _ in }) { server, port in
+            await server.send(.origin(hostTime: 42))
 
-        let silent = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!, protocols: [testSocketToken])
-        silent.resume()
-        defer { silent.cancel(with: .goingAway, reason: nil) }
-        try await Task.sleep(for: .milliseconds(300))
-        await server.send(markerEvent())
-        try await Task.sleep(for: .milliseconds(300))
+            let silent = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!, protocols: [testSocketToken])
+            silent.resume()
+            defer { silent.cancel(with: .goingAway, reason: nil) }
+            try await Task.sleep(for: .milliseconds(300))
+            await server.send(markerEvent())
+            try await Task.sleep(for: .milliseconds(300))
 
-        #expect(await server.clientCount == 0)
-        let received = Task { try await silent.receive() }
-        try await Task.sleep(for: .milliseconds(300))
-        received.cancel()
-        silent.cancel(with: .goingAway, reason: nil)
-        if case .success = await received.result { Issue.record("hello を送っていない接続にイベントが届いた") }
+            #expect(await server.clientCount == 0)
+            let received = Task { try await silent.receive() }
+            try await Task.sleep(for: .milliseconds(300))
+            received.cancel()
+            silent.cancel(with: .goingAway, reason: nil)
+            if case .success = await received.result { Issue.record("hello を送っていない接続にイベントが届いた") }
+        }
     }
 
     @Test("トークンが空のサーバーは、同じ空のトークンを載せた接続も断る")
     func emptyTokenRejectsEveryHandshake() async throws {
-        let server = WebSocketServer(port: 0, token: "", closeDeadline: .seconds(3), writeStderr: { _ in })
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
-        await server.send(.origin(hostTime: 42))
+        try await withServer(token: "", closeDeadline: .seconds(3), writeStderr: { _ in }) { server, port in
+            await server.send(.origin(hostTime: 42))
 
-        let outcome = await runSlowReader(port: port, headers: [], hello: #"{"type":"hello","token":""}"#)
+            let outcome = await runSlowReader(port: port, headers: [], hello: #"{"type":"hello","token":""}"#)
 
-        #expect(outcome.texts.isEmpty)
-        #expect(await server.clientCount == 0)
+            #expect(outcome.texts.isEmpty)
+            #expect(await server.clientCount == 0)
+        }
     }
 }
