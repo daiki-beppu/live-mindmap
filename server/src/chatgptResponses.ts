@@ -1,7 +1,7 @@
 import { buildPrompt, diffSystemFor } from "./claudePrompt.ts";
 import { ReframeResult, type DiffInput, type DiffUsage, type MeetingSummaryInput, type ReframeInput, DiffUpdatePaused } from "./core/index.ts";
 import { httpDiffFormat } from "./httpDiffOutput.ts";
-import { Effect, Predicate, Schema, Stream } from "effect";
+import { Effect, Option, Predicate, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { accessToken, ChatgptEndpoints } from "./chatgptAuth.ts";
 import { authPath, chatgptErrorDetail, chatgptRefusal, ChatgptUnavailable } from "./chatgptAuthStore.ts";
@@ -70,19 +70,33 @@ const FORBIDDEN_EXTRA_BODY_KEYS = new Set([
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   Predicate.isObject(value) && !Array.isArray(value);
 
-const stringField = (value: unknown, key: string): string | undefined =>
-  isPlainRecord(value) && typeof value[key] === "string" && value[key].trim() !== "" ? value[key] : undefined;
-
 const firstString = (...values: readonly (string | undefined)[]) => values.find((value) => value !== undefined);
+const decodeString = Schema.decodeUnknownOption(Schema.String);
+const nonEmpty = (input: unknown) => {
+  const value = Option.getOrUndefined(decodeString(input));
+  return value !== undefined && value.trim() !== "" ? value : undefined;
+};
+
+// code が null でも、他の項目や認証エラーの判定を失わないよう個別に検証する。
+const ErrorDetail = Schema.Struct({
+  type: Schema.optionalKey(Schema.Unknown),
+  code: Schema.optionalKey(Schema.Unknown),
+  message: Schema.optionalKey(Schema.Unknown),
+});
+const IncompleteDetail = Schema.Struct({ reason: Schema.optionalKey(Schema.String) });
+const decodeErrorDetail = Schema.decodeUnknownOption(ErrorDetail);
+const decodeIncompleteDetail = Schema.decodeUnknownOption(IncompleteDetail);
+
+const detailOf = (value: unknown) => Option.getOrUndefined(decodeErrorDetail(value));
+const incompleteReasonOf = (value: unknown) => nonEmpty(Option.getOrUndefined(decodeIncompleteDetail(value))?.reason);
 
 const streamFailure = (value: typeof Event.Type) => {
-  const error = value.response?.error ?? value.error;
-  const incomplete = value.response?.incomplete_details;
+  const error = detailOf(value.response?.error ?? value.error);
   const details = [`event: ${value.type}`];
-  const type = stringField(error, "type");
-  const code = firstString(stringField(error, "code"), stringField(value, "code"));
-  const message = firstString(stringField(error, "message"), stringField(value, "message"));
-  const reason = stringField(incomplete, "reason");
+  const type = nonEmpty(error?.type);
+  const code = firstString(nonEmpty(error?.code), nonEmpty(value.code));
+  const message = firstString(nonEmpty(error?.message), nonEmpty(value.message));
+  const reason = incompleteReasonOf(value.response?.incomplete_details);
   if (type !== undefined) details.push(`type: ${chatgptErrorDetail(type)}`);
   if (code !== undefined) details.push(`code: ${chatgptErrorDetail(code)}`);
   if (message !== undefined) details.push(`message: ${chatgptErrorDetail(message)}`);

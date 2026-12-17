@@ -21,6 +21,7 @@ export * from "./trackMerge.ts";
 export * from "./sessionMode.ts";
 export * from "./live.ts";
 export * from "./logMetrics.ts";
+export * from "./logEventValidation.ts";
 export * from "./map.ts";
 export * from "./groupSize.ts";
 export * from "./markdown.ts";

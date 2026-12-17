@@ -79,7 +79,7 @@ describe("CLI のプロセス入口", () => {
 
   it.live.each([
     { name: "JSON の構文", tail: "\n{broken\n", explanation: "3 行目が JSON として読めません" },
-    { name: "補足の項目", tail: `${JSON.stringify({ type: "supplement", op: 42 })}\n`, explanation: "出来事 1 行目を読めません" },
+    { name: "補足の項目", tail: `${JSON.stringify({ type: "supplement", op: 42 })}\n`, explanation: "出来事 2 件目を読めません" },
   ])("review は $name が壊れたログで、読めない行を stderr に出して exit 1", ({ tail, explanation }) => Effect.gen(function* () {
     const sessionsDir = yield* temporaryDirectory;
     const run = join(sessionsDir, "run");
