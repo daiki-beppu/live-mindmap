@@ -771,7 +771,7 @@ describe("会議中（Effect UI 版）の寸法", () => {
   );
 
   it(
-    "畳んだノード・選んだノード・変わったノードの見た目: 選んだ塗り #f3f4f6、畳んだ文字 #6b7280、変わったノードの outline-offset 2px（点滅は終わらせてから読む）",
+    "畳んだノード・選んだノード・変わったノードの見た目: 選んだノードは種類の色を濃くした塗り、畳んだ文字 #6b7280、変わったノードの outline-offset 2px（点滅は終わらせてから読む）",
     () => withContext(browser, { viewport: PAGE_VIEWPORT }, async (context) => {
       const page = await openMeetingPage(context, server, { frames: frames.first });
       expect(await page.locator(".map-node--folded").count()).toBe(1);
@@ -780,9 +780,9 @@ describe("会議中（Effect UI 版）の寸法", () => {
       await page.locator(".map-node--blink").first().waitFor({ timeout: 10_000 });
       await page.waitForFunction(() => document.querySelector(".map-node--blink")!.getAnimations().every((a) => a.playState === "finished"), undefined, { timeout: 10_000 });
       await expect.poll(async () => styleOf(page, ".map-node--blink", ["outline-offset"]), { timeout: 10_000 }).toEqual({ "outline-offset": "2px" });
-      await page.locator(".map-node__button").first().click();
+      await page.locator(".map-node__button").nth(1).click();
       await page.waitForFunction(() => document.querySelector(".map-node--selected") !== null, undefined, { timeout: 10_000 });
-      expect((await styleOf(page, ".map-node--selected", ["background-color"]))["background-color"]).toBe("rgb(243, 244, 246)");
+      expect((await styleOf(page, ".map-node--selected", ["background-color"]))["background-color"]).toBe("color(srgb 0.738667 0.833333 0.988)");
     }),
     MEETING_TIMEOUT,
   );

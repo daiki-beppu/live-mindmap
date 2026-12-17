@@ -116,6 +116,12 @@ describe("styles.css: 選んだノード", () => {
     expect(r).not.toMatch(/border|outline|box-shadow|padding|margin|width|height/);
   });
 
+  it("グレーの塗りではなく、種類の色をいつもより濃くする", () => {
+    const r = rule(".map-node--selected");
+    expect(r).toMatch(/color-mix\(in srgb, var\(--kind-color\) 34%, white\)/);
+    expect(r).not.toMatch(/#f3f4f6/);
+  });
+
   it("畳んだノードの塗りに負けないよう、.map-node--folded より後ろに置く", () => {
     const selectedAt = css.search(/(?:^|\n)\.map-node--selected\s*\{/);
     const foldedAt = css.search(/(?:^|\n)\.map-node--folded\s*\{/);
