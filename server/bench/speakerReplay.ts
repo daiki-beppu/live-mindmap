@@ -78,21 +78,20 @@ function createCollector(sourceOf: (remark: SettledRemark, index: number) => str
   };
 }
 
-const runSteps = (steps: readonly Step[], hooks: Hooks, collector: ReturnType<typeof createCollector>, restartAt: number | undefined) =>
-  Effect.gen(function* () {
-    let pending = restartAt !== undefined;
-    for (const step of steps) {
-      collector.setInputAt(step.inputAt);
-      if (pending && restartAt !== undefined && step.at >= restartAt) {
-        pending = false;
-        collector.result.restarts.push({ at: step.at, source: "flag" });
-        yield* hooks.restart;
-      }
-      yield* step.run;
+const runSteps = Effect.fnUntraced(function* (steps: readonly Step[], hooks: Hooks, collector: ReturnType<typeof createCollector>, restartAt: number | undefined) {
+  let pending = restartAt !== undefined;
+  for (const step of steps) {
+    collector.setInputAt(step.inputAt);
+    if (pending && restartAt !== undefined && step.at >= restartAt) {
+      pending = false;
+      collector.result.restarts.push({ at: step.at, source: "flag" });
+      yield* hooks.restart;
     }
-    collector.beginDrain();
-    yield* hooks.drain;
-  });
+    yield* step.run;
+  }
+  collector.beginDrain();
+  yield* hooks.drain;
+});
 
 const invalid = (path: string | undefined, line: number, what: string) => new InvalidInputFile({ path: path ?? "(入力)", reason: `${line} 行目の${what}が不正です` });
 
@@ -132,35 +131,33 @@ function liveEmitter(attribution: ReturnType<typeof createSpeakerAttribution>, c
   };
 }
 
-function logSteps(lines: readonly InputLine[], path: string | undefined, attribution: ReturnType<typeof createSpeakerAttribution>, collector: ReturnType<typeof createCollector>) {
-  return Effect.gen(function* () {
-    const steps: Step[] = [];
-    const emitLive = liveEmitter(attribution, collector);
-    let firstMs: number | undefined;
-    let lastMs = 0;
-    for (const { no: n, value: line } of lines) {
-      const head = yield* decodeEnvelope(line).pipe(Effect.mapError(() => invalid(path, n, "行")));
-      const ms = head.at === undefined ? Number.NaN : Date.parse(head.at);
-      lastMs = Number.isFinite(ms) ? ms : lastMs;
-      firstMs ??= lastMs;
-      const at = (lastMs - firstMs) / 1000;
-      if (head.type === "remark") {
-        const event = yield* decodeRemarkEvent(line).pipe(Effect.mapError(() => invalid(path, n, "remark")));
-        const input = toInput(event);
-        steps.push({ at, inputAt: at, run: Effect.sync(() => emitLive(input)) });
-      } else if (SPEAKER_TYPES.has(head.type)) {
-        const event = yield* decodeHelper(line).pipe(Effect.mapError(() => invalid(path, n, "話者のイベント")));
-        if (isSpeakerEvent(event)) steps.push({ at, inputAt: at, run: Effect.sync(() => collector.add(attribution.speaker(event))) });
-      } else if (head.type === "intake-restarted") {
-        steps.push({ at, inputAt: at, run: Effect.sync(() => {
-          collector.result.restarts.push({ at, source: "log" });
-          collector.add(attribution.restart());
-        }) });
-      }
+const logSteps = Effect.fn("speakerReplay.logSteps")(function* (lines: readonly InputLine[], path: string | undefined, attribution: ReturnType<typeof createSpeakerAttribution>, collector: ReturnType<typeof createCollector>) {
+  const steps: Step[] = [];
+  const emitLive = liveEmitter(attribution, collector);
+  let firstMs: number | undefined;
+  let lastMs = 0;
+  for (const { no: n, value: line } of lines) {
+    const head = yield* decodeEnvelope(line).pipe(Effect.mapError(() => invalid(path, n, "行")));
+    const ms = head.at === undefined ? Number.NaN : Date.parse(head.at);
+    lastMs = Number.isFinite(ms) ? ms : lastMs;
+    firstMs ??= lastMs;
+    const at = (lastMs - firstMs) / 1000;
+    if (head.type === "remark") {
+      const event = yield* decodeRemarkEvent(line).pipe(Effect.mapError(() => invalid(path, n, "remark")));
+      const input = toInput(event);
+      steps.push({ at, inputAt: at, run: Effect.sync(() => emitLive(input)) });
+    } else if (SPEAKER_TYPES.has(head.type)) {
+      const event = yield* decodeHelper(line).pipe(Effect.mapError(() => invalid(path, n, "話者のイベント")));
+      if (isSpeakerEvent(event)) steps.push({ at, inputAt: at, run: Effect.sync(() => collector.add(attribution.speaker(event))) });
+    } else if (head.type === "intake-restarted") {
+      steps.push({ at, inputAt: at, run: Effect.sync(() => {
+        collector.result.restarts.push({ at, source: "log" });
+        collector.add(attribution.restart());
+      }) });
     }
-    return steps;
-  });
-}
+  }
+  return steps;
+});
 
 export const replayLog = Effect.fn("replayLog")(function* (lines: readonly InputLine[], options: ReplayOptions = {}) {
   const collector = createCollector((r) => (r as Partial<Tagged>).source ?? "", false);
@@ -185,21 +182,20 @@ const runOf = (settling: Settling, event: HelperEvent): Omit<Step, "at" | "input
   return { run: settling.speaker(event), ...(event.type === "speaker-settled" ? { recapturesSegments: true as const } : {}) };
 };
 
-const offlineSteps = (lines: readonly InputLine[], path: string | undefined, settling: Settling) =>
-  Effect.gen(function* () {
-    const rows: Array<{ arrival: number; index: number; step: Omit<Step, "at" | "inputAt"> }> = [];
-    let first = Number.POSITIVE_INFINITY;
-    for (const [index, { no: n, value: line }] of lines.entries()) {
-      const { arrival } = yield* decodeArrival(line).pipe(Effect.mapError(() => invalid(path, n, "arrival")));
-      const decoded = yield* decodeHelperEvent(JSON.stringify(line)).pipe(Effect.mapError(() => invalid(path, n, "イベント")));
-      first = Math.min(first, arrival);
-      if (decoded.kind === "unknown") continue;
-      const step = runOf(settling, decoded.event);
-      if (step !== undefined) rows.push({ arrival, index, step });
-    }
-    rows.sort((a, b) => a.arrival - b.arrival || a.index - b.index);
-    return rows.map((row): Step => ({ at: row.arrival - first, inputAt: row.arrival, ...row.step }));
-  });
+const offlineSteps = Effect.fnUntraced(function* (lines: readonly InputLine[], path: string | undefined, settling: Settling) {
+  const rows: Array<{ arrival: number; index: number; step: Omit<Step, "at" | "inputAt"> }> = [];
+  let first = Number.POSITIVE_INFINITY;
+  for (const [index, { no: n, value: line }] of lines.entries()) {
+    const { arrival } = yield* decodeArrival(line).pipe(Effect.mapError(() => invalid(path, n, "arrival")));
+    const decoded = yield* decodeHelperEvent(JSON.stringify(line)).pipe(Effect.mapError(() => invalid(path, n, "イベント")));
+    first = Math.min(first, arrival);
+    if (decoded.kind === "unknown") continue;
+    const step = runOf(settling, decoded.event);
+    if (step !== undefined) rows.push({ arrival, index, step });
+  }
+  rows.sort((a, b) => a.arrival - b.arrival || a.index - b.index);
+  return rows.map((row): Step => ({ at: row.arrival - first, inputAt: row.arrival, ...row.step }));
+});
 
 type PreviewSnapshot = { segments: readonly Segment[]; labels: ReadonlyMap<number, string | undefined> };
 type SegmentRefresh = "recapture" | "keep";

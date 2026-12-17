@@ -146,31 +146,32 @@ export class Sessions extends Context.Service<Sessions, {
       const stopTimeoutMs = yield* HELPER_STOP_TIMEOUT_MS;
       const state = yield* Ref.make<State>({ kind: "idle", installations: 0 });
       type Active = Extract<State, { kind: "live" | "recorded" }>;
+      const currentImpl = Effect.fnUntraced(function* (need: "live" | "any", claim?: "stopping") {
+        const claimed = yield* Ref.modify(state, (value): [Result.Result<Active, NoSession | ServerStopping | SessionTransition | NotForRecordedSession>, State] => {
+          switch (value.kind) {
+            case "idle":
+              return [Result.fail(new NoSession()), value];
+            case "starting":
+            case "stopping":
+              return [Result.fail(new SessionTransition()), value];
+            case "shuttingDown":
+              return [Result.fail(new ServerStopping()), value];
+            case "recorded":
+              if (need === "live") return [Result.fail(new NotForRecordedSession()), value];
+              break;
+            case "live":
+              break;
+          }
+          return [Result.succeed(value), claim === "stopping" ? { kind: "stopping" } : value];
+        });
+        if (Result.isFailure(claimed)) return yield* claimed.failure;
+        const target = claimed.success;
+        return need === "live" && target.kind === "live" ? target.live : target;
+      });
       function current(need: "live", claim?: "stopping"): Effect.Effect<Live, NoSession | ServerStopping | SessionTransition | NotForRecordedSession>;
       function current(need: "any", claim?: "stopping"): Effect.Effect<Active, NoSession | ServerStopping | SessionTransition>;
       function current(need: "live" | "any", claim?: "stopping"): Effect.Effect<Live | Active, NoSession | ServerStopping | SessionTransition | NotForRecordedSession> {
-        return Effect.gen(function* () {
-          const claimed = yield* Ref.modify(state, (value): [Result.Result<Active, NoSession | ServerStopping | SessionTransition | NotForRecordedSession>, State] => {
-            switch (value.kind) {
-              case "idle":
-                return [Result.fail(new NoSession()), value];
-              case "starting":
-              case "stopping":
-                return [Result.fail(new SessionTransition()), value];
-              case "shuttingDown":
-                return [Result.fail(new ServerStopping()), value];
-              case "recorded":
-                if (need === "live") return [Result.fail(new NotForRecordedSession()), value];
-                break;
-              case "live":
-                break;
-            }
-            return [Result.succeed(value), claim === "stopping" ? { kind: "stopping" } : value];
-          });
-          if (Result.isFailure(claimed)) return yield* claimed.failure;
-          const target = claimed.success;
-          return need === "live" && target.kind === "live" ? target.live : target;
-        });
+        return currentImpl(need, claim);
       }
 
       type Idle = Extract<State, { kind: "idle" }>;
@@ -203,7 +204,7 @@ export class Sessions extends Context.Service<Sessions, {
 
       const note = (text: string) => Console.error(withoutFinalNewline(text));
 
-      const runReframeVoice = (live: Live, instruction: string, seq: number) => Effect.gen(function* () {
+      const runReframeVoice = Effect.fn("sessions.runReframeVoice")(function* (live: Live, instruction: string, seq: number) {
         if ((yield* Ref.get(live.reframeVoiceSeq)) !== seq) return;
         yield* live.send({ type: "reframe", status: "running", instruction });
         const result = yield* Effect.result(live.sink.reframe(instruction));
@@ -301,7 +302,7 @@ export class Sessions extends Context.Service<Sessions, {
       const runLive = (live: Live, trigger: "auto" | "resume") => live.controller.run({
         trigger, exitZero: "restart", log: live.sink.appendLog,
         apply: (event) => applyEvent(live, event),
-        observe: (transition) => Effect.gen(function* () {
+        observe: Effect.fnUntraced(function* (transition) {
           switch (transition.kind) {
             case "connected":
               if ((yield* live.controller.stats).attempt > 1) yield* live.sink.speakersRenumbered;
@@ -368,7 +369,7 @@ export class Sessions extends Context.Service<Sessions, {
         const selfPauseState = yield* Ref.make<SelfPauseState>(INITIAL_SELF_PAUSE_STATE);
         const controller = yield* openIntake({
           scope,
-          launchOptions: (attemptNo) => Effect.gen(function* () {
+          launchOptions: Effect.fnUntraced(function* (attemptNo) {
             const recording = {
               audio: input.audio ? { dir, attempt: attemptNo } : undefined,
               origin: yield* Ref.get(origin),
@@ -419,11 +420,10 @@ export class Sessions extends Context.Service<Sessions, {
         };
       }));
 
-      const closeSession = (sink: Pick<LiveSink, "stopRelays">, scope: Scope.Closeable) =>
-        Effect.gen(function* () {
-          yield* sink.stopRelays;
-          yield* Scope.close(scope, Exit.void);
-        }).pipe(Effect.ensuring(Ref.set(state, { kind: "idle", installations: 0 })));
+      const closeSession = Effect.fn("sessions.closeSession")(function* (sink: Pick<LiveSink, "stopRelays">, scope: Scope.Closeable) {
+        yield* sink.stopRelays;
+        yield* Scope.close(scope, Exit.void);
+      }, Effect.ensuring(Ref.set(state, { kind: "idle", installations: 0 })));
 
       const publishProgress = ({ progress, events }: Pick<Recorded, "progress" | "events">) =>
         Effect.flatMap(Ref.get(progress), (current) => Queue.offer(events, { type: "progress", ...current }));
@@ -478,12 +478,11 @@ export class Sessions extends Context.Service<Sessions, {
 
       const closeRecorded = (recorded: Recorded) => Effect.andThen(Queue.end(recorded.events), closeSession(recorded.sink, recorded.scope));
 
-      const finishRecorded = (recorded: Recorded, writeOut: Effect.Success<ReturnType<RecordedSink["end"]>>["writeOut"], failure: { code: number | null; signal: string | null; stderrTail: ReadonlyArray<string> } | undefined) =>
-        Effect.gen(function* () {
-          const { paths, ocrSummary, warnings } = yield* writeOut;
-          yield* Queue.offer(recorded.events, { type: "finished", paths, ocrSummary, ...(warnings.length ? { warnings } : {}), ...(failure === undefined ? {} : { failure }) });
-          return { paths, ocrSummary, warnings };
-        });
+      const finishRecorded = Effect.fn("sessions.finishRecorded")(function* (recorded: Recorded, writeOut: Effect.Success<ReturnType<RecordedSink["end"]>>["writeOut"], failure: { code: number | null; signal: string | null; stderrTail: ReadonlyArray<string> } | undefined) {
+        const { paths, ocrSummary, warnings } = yield* writeOut;
+        yield* Queue.offer(recorded.events, { type: "finished", paths, ocrSummary, ...(warnings.length ? { warnings } : {}), ...(failure === undefined ? {} : { failure }) });
+        return { paths, ocrSummary, warnings };
+      });
 
       const concludeRecorded = Effect.fnUntraced(function* (recorded: Recorded, prepare: ReturnType<RecordedSink["end"]>, failure: { code: number | null; signal: string | null; stderrTail: ReadonlyArray<string> } | undefined) {
         const prepared = yield* Effect.exit(prepare);
@@ -531,15 +530,14 @@ export class Sessions extends Context.Service<Sessions, {
                 Ref.update(progress, (p) => ({ ...p, position: Math.max(p.position, position), rounds })),
                 publishProgress({ progress, events }),
               ),
-            paused: (pause) =>
-              Effect.gen(function* () {
-                const changedState = yield* Ref.modify(progress, (p): [boolean, RecordedProgressState] => {
-                  const { paused: before, ...rest } = p;
-                  return [(before !== undefined) !== (pause !== undefined), pause === undefined ? rest : { ...rest, paused: pause }];
-                });
-                if (changedState) yield* controller.send({ type: "reading-pause", paused: pause !== undefined });
-                yield* publishProgress({ progress, events });
-              }),
+            paused: Effect.fnUntraced(function* (pause) {
+              const changedState = yield* Ref.modify(progress, (p): [boolean, RecordedProgressState] => {
+                const { paused: before, ...rest } = p;
+                return [(before !== undefined) !== (pause !== undefined), pause === undefined ? rest : { ...rest, paused: pause }];
+              });
+              if (changedState) yield* controller.send({ type: "reading-pause", paused: pause !== undefined });
+              yield* publishProgress({ progress, events });
+            }),
           },
         }).pipe(Scope.provide(scope));
         const recorded: Recorded = {
@@ -557,7 +555,7 @@ export class Sessions extends Context.Service<Sessions, {
         const running = yield* controller.run({
           trigger: "auto", exitZero: "finish", log: sink.appendLog,
           apply: (event) => applyRecordedEventFrom(recorded, event),
-          observe: (transition) => Effect.gen(function* () {
+          observe: Effect.fnUntraced(function* (transition) {
             if (transition.kind === "crashed") yield* Ref.set(from, yield* sink.drainForRestart);
             if (transition.kind === "connected" && (yield* controller.stats).attempt > 1) yield* sink.speakersRenumbered;
           }),
@@ -577,36 +575,34 @@ export class Sessions extends Context.Service<Sessions, {
         };
       }));
 
-      const stopLive = (live: Live, writeOptions?: WriteExportsOptions) =>
-        Effect.gen(function* () {
-          yield* live.meetingTabNotice.stop;
-          yield* live.controller.stop;
-          const running = yield* Ref.get(live.running);
-          const end = running === undefined ? { kind: "stopped" as const, exit: undefined } : yield* running.end.pipe(
-            Effect.catchTag("SessionWriteFailed", () => Effect.succeed({ kind: "stopped" as const, exit: undefined })),
-          );
-          const failure = yield* live.sink.writeError;
-          if (failure !== undefined) return yield* failure;
-          const { writeOut } = yield* live.sink.end({ kind: "入れ切る" }, writeOptions);
-          if (end.kind === "stopped" && end.exit?.signal === "SIGKILL") {
-            yield* note(`ヘルパーが SIGTERM から ${stopTimeoutMs}ms 経っても終了しないので、SIGKILL で止めます\n`);
-            if (live.audio) {
-              const names = audioFileNames((yield* live.controller.stats).attempt).join("・");
-              yield* note(`録音の書き終わりを確認できないまま、セッションを閉じます。${live.dir} の ${names} が不完全なことがあります\n`);
-            }
+      const stopLive = Effect.fn("sessions.stopLive")(function* (live: Live, writeOptions?: WriteExportsOptions) {
+        yield* live.meetingTabNotice.stop;
+        yield* live.controller.stop;
+        const running = yield* Ref.get(live.running);
+        const end = running === undefined ? { kind: "stopped" as const, exit: undefined } : yield* running.end.pipe(
+          Effect.catchTag("SessionWriteFailed", () => Effect.succeed({ kind: "stopped" as const, exit: undefined })),
+        );
+        const failure = yield* live.sink.writeError;
+        if (failure !== undefined) return yield* failure;
+        const { writeOut } = yield* live.sink.end({ kind: "入れ切る" }, writeOptions);
+        if (end.kind === "stopped" && end.exit?.signal === "SIGKILL") {
+          yield* note(`ヘルパーが SIGTERM から ${stopTimeoutMs}ms 経っても終了しないので、SIGKILL で止めます\n`);
+          if (live.audio) {
+            const names = audioFileNames((yield* live.controller.stats).attempt).join("・");
+            yield* note(`録音の書き終わりを確認できないまま、セッションを閉じます。${live.dir} の ${names} が不完全なことがあります\n`);
           }
-          return yield* writeOut;
-        }).pipe(Effect.ensuring(closeSession(live.sink, live.scope)));
+        }
+        return yield* writeOut;
+      }, (effect, live, _writeOptions?: WriteExportsOptions) => Effect.ensuring(effect, closeSession(live.sink, live.scope)));
 
-      const stopRecorded = (recorded: Recorded, writeOptions?: WriteExportsOptions) =>
-        Effect.gen(function* () {
-          const { writeOut } = yield* recorded.sink.end({ kind: "捨てる", quiesce: Effect.gen(function* () {
-            yield* recorded.controller.stop;
-            const running = yield* Ref.get(recorded.running);
-            if (running !== undefined) yield* running.end;
-          }) }, writeOptions);
-          return yield* finishRecorded(recorded, writeOut, undefined);
-        }).pipe(Effect.ensuring(closeRecorded(recorded)));
+      const stopRecorded = Effect.fn("sessions.stopRecorded")(function* (recorded: Recorded, writeOptions?: WriteExportsOptions) {
+        const { writeOut } = yield* recorded.sink.end({ kind: "捨てる", quiesce: Effect.gen(function* () {
+          yield* recorded.controller.stop;
+          const running = yield* Ref.get(recorded.running);
+          if (running !== undefined) yield* running.end;
+        }) }, writeOptions);
+        return yield* finishRecorded(recorded, writeOut, undefined);
+      }, (effect, recorded, _writeOptions?: WriteExportsOptions) => Effect.ensuring(effect, closeRecorded(recorded)));
 
       const stop = (writeOptions?: WriteExportsOptions) => Effect.uninterruptible(
         Effect.gen(function* () {
@@ -681,39 +677,34 @@ export class Sessions extends Context.Service<Sessions, {
           : { scope: target.recorded.scope, local: target.recorded.local };
       });
 
-      const setSelfPause = (paused: boolean): Effect.Effect<void, SessionFailure> =>
-        Effect.gen(function* () {
-          const live = yield* current("live");
-          yield* live.controller.send({ type: "self-pause", paused });
-        });
+      const setSelfPause = Effect.fn("sessions.setSelfPause")(function* (paused: boolean): Effect.fn.Return<void, SessionFailure> {
+        const live = yield* current("live");
+        yield* live.controller.send({ type: "self-pause", paused });
+      });
 
-      const setReframeVoice = ({ active, at }: { readonly active: boolean; readonly at: number }): Effect.Effect<void, SessionFailure> =>
-        Effect.gen(function* () {
-          const live = yield* current("live");
-          const accepted = yield* Ref.modify(live.reframeVoiceAt, (current): [boolean, number] => at <= current ? [false, current] : [true, at]);
-          if (accepted) yield* live.controller.send({ type: "reframe-voice", active });
-        });
+      const setReframeVoice = Effect.fn("sessions.setReframeVoice")(function* ({ active, at }: { readonly active: boolean; readonly at: number }): Effect.fn.Return<void, SessionFailure> {
+        const live = yield* current("live");
+        const accepted = yield* Ref.modify(live.reframeVoiceAt, (current): [boolean, number] => at <= current ? [false, current] : [true, at]);
+        if (accepted) yield* live.controller.send({ type: "reframe-voice", active });
+      });
 
-      const setSpeakerName = (speaker: { label: string; name: string }): Effect.Effect<void, SessionFailure | SpeakerNameRejected> =>
-        Effect.gen(function* () {
-          const target = yield* current("any");
-          const sink = target.kind === "live" ? target.live.sink : target.recorded.sink;
-          yield* sink.nameSpeaker(speaker);
-        });
+      const setSpeakerName = Effect.fn("sessions.setSpeakerName")(function* (speaker: { label: string; name: string }): Effect.fn.Return<void, SessionFailure | SpeakerNameRejected> {
+        const target = yield* current("any");
+        const sink = target.kind === "live" ? target.live.sink : target.recorded.sink;
+        yield* sink.nameSpeaker(speaker);
+      });
 
-      const setTitle = (title: string): Effect.Effect<void, SessionFailure | EmptyTitle> =>
-        Effect.gen(function* () {
-          const target = yield* current("any");
-          const sink = target.kind === "live" ? target.live.sink : target.recorded.sink;
-          yield* sink.retitle(title);
-        });
+      const setTitle = Effect.fn("sessions.setTitle")(function* (title: string): Effect.fn.Return<void, SessionFailure | EmptyTitle> {
+        const target = yield* current("any");
+        const sink = target.kind === "live" ? target.live.sink : target.recorded.sink;
+        yield* sink.retitle(title);
+      });
 
-      const reframe = (instruction: string): Effect.Effect<ReframeResult, SessionFailure | ReframeUnsupported | ReframeFailed> =>
-        Effect.gen(function* () {
-          const target = yield* current("any");
-          const sink = target.kind === "live" ? target.live.sink : target.recorded.sink;
-          return yield* sink.reframe(instruction);
-        });
+      const reframe = Effect.fn("sessions.reframe")(function* (instruction: string): Effect.fn.Return<ReframeResult, SessionFailure | ReframeUnsupported | ReframeFailed> {
+        const target = yield* current("any");
+        const sink = target.kind === "live" ? target.live.sink : target.recorded.sink;
+        return yield* sink.reframe(instruction);
+      });
 
       return Sessions.of({ apps: helpers.apps, start, startRecorded, stop: stop(), stopWithOptions: stop, status, resume, checkResume, reserveDeps, acceptServerStop, liveSession, setSelfPause, setReframeVoice, setSpeakerName, setTitle, reframe });
     }),

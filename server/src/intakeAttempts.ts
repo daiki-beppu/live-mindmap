@@ -89,7 +89,7 @@ export const openIntake = Effect.fnUntraced(function* (options: {
   const stopRequested = yield* Deferred.make<void>();
   const stats = yield* Ref.make({ attempt: 0, restarts: 0 });
   const link = yield* SynchronizedRef.make<Link>({ target: undefined, selfPause: undefined, readingPaused: false, reframeVoice: false });
-  const launch = (connectTimeoutMs?: number) => Effect.gen(function* () {
+  const launch = Effect.fnUntraced(function* (connectTimeoutMs?: number) {
     const { attempt: attemptNo } = yield* Ref.updateAndGet(stats, (s) => ({ ...s, attempt: s.attempt + 1 }));
     const startedAt = yield* Clock.currentTimeMillis;
     const scope = yield* Scope.fork(options.scope, "sequential");

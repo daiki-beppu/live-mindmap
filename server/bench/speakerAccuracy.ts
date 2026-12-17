@@ -316,21 +316,20 @@ export function remarkLatency({ self, timeline, remarks }: { self: string; timel
 const Arrival = Schema.Struct({ arrival: Schema.Finite });
 const decodeArrival = Schema.decodeUnknownEffect(Arrival);
 
-const finalSegments = (lines: readonly InputLine[], path: string) =>
-  Effect.gen(function* () {
-    const segments: ArrivedSegment[] = [];
-    let origin = Number.POSITIVE_INFINITY;
-    for (const { no, value } of lines) {
-      const bad = (what: string) => new InvalidInputFile({ path, reason: `${no} 行目の${what}が不正です` });
-      const { arrival } = yield* decodeArrival(value).pipe(Effect.mapError(() => bad("arrival")));
-      origin = Math.min(origin, arrival);
-      const decoded = yield* decodeHelperEvent(JSON.stringify(value)).pipe(Effect.mapError(() => bad("イベント")));
-      if (decoded.kind === "unknown") continue;
-      const event = decoded.event;
-      if (event.type === "speaker" && event.track === "相手" && event.final) segments.push({ arrival, slot: event.slot, start: event.start, end: event.end });
-    }
-    return { segments, origin };
-  });
+const finalSegments = Effect.fnUntraced(function* (lines: readonly InputLine[], path: string) {
+  const segments: ArrivedSegment[] = [];
+  let origin = Number.POSITIVE_INFINITY;
+  for (const { no, value } of lines) {
+    const bad = (what: string) => new InvalidInputFile({ path, reason: `${no} 行目の${what}が不正です` });
+    const { arrival } = yield* decodeArrival(value).pipe(Effect.mapError(() => bad("arrival")));
+    origin = Math.min(origin, arrival);
+    const decoded = yield* decodeHelperEvent(JSON.stringify(value)).pipe(Effect.mapError(() => bad("イベント")));
+    if (decoded.kind === "unknown") continue;
+    const event = decoded.event;
+    if (event.type === "speaker" && event.track === "相手" && event.final) segments.push({ arrival, slot: event.slot, start: event.start, end: event.end });
+  }
+  return { segments, origin };
+});
 
 const percent = (value: number) => (Number.isNaN(value) ? "n/a" : `${(value * 100).toFixed(1)}%`);
 

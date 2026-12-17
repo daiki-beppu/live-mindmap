@@ -1344,34 +1344,31 @@ const readRecords = readPublishRecords().pipe(Effect.mapError((e) => new Command
 const deleteRecordedWorker = (record: PublishRecord, token: string) =>
   deleteWorker({ accountId: record.accountId, token }, record.name).pipe(Effect.match({ onSuccess: () => undefined, onFailure: (e) => e }));
 
-const sweepExpiredPublishes = (token: string | undefined) =>
-  Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis;
-    const records = yield* readPublishRecords();
-    const expired = expiredPublishedRecords(records, now);
-    if (expired.length === 0) return;
-    if (token === undefined) {
-      yield* Console.error(`期限切れの後片付けができませんでした: 期限が過ぎた公開が ${expired.length} 件、置き場に残っています。資格情報が無いので消していません。次の公開・一覧・取り下げで消し直します。期限の後は 410 を返すので中身は見えません`);
-      return;
+const sweepExpiredPublishes = Effect.fn("publish.sweepExpired")(function* (token: string | undefined) {
+  const now = yield* Clock.currentTimeMillis;
+  const records = yield* readPublishRecords();
+  const expired = expiredPublishedRecords(records, now);
+  if (expired.length === 0) return;
+  if (token === undefined) {
+    yield* Console.error(`期限切れの後片付けができませんでした: 期限が過ぎた公開が ${expired.length} 件、置き場に残っています。資格情報が無いので消していません。次の公開・一覧・取り下げで消し直します。期限の後は 410 を返すので中身は見えません`);
+    return;
+  }
+  const deleted: string[] = [];
+  for (const record of expired) {
+    const outcome = yield* deleteRecordedWorker(record, token);
+    if (outcome === undefined) {
+      deleted.push(record.name);
+      yield* Console.error(`期限が過ぎたので置き場から消しました: ${record.url}`);
+    } else {
+      yield* Console.error(`期限切れの後片付けができませんでした: ${record.url}（${describeCloudflareFailure(outcome, "期限切れの後片付け")}）。次の公開・一覧・取り下げで消し直します`);
     }
-    const deleted: string[] = [];
-    for (const record of expired) {
-      const outcome = yield* deleteRecordedWorker(record, token);
-      if (outcome === undefined) {
-        deleted.push(record.name);
-        yield* Console.error(`期限が過ぎたので置き場から消しました: ${record.url}`);
-      } else {
-        yield* Console.error(`期限切れの後片付けができませんでした: ${record.url}（${describeCloudflareFailure(outcome, "期限切れの後片付け")}）。次の公開・一覧・取り下げで消し直します`);
-      }
-    }
-    if (deleted.length > 0) {
-      yield* markRecordStatus(deleted, "expired").pipe(
-        Effect.catch((e) => Console.error(`Worker は消しましたが、公開の記録を書き換えられませんでした。次の機会に直します: ${PlatformError.isPlatformError(e) ? fileReason(e) : describe(e)}`)),
-      );
-    }
-  }).pipe(
-    Effect.catch((e) => Console.error(`期限切れの後片付けができませんでした: ${describe(e)}`)),
-  );
+  }
+  if (deleted.length > 0) {
+    yield* markRecordStatus(deleted, "expired").pipe(
+      Effect.catch((e) => Console.error(`Worker は消しましたが、公開の記録を書き換えられませんでした。次の機会に直します: ${PlatformError.isPlatformError(e) ? fileReason(e) : describe(e)}`)),
+    );
+  }
+}, Effect.catch((e) => Console.error(`期限切れの後片付けができませんでした: ${describe(e)}`)));
 
 const publishList = Command.make(
   "list",

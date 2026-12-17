@@ -512,20 +512,19 @@ export const prepareAntigravity: (
         );
       });
 
-      const askOnce = <A>(
+      const askOnce = Effect.fn("antigravity.askOnce")(function* <A>(
         prompt: string,
         label: string,
         decode: (result: typeof ResultEnvelope.Type) => Effect.Effect<A, AntigravityOutputInvalid>,
-      ): Effect.Effect<A, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused, Scope.Scope> =>
-        Effect.gen(function* () {
-          const scope = yield* Scope.Scope;
-          const proc = yield* acquireProcess(spawner, binary, model, scope).pipe(
-            Effect.mapError((error) => new AntigravityQueryFailed({ message: error.message, cause: error })),
-          );
-          yield* Queue.offer(proc.input, encodeUserTurn(prompt));
-          const result = yield* awaitTurnResult(proc, label);
-          return yield* decode(result);
-        });
+      ): Effect.fn.Return<A, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused, Scope.Scope> {
+        const scope = yield* Scope.Scope;
+        const proc = yield* acquireProcess(spawner, binary, model, scope).pipe(
+          Effect.mapError((error) => new AntigravityQueryFailed({ message: error.message, cause: error })),
+        );
+        yield* Queue.offer(proc.input, encodeUserTurn(prompt));
+        const result = yield* awaitTurnResult(proc, label);
+        return yield* decode(result);
+      });
 
       const katakana = Effect.fn("DiffUpdater.katakana")(function* (words: ReadonlyArray<string>): Effect.fn.Return<KatakanaAnswer[], AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
         if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
