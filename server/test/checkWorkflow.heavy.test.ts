@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -97,7 +97,7 @@ describe("check ジョブの判定", () => {
 
 type Listed = { name: string; file: string; location?: { line: number; column: number } };
 
-type RunnerResult = { status: number | null; output: string; runArgs: string[] | undefined };
+type RunnerResult = { status: number | null; output: string; runArgs: string[] | undefined; artifacts: Record<string, Listed[]> };
 
 type WorkflowRunner = { job: "heavy" | "light"; package: string; shard: number; shards: number };
 
@@ -168,6 +168,7 @@ const runRunner = (runner: WorkflowRunner, options: {
         FAKE_LIST: fakeList,
         FAKE_WEB_LIST: webList,
         RUN_LOG: runLog,
+        RUNNER_TEMP: dir,
         LIST_STATUS: String(options.listStatus),
         RUN_STATUS: String(options.runStatus),
       },
@@ -175,9 +176,15 @@ const runRunner = (runner: WorkflowRunner, options: {
       timeout: 10_000,
     });
     expect(r.error).toBeUndefined();
+    const artifactDir = join(dir, "test-artifacts");
+    const artifacts = Object.fromEntries(existsSync(artifactDir)
+      ? readdirSync(artifactDir).filter((name) => name.endsWith("-manifest.json"))
+        .map((name) => [name, JSON.parse(readFileSync(join(artifactDir, name), "utf8")) as Listed[]])
+      : []);
     return {
       status: r.status, output: `${r.stdout}${r.stderr}`,
       runArgs: existsSync(runLog) ? readFileSync(runLog, "utf8").trim().split(/\s+/) : undefined,
+      artifacts,
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -249,6 +256,17 @@ describe("heavy ジョブの割り振り", () => {
       expect(r.status, r.output).toBe(0);
       expect(r.runArgs).toBeUndefined();
     }
+  });
+
+  it("担当した test の manifest を artifact 用の場所に残す", () => {
+    const runner = heavyRunners().find((r) => r.package === "server" && r.shard === 1);
+    expect(runner).toBeDefined();
+    const r = runRunner(runner!, { listing: mixed, listStatus: 0, runStatus: 0 });
+    expect(r.status, r.output).toBe(0);
+    const manifest = r.artifacts["server-heavy-1-of-2-manifest.json"];
+    expect(manifest).toBeDefined();
+    expect(manifest!.length).toBeGreaterThan(0);
+    expect(manifest!.every((entry) => entry.name.length > 0 && !entry.file.startsWith("/") && entry.location !== undefined)).toBe(true);
   });
 
   it("一覧取得が失敗したら空の担当として成功させない", () => {

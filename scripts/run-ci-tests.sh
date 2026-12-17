@@ -38,6 +38,10 @@ if [ "$action" = list ]; then
 fi
 count=$(printf '%s' "$mine" | jq length)
 echo "$package $project runner $shard/$shards: $count tests" >&2
+if [ -n "${CI_ARTIFACT_DIR:-}" ]; then
+  mkdir -p "$CI_ARTIFACT_DIR"
+  printf '%s\n' "$mine" > "$CI_ARTIFACT_DIR/${package}-${project}-${shard}-of-${shards}-manifest.json"
+fi
 if [ "$count" -eq 0 ]; then exit 0; fi
 targets=$(printf '%s' "$mine" | jq -r --arg grouping "$grouping" '
   map(if $grouping == "files" then .file
