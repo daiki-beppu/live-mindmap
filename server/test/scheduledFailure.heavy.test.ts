@@ -193,7 +193,7 @@ const notificationStep = (workflow: string) => {
   const run = runs.find((command) => command.includes("report-scheduled-failure.sh"));
   expect(run, `${workflow} の実行ステップから共通通知スクリプトを呼ぶ`).toBeDefined();
   const context: Record<string, string> = {
-    repository: repo, run_id: "123", run_attempt: "2", sha, server_url: "https://github.com", token: "fake-token",
+    repository: repo, run_id: "123", run_attempt: "2", run_number: "456", sha, server_url: "https://github.com", token: "fake-token",
   };
   const env = Object.fromEntries([...text.matchAll(/^\s+([A-Z_][A-Z_0-9]*):\s*(.+)$/gm)].map((match) => {
     const value = match[2]!.replace(/\$\{\{\s*github\.(\w+)\s*\}\}/g, (_, key: string) => {
