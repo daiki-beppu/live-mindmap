@@ -13,6 +13,7 @@ struct Variant {
     var detector: SpeechDetector.SensitivityLevel?
     var finalizeAfterQuiet: Double?
     var priority: TaskPriority?
+    var prepareBeforeAnalyze = false
     var ignoresResourceLimits = false
     var usesVocabulary = false
     var contextAtInit = false
@@ -38,6 +39,7 @@ let variants: [Variant] = [
     Variant(name: "finalize-2s", detail: "2 秒更新がなければ finalize(through:)", finalizeAfterQuiet: 2),
     Variant(name: "finalize-3s", detail: "3 秒更新がなければ finalize(through:)", finalizeAfterQuiet: 3),
     Variant(name: "priority", detail: "Options(priority: .userInitiated, modelRetention: .processLifetime)", priority: .userInitiated),
+    Variant(name: "prepare", detail: "入力を始める前に prepareToAnalyze(in:)", prepareBeforeAnalyze: true),
     Variant(name: "ignore-limits", detail: "ignoresResourceLimits（macOS 27 以降）", priority: .userInitiated, ignoresResourceLimits: true),
     Variant(name: "vocab", detail: "本番の設定 + --vocab の語彙を contextualStrings（.general）に渡す", usesVocabulary: true),
     Variant(name: "vocab-init", detail: "vocab と同じ。語彙は SpeechAnalyzer の init の analysisContext で渡す", usesVocabulary: true, contextAtInit: true),
@@ -116,6 +118,7 @@ final class BenchTranscriber: Transcriber, @unchecked Sendable {
         } else {
             analyzer = SpeechAnalyzer(modules: modules, options: options)
             if let context, context.at <= 0 { try await analyzer.setContext(context.0) }
+            if variant.prepareBeforeAnalyze { try await analyzer.prepareToAnalyze(in: format) }
             try await analyzer.start(inputSequence: inputs)
         }
         if context != nil {
