@@ -126,6 +126,8 @@ jobs:
     if: inputs.run-ts
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # server 0 は measureBootstrap 専用。件数の偏りはあるが、main CI の実測では heavy 全体が helper より十分短く、
+    # shard を増やす固定準備時間の方が critical path に響くのでこの配分を維持する（#2258）。
     strategy:
       fail-fast: false
       matrix:
