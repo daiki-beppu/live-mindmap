@@ -175,7 +175,7 @@ function isApmStep(step: string[]): boolean {
   return field(step, "path") === "helper/.deps/webrtc-apm"
     || field(step, "uses")?.startsWith("astral-sh/setup-uv@") === true
     || run === "bash helper/scripts/build-webrtc-apm.sh"
-    || run?.startsWith("swift build ") === true;
+    || run?.replace(/^set -o pipefail;\s*/, "").startsWith("swift build ") === true;
 }
 
 function runApmWorkflow({ dir, env, inputs }: { dir: string; env: NodeJS.ProcessEnv; inputs: CacheInputs }) {
