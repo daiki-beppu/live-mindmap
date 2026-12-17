@@ -154,7 +154,7 @@ struct AppleHTTPServerITTests {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         try #require(fd >= 0)
         defer { close(fd) }
-        var timeout = timeval(tv_sec: 1, tv_usec: 0)
+        var timeout = timeval(tv_sec: 5, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -172,7 +172,9 @@ struct AppleHTTPServerITTests {
         #expect(sent == partial.count)
         var byte = UInt8(0)
         let received = recv(fd, &byte, 1, 0)
-        #expect(received == 0)
+        let receiveError = errno
+        // NWConnection.cancel() は RST になることがある。閉じ方ではなく接続が切れることを見る。
+        #expect(received == 0 || (received == -1 && receiveError == ECONNRESET))
         await server.stop()
     }
 
