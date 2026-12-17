@@ -207,20 +207,18 @@ private func maskedCloseReply(echoing payload: [UInt8]) -> [UInt8] {
 struct WebSocketServerITTests {
     @Test("waitForClient を cancel すると waiter から外れ、後から接続しても残らない")
     func waitForClientCancellationDropsWaiter() async throws {
-        let server = WebSocketServer(port: 0)
-        let port = try await server.start()
-        defer { Task { await server.stop() } }
+        try await withServer { (server, port) async throws in
+            let waiting = Task { await server.waitForClient() }
+            try await waitForCondition("waitForClient の waiter が登録される") { await server.pendingClientWaiterCount == 1 }
+            waiting.cancel()
+            try await waitForCondition("cancel で waiter が外れる") { await server.pendingClientWaiterCount == 0 }
+            await waiting.value
 
-        let waiting = Task { await server.waitForClient() }
-        try await waitForCondition("waitForClient の waiter が登録される") { await server.pendingClientWaiterCount == 1 }
-        waiting.cancel()
-        try await waitForCondition("cancel で waiter が外れる") { await server.pendingClientWaiterCount == 0 }
-        await waiting.value
-
-        let client = helperSocketTask(port: port)
-        defer { client.cancel(with: .goingAway, reason: nil) }
-        try await waitForClients(server, count: 1)
-        #expect(await server.pendingClientWaiterCount == 0)
+            let client = helperSocketTask(port: port)
+            defer { client.cancel(with: .goingAway, reason: nil) }
+            try await waitForClients(server, count: 1)
+            #expect(await server.pendingClientWaiterCount == 0)
+        }
     }
 
     @Test("waitForClient の cancel と接続成立が競合しても待機は一度だけ終わる")
