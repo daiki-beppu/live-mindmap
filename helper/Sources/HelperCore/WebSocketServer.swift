@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Synchronization
 
 public enum WebSocketServerError: Error, CustomStringConvertible {
     case invalidPort(UInt16)
@@ -114,7 +115,7 @@ public actor WebSocketServer {
         return subprotocols.contains { SelfPause.constantTimeEqual($0, token) }
     }
 
-    public func send(_ event: HelperEvent) {
+    public func send(_ event: HelperEvent) async {
         guard isRunning, let text = encode(event) else { return }
         switch event.delivery(retained: retained[.screen]) {
         case .retain(let slot): retained[slot] = event
@@ -312,15 +313,14 @@ public actor WebSocketServer {
     }
 }
 
-private final class ResumeOnce: @unchecked Sendable {
-    private let lock = NSLock()
-    private var done = false
+private final class ResumeOnce: Sendable {
+    private let done = Mutex(false)
 
     func take() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if done { return false }
-        done = true
-        return true
+        done.withLock { done in
+            if done { return false }
+            done = true
+            return true
+        }
     }
 }
