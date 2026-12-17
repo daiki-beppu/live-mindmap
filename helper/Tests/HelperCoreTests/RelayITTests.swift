@@ -13,7 +13,7 @@ struct RelayITTests {
         let task = helperSocketTask(port: port)
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
-        for _ in 0..<100 where await server.clientCount != 1 { try await Task.sleep(for: .milliseconds(50)) }
+        try await awaitTestEvent("WebSocket client の登録") { await server.waitForClient() }
 
         let results = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
             continuation.yield(TranscriptionResult(text: "こんに", isFinal: false, start: 0, end: 1))
@@ -53,7 +53,7 @@ private final class TerminationFlag: @unchecked Sendable {
 private func connect(to server: WebSocketServer, port: UInt16) async throws -> URLSessionWebSocketTask {
     let task = helperSocketTask(port: port)
     task.resume()
-    for _ in 0..<100 where await server.clientCount != 1 { try await Task.sleep(for: .milliseconds(50)) }
+    try await awaitTestEvent("WebSocket client の登録") { await server.waitForClient() }
     return task
 }
 

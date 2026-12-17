@@ -327,7 +327,6 @@ struct FileSessionRelayITTests {
             #expect(abs(theirsTranscriber.lastEnd - 4.0) < 0.01)
             #expect(abs(mineTranscriber.lastEnd - 4.0) < 0.01)
             try await waitUntil("screen が届く") { !rig.screens.values.isEmpty }
-            try await Task.sleep(for: .milliseconds(200))
             #expect(rig.screens.values.allSatisfy { $0.start >= 3.0 - 0.001 })
         }
     }
@@ -341,7 +340,6 @@ struct FileSessionRelayITTests {
             defer { relaying.cancel() }
             try await relaying.value
             try await waitUntil("3.0 の変化の screen が届く") { rig.screens.values.contains { abs($0.start - 3.0) < 0.001 } }
-            try await Task.sleep(for: .milliseconds(200))
             #expect(!rig.screens.values.isEmpty)
             #expect(rig.screens.values.allSatisfy { $0.start >= 2.0 - 0.001 })
             #expect(abs(theirsTranscriber.lastEnd - 4.0) < 0.01)
@@ -417,7 +415,6 @@ struct FileSessionRelayITTests {
             if theirsWhiteFrom != nil || mineWhiteFrom != nil {
                 try await waitUntil("screen が届く") { rig.screens.values.count >= 2 }
             }
-            try await Task.sleep(for: .milliseconds(200))
             #expect(rig.screens.values.allSatisfy { $0.hasImage })
             starts = rig.screens.values.map(\.start)
         }
