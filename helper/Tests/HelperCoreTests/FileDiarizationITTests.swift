@@ -326,7 +326,7 @@ struct FileDiarizationITTests {
         let diarization = await FileDiarization.prepare(diarizer, from: 0) { _ in }
         let feed = try #require(diarization.feed)
         let log = PullLog()
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let diarizing = Task { await diarization.run() }
             let relaying = Task {

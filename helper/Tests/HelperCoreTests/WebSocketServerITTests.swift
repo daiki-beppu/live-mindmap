@@ -280,7 +280,7 @@ struct WebSocketServerITTests {
 
     @Test("初回接続では保持枠を表の順に送り、その後に接続前の発言・話者イベントを送信順で届ける")
     func firstClientReceivesRetainedTableThenBufferedEvents() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let retained: [HelperEvent] = [
                 .origin(hostTime: 42),
                 .screen(start: 2, image: "latest", lines: []),
@@ -326,7 +326,7 @@ struct WebSocketServerITTests {
 
     @Test("同じserverで初回配送後に全接続が切れても、通常イベントの蓄積を再開しない")
     func disconnectedServerDoesNotBufferAgain() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let url = URL(string: "ws://127.0.0.1:\(port)")!
             let origin = HelperEvent.origin(hostTime: 42)
             let before = HelperEvent.speakerSettled(track: .相手, to: 1)
@@ -357,7 +357,7 @@ struct WebSocketServerITTests {
     @Test("エンコード失敗は種類を診断へ書いて一件だけ捨て、正常な後続を送る", arguments: [false, true])
     func encodingFailureDoesNotStopDelivery(_ connected: Bool) async throws {
         let diagnostics = SendDiagnostics()
-        try await withServer(writeStderr: { diagnostics.write($0) }) { server, port in
+        try await withServer(writeStderr: { diagnostics.write($0) }) { (server, port) async throws in
             let client = helperSocketTask(port: port)
             defer { client.cancel(with: .goingAway, reason: nil) }
             if connected {
@@ -382,7 +382,7 @@ struct WebSocketServerITTests {
 
     @Test("closeで確定した保留画像は、配送タスク完了直後にサーバーを止めても最後まで届く")
     func closingRelayFinishesPendingScreenSends() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let emitter = ScreenEventEmitter(bundleID: "com.google.Chrome", writeStderr: { _ in })
             let relay = Task { await relayScreenEvents(emitter.events, to: server) }
             defer { emitter.close() }
@@ -450,7 +450,7 @@ struct WebSocketServerITTests {
 
     @Test("仮画像は接続中へ配送し、後続接続には復帰または継続中の最新画面を再送する", arguments: [false, true])
     func delayedProvisionalImageKeepsLatestRetainedScreen(_ returnsToGmail: Bool) async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let emitter = ScreenEventEmitter(bundleID: "com.google.Chrome", writeStderr: { _ in })
             let relay = Task { await relayScreenEvents(emitter.events, to: server) }
             defer { emitter.close() }
@@ -489,7 +489,7 @@ struct WebSocketServerITTests {
 
     @Test("画像とnullはstartで保持を選び、同時刻は到着順、他の保持枠は維持する", arguments: [0.0, 1, 2], [false, true])
     func screenRetentionUsesStart(_ start: Double, _ absent: Bool) async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let origin = HelperEvent.origin(hostTime: 42)
             await server.send(origin)
             let old = HelperEvent.screen(start: 1, image: "first", lines: ["first OCR"])
@@ -515,7 +515,7 @@ struct WebSocketServerITTests {
 
     @Test("接続したクライアントが send したイベントをテキストフレームで受け取る")
     func clientReceivesEvent() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let task = helperSocketTask(port: port)
             task.resume()
@@ -530,7 +530,7 @@ struct WebSocketServerITTests {
 
     @Test("接続中の全クライアントに同じイベントが届く")
     func sendReachesEveryClient() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let url = URL(string: "ws://127.0.0.1:\(port)")!
             let first = helperSocketTask(url)
@@ -552,7 +552,7 @@ struct WebSocketServerITTests {
 
     @Test("イベントは send した順に届く")
     func preservesOrder() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let task = helperSocketTask(port: port)
             task.resume()
@@ -579,7 +579,7 @@ struct WebSocketServerITTests {
 
     @Test("切断したクライアントは一覧から外れる")
     func disconnectedClientIsRemoved() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let task = helperSocketTask(port: port)
             task.resume()
@@ -604,7 +604,7 @@ struct WebSocketServerITTests {
 
     @Test("保持するイベントを、後から接続したクライアントにも送る（register の受信開始より前に届く）")
     func retainedEventReachesLateJoiningClient() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let event = HelperEvent.origin(hostTime: 9_007_199_254_740_993)
             await server.send(event)
@@ -619,7 +619,7 @@ struct WebSocketServerITTests {
 
     @Test("保持するイベントは、すでに接続しているクライアントにも通常のイベントと同じく届く")
     func retainedEventReachesConnectedClient() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let task = helperSocketTask(port: port)
             task.resume()
@@ -634,7 +634,7 @@ struct WebSocketServerITTests {
 
     @Test("種類ごとに最新の 1 件だけを覚え、後から接続したクライアントには origin → 最後の screen の順で届く（古い screen は届かない）")
     func retainedKeepsLatestPerKindForLateJoiningClient() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let origin = HelperEvent.origin(hostTime: 42)
             let older = HelperEvent.screen(start: 1, image: "b2xkZXI=", lines: nil)
@@ -658,7 +658,7 @@ struct WebSocketServerITTests {
 
     @Test("screen を覚えても、origin は上書きされず、origin だけ覚えていても screen は届かない")
     func retainedKindsDoNotOverwriteEachOther() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let origin = HelperEvent.origin(hostTime: 7)
             await server.send(origin)
@@ -700,7 +700,7 @@ struct WebSocketServerITTests {
 
     @Test("クライアントが送ったテキストは messages に届いた順で流れる")
     func clientMessagesReachMessagesStream() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let task = helperSocketTask(port: port)
             task.resume()
@@ -726,7 +726,7 @@ struct WebSocketServerITTests {
 
     @Test("接続前に覚えた self-pause は後から接続したクライアントに届き、同じ種類は最新の 1 件に置き換わる")
     func retainedSelfPauseReachesLateJoiningClient() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let paused = HelperEvent.selfPause(.paused(.manual), start: 3)
             let resumed = HelperEvent.selfPause(.resumed(.manual), start: 9)
@@ -760,7 +760,7 @@ struct WebSocketServerITTests {
         ]
     )
     func rejectsUnauthenticatedConnection(_ intruder: Intruder) async throws {
-        try await withServer(writeStderr: { _ in }) { server, port in
+        try await withServer(writeStderr: { _ in }) { (server, port) async throws in
             let origin = HelperEvent.origin(hostTime: 42)
             let screen = HelperEvent.screen(start: 2, image: "latest", lines: ["社外秘"])
             await server.send(origin)
@@ -786,7 +786,7 @@ struct WebSocketServerITTests {
 
     @Test("hello を送らない接続は、ハンドシェイクが通ってもイベントを 1 件も受け取らず、数に入らない")
     func connectionWithoutHelloReceivesNothing() async throws {
-        try await withServer(writeStderr: { _ in }) { server, port in
+        try await withServer(writeStderr: { _ in }) { (server, port) async throws in
             await server.send(.origin(hostTime: 42))
 
             let silent = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)")!, protocols: [testSocketToken])
@@ -807,7 +807,7 @@ struct WebSocketServerITTests {
 
     @Test("トークンが空のサーバーは、同じ空のトークンを載せた接続も断る")
     func emptyTokenRejectsEveryHandshake() async throws {
-        try await withServer(token: "", closeDeadline: .seconds(3), writeStderr: { _ in }) { server, port in
+        try await withServer(token: "", closeDeadline: .seconds(3), writeStderr: { _ in }) { (server, port) async throws in
             await server.send(.origin(hostTime: 42))
 
             let outcome = await runSlowReader(port: port, headers: [], hello: #"{"type":"hello","token":""}"#)

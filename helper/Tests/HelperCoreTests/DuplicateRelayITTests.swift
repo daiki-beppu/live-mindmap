@@ -85,7 +85,7 @@ private func partialEvent(_ track: Track, _ text: String, _ start: Double, _ end
 private func relayRemarkReleasedBeforeTheirFinal(
     theirPartial: TranscriptionResult, mine mineResult: TranscriptionResult, theirFinal: TranscriptionResult
 ) async throws -> (releasedRemark: String, rest: [String]) {
-    return try await withServer { server, port in
+    return try await withServer { (server, port) async throws in
         let task = try await connect(to: server, port: port)
         defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -117,7 +117,7 @@ private func relayRemarkReleasedBeforeTheirFinal(
 struct DuplicateRelayITTests {
     @Test("同じ時間帯の相手と重なる自分の確定結果に印が付き、相手の確定結果には付かない")
     func marksOverlappingRemark() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -135,7 +135,7 @@ struct DuplicateRelayITTests {
 
     @Test("後から届く相手の確定結果と重なる自分の確定結果にも印が付く（後 8 秒を待つ）")
     func waitsForLaterTheirRemark() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -156,7 +156,7 @@ struct DuplicateRelayITTests {
 
     @Test("印の有無にかかわらず自分の確定結果は全件、トラック内の順序のまま流れる")
     func keepsEveryRemarkInOrder() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -181,7 +181,7 @@ struct DuplicateRelayITTests {
 
     @Test("判定器がない（イヤホンなど）ときは、重なる入力でも印を付けない")
     func noMarkerNeverMarks() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -199,7 +199,7 @@ struct DuplicateRelayITTests {
 
     @Test("自分の途中結果は、区間が重なる相手の文字が届く前には流れず、届いてから印付きで流れる")
     func holdsPartialUntilOverlappingTheirTextArrives() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -232,7 +232,7 @@ struct DuplicateRelayITTests {
 
     @Test("区間が重ならない相手の文字が届いても、自分の途中結果は保留されたまま")
     func keepsPartialHeldWhenTheirTextDoesNotOverlap() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -267,7 +267,7 @@ struct DuplicateRelayITTests {
 
     @Test("自分の途中結果は、相手の確定結果（add(theirs:) 経由）でも、区間が重なれば保留が解放されて印付きで流れる")
     func holdsPartialUntilOverlappingTheirFinalArrives() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -300,7 +300,7 @@ struct DuplicateRelayITTests {
 
     @Test("区間が重なる相手の文字が届かないとき、自分の途中結果は保留の上限（1 秒）で判定され、印なしで流れる")
     func releasesHeldPartialAtHoldLimit() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -332,7 +332,7 @@ struct DuplicateRelayITTests {
 
     @Test("印なしで流した自分の途中結果は、後から区間が重なる相手の文字が届くと印付きで流し直される")
     func rechecksBroadcastPartialWhenTheirTextArrivesLater() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -359,7 +359,7 @@ struct DuplicateRelayITTests {
 
     @Test("印なしで流した自分の途中結果は、相手の確定結果（add(theirs:) 経由）が届いても印付きで流し直される")
     func rechecksBroadcastPartialWhenTheirFinalArrivesLater() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -386,7 +386,7 @@ struct DuplicateRelayITTests {
 
     @Test("自分の確定結果が届いた後は、区間が重なる相手の文字が届いても、流した途中結果を流し直さない")
     func stopsRecheckAfterMyRemarkArrives() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -412,7 +412,7 @@ struct DuplicateRelayITTests {
 
     @Test("自分の確定結果が届いたとき、まだ保留中（未解放）の途中結果は、その時点の文脈で判定され、確定結果より先に流れる。流した後は二重送出も流し直しも起きない")
     func finalArrivalEmitsStillHeldPartial() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -449,7 +449,7 @@ struct DuplicateRelayITTests {
 
     @Test("相手の流れが終わった後でも、同じ発話の自分の途中結果は確定結果より先に届く")
     func broadcastsPartialBeforeRemarkForSameUtterance() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -469,7 +469,7 @@ struct DuplicateRelayITTests {
 
     @Test("書き換えた自分の途中結果が重なりの即時判定に切り替わったら、古い保留とタイマーも解除される（古い内容が後から流れない）")
     func rewriteIntoImmediateJudgeClearsStaleHold() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -503,7 +503,7 @@ struct DuplicateRelayITTests {
 
     @Test("保留中に自分の途中結果が書き換わると、新しいほうで保留し直され、上限は最初の到着から数えたまま延びない")
     func rewriteDuringHoldKeepsOriginalLimit() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -534,7 +534,7 @@ struct DuplicateRelayITTests {
 
     @Test("自分の確定結果が保留中で、どちらの流れも終わらなくても、相手の途中結果と同じ自分の途中結果は印付きですぐ届く")
     func partialMarkedWhileRemarkHeld() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -554,7 +554,7 @@ struct DuplicateRelayITTests {
 
     @Test("相手の途中結果・確定結果とほぼ同じ自分の途中結果は印付き、違う内容は印なしで流れる。相手の途中結果は印なし")
     func marksPartialsAgainstTheirs() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -581,7 +581,7 @@ struct DuplicateRelayITTests {
 
     @Test("判定器がないときは、相手の途中結果と同じ自分の途中結果にも印を付けない")
     func noMarkerNeverMarksPartial() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -598,7 +598,7 @@ struct DuplicateRelayITTests {
 
     @Test("相手が何も話さなくても、保留時間が過ぎたら自分の確定結果は印なしで流れる")
     func releasesAfterTimeout() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -660,7 +660,7 @@ struct DuplicateRelayITTests {
 
     @Test("エラーでキャンセルされたら、保留中の自分の確定結果は送られない")
     func cancelledRemarkIsNotBroadcast() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -686,7 +686,7 @@ struct DuplicateRelayITTests {
 
     @Test("エラーでキャンセルされたら、保留中の自分の途中結果は送られず、relay はそのエラーで終わる")
     func cancelledHeldPartialIsNotBroadcast() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -719,7 +719,7 @@ struct DuplicateRelayITTests {
 
     @Test("どちらの流れも正常に終わるとき、保留中の自分の途中結果はちょうど 1 回流れる")
     func heldPartialIsBroadcastOnceWhenStreamsFinish() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -735,7 +735,7 @@ struct DuplicateRelayITTests {
 
     @Test("保留中の自分の確定結果があっても、エラーで終わったらそのエラーを返し、もう一方の流れも終わる")
     func errorStopsOtherTrack() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let terminated = TerminationFlag()
             let mine = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
@@ -760,7 +760,7 @@ struct DuplicateRelayITTests {
 
     @Test("重複の判定を通る自分の確定結果と途中結果にも、語の区間がそのまま載る")
     func mineResultsCarryWordTimesThroughDuplicateMarker() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -786,7 +786,7 @@ struct DuplicateRelayITTests {
 
     @Test("relayMine は、自分の確定結果が届いた時刻を注入した時計で取る。前の発言の待ちの間に時計が進んだ分は、次の発言の待ちから引かれる")
     func relayMineTakesHeldSinceFromInjectedClock() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let clock = Support.AudioClock()
             clock.advance(to: 100)

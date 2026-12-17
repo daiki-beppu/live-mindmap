@@ -246,7 +246,7 @@ struct FileTranscriptionITTests {
 
     private static func receiveHeader(of url: URL) async throws -> (duration: String, tracks: String) {
         let header = try await readFileHeader(of: url)
-        return try await withServer { server, port in
+        return try await withServer { (server, port) async throws in
             await broadcastFileHeader(header, on: server)
 
             let task = helperSocketTask(port: port)

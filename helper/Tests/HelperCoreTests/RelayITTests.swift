@@ -6,7 +6,7 @@ import HelperCore
 struct RelayITTests {
     @Test("途中結果と確定結果が、イベントとして接続先に届く")
     func resultsReachClient() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let task = helperSocketTask(port: port)
             task.resume()
@@ -76,7 +76,7 @@ private func finishedStream(_ results: [TranscriptionResult]) -> AsyncThrowingSt
 struct MultiTrackRelayITTests {
     @Test("自分と相手の結果が、トラック違いの同じ形のイベントとして 1 つの接続先に届く")
     func bothTracksReachSameClient() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -107,7 +107,7 @@ struct MultiTrackRelayITTests {
 
     @Test("両トラックの結果の語の区間が、同じ形で接続先に届く（判定器なし）")
     func wordTimesReachClientOnBothTracks() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -130,7 +130,7 @@ struct MultiTrackRelayITTests {
 
     @Test("一方のトラックが先に正常に終わっても、もう一方は流れ続ける")
     func otherTrackKeepsRunningAfterOneFinishes() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
             let task = try await connect(to: server, port: port)
             defer { task.cancel(with: .goingAway, reason: nil) }
 
@@ -151,7 +151,7 @@ struct MultiTrackRelayITTests {
 
     @Test("一方のトラックがエラーで終わったら、そのエラーを返し、終わらないもう一方の流れも終わる")
     func errorFromOneTrackStopsTheOther() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let terminated = TerminationFlag()
             let neverEnding = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
@@ -175,7 +175,7 @@ struct MultiTrackRelayITTests {
 
     @Test("エラーで終わるのが相手側でも、そのエラーを返し、自分側も終わる")
     func errorFromSecondTrackStopsTheFirst() async throws {
-        try await withServer { server, port in
+        try await withServer { (server, port) async throws in
 
             let terminated = TerminationFlag()
             let neverEnding = AsyncThrowingStream<TranscriptionResult, Error> { continuation in
