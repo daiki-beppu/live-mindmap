@@ -245,9 +245,11 @@ private final class SamplePump: @unchecked Sendable {
         self.continuation = nil
         lock.unlock()
 
-        reader.cancelReading()
-        writer.cancelWriting()
-        continuation?.resume(returning: .cancelled)
+        queue.async { [self] in
+            reader.cancelReading()
+            writer.cancelWriting()
+            continuation?.resume(returning: .cancelled)
+        }
     }
 
     private var hasResult: Bool {
