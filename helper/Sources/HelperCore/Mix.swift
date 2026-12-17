@@ -32,6 +32,20 @@ public func mixInputs(inSession session: URL, track: Track?) throws -> [URL] {
     return selected.sorted().map { session.appendingPathComponent($0) }
 }
 
+
+// `Provider.next()` / `Receiver.append()` は caller の executor に残る async API で、macOS 26 の実装は
+// 音声処理待ちの間その executor を占有し得る。多数の mix が並ぶテストで cooperative pool を埋めないよう、
+// 読み書きの pump だけは専用の serial queue に置く。
+@globalActor
+actor MixExecutionActor {
+    static let shared = MixExecutionActor()
+
+    nonisolated let queue = DispatchSerialQueue(label: "live-mindmap.mix")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    nonisolated private init() {}
+}
+
 private func isRecordingName(_ name: String, track: Track) -> Bool {
     if name == recordingFileName(track: track, attempt: 1) { return true }
     let prefix = "\(track.rawValue)-"
@@ -54,6 +68,7 @@ public func mixRecordings(
     try await mixRecordings(inputs, to: output, reportSkipped: reportSkipped, pumpStarted: nil)
 }
 
+@MixExecutionActor
 func mixRecordings(
     _ inputs: [URL],
     to output: URL,
