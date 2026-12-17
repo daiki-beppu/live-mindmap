@@ -1,10 +1,10 @@
-import { Clock, Effect, Fiber, Logger, Stream } from "effect";
+import { Clock, Effect, Fiber, Layer, Logger, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "@effect/vitest";
 import type { Snapshot } from "../../server/src/core/index.ts";
 import { LiveFeedMessage as Message } from "../src/app/liveFeed/message.ts";
 import { init, update } from "../src/app/liveFeed/main.ts";
-import { captionDeadlineStream, liveFeedStream, RECONNECT_MS } from "../src/app/liveFeed/subscription.ts";
+import { captionDeadlineStream, liveFeedStream, LiveFeedBrowser, RECONNECT_MS } from "../src/app/liveFeed/subscription.ts";
 import { spokenBubble, spokenFrame } from "./fixtures/captions.ts";
 
 class FakeWebSocket {
@@ -12,32 +12,20 @@ class FakeWebSocket {
   onopen: ((e?: unknown) => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   onclose: ((e?: unknown) => void) | null = null;
-  onerror: ((e?: unknown) => void) | null = null;
-  private listeners: Record<string, Array<(e: unknown) => void>> = {};
   close = vi.fn();
   readonly url: string;
   constructor(url: string) {
     this.url = url;
     FakeWebSocket.instances.push(this);
   }
-  addEventListener(type: string, listener: (e: unknown) => void) {
-    (this.listeners[type] ??= []).push(listener);
-  }
-  removeEventListener(type: string, listener: (e: unknown) => void) {
-    this.listeners[type] = (this.listeners[type] ?? []).filter((l) => l !== listener);
-  }
-  private fire(type: string, event: unknown, handler: ((e: never) => void) | null) {
-    handler?.(event as never);
-    for (const l of this.listeners[type] ?? []) l(event);
-  }
   open() {
-    this.fire("open", {}, this.onopen);
+    this.onopen?.();
   }
   receive(data: string) {
-    this.fire("message", { data }, this.onmessage);
+    this.onmessage?.({ data });
   }
   drop() {
-    this.fire("close", {}, this.onclose);
+    this.onclose?.();
   }
 }
 
@@ -45,60 +33,81 @@ const node = (id: string, parent: string | null) => ({ id, parent, kind: parent 
 const snapshot: Snapshot = { nodes: [node("root", null), node("A", "root")], round: 1, changes: [], remarks: [] };
 
 const sockets = () => FakeWebSocket.instances;
+let testLocation = { protocol: "http:", host: "localhost:1" };
 
-const waitUntil = Effect.fnUntraced(function* (condition: () => boolean, description: string) {
-  const deadline = performance.now() + 2000;
-  while (!condition()) {
-    if (performance.now() >= deadline) return yield* Effect.die(new Error(`待機期限: ${description}`));
-    yield* Effect.yieldNow;
+type Collector<A> = A[] & { queue: Queue.Queue<A>; taken: number };
+
+const makeCollector = Effect.fnUntraced(function* <A>(): Effect.fn.Return<Collector<A>> {
+  const queue = yield* Queue.make<A>();
+  const collected = [] as unknown as Collector<A>;
+  Object.defineProperty(collected, "queue", { value: queue });
+  Object.defineProperty(collected, "taken", { value: 0, writable: true });
+  return collected;
+});
+
+const waitForMessages = Effect.fnUntraced(function* <A>(collected: Collector<A>, count: number) {
+  while (collected.taken < count) {
+    yield* Queue.take(collected.queue);
+    collected.taken += 1;
   }
 });
 
 const waitForReconnectTimer = Effect.gen(function* () {
+  yield* TestClock.adjust(0);
   const clock = yield* TestClock.testClockWith(Effect.succeed);
   const deadline = (yield* Clock.currentTimeMillis) + RECONNECT_MS;
   const pending = () => clock.stateUnsafe().sleeps.some(([at]) => at === deadline);
-  yield* waitUntil(pending, "再接続タイマーの登録");
+  if (!pending()) return yield* Effect.die(new Error("再接続タイマーの登録"));
   return pending;
 });
 
-const waitForMessages = (collected: ReadonlyArray<unknown>, count: number) => waitUntil(() => collected.length === count, `${count} 件の Message`);
+type LiveFeedHarness = {
+  readonly collected: Collector<typeof Message.Type>;
+  readonly fiber: Fiber.Fiber<void, unknown>;
+  readonly connections: Queue.Queue<FakeWebSocket>;
+};
 
-const run = <A>(body: (collected: Array<typeof Message.Type>, fiber: Fiber.Fiber<void, unknown>) => Effect.Effect<A>) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const collected: Array<typeof Message.Type> = [];
-      const fiber = yield* Effect.forkChild(Stream.runForEach(liveFeedStream, (m) => Effect.sync(() => void collected.push(m))));
-      yield* waitUntil(() => sockets().length === 1, "最初の WebSocket");
-      const result = yield* body(collected, fiber);
-      yield* Fiber.interrupt(fiber);
-      return result;
-    }).pipe(Effect.provide(TestClock.layer())),
+const startLiveFeed = Effect.fnUntraced(function* (stream: Stream.Stream<typeof Message.Type, never, LiveFeedBrowser>): Effect.fn.Return<LiveFeedHarness, never, import("effect/Scope").Scope> {
+  const connections = yield* Queue.make<FakeWebSocket>();
+  const browserLayer = Layer.succeed(LiveFeedBrowser, {
+    location: () => testLocation,
+    openSocket: (url) => {
+      const socket = new FakeWebSocket(url);
+      Queue.offerUnsafe(connections, socket);
+      return socket as unknown as WebSocket;
+    },
+  });
+  const collected = yield* makeCollector<typeof Message.Type>();
+  const fiber = yield* Effect.forkChild(
+    Stream.runForEach(stream, (m) => Effect.sync(() => void collected.push(m)).pipe(Effect.andThen(Queue.offer(collected.queue, m)))).pipe(Effect.provide(browserLayer)),
   );
+  yield* Queue.take(connections);
+  return { collected, fiber, connections };
+});
+
+const run = Effect.fnUntraced(function* <A>(body: (collected: Collector<typeof Message.Type>, fiber: Fiber.Fiber<void, unknown>, connections: Queue.Queue<FakeWebSocket>) => Effect.Effect<A, never, import("effect/Scope").Scope>): Effect.fn.Return<A, never, import("effect/Scope").Scope> {
+  const { collected, fiber, connections } = yield* startLiveFeed(liveFeedStream);
+  return yield* body(collected, fiber, connections).pipe(Effect.ensuring(Fiber.interrupt(fiber)));
+});
 
 beforeEach(() => {
   FakeWebSocket.instances = [];
-  vi.stubGlobal("WebSocket", FakeWebSocket);
-  vi.stubGlobal("location", { protocol: "http:", host: "localhost:1" });
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
+  testLocation = { protocol: "http:", host: "localhost:1" };
 });
 
 describe("接続先", () => {
-  it.each([
-    ["http:", "ws://localhost:1/ws"],
-    ["https:", "wss://localhost:1/ws"],
-  ])("location.protocol が %s なら %s につなぐ（同じホストの /ws）", async (protocol, url) => {
-    vi.stubGlobal("location", { protocol, host: "localhost:1" });
-    await run(() => Effect.sync(() => expect(sockets().map((s) => s.url)).toEqual([url])));
-  });
+  it.effect.each([
+    ["http:", "ws://localhost:1/ws"] as const,
+    ["https:", "wss://localhost:1/ws"] as const,
+  ])("location.protocol が %s なら %s につなぐ（同じホストの /ws）", ([protocol, url]) => Effect.gen(function*() {
+    testLocation = { protocol, host: "localhost:1" };
+    yield* run(() => Effect.sync(() => expect(sockets().map((s) => s.url)).toEqual([url])));
+  }));
 });
 
 describe("事実を Message にする", () => {
-  it("open は ConnectedLiveFeed、close は DisconnectedLiveFeed になる", async () => {
-    await run((collected) =>
+  it.effect("open は ConnectedLiveFeed、close は DisconnectedLiveFeed になる", () => Effect.gen(function*() {
+    yield* run((collected) =>
       Effect.gen(function* () {
         sockets()[0]!.open();
         yield* waitForMessages(collected, 1);
@@ -109,9 +118,9 @@ describe("事実を Message にする", () => {
         expect(collected).toEqual([Message.ConnectedLiveFeed(), Message.DisconnectedLiveFeed()]);
       }),
     );
-  });
+  }));
 
-  it("server が送る 8 種類の type の frame を decode して ReceivedLiveFrame にする", async () => {
+  it.effect("server が送る 8 種類の type の frame を decode して ReceivedLiveFrame にする", () => Effect.gen(function*() {
     const frames = [
       { type: "snapshot", snapshot },
       { type: "captions", bubbles: [{ id: "c1", track: "相手", speaker: "相手 A", label: "仮", start: 1, end: 2, text: "こんにち", settledLength: 0 }] },
@@ -122,7 +131,7 @@ describe("事実を Message にする", () => {
       { type: "session-mode", local: true },
       { type: "self-pause", paused: true, reason: "自動" },
     ] as const;
-    await run((collected) =>
+    yield* run((collected) =>
       Effect.gen(function* () {
         sockets()[0]!.open();
         for (const f of frames) sockets()[0]!.receive(JSON.stringify(f));
@@ -130,10 +139,10 @@ describe("事実を Message にする", () => {
         expect(collected).toEqual([Message.ConnectedLiveFeed(), ...frames.map((frame) => Message.ReceivedLiveFrame({ frame, receivedAt: 0 }))]);
       }),
     );
-  });
+  }));
 
-  it("frame を受けた時刻は、Subscription が Clock から付ける（接続や切断の事実には付けない）", async () => {
-    await run((collected) =>
+  it.effect("frame を受けた時刻は、Subscription が Clock から付ける（接続や切断の事実には付けない）", () => Effect.gen(function*() {
+    yield* run((collected) =>
       Effect.gen(function* () {
         sockets()[0]!.open();
         yield* TestClock.adjust(500);
@@ -149,10 +158,10 @@ describe("事実を Message にする", () => {
         ]);
       }),
     );
-  });
+  }));
 
-  it("type が snapshot でない frame は、スナップショットを持っていても、スナップショットとして扱わない（知らない type・不正な payload）", async () => {
-    await run((collected) =>
+  it.effect("type が snapshot でない frame は、スナップショットを持っていても、スナップショットとして扱わない（知らない type・不正な payload）", () => Effect.gen(function*() {
+    yield* run((collected) =>
       Effect.gen(function* () {
         const ws = sockets()[0]!;
         ws.open();
@@ -169,10 +178,10 @@ describe("事実を Message にする", () => {
         expect(sockets()).toHaveLength(1);
       }),
     );
-  });
+  }));
 
-  it("壊れた JSON・知らない type・形の合わない frame は Message にせず、その後の frame は届き続ける（画面を止めない）", async () => {
-    await run((collected) =>
+  it.effect("壊れた JSON・知らない type・形の合わない frame は Message にせず、その後の frame は届き続ける（画面を止めない）", () => Effect.gen(function*() {
+    yield* run((collected) =>
       Effect.gen(function* () {
         const ws = sockets()[0]!;
         ws.open();
@@ -190,36 +199,34 @@ describe("事実を Message にする", () => {
         expect(sockets()).toHaveLength(1);
       }),
     );
-  });
+  }));
 });
 
 type LogEntry = ReturnType<typeof Logger.formatStructured.log>;
 
-const runPage = async (body: (messages: Message[], logs: LogEntry[]) => Effect.Effect<void>) => {
+const runPage = Effect.fnUntraced(function* (body: (messages: Collector<typeof Message.Type>, logs: LogEntry[], connections: Queue.Queue<FakeWebSocket>) => Effect.Effect<void, never, import("effect/Scope").Scope>) {
   vi.resetModules();
-  const { liveFeedStream: pageStream } = await import("../src/app/liveFeed/subscription.ts");
+  const { liveFeedStream: pageStream } = yield* Effect.promise(() => import("../src/app/liveFeed/subscription.ts"));
   const logs: LogEntry[] = [];
   const logger = Logger.map(Logger.formatStructured, (entry) => void logs.push(entry));
-  await Effect.runPromise(
-    Effect.gen(function* () {
-      const messages: Message[] = [];
-      const fiber = yield* Effect.forkChild(Stream.runForEach(pageStream, (m) => Effect.sync(() => void messages.push(m))));
-      yield* waitUntil(() => sockets().length === 1, "最初の WebSocket");
-      yield* body(messages, logs).pipe(Effect.ensuring(Fiber.interrupt(fiber)));
-    }).pipe(Effect.provide(TestClock.layer()), Effect.provide(Logger.layer([logger]))),
-  );
-};
+  const { collected, fiber, connections } = yield* startLiveFeed(pageStream).pipe(Effect.provide(Logger.layer([logger])));
+  yield* body(collected, logs, connections).pipe(Effect.ensuring(Fiber.interrupt(fiber)), Effect.provide(Logger.layer([logger])));
+});
 
 const warningSentence = (type: string) => `読めない画面の更新「${type}」を読み飛ばしました。server と画面の版がずれています。画面を読み込み直してください`;
 const warningText = (entry: LogEntry) => JSON.stringify({ message: entry.message, cause: entry.cause, annotations: entry.annotations });
-const flushFrames = Effect.fnUntraced(function* (messages: Message[], status: "stopped" | "running") {
-  const before = messages.length;
+const flushFrames = Effect.fnUntraced(function* (messages: Collector<typeof Message.Type>, status: "stopped" | "running") {
   sockets().at(-1)!.receive(JSON.stringify({ type: "intake", status }));
-  yield* waitUntil(() => messages.slice(before).some((m) => m._tag === "ReceivedLiveFrame" && m.frame.type === "intake" && m.frame.status === status), `後続の intake ${status}`);
+  for (;;) {
+    yield* Queue.take(messages.queue);
+    messages.taken += 1;
+    const message = messages[messages.taken - 1]!;
+    if (message._tag === "ReceivedLiveFrame" && message.frame.type === "intake" && message.frame.status === status) return;
+  }
 });
 
 describe("読めない frame の警告", () => {
-  it.each([
+  it.effect.each([
     {
       type: "captions",
       frame: { type: "captions", bubbles: [{ ...spokenBubble("字幕本文の秘密"), track: "不正値の秘密" }] },
@@ -232,8 +239,8 @@ describe("読めない frame の警告", () => {
       path: "round",
       secrets: ["マップ本文の秘密", "不正値の秘密"],
     },
-  ])("$type の不正な payload は type と失敗位置だけを Warning に出し、本文を出さない", async ({ type, frame, path, secrets }) => {
-    await runPage((messages, logs) =>
+  ])("$type の不正な payload は type と失敗位置だけを Warning に出し、本文を出さない", ({ type, frame, path, secrets }) => Effect.gen(function*() {
+    yield* runPage((messages, logs) =>
       Effect.gen(function* () {
         sockets()[0]!.open();
         sockets()[0]!.receive(JSON.stringify(frame));
@@ -247,10 +254,10 @@ describe("読めない frame の警告", () => {
         }
       }),
     );
-  });
+  }));
 
-  it("最上位の type ごとに一度だけ警告し、payload 内の type で分類しない", async () => {
-    await runPage((messages, logs) =>
+  it.effect("最上位の type ごとに一度だけ警告し、payload 内の type で分類しない", () => Effect.gen(function*() {
+    yield* runPage((messages, logs) =>
       Effect.gen(function* () {
         const ws = sockets()[0]!;
         ws.open();
@@ -271,10 +278,10 @@ describe("読めない frame の警告", () => {
         }
       }),
     );
-  });
+  }));
 
-  it("type を読めない入力は一組で一度だけ警告し、実際の文字列 type と衝突しない", async () => {
-    await runPage((messages, logs) =>
+  it.effect("type を読めない入力は一組で一度だけ警告し、実際の文字列 type と衝突しない", () => Effect.gen(function*() {
+    yield* runPage((messages, logs) =>
       Effect.gen(function* () {
         const ws = sockets()[0]!;
         ws.open();
@@ -304,10 +311,10 @@ describe("読めない frame の警告", () => {
         expect(warningText(logs[1]!)).toContain(warningSentence(match![1]!));
       }),
     );
-  });
+  }));
 
-  it("同じページでつなぎ直しても既知の type と type 不明の警告を増やさず、新しい type は警告する", async () => {
-    await runPage((messages, logs) =>
+  it.effect("同じページでつなぎ直しても既知の type と type 不明の警告を増やさず、新しい type は警告する", () => Effect.gen(function*() {
+    yield* runPage((messages, logs, connections) =>
       Effect.gen(function* () {
         const first = sockets()[0]!;
         first.open();
@@ -316,10 +323,11 @@ describe("読めない frame の警告", () => {
         yield* flushFrames(messages, "stopped");
         const before = [...logs];
         first.drop();
-        yield* waitUntil(() => messages.some((m) => m._tag === "DisconnectedLiveFeed") && first.close.mock.calls.length > 0, "切断の通知と解放");
+        yield* waitForMessages(messages, 3);
         yield* waitForReconnectTimer;
+        expect(first.close).toHaveBeenCalled();
         yield* TestClock.adjust(RECONNECT_MS);
-        yield* waitUntil(() => sockets().length === 2, "再接続");
+        yield* Queue.take(connections);
         const second = sockets()[1]!;
         second.open();
         second.receive(JSON.stringify({ type: "captions", bubbles: null }));
@@ -333,16 +341,16 @@ describe("読めない frame の警告", () => {
         expect(second.close).not.toHaveBeenCalled();
       }),
     );
-  });
+  }));
 
-  it("不正な更新を画面に通知せず既存のマップと字幕を保ち、同じ接続で後続の正常更新を届ける", async () => {
-    await runPage((messages) =>
+  it.effect("不正な更新を画面に通知せず既存のマップと字幕を保ち、同じ接続で後続の正常更新を届ける", () => Effect.gen(function*() {
+    yield* runPage((messages) =>
       Effect.gen(function* () {
         const ws = sockets()[0]!;
         ws.open();
         const frames = [{ type: "snapshot", snapshot }, spokenFrame("表示済みの字幕")] as const;
         for (const frame of frames) ws.receive(JSON.stringify(frame));
-        yield* waitUntil(() => messages.length === 3, "正常なマップと字幕の受信");
+        yield* waitForMessages(messages, 3);
         const before = messages.reduce((model, m) => update(model, m).model, init());
         ws.receive(JSON.stringify({ type: "captions", bubbles: "bad" }));
         ws.receive(JSON.stringify({ type: "snapshot", snapshot: "bad" }));
@@ -359,13 +367,13 @@ describe("読めない frame の警告", () => {
         expect(ws.close).not.toHaveBeenCalled();
       }),
     );
-  });
+  }));
 });
 
 describe("1 秒後のつなぎ直し", () => {
-  it("切れた直後は新しくつながず、RECONNECT_MS（1,000 ms）ちょうどでつなぎ直す。つなぎ直した先の事実も届く", async () => {
+  it.effect("切れた直後は新しくつながず、RECONNECT_MS（1,000 ms）ちょうどでつなぎ直す。つなぎ直した先の事実も届く", () => Effect.gen(function*() {
     expect(RECONNECT_MS).toBe(1000);
-    await run((collected) =>
+    yield* run((collected, _fiber, connections) =>
       Effect.gen(function* () {
         sockets()[0]!.open();
         sockets()[0]!.drop();
@@ -377,7 +385,7 @@ describe("1 秒後のつなぎ直し", () => {
         expect(sockets()).toHaveLength(1);
 
         yield* TestClock.adjust(1);
-        yield* waitUntil(() => sockets().length === 2, "再接続");
+        yield* Queue.take(connections);
         expect(sockets()[1]!.url).toBe(sockets()[0]!.url);
 
         sockets()[1]!.open();
@@ -391,16 +399,16 @@ describe("1 秒後のつなぎ直し", () => {
         ]);
       }),
     );
-  });
+  }));
 
-  it("切れるたびにつなぎ直す（2 回続けて切れても、そのたびに 1,000 ms 後）", async () => {
-    await run((collected) =>
+  it.effect("切れるたびにつなぎ直す（2 回続けて切れても、そのたびに 1,000 ms 後）", () => Effect.gen(function*() {
+    yield* run((collected, _fiber, connections) =>
       Effect.gen(function* () {
         sockets()[0]!.drop();
         yield* waitForMessages(collected, 1);
         yield* waitForReconnectTimer;
         yield* TestClock.adjust(RECONNECT_MS);
-        yield* waitUntil(() => sockets().length === 2, "1 回目の再接続");
+        yield* Queue.take(connections);
 
         sockets()[1]!.drop();
         yield* waitForMessages(collected, 2);
@@ -408,13 +416,13 @@ describe("1 秒後のつなぎ直し", () => {
         yield* TestClock.adjust(RECONNECT_MS - 1);
         expect(sockets()).toHaveLength(2);
         yield* TestClock.adjust(1);
-        yield* waitUntil(() => sockets().length === 3, "2 回目の再接続");
+        yield* Queue.take(connections);
       }),
     );
-  });
+  }));
 
-  it("つながっている間は、時間が経っても新しくつながない", async () => {
-    await run((collected) =>
+  it.effect("つながっている間は、時間が経っても新しくつながない", () => Effect.gen(function*() {
+    yield* run((collected) =>
       Effect.gen(function* () {
         sockets()[0]!.open();
         yield* waitForMessages(collected, 1);
@@ -422,17 +430,18 @@ describe("1 秒後のつなぎ直し", () => {
         expect(sockets()).toHaveLength(1);
       }),
     );
-  });
+  }));
 });
 
 describe("止めたとき", () => {
-  it("つながっている最中に止めると socket を閉じ、その後に切れても、時間が経っても、つなぎ直さない", async () => {
-    await run((collected, fiber) =>
+  it.effect("つながっている最中に止めると socket を閉じ、その後に切れても、時間が経っても、つなぎ直さない", () => Effect.gen(function*() {
+    yield* run((collected, fiber) =>
       Effect.gen(function* () {
         sockets()[0]!.open();
         yield* waitForMessages(collected, 1);
         yield* Fiber.interrupt(fiber);
-        expect(sockets()[0]!.close).toHaveBeenCalled();
+        expect(sockets()[0]!.close).toHaveBeenCalledTimes(1);
+        expect(sockets()[0]).toMatchObject({ onopen: null, onmessage: null, onclose: null });
 
         sockets()[0]!.drop();
         yield* TestClock.adjust(RECONNECT_MS * 5);
@@ -440,10 +449,10 @@ describe("止めたとき", () => {
         expect(collected).toEqual([Message.ConnectedLiveFeed()]);
       }),
     );
-  });
+  }));
 
-  it("切れて待っている最中に止めると、つなぎ直しは予約されたままにならない", async () => {
-    await run((collected, fiber) =>
+  it.effect("切れて待っている最中に止めると、つなぎ直しは予約されたままにならない", () => Effect.gen(function*() {
+    yield* run((collected, fiber) =>
       Effect.gen(function* () {
         sockets()[0]!.drop();
         yield* waitForMessages(collected, 1);
@@ -455,40 +464,40 @@ describe("止めたとき", () => {
         expect(sockets()).toHaveLength(1);
       }),
     );
-  });
+  }));
 });
 
 describe("字幕の期限", () => {
-  const collect = (deadline: number | null) =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const collected: Array<typeof Message.Type> = [];
-        const clock = yield* TestClock.testClockWith((testClock) => Effect.succeed(testClock));
-        const fiber = yield* Effect.forkChild(Stream.runForEach(captionDeadlineStream(deadline), (m) => Effect.sync(() => void collected.push(m))));
-        if (deadline === null) {
-          yield* Fiber.join(fiber);
-        } else {
-          yield* waitUntil(() => clock.stateUnsafe().sleeps.some(([at]) => at === deadline), "字幕期限の登録");
-        }
-        const before = [...collected];
-        yield* TestClock.adjust(999);
-        const almost = [...collected];
-        yield* TestClock.adjust(1);
-        if (deadline !== null) yield* waitForMessages(collected, 1);
-        yield* Fiber.interrupt(fiber);
-        return { before, almost, after: collected };
-      }).pipe(Effect.provide(TestClock.layer())),
+  const collect = Effect.fnUntraced(function* (deadline: number | null) {
+    const collected = yield* makeCollector<typeof Message.Type>();
+    const clock = yield* TestClock.testClockWith(Effect.succeed);
+    const fiber = yield* Effect.forkChild(
+      Stream.runForEach(captionDeadlineStream(deadline), (m) => Effect.sync(() => void collected.push(m)).pipe(Effect.andThen(Queue.offer(collected.queue, m)))),
     );
+    if (deadline === null) {
+      yield* Fiber.join(fiber);
+    } else {
+      yield* TestClock.adjust(0);
+      if (!clock.stateUnsafe().sleeps.some(([at]) => at === deadline)) return yield* Effect.die(new Error("字幕期限の登録"));
+    }
+    const before = [...collected];
+    yield* TestClock.adjust(999);
+    const almost = [...collected];
+    yield* TestClock.adjust(1);
+    if (deadline !== null) yield* waitForMessages(collected, 1);
+    yield* Fiber.interrupt(fiber);
+    return { before, almost, after: [...collected] };
+  });
 
-  it("期限の時刻まで待って、来た時刻つきで 1 回だけ届ける", async () => {
-    const { before, almost, after } = await collect(1000);
+  it.effect("期限の時刻まで待って、来た時刻つきで 1 回だけ届ける", () => Effect.gen(function*() {
+    const { before, almost, after } = yield* collect(1000);
 
     expect(before).toEqual([]);
     expect(almost).toEqual([]);
     expect(after).toEqual([Message.ReachedCaptionDeadline({ at: 1000 })]);
-  });
+  }));
 
-  it("期限が無ければ何も届けない", async () => {
-    expect((await collect(null)).after).toEqual([]);
-  });
+  it.effect("期限が無ければ何も届けない", () => Effect.gen(function*() {
+    expect((yield* collect(null)).after).toEqual([]);
+  }));
 });

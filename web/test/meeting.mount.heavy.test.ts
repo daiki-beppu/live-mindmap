@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll } from "@effect/vitest";
+import { Effect } from "effect";
+import { afterAll, describe, expect, it } from "vitest";
 import { CAPTION_SLIDE_MS } from "../src/captions.ts";
 import { CLICK_ZOOM_FACTOR, scrollPanDelta, zoomAtPoint } from "../src/camera.ts";
 import { reviewSnapshot, type Op } from "../../server/src/core/index.ts";
@@ -10,11 +12,11 @@ import { launchBrowser, withContext, type Browser, type BrowserContext, type Pag
 let server: MeetingServer;
 let frames: MeetingFrames;
 let browser: Browser;
-beforeAll(async () => {
-  server = await startMeetingServer();
-  frames = await meetingFrames();
-  browser = await launchBrowser();
-}, MEETING_TIMEOUT);
+beforeAll(() => Effect.gen(function*() {
+  server = yield* Effect.promise(() => startMeetingServer());
+  frames = yield* Effect.promise(() => meetingFrames());
+  browser = yield* launchBrowser;
+}), MEETING_TIMEOUT);
 afterAll(async () => {
   await browser?.close();
   await server.close();

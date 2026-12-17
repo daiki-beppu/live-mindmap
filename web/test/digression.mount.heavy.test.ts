@@ -1,7 +1,9 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll } from "@effect/vitest";
+import { Effect } from "effect";
+import { afterAll, describe, expect, it } from "vitest";
 import { embedReviewLog, type Snapshot, type SnapshotNode } from "../../server/src/core/index.ts";
 import { buildReviewTemplateHtml } from "../../server/test/fixtures/reviewTemplate.ts";
 import { launchBrowser, withContext, type Browser, type Page } from "./browser.ts";
@@ -13,9 +15,9 @@ let server: MeetingServer;
 let directory: string;
 let reviewPath: string;
 
-beforeAll(async () => {
-  server = await startMeetingServer();
-  directory = await mkdtemp(join(tmpdir(), "live-mindmap-digression-"));
+beforeAll(() => Effect.gen(function*() {
+  server = yield* Effect.promise(() => startMeetingServer());
+  directory = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "live-mindmap-digression-")));
   reviewPath = join(directory, "map.html");
   const events: unknown[] = [{ type: "start", title: "採用を決める" }];
   for (const round of [1, 2, 3]) {
@@ -26,9 +28,10 @@ beforeAll(async () => {
         : [{ op: "update", node: "n1", evidence: [`r${round}`], digression: round === 2 }], dropped: [] },
     );
   }
-  await writeFile(reviewPath, embedReviewLog(await buildReviewTemplateHtml(), events));
-  browser = await launchBrowser();
-}, TIMEOUT);
+  const template = yield* Effect.promise(() => buildReviewTemplateHtml());
+  yield* Effect.promise(() => writeFile(reviewPath, embedReviewLog(template, events)));
+  browser = yield* launchBrowser;
+}), TIMEOUT);
 
 afterAll(async () => {
   await browser?.close();

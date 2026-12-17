@@ -1,6 +1,6 @@
 import { getEventListeners } from "node:events";
 import { Effect, Fiber, Option, Stream } from "effect";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "@effect/vitest";
 import { PauseAudio, PlayAudio, REVIEW_AUDIO_ID, SeekAudio, WriteAudioSettings } from "../src/app/review/command.ts";
 import { makeContext } from "../src/app/review/context.ts";
 import { init } from "../src/app/review/main.ts";
@@ -31,41 +31,41 @@ beforeEach(({ onTestFinished }) => {
   vi.stubGlobal("document", { getElementById: (id: string) => (id === REVIEW_AUDIO_ID ? audio : null) });
 });
 
-const run = (command: unknown) => Effect.runPromise((command as { effect: Effect.Effect<unknown> }).effect);
+const effectOf = (command: unknown) => (command as { effect: Effect.Effect<unknown> }).effect;
 
 describe("Command が <audio> に書く中身", () => {
-  it("PlayAudio は play() を呼び、成功なら SucceededPlayAudio", async () => {
+  it.live("PlayAudio は play() を呼び、成功なら SucceededPlayAudio", () => Effect.gen(function*() {
     const play = vi.fn(() => Promise.resolve());
     audio!.playImpl = play;
-    expect(await run(PlayAudio.make())).toEqual(Message.SucceededPlayAudio());
+    expect(yield* effectOf(PlayAudio.make())).toEqual(Message.SucceededPlayAudio());
     expect(play).toHaveBeenCalledOnce();
-  });
-  it("PlayAudio の AbortError は isAborted:true、それ以外の失敗は false", async () => {
+  }));
+  it.live("PlayAudio の AbortError は isAborted:true、それ以外の失敗は false", () => Effect.gen(function*() {
     audio!.playImpl = () => Promise.reject(new DOMException("interrupted", "AbortError"));
-    expect(await run(PlayAudio.make())).toEqual(Message.FailedPlayAudio({ isAborted: true }));
+    expect(yield* effectOf(PlayAudio.make())).toEqual(Message.FailedPlayAudio({ isAborted: true }));
     audio!.playImpl = () => Promise.reject(new DOMException("blocked", "NotAllowedError"));
-    expect(await run(PlayAudio.make())).toEqual(Message.FailedPlayAudio({ isAborted: false }));
-  });
-  it("PlayAudio は <audio> が無いとき isAborted:false の失敗を返す", async () => {
+    expect(yield* effectOf(PlayAudio.make())).toEqual(Message.FailedPlayAudio({ isAborted: false }));
+  }));
+  it.live("PlayAudio は <audio> が無いとき isAborted:false の失敗を返す", () => Effect.gen(function*() {
     audio = null;
-    expect(await run(PlayAudio.make())).toEqual(Message.FailedPlayAudio({ isAborted: false }));
-  });
-  it("PauseAudio は pause() を呼ぶ。<audio> が無くても完了する", async () => {
-    expect(await run(PauseAudio.make())).toEqual(Message.CompletedPauseAudio());
+    expect(yield* effectOf(PlayAudio.make())).toEqual(Message.FailedPlayAudio({ isAborted: false }));
+  }));
+  it.live("PauseAudio は pause() を呼ぶ。<audio> が無くても完了する", () => Effect.gen(function*() {
+    expect(yield* effectOf(PauseAudio.make())).toEqual(Message.CompletedPauseAudio());
     expect(audio!.pauseCalls).toBe(1);
     audio = null;
-    expect(await run(PauseAudio.make())).toEqual(Message.CompletedPauseAudio());
-  });
-  it("SeekAudio は currentTime に書く。<audio> が無くても完了する", async () => {
-    expect(await run(SeekAudio.make({ time: 12.5 }))).toEqual(Message.CompletedSeekAudio());
+    expect(yield* effectOf(PauseAudio.make())).toEqual(Message.CompletedPauseAudio());
+  }));
+  it.live("SeekAudio は currentTime に書く。<audio> が無くても完了する", () => Effect.gen(function*() {
+    expect(yield* effectOf(SeekAudio.make({ time: 12.5 }))).toEqual(Message.CompletedSeekAudio());
     expect(audio!.currentTime).toBe(12.5);
     audio = null;
-    expect(await run(SeekAudio.make({ time: 1 }))).toEqual(Message.CompletedSeekAudio());
-  });
-  it("WriteAudioSettings は preservesPitch・defaultPlaybackRate・playbackRate・muted・volume を書く", async () => {
-    expect(await run(WriteAudioSettings.make({ rate: 1.5, muted: true, volume: 0.25 }))).toEqual(Message.CompletedWriteAudioSettings());
+    expect(yield* effectOf(SeekAudio.make({ time: 1 }))).toEqual(Message.CompletedSeekAudio());
+  }));
+  it.live("WriteAudioSettings は preservesPitch・defaultPlaybackRate・playbackRate・muted・volume を書く", () => Effect.gen(function*() {
+    expect(yield* effectOf(WriteAudioSettings.make({ rate: 1.5, muted: true, volume: 0.25 }))).toEqual(Message.CompletedWriteAudioSettings());
     expect(audio).toMatchObject({ preservesPitch: true, defaultPlaybackRate: 1.5, playbackRate: 1.5, muted: true, volume: 0.25 });
-  });
+  }));
 });
 
 describe("ObserveAudio（Mount）の中身", () => {
@@ -78,66 +78,63 @@ describe("ObserveAudio（Mount）の中身", () => {
     vi.stubGlobal("cancelAnimationFrame", (id: number) => { cancelled.push(id); });
   });
 
-  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const flush = Effect.yieldNow;
 
-  const observe = async () => {
+  const observe = Effect.fnUntraced(function* () {
     const got: Array<{ _tag: string; time?: number }> = [];
     const runMount = (ObserveAudio() as unknown as { run: (node: unknown, args: unknown, changes: unknown, send: (m: { _tag: string; time?: number }) => Effect.Effect<void>) => Effect.Effect<void> }).run;
-    const fiber = Effect.runFork(runMount(audio, {}, Stream.empty, (m) => Effect.sync(() => { got.push(m); })));
-    let closing: Promise<void> | undefined;
-    const close = () => closing ??= Effect.runPromise(Fiber.interrupt(fiber));
-    onTestFinished(close);
-    await new Promise((r) => setTimeout(r, 0));
-    return { got, close };
-  };
+    const fiber = yield* Effect.forkChild(runMount(audio, {}, Stream.empty, (m) => Effect.sync(() => { got.push(m); })));
+    yield* flush;
+    return { got, close: Fiber.interrupt(fiber) };
+  });
 
-  it("timeupdate で currentTime を UpdatedAudioTime にする", async () => {
-    const { got } = await observe();
+  it.live("timeupdate で currentTime を UpdatedAudioTime にする", () => Effect.gen(function*() {
+    const { got } = yield* observe();
     audio!.currentTime = 7;
     audio!.dispatchEvent(new Event("timeupdate"));
-    await flush();
+    yield* flush;
     expect(got).toEqual([Message.UpdatedAudioTime({ time: 7 })]);
-  });
-  it("play で毎フレームの読み取りを始め、pause で止める", async () => {
-    const { got } = await observe();
+  }));
+  it.live("play で毎フレームの読み取りを始め、pause で止める", () => Effect.gen(function*() {
+    const { got } = yield* observe();
     expect(frames).toHaveLength(0);
     audio!.dispatchEvent(new Event("play"));
     expect(frames).toHaveLength(1);
     audio!.currentTime = 3;
     frames[0]!();
-    await flush();
+    yield* flush;
     expect(got).toEqual([Message.UpdatedAudioTime({ time: 3 })]);
     expect(frames).toHaveLength(2);
     audio!.dispatchEvent(new Event("pause"));
     expect(cancelled).toEqual([2]);
-  });
-  it("ended は読み取りを止め、EndedAudio を出す", async () => {
-    const { got } = await observe();
+  }));
+  it.live("ended は読み取りを止め、EndedAudio を出す", () => Effect.gen(function*() {
+    const { got } = yield* observe();
     audio!.dispatchEvent(new Event("play"));
     audio!.dispatchEvent(new Event("ended"));
     expect(cancelled).toEqual([1]);
-    await flush();
+    yield* flush;
     expect(got).toEqual([Message.EndedAudio()]);
-  });
-  it("すでに鳴っている要素なら、最初から毎フレームの読み取りを始める", async () => {
+  }));
+  it.live("すでに鳴っている要素なら、最初から毎フレームの読み取りを始める", () => Effect.gen(function*() {
     onTestFinished(() => { expect(cancelled).toEqual([1]); });
     audio!.paused = false;
-    await observe();
+    yield* observe();
     expect(frames).toHaveLength(1);
-  });
-  it("release でリスナーと rAF を外す", async () => {
-    const { got, close } = await observe();
+  }));
+  it.live("release でリスナーと rAF を外す", () => Effect.gen(function*() {
+    const { got, close } = yield* observe();
     audio!.dispatchEvent(new Event("play"));
-    await close();
+    yield* close;
     for (const type of ["timeupdate", "play", "playing", "pause", "ended"]) {
       expect(getEventListeners(audio!, type), type).toHaveLength(0);
     }
     expect(cancelled).toEqual([1]);
     audio!.dispatchEvent(new Event("timeupdate"));
     audio!.dispatchEvent(new Event("ended"));
-    await flush();
+    yield* flush;
     expect(got).toEqual([]);
-  });
+  }));
 });
 
 describe("makeSubscriptions の時計は再生中かつ録音なしのときだけ開く", () => {

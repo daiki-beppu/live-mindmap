@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { mapOnlyReviewEvents, reviewSnapshot } from "../../server/src/core/index.ts";
 import { buildReviewTimeline, captionBubblesAt, chapterNameAt, formatHms, reviewChapters, reviewMarks, reviewTimelineSections, snapshotAt, topicNameOf } from "../../server/src/core/reviewTimeline.ts";
@@ -84,7 +84,7 @@ describe("buildReviewTimeline（反映の一覧・会議の長さ）", () => {
 });
 
 describe("snapshotAt（時刻 t のスナップショット）", () => {
-  it.each([false, true])("見返しでも言い直しの許可・拒否と根拠の保持を共通反映から受け取る（本文なし=%s）", (mapOnly) => Effect.runPromise(Effect.gen(function* () {
+  it.effect.each([false, true])("見返しでも言い直しの許可・拒否と根拠の保持を共通反映から受け取る（本文なし=%s）", (mapOnly) => Effect.gen(function* () {
     const log = supplementLog("SLO", ["r2"]);
     const timeline = buildReviewTimeline(mapOnly ? (yield* mapOnlyReviewEvents(log)) : log);
     expect(snapshotAt(timeline, 25).nodes.find((n) => n.id === "n4")).toMatchObject({ text: "サービス水準の目標", evidence: ["r1"] });
@@ -95,9 +95,9 @@ describe("snapshotAt（時刻 t のスナップショット）", () => {
     const rejectedTimeline = buildReviewTimeline(mapOnly ? (yield* mapOnlyReviewEvents(rejectedLog)) : rejectedLog);
     expect(snapshotAt(rejectedTimeline, 30).nodes.find((n) => n.id === "n4")).toMatchObject({ text: "サービス水準の目標", evidence: ["r1"] });
     expect(snapshotAt(timeline, 25).nodes.find((n) => n.id === "n4")).toMatchObject({ evidence: ["r1"] });
-  })));
+  }));
 
-  it.each([false, true])("同じ時間軸で補足の前後を往復し、過去へ先出しせずキャッシュを区別する（本文なし=%s）", (mapOnly) => Effect.runPromise(Effect.gen(function* () {
+  it.effect.each([false, true])("同じ時間軸で補足の前後を往復し、過去へ先出しせずキャッシュを区別する（本文なし=%s）", (mapOnly) => Effect.gen(function* () {
     const row = { type: "supplement", op: { op: "add", parent: "n1", text: "用語の説明", evidence: ["r1"], origin: "会議の外" }, category: "用語", term: "用語", ms: 2, reflectedAt: 15 };
     const log = [...events.slice(0, 4), row, ...events.slice(4)];
     const timeline = buildReviewTimeline(mapOnly ? (yield* mapOnlyReviewEvents(log)) : log);
@@ -106,7 +106,7 @@ describe("snapshotAt（時刻 t のスナップショット）", () => {
     expect(snapshotAt(timeline, 10).nodes.filter((n) => n.kind === "補足")).toEqual([]);
     expect(snapshotAt(timeline, 30).nodes.find((n) => n.kind === "補足")).toMatchObject({ text: "用語の説明" });
     expect(snapshotAt(timeline, 30).round).toBe(2);
-  })));
+  }));
 
   const tl = buildReviewTimeline(events);
 
@@ -621,22 +621,22 @@ describe("マップだけの版の出来事（字幕が出ない）", () => {
     for (const t of remarkEnds) expect(captionBubblesAt(tl, t), `t=${t}`).not.toEqual([]);
   });
 
-  it("マップだけの出来事では、すべての発言の end と end + 1 の時刻で、字幕が出ない", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("マップだけの出来事では、すべての発言の end と end + 1 の時刻で、字幕が出ない", () => Effect.gen(function* () {
     const tl = buildReviewTimeline((yield* mapOnlyReviewEvents(events)));
     for (const t of remarkEnds) {
       expect(captionBubblesAt(tl, t), `t=${t}`).toEqual([]);
       expect(captionBubblesAt(tl, t + 1), `t=${t + 1}`).toEqual([]);
     }
-  })));
+  }));
 
-  it("マップだけの出来事では、時系列の根拠にも発言の文字を残さない", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("マップだけの出来事では、時系列の根拠にも発言の文字を残さない", () => Effect.gen(function* () {
     const tl = buildReviewTimeline((yield* mapOnlyReviewEvents(events)));
     const texts = reviewTimelineSections(tl).flatMap((section) => section.entries.flatMap((entry) => entry.evidence.map((remark) => remark.text)));
     expect(texts.length).toBeGreaterThan(0);
     expect(new Set(texts)).toEqual(new Set([""]));
-  })));
+  }));
 
-  it("マップだけの出来事でも、反映の時刻・会議の長さ・各時刻のマップは元と同じ", () => Effect.runPromise(Effect.gen(function* () {
+  it.effect("マップだけの出来事でも、反映の時刻・会議の長さ・各時刻のマップは元と同じ", () => Effect.gen(function* () {
     const original = buildReviewTimeline(events);
     const mapOnly = buildReviewTimeline((yield* mapOnlyReviewEvents(events)));
 
@@ -650,5 +650,5 @@ describe("マップだけの版の出来事（字幕が出ない）", () => {
       expect(b.round, `t=${t}`).toBe(a.round);
       expect(b.now, `t=${t}`).toBe(a.now);
     }
-  })));
+  }));
 });
