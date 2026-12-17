@@ -19,6 +19,8 @@ jobs:
       save-main-caches: false
 
   unit-shuffle:
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -37,10 +39,19 @@ jobs:
           SHUFFLE_SEED: ${{ github.run_number }}
         run: |
           echo "unit shuffle seed=$SHUFFLE_SEED"
+          mkdir -p "$RUNNER_TEMP/test-artifacts"
           status=0
-          pnpm --dir server test --sequence.shuffle --sequence.seed "$SHUFFLE_SEED" || status=$?
-          pnpm --dir web test --sequence.shuffle --sequence.seed "$SHUFFLE_SEED" || status=$?
+          pnpm --dir server test --sequence.shuffle --sequence.seed "$SHUFFLE_SEED" \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-artifacts/server-unit-shuffle.json" || status=$?
+          pnpm --dir web test --sequence.shuffle --sequence.seed "$SHUFFLE_SEED" \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-artifacts/web-unit-shuffle.json" || status=$?
           exit "$status"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-shuffle-results-${{ github.run_number }}
+          path: ${{ runner.temp }}/test-artifacts
+          if-no-files-found: warn
 
   notify-failure:
     needs: [tests, unit-shuffle]
