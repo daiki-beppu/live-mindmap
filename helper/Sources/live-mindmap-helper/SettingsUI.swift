@@ -1,25 +1,29 @@
 import AppKit
 import HelperCore
+import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
-private final class SettingsViewModel: ObservableObject {
-    @Published private(set) var status: SettingsStatus?
-    @Published private(set) var isLoading = false
-    @Published private(set) var saving = false
-    @Published private(set) var errorMessage: String?
-    @Published private(set) var noticeMessage: String?
-    @Published var selectedDefault = "claude"
-    @Published var selectedJudge = "jev"
-    @Published var selectedApp = ""
-    @Published var selectedVocab = ""
-    @Published var selectedCriteria = ""
-    @Published var selectedAudio = true
-    @Published var selectedScreen = true
+@Observable
+private final class SettingsViewModel {
+    private(set) var status: SettingsStatus?
+    private(set) var isLoading = false
+    private(set) var saving = false
+    private(set) var errorMessage: String?
+    private(set) var noticeMessage: String?
+    var selectedDefault = "claude"
+    var selectedJudge = "jev"
+    var selectedApp = ""
+    var selectedVocab = ""
+    var selectedCriteria = ""
+    var selectedAudio = true
+    var selectedScreen = true
 
     private let client: SettingsClient
     private var started = false
+    private var loadTask: Task<Void, Never>?
+    private var saveTask: Task<Void, Never>?
     private var loadedDefault: String?
     private var loadedJudge: String?
     private var loadedStart: SettingsStart?
@@ -35,11 +39,22 @@ private final class SettingsViewModel: ObservableObject {
     }
 
     func reload() {
-        Task { await load() }
+        guard saveTask == nil else { return }
+        loadTask?.cancel()
+        loadTask = Task { await load() }
+    }
+
+    func cancelRequests() {
+        loadTask?.cancel()
+        saveTask?.cancel()
     }
 
     func saveTapped() {
-        Task { await save() }
+        guard loadTask == nil, saveTask == nil else { return }
+        saveTask = Task {
+            await self.save()
+            self.saveTask = nil
+        }
     }
 
     func chooseApplication() {
@@ -91,45 +106,74 @@ private final class SettingsViewModel: ObservableObject {
     }
 
     private func load() async {
+        guard !Task.isCancelled else { return }
         isLoading = true
+        defer {
+            if !Task.isCancelled {
+                isLoading = false
+                loadTask = nil
+            }
+        }
         errorMessage = nil
         noticeMessage = nil
         do {
-            apply(try await client.status())
+            let loaded = try await withSettingsTimeout { [client] in try await client.status() }
+            try Task.checkCancellation()
+            apply(loaded)
+        } catch is CancellationError {
         } catch let error as SettingsClientError {
+            guard !Task.isCancelled else { return }
             status = nil
             errorMessage = error.message
         } catch {
+            guard !Task.isCancelled else { return }
             status = nil
             errorMessage = "設定を読めません\n\(error.localizedDescription)"
         }
-        isLoading = false
     }
 
     private func save() async {
-        guard let status, status.valid, !saving, hasChanges else { return }
+        guard !Task.isCancelled, let status, status.valid, !saving, hasChanges else { return }
         saving = true
+        defer { saving = false }
         errorMessage = nil
         noticeMessage = nil
         let modelChanged = selectedDefault != loadedDefault || selectedJudge != loadedJudge
+        let defaultName = modelChanged ? selectedDefault : nil
+        let judge = modelChanged ? selectedJudge : nil
+        let patch = startPatch()
         do {
-            apply(try await client.save(
-                defaultName: modelChanged ? selectedDefault : nil,
-                judge: modelChanged ? selectedJudge : nil,
-                start: startPatch()
-            ))
+            let saved = try await withSettingsTimeout { [client] in
+                try await client.save(defaultName: defaultName, judge: judge, start: patch)
+            }
+            try Task.checkCancellation()
+            apply(saved)
             noticeMessage = "保存しました"
+        } catch is CancellationError {
         } catch let error as SettingsClientError {
             errorMessage = error.message
         } catch {
             errorMessage = "設定を保存できません\n\(error.localizedDescription)"
         }
-        saving = false
+    }
+}
+
+
+private func withSettingsTimeout<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask(operation: operation)
+        group.addTask {
+            try await Task.sleep(for: .seconds(5))
+            throw SettingsClientError("設定サーバーとの通信が時間切れです")
+        }
+        defer { group.cancelAll() }
+        guard let result = try await group.next() else { throw CancellationError() }
+        return result
     }
 }
 
 private struct NativeSettingsView: View {
-    @ObservedObject var model: SettingsViewModel
+    @Bindable var model: SettingsViewModel
 
     var body: some View {
         ZStack {
@@ -472,6 +516,12 @@ private struct NativeSettingsView: View {
 }
 
 private final class SettingsApplicationDelegate: NSObject, NSApplicationDelegate {
+    var model: SettingsViewModel?
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model?.cancelRequests()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
@@ -508,6 +558,7 @@ func runSettingsUI(client: SettingsClient) {
     application.mainMenu = settingsMenu()
 
     let model = SettingsViewModel(client: client)
+    delegate.model = model
     let hosting = NSHostingController(rootView: NativeSettingsView(model: model))
     let window = NSWindow(contentViewController: hosting)
     window.title = "live-mindmap 設定"
@@ -522,7 +573,7 @@ func runSettingsUI(client: SettingsClient) {
     window.contentMinSize = NSSize(width: 620, height: 560)
     window.center()
     window.makeKeyAndOrderFront(nil)
-    application.activate(ignoringOtherApps: true)
+    application.activate()
 
     withExtendedLifetime((delegate, window, hosting)) {
         application.run()
