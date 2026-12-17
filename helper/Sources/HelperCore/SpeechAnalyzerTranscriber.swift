@@ -17,6 +17,8 @@ public enum TranscriberError: Error, CustomStringConvertible {
     }
 }
 
+// SpeechAnalyzer の priority/modelRetention/prepareToAnalyze は stt-bench の priority/prepare 候補で測る。
+// contextualStrings と DictationTranscriber は #399 で実音声 CER・固有名詞の採否を測り、ここでは採用しなかった。
 public final class SpeechAnalyzerTranscriber: Transcriber {
     private let locale = Locale(identifier: "ja-JP")
     private let transcriber: SpeechTranscriber
