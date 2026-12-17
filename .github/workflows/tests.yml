@@ -314,7 +314,7 @@ jobs:
       - name: IT
         if: matrix.layer != 'heavy'
         timeout-minutes: 5
-        run: swift test --skip-build --filter 'ITTests/'
+        run: swift test --no-parallel --skip-build --filter 'ITTests/'
         working-directory: helper
       - id: speaker-models
         if: matrix.layer != 'unit-it' && inputs.restore-caches && inputs.save-shared-caches
