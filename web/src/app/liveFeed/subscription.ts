@@ -23,16 +23,16 @@ const warnUnreadableFrame = Effect.fnUntraced(function* (type: string | undefine
   return undefined;
 });
 
-const liveFeedUrl = (): string => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${"/ws" satisfies typeof ServerRoutes.feed.path}`;
+const liveFeedUrl = (location: Pick<Location, "protocol" | "host">): string => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${"/ws" satisfies typeof ServerRoutes.feed.path}`;
 
 type SocketEvent = { kind: "connected" } | { kind: "frame"; data: string } | { kind: "disconnected" };
 
 export class LiveFeedBrowser extends Context.Service<LiveFeedBrowser, {
-  readonly url: () => string;
+  readonly location: () => Pick<Location, "protocol" | "host">;
   readonly openSocket: (url: string) => WebSocket;
 }>()("web/app/liveFeed/LiveFeedBrowser") {
   static readonly layer = Layer.succeed(LiveFeedBrowser, {
-    url: liveFeedUrl,
+    location: () => location,
     openSocket: (url) => new WebSocket(url),
   });
 }
@@ -42,7 +42,7 @@ const connection: Stream.Stream<SocketEvent, never, LiveFeedBrowser> = Stream.ca
     Effect.gen(function* () {
       const browser = yield* LiveFeedBrowser;
       return yield* Effect.sync(() => {
-        const ws = browser.openSocket(browser.url());
+        const ws = browser.openSocket(liveFeedUrl(browser.location()));
         ws.onopen = () => void Queue.offerUnsafe(queue, { kind: "connected" });
         ws.onmessage = (event) => void Queue.offerUnsafe(queue, { kind: "frame", data: String(event.data) });
         ws.onclose = () => {

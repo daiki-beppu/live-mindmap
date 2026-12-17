@@ -1,3 +1,4 @@
+import { listenerStream } from "../src/app/listenerStream.ts";
 import { Effect, Fiber, Option, Stream } from "effect";
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { bindingsOf, type Screen } from "../src/app/keys/table.ts";
@@ -175,9 +176,8 @@ describe("Enter: 選択の有無は keydown のたびに読む（張り直さな
     for (const selected of steps) {
       hasSelection = selected;
       const event = keydown({ key: "Enter", target: element("button", ["map-node__button"]) });
-      const before = collected.messages.length;
-      yield* fireKeyEvent(doc, event, collected);
-      perStep.push({ messages: collected.messages.slice(before), prevented: event.preventDefault.mock.calls.length > 0 });
+      const messages = yield* fireKeyEvent(doc, event, collected);
+      perStep.push({ messages, prevented: event.preventDefault.mock.calls.length > 0 });
     }
     yield* Fiber.interrupt(fiber);
     return perStep;
@@ -332,9 +332,7 @@ describe("見返しの Subscription の keys: 依存と、画面の決まり方"
     const perEvent: Array<Array<typeof Message.Type>> = [];
     for (const init of inits) {
       const event = keydown(init);
-      const before = collected.messages.length;
-      yield* fireKeyEvent(doc, event, collected);
-      perEvent.push(collected.messages.slice(before));
+      perEvent.push(yield* fireKeyEvent(doc, event, collected));
     }
     yield* Fiber.interrupt(fiber);
     return perEvent;
@@ -361,3 +359,12 @@ describe("見返しの Subscription の keys: 依存と、画面の決まり方"
     expect(yield* runKeys(plainContext, true, inits)).toEqual([[pressed("Enter")]]);
   }));
 });
+
+it.effect("キー収集は preventDefault しない通知も発生元のイベントに記録する", () => Effect.gen(function* () {
+  const { perEvent } = yield* pressEach((target) => listenerStream<string>((offer) => {
+    const listener = (event: Event) => offer((event as KeyboardEvent).key);
+    target.addEventListener("keydown", listener);
+    return () => target.removeEventListener("keydown", listener);
+  }), [keydown({ key: "a" }), keydown({ key: "b" })]);
+  expect(perEvent).toEqual([["a"], ["b"]]);
+}));

@@ -1,6 +1,6 @@
 import { Clock, Effect, Fiber, Layer, Logger, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest";
+import { beforeEach, describe, expect, it, vi } from "@effect/vitest";
 import type { Snapshot } from "../../server/src/core/index.ts";
 import { LiveFeedMessage as Message } from "../src/app/liveFeed/message.ts";
 import { init, update } from "../src/app/liveFeed/main.ts";
@@ -70,7 +70,7 @@ type LiveFeedHarness = {
 const startLiveFeed = Effect.fnUntraced(function* (stream: Stream.Stream<typeof Message.Type, never, LiveFeedBrowser>): Effect.fn.Return<LiveFeedHarness, never, import("effect/Scope").Scope> {
   const connections = yield* Queue.make<FakeWebSocket>();
   const browserLayer = Layer.succeed(LiveFeedBrowser, {
-    url: () => `${testLocation.protocol === "https:" ? "wss" : "ws"}://${testLocation.host}/ws`,
+    location: () => testLocation,
     openSocket: (url) => {
       const socket = new FakeWebSocket(url);
       Queue.offerUnsafe(connections, socket);
@@ -93,10 +93,6 @@ const run = Effect.fnUntraced(function* <A>(body: (collected: Collector<typeof M
 beforeEach(() => {
   FakeWebSocket.instances = [];
   testLocation = { protocol: "http:", host: "localhost:1" };
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
 });
 
 describe("接続先", () => {
@@ -444,7 +440,8 @@ describe("止めたとき", () => {
         sockets()[0]!.open();
         yield* waitForMessages(collected, 1);
         yield* Fiber.interrupt(fiber);
-        expect(sockets()[0]!.close).toHaveBeenCalled();
+        expect(sockets()[0]!.close).toHaveBeenCalledTimes(1);
+        expect(sockets()[0]).toMatchObject({ onopen: null, onmessage: null, onclose: null });
 
         sockets()[0]!.drop();
         yield* TestClock.adjust(RECONNECT_MS * 5);

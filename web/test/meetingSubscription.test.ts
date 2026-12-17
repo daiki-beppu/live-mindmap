@@ -29,9 +29,7 @@ const pressEachOn = Effect.fnUntraced(function* (model: Model, inits: readonly K
   const perEvent: MeetingMessage[][] = [];
   for (const init of inits) {
     const event = keydown(init);
-    const before = collected.messages.length;
-    yield* fireKeyEvent(doc, event, collected);
-    perEvent.push(collected.messages.slice(before));
+    perEvent.push(yield* fireKeyEvent(doc, event, collected));
   }
   yield* Fiber.interrupt(fiber);
   return { perEvent, listenersAfter: doc.listenerCount("keydown") };
@@ -43,9 +41,7 @@ const pressVoiceOn = Effect.fnUntraced(function* (model: Model, events: readonly
   const { doc, fiber, collected } = yield* startKeyStream(() => stream, { stubDocument: true, stubWindow: true });
   const perEvent: MeetingMessage[][] = [];
   for (const event of events) {
-    const before = collected.messages.length;
-    yield* fireKeyEvent(doc, event, collected);
-    perEvent.push(collected.messages.slice(before));
+    perEvent.push(yield* fireKeyEvent(doc, event, collected));
   }
   yield* Fiber.interrupt(fiber);
   return { perEvent, listenersAfter: doc.listenerCount("keydown") + doc.listenerCount("keyup") };

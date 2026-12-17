@@ -1,4 +1,5 @@
-import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
+import { Deferred, Effect, Fiber, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 
 type Listener = (event: FakeKeyEvent) => void;
@@ -130,23 +131,20 @@ export const makeKeyDocument = Effect.fnUntraced(function* (): Effect.fn.Return<
   return { doc, registered };
 });
 
-export type KeyCollector<A> = {
-  readonly messages: A[];
-  readonly queue: Queue.Queue<A>;
-};
-
 export const waitForKeyStream = (registered: Deferred.Deferred<void>) => Deferred.await(registered);
 
-export const fireKeyEvent = Effect.fnUntraced(function* <A>(doc: FakeDocument, event: FakeKeyEvent, collected: KeyCollector<A>) {
-  const wasPrevented = event.defaultPrevented;
+export const fireKeyEvent = Effect.fnUntraced(function* <A>(doc: FakeDocument, event: FakeKeyEvent, collected: A[]) {
+  const before = collected.length;
   doc.fire(event);
-  if (!wasPrevented && event.defaultPrevented) yield* Queue.take(collected.queue);
+  // preventDefault の有無にかかわらず、同期リスナーが送った通知を次のキーの前に処理する。
+  yield* TestClock.adjust(0);
+  return collected.slice(before);
 });
 
 export type StartedKeyStream<A> = {
   readonly doc: FakeDocument;
   readonly fiber: Fiber.Fiber<void, unknown>;
-  readonly collected: KeyCollector<A>;
+  readonly collected: A[];
 };
 
 export const startKeyStream = Effect.fnUntraced(function* <A>(makeStream: (target: EventTarget) => Stream.Stream<A>, options: { readonly stubDocument?: boolean; readonly stubWindow?: boolean } = {}): Effect.fn.Return<StartedKeyStream<A>, never, import("effect/Scope").Scope> {
@@ -154,19 +152,16 @@ export const startKeyStream = Effect.fnUntraced(function* <A>(makeStream: (targe
   if (options.stubDocument) vi.stubGlobal("document", doc);
   if (options.stubWindow) vi.stubGlobal("window", doc.defaultView);
   const messages: A[] = [];
-  const queue = yield* Queue.make<A>();
-  const fiber = yield* Effect.forkChild(Stream.runForEach(makeStream(doc as unknown as EventTarget), (m) => Effect.sync(() => void messages.push(m)).pipe(Effect.andThen(Queue.offer(queue, m)))));
+  const fiber = yield* Effect.forkChild(Stream.runForEach(makeStream(doc as unknown as EventTarget), (m) => Effect.sync(() => void messages.push(m))));
   yield* Effect.raceFirst(waitForKeyStream(registered), Fiber.join(fiber));
-  return { doc, fiber, collected: { messages, queue } };
+  return { doc, fiber, collected: messages };
 });
 
 export const pressEach = Effect.fnUntraced(function* <A>(makeStream: (target: EventTarget) => Stream.Stream<A>, events: readonly FakeKeyEvent[], options: { readonly stubDocument?: boolean; readonly stubWindow?: boolean } = {}): Effect.fn.Return<{ perEvent: A[][]; doc: FakeDocument; listenersAfter: number }, never, import("effect/Scope").Scope> {
   const { doc, fiber, collected } = yield* startKeyStream(makeStream, options);
   const perEvent: A[][] = [];
   for (const event of events) {
-    const before = collected.messages.length;
-    yield* fireKeyEvent(doc, event, collected);
-    perEvent.push(collected.messages.slice(before));
+    perEvent.push(yield* fireKeyEvent(doc, event, collected));
   }
   yield* Fiber.interrupt(fiber);
   return { perEvent, doc, listenersAfter: doc.listenerCount("keydown") };
