@@ -58,6 +58,9 @@ const toJpeg = (path: string) =>
     return yield* converter.toJpeg(path);
   }).pipe(Effect.provide(ScreenJpeg.layer.pipe(Layer.provide(NodeServices.layer))));
 
+// CI では意図的に実行しない。server の heavy job は ubuntu で、macOS job は Swift helper 専用なので、
+// 1 件の sips 確認のため macOS に server の依存導入を乗せるコストが高い。引数・失敗処理は fake spawner の unit test で固定し、
+// 実物の sips との整合は macOS で画面変換を触るときにローカルで確かめる。
 describe.skipIf(process.platform !== "darwin")("ScreenJpeg の実物の Layer（sips）", () => {
   it.live("16:9 で大きい PNG は、本物の sips で 1280×720 に縮んだ JPEG になる", () =>
     Effect.gen(function* () {
