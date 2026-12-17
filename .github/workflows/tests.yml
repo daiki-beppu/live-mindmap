@@ -71,7 +71,18 @@ jobs:
           install: false
       - run: pnpm install --frozen-lockfile
         timeout-minutes: 5
-      - run: pnpm --filter @live-mindmap/server --filter @live-mindmap/web test
+      - run: |
+          mkdir -p "$RUNNER_TEMP/test-artifacts"
+          status=0
+          pnpm --dir server test --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-artifacts/server-unit.json" || status=$?
+          pnpm --dir web test --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-artifacts/web-unit.json" || status=$?
+          exit "$status"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-results
+          path: ${{ runner.temp }}/test-artifacts
+          if-no-files-found: warn
 
   light:
     if: inputs.run-ts
@@ -96,10 +107,20 @@ jobs:
       - env:
           SHARD: ${{ matrix.shard }}
         run: |
-          bash scripts/run-ci-tests.sh server it "$SHARD" 2 files run
+          mkdir -p "$RUNNER_TEMP/test-artifacts"
+          export CI_ARTIFACT_DIR="$RUNNER_TEMP/test-artifacts"
+          bash scripts/run-ci-tests.sh server it "$SHARD" 2 files run \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-artifacts/server-it-shard-$SHARD.json"
           if [ "$SHARD" = 0 ]; then
-            bash scripts/run-ci-tests.sh web it 0 1 files run
+            bash scripts/run-ci-tests.sh web it 0 1 files run \
+              --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-artifacts/web-it.json"
           fi
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: light-test-results-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/test-artifacts
+          if-no-files-found: warn
 
   heavy:
     if: inputs.run-ts
@@ -172,7 +193,16 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ matrix.shards }}
         run: |
-          bash scripts/run-ci-tests.sh "$PACKAGE" heavy "$SHARD" "$SHARDS" tests run
+          mkdir -p "$RUNNER_TEMP/test-artifacts"
+          export CI_ARTIFACT_DIR="$RUNNER_TEMP/test-artifacts"
+          bash scripts/run-ci-tests.sh "$PACKAGE" heavy "$SHARD" "$SHARDS" tests run \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-artifacts/$PACKAGE-heavy-shard-$SHARD.json"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: heavy-test-results-${{ matrix.package }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/test-artifacts
+          if-no-files-found: warn
 
   external:
     if: inputs.run-external
@@ -210,8 +240,15 @@ jobs:
           key: managed-claude-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/managed-deps/claude/package-lock.json') }}
       - run: pnpm --filter @live-mindmap/server deps:install claude
         timeout-minutes: 5
-      - run: pnpm test:external
+      - run: mkdir -p "$RUNNER_TEMP/test-artifacts"
+      - run: pnpm --dir server test:external --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-artifacts/server-external.json"
         timeout-minutes: 5
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: external-test-results
+          path: ${{ runner.temp }}/test-artifacts
+          if-no-files-found: warn
 
   e2e:
     if: inputs.run-ts
@@ -246,6 +283,16 @@ jobs:
           path: ~/.cache/ms-playwright
           key: e2e-playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm --filter @live-mindmap/e2e test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: |
+            e2e/.e2e/report.json
+            e2e/.e2e/results
+            e2e/.e2e/logs
+            e2e/.e2e/cache
+          if-no-files-found: warn
       - if: inputs.save-shared-caches && !inputs.restore-caches
         uses: actions/cache/save@v6
         timeout-minutes: 5
@@ -303,18 +350,19 @@ jobs:
           key: ${{ steps.swift.outputs.build-key }}-${{ hashFiles('helper/Sources/**', 'helper/Tests/**', 'helper/scripts/build-webrtc-apm.sh') }}
           restore-keys: ${{ steps.swift.outputs.build-key }}-
       # checkout で mtime が変わるので、中身のハッシュで比べて変わっていないファイルはコンパイルしない
-      - run: swift build --build-tests -Xswiftc -enable-incremental-file-hashing
+      - run: mkdir -p "$RUNNER_TEMP/test-artifacts"
+      - run: set -o pipefail; swift build --build-tests -Xswiftc -enable-incremental-file-hashing 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-build.log"
         timeout-minutes: 10
         working-directory: helper
       - name: unit
         if: matrix.layer != 'heavy'
         timeout-minutes: 5
-        run: swift test --skip-build --skip 'ITTests/|HeavyTests/'
+        run: set -o pipefail; swift test --skip-build --skip 'ITTests/|HeavyTests/' 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-unit.log"
         working-directory: helper
       - name: IT
         if: matrix.layer != 'heavy'
         timeout-minutes: 5
-        run: swift test --no-parallel --skip-build --filter 'ITTests/'
+        run: set -o pipefail; swift test --no-parallel --skip-build --filter 'ITTests/' 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-it.log"
         working-directory: helper
       - id: speaker-models
         if: matrix.layer != 'unit-it' && inputs.restore-caches && inputs.save-shared-caches
@@ -345,8 +393,14 @@ jobs:
       - name: heavy IT
         if: matrix.layer != 'unit-it'
         timeout-minutes: 5
-        run: swift test --skip-build --filter 'HeavyTests/'
+        run: set -o pipefail; swift test --skip-build --filter 'HeavyTests/' 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-heavy.log"
         working-directory: helper
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: helper-test-results-${{ matrix.layer }}
+          path: ${{ runner.temp }}/test-artifacts
+          if-no-files-found: warn
       - if: matrix.layer != 'unit-it' && inputs.save-main-caches && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:

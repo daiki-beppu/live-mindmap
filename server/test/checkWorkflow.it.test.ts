@@ -53,7 +53,9 @@ describe("helper ジョブ", () => {
       .filter((l) => /^(- )?run:/.test(l))
       .map((l) => l.replace(/^(- )?run:\s*/, ""));
 
-  const swiftTestRuns = (): string[] => helperRuns().filter((c) => c.startsWith("swift test"));
+  const swiftTestRuns = (): string[] => helperRuns()
+    .map((c) => c.replace(/^set -o pipefail;\s*/, ""))
+    .filter((c) => c.startsWith("swift test"));
 
   const packageScripts = (JSON.parse(readFileSync(join(root, "helper/package.json"), "utf8")) as { scripts: Record<string, string> })
     .scripts;
