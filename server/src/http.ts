@@ -107,12 +107,12 @@ const acceptBodyPlan = Effect.fnUntraced(function* (body: { readonly model?: typ
 const bodyOf = <A, RD>(schema: Schema.ConstraintDecoder<A, RD>, options?: Parameters<typeof HttpServerRequest.schemaBodyJson>[1]) =>
   HttpServerRequest.schemaBodyJson(schema, options).pipe(Effect.mapError((failure) => new InvalidBody({ detail: failure.message })));
 
-const optionalBodyOf = <A, RD>(schema: Schema.ConstraintDecoder<A, RD>) => Effect.gen(function* () {
+const optionalBodyOf = Effect.fnUntraced(function* <A, RD>(schema: Schema.ConstraintDecoder<A, RD>) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const text = yield* request.text;
   const raw: unknown = text.trim() === "" ? {} : yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(text);
   return yield* Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(raw);
-}).pipe(Effect.mapError((failure) => new InvalidBody({ detail: failure.message })));
+}, Effect.mapError((failure: { readonly message: string }) => new InvalidBody({ detail: failure.message })));
 
 const jsonOf = <A>(schema: Schema.ConstraintCodec<A, unknown, unknown, never>) => {
   const encode = HttpServerResponse.schemaJson(schema);

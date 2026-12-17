@@ -130,7 +130,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
             agenda,
             logShiftMs,
             carriedTerms: started?.words.map((word) => word.surface) ?? [],
-            send: (frame: NotIntakeFrame) => Effect.gen(function* () {
+            send: Effect.fnUntraced(function* (frame: NotIntakeFrame) {
               yield* send(frame);
               if ("type" in frame && frame.type === "diff-update" && observe !== undefined) yield* observe(frame);
             }),
@@ -194,7 +194,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
                 Queue.offerUnsafe(voiceWork, label);
               },
             },
-            feed: (inlet) => Effect.gen(function* () {
+            feed: Effect.fnUntraced(function* (inlet) {
               const feed = yield* makeFeed(session, inlet);
               observe = feed.observe;
               return feed;
@@ -247,14 +247,13 @@ export class SessionSinks extends Context.Service<SessionSinks, {
             final: flow.final,
             speaker: (event) => Effect.andThen(appendRecordedLog(event), flow.speaker(event)),
             speakersRenumbered: flow.renumbered,
-            nameSpeaker: ({ label, name }) =>
-              Effect.gen(function* () {
-                if (!flow.labels().includes(label)) return yield* new SpeakerNameRejected({ reason: "ラベルがない" });
-                if (name.trim() === "") return yield* new SpeakerNameRejected({ reason: "名前が空" });
-                yield* session.nameSpeaker({ label, name, source: "手入力" });
-              }),
+            nameSpeaker: Effect.fnUntraced(function* ({ label, name }: { readonly label: string; readonly name: string }) {
+              if (!flow.labels().includes(label)) return yield* new SpeakerNameRejected({ reason: "ラベルがない" });
+              if (name.trim() === "") return yield* new SpeakerNameRejected({ reason: "名前が空" });
+              yield* session.nameSpeaker({ label, name, source: "手入力" });
+            }),
             retitle: session.retitle,
-            reframe: (instruction) => Effect.gen(function* () {
+            reframe: Effect.fn("sessionSinks.reframe")(function* (instruction: string) {
               const ask = baseUpdater?.reframe;
               if (ask === undefined) return yield* new ReframeUnsupported();
               const snapshot = yield* session.snapshot;

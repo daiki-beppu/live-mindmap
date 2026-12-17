@@ -132,8 +132,7 @@ function liveEmitter(attribution: ReturnType<typeof createSpeakerAttribution>, c
   };
 }
 
-function logSteps(lines: readonly InputLine[], path: string | undefined, attribution: ReturnType<typeof createSpeakerAttribution>, collector: ReturnType<typeof createCollector>) {
-  return Effect.gen(function* () {
+const logSteps = Effect.fn("speakerReplay.logSteps")(function* (lines: readonly InputLine[], path: string | undefined, attribution: ReturnType<typeof createSpeakerAttribution>, collector: ReturnType<typeof createCollector>) {
     const steps: Step[] = [];
     const emitLive = liveEmitter(attribution, collector);
     let firstMs: number | undefined;
@@ -158,9 +157,8 @@ function logSteps(lines: readonly InputLine[], path: string | undefined, attribu
         }) });
       }
     }
-    return steps;
-  });
-}
+  return steps;
+});
 
 export const replayLog = Effect.fn("replayLog")(function* (lines: readonly InputLine[], options: ReplayOptions = {}) {
   const collector = createCollector((r) => (r as Partial<Tagged>).source ?? "", false);

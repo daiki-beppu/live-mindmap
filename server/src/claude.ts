@@ -114,7 +114,7 @@ export const layerClaude = (model: string) => Layer.effect(
       (o) => Queue.end(o.input).pipe(Effect.andThen(Effect.sync(() => o.query.close()))),
     );
 
-    const open = (criteria: readonly string[] | undefined, usage: SessionUsage) => Effect.gen(function* () {
+    const open = Effect.fn("claude.open")(function* (criteria: readonly string[] | undefined, usage: SessionUsage) {
       const scope = yield* Scope.fork(sessionScope, "sequential");
       return yield* acquireQuery(diffSystem(usage), criteria?.length ? CRITERIA_OUTPUT_SCHEMA : OUTPUT_SCHEMA).pipe(
         Effect.map((q): Open => ({ scope, ...q, calls: 0, usage })),

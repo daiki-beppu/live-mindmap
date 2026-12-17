@@ -62,19 +62,17 @@ const connection: Stream.Stream<SocketEvent, never, LiveFeedBrowser> = Stream.ca
   ),
 );
 
-const toMessage = (event: SocketEvent): Effect.Effect<LiveFeedMessage | undefined> => {
-  if (event.kind === "connected") return Effect.succeed(LiveFeedMessage.ConnectedLiveFeed());
-  if (event.kind === "disconnected") return Effect.succeed(LiveFeedMessage.DisconnectedLiveFeed());
-  return Effect.gen(function* () {
-    const json = yield* Effect.result(decodeJson(event.data));
-    if (Result.isFailure(json)) return yield* warnUnreadableFrame(undefined, json.failure);
-    const type = Option.getOrUndefined(decodeType(json.success))?.type;
-    return yield* decodeFrame(json.success).pipe(
-      Effect.flatMap((frame) => Effect.map(Clock.currentTimeMillis, (receivedAt) => LiveFeedMessage.ReceivedLiveFrame({ frame, receivedAt }))),
-      Effect.catch((error) => warnUnreadableFrame(type, error)),
-    );
-  });
-};
+const toMessage = Effect.fnUntraced(function* (event: SocketEvent): Effect.fn.Return<LiveFeedMessage | undefined> {
+  if (event.kind === "connected") return LiveFeedMessage.ConnectedLiveFeed();
+  if (event.kind === "disconnected") return LiveFeedMessage.DisconnectedLiveFeed();
+  const json = yield* Effect.result(decodeJson(event.data));
+  if (Result.isFailure(json)) return yield* warnUnreadableFrame(undefined, json.failure);
+  const type = Option.getOrUndefined(decodeType(json.success))?.type;
+  return yield* decodeFrame(json.success).pipe(
+    Effect.flatMap((frame) => Effect.map(Clock.currentTimeMillis, (receivedAt) => LiveFeedMessage.ReceivedLiveFrame({ frame, receivedAt }))),
+    Effect.catch((error) => warnUnreadableFrame(type, error)),
+  );
+});
 
 export const liveFeedStream: Stream.Stream<LiveFeedMessage, never, LiveFeedBrowser> = Stream.forever(
   Stream.concat(Stream.mapEffect(connection, toMessage).pipe(Stream.filter(Predicate.isNotUndefined)), Stream.drain(Stream.fromEffect(Effect.sleep(RECONNECT_MS)))),

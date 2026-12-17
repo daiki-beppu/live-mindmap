@@ -203,7 +203,7 @@ export class Sessions extends Context.Service<Sessions, {
 
       const note = (text: string) => Console.error(withoutFinalNewline(text));
 
-      const runReframeVoice = (live: Live, instruction: string, seq: number) => Effect.gen(function* () {
+      const runReframeVoice = Effect.fn("sessions.runReframeVoice")(function* (live: Live, instruction: string, seq: number) {
         if ((yield* Ref.get(live.reframeVoiceSeq)) !== seq) return;
         yield* live.send({ type: "reframe", status: "running", instruction });
         const result = yield* Effect.result(live.sink.reframe(instruction));

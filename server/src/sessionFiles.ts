@@ -378,17 +378,16 @@ const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, usage, a
           if (send && isDisplayNotice(event)) yield* send({ type: "discussion-notice", text: event.text });
           if (send && event.type === "title") yield* Effect.flatMap(session.snapshot, (snapshot) => send({ type: "snapshot", snapshot }));
         })),
-      reflected: (success) => Effect.gen(function* () {
+      reflected: Effect.fnUntraced(function* (success: boolean) {
         const session = yield* Ref.get(current);
         if (session === undefined) return;
         if (success && send) yield* Effect.flatMap(session.snapshot, (snapshot) => send({ type: "snapshot", snapshot }));
         if (onDiff) yield* onDiff;
       }),
-      writeScreen: (file, bytes) =>
-        Effect.gen(function* () {
-          yield* fs.makeDirectory(join(dir, SCREENS_DIR), { recursive: true });
-          yield* fs.writeFile(join(dir, SCREENS_DIR, file), bytes);
-        }).pipe(Effect.orDie),
+      writeScreen: Effect.fnUntraced(function* (file: string, bytes: Uint8Array) {
+        yield* fs.makeDirectory(join(dir, SCREENS_DIR), { recursive: true });
+        yield* fs.writeFile(join(dir, SCREENS_DIR, file), bytes);
+      }, Effect.orDie),
       readScreen: (file) => fs.readFile(join(dir, SCREENS_DIR, file)).pipe(Effect.orDie),
     }),
   );

@@ -94,14 +94,14 @@ export const playback = Effect.fnUntraced(function* <E = never>(
       yield* ensureUnpaused;
     });
 
-    const drainScreensBefore = (start: number) => Effect.gen(function* () {
+    const drainScreensBefore = Effect.fnUntraced(function* (start: number) {
       while (next < waiting.length && waiting[next]!.start <= start) {
         if (!sleep) yield* pushBatch;
         yield* pushNext;
       }
     });
 
-    const pushRemark = (item: PlaybackRemark) => Effect.gen(function* () {
+    const pushRemark = Effect.fnUntraced(function* (item: PlaybackRemark) {
       const { raw, words, ...r } = item;
       if (!sleep) {
         batch.push({ remark: r, ...(raw !== undefined && words !== undefined ? { original: { raw, words } } : {}) });
