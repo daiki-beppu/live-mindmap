@@ -76,6 +76,7 @@ const respond = (body, init) => {
 
 export default {
   async fetch(request, env) {
+    // Cloudflare Workers の standalone module には Effect runtime がないので wall clock を使う。
     if (isPastExpiryAt(EXPIRES_AT, Date.now())) return respond("このリンクは期限が切れました\\n", { status: 410 });
     const url = new URL(request.url);
     if (url.pathname === "/robots.txt") return respond("User-agent: *\\nDisallow: /\\n", { status: 200 });

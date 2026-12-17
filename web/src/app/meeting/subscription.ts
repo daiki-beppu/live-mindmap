@@ -27,6 +27,7 @@ const reframeVoiceStream = listenerStream<MeetingMessage>((offer) => {
   // 同じミリ秒に離しても、停止が古いイベントとして捨てられないようにする。
   let lastAt = 0;
   const nextAt = () => {
+    // DOM event callback は Effect を yield できない境界なので、ここだけ壁時刻を使う。
     lastAt = Math.max(Date.now(), lastAt + 1);
     return lastAt;
   };

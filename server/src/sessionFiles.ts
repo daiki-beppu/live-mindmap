@@ -306,6 +306,7 @@ export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, 
 
 export const createSessionDir = Effect.fnUntraced(function* (sessionsDir: string, at?: DateTime.DateTime) {
   const fs = yield* FileSystem.FileSystem;
+  // session dir は壁時計の公開形式。test では at を渡し、既定値だけ実時刻を使う。
   const base = join(sessionsDir, DateTime.formatIso(at ?? DateTime.nowUnsafe()).replaceAll(":", "-"));
   yield* fs.makeDirectory(sessionsDir, { recursive: true });
   for (let n = 1; ; n++) {
