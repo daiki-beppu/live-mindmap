@@ -1,6 +1,6 @@
 import Foundation
 
-struct TestEventTimeout: Error, CustomStringConvertible {
+struct TestEventTimeout: Error, CustomStringConvertible, Sendable {
     let name: String
     var description: String { "イベントを待てなかった: \(name)" }
 }
