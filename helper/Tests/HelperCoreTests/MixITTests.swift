@@ -96,6 +96,14 @@ enum MixTestSupport {
 
 private typealias Support = MixTestSupport
 
+private final class MixLatch: @unchecked Sendable {
+    private let stream: AsyncStream<Void>
+    private let continuation: AsyncStream<Void>.Continuation
+    init() { (stream, continuation) = AsyncStream.makeStream(of: Void.self) }
+    func wait() async { for await _ in stream { return } }
+    func release() { continuation.yield(); continuation.finish() }
+}
+
 @Suite("録音の混合", .timeLimit(.minutes(1)))
 struct MixITTests {
 
@@ -267,5 +275,49 @@ struct MixITTests {
         }
         #expect(!skipped.lines.contains { $0.contains("自分-4.m4a") })
         #expect(!FileManager.default.fileExists(atPath: session.output.path))
+    }
+
+    @Test("mix の実行中に cancel すると CancellationError を返し、部分出力を残さない")
+    func cancellationRemovesPartialOutput() async throws {
+        let directory = try Support.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let input = directory.appendingPathComponent("相手.m4a")
+        try Support.writeRecording(input, seconds: 30, noise: true)
+        let output = directory.appendingPathComponent("mix.m4a")
+        let started = MixLatch()
+
+        let mixing = Task {
+            try await mixRecordings([input], to: output, reportSkipped: { _ in }, pumpStarted: { started.release() })
+        }
+        await started.wait()
+        mixing.cancel()
+
+        await #expect(throws: CancellationError.self) { try await mixing.value }
+        #expect(!FileManager.default.fileExists(atPath: output.path))
+    }
+
+    @Test("cancel と正常完了が競合しても、成功出力か cancellation のどちらか一意に決まる")
+    func cancellationAndCompletionRaceHasOneOutcome() async throws {
+        for index in 0..<10 {
+            let directory = try Support.temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let input = directory.appendingPathComponent("相手.m4a")
+            try Support.writeRecording(input, seconds: 0.2)
+            let output = directory.appendingPathComponent("mix.m4a")
+            let started = MixLatch()
+
+            let mixing = Task {
+                try await mixRecordings([input], to: output, reportSkipped: { _ in }, pumpStarted: { started.release() })
+            }
+            await started.wait()
+            mixing.cancel()
+
+            do {
+                try await mixing.value
+                #expect(FileManager.default.fileExists(atPath: output.path), "成功した iteration \(index) では出力が残る")
+            } catch is CancellationError {
+                #expect(!FileManager.default.fileExists(atPath: output.path), "cancel された iteration \(index) では出力を消す")
+            }
+        }
     }
 }

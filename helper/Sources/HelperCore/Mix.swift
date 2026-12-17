@@ -42,6 +42,8 @@ private func isRecordingName(_ name: String, track: Track) -> Bool {
     return name == recordingFileName(track: track, attempt: attempt)
 }
 
+/// キャンセルされたときは部分出力を消し、`CancellationError` を投げる。
+/// 正常完了とキャンセルが競合したときは、sample pump で先に決まった結果を採用する。
 public func mixRecordings(
     _ inputs: [URL],
     to output: URL,
@@ -49,6 +51,16 @@ public func mixRecordings(
         FileHandle.standardError.write(Data((message + "\n").utf8))
     }
 ) async throws {
+    try await mixRecordings(inputs, to: output, reportSkipped: reportSkipped, pumpStarted: nil)
+}
+
+func mixRecordings(
+    _ inputs: [URL],
+    to output: URL,
+    reportSkipped: (String) -> Void,
+    pumpStarted: (@Sendable () -> Void)?
+) async throws {
+    try Task.checkCancellation()
     guard !inputs.isEmpty else { throw MixError("混ぜる録音が無い") }
     guard !FileManager.default.fileExists(atPath: output.path) else {
         throw MixError("出力のファイルが既にある: \(output.path)")
@@ -60,6 +72,7 @@ public func mixRecordings(
     }
 
     let composition = try await overlaidComposition(of: inputs, reportSkipped: reportSkipped)
+    try Task.checkCancellation()
     let audioTracks = try await composition.loadTracks(withMediaType: .audio)
     let duration = try await composition.load(.duration)
 
@@ -98,10 +111,20 @@ public func mixRecordings(
     }
     writer.startSession(atSourceTime: .zero)
 
-    let pump = SamplePump(reader: reader, output: mixOutput, input: input)
-    let pumpFailed = await pump.run()
+    let pump = SamplePump(reader: reader, writer: writer, output: mixOutput, input: input, started: pumpStarted)
+    let pumpResult = await withTaskCancellationHandler {
+        await pump.run()
+    } onCancel: {
+        pump.cancel()
+    }
 
-    if pumpFailed || reader.status == .failed {
+    if pumpResult == .cancelled {
+        reader.cancelReading()
+        writer.cancelWriting()
+        try? FileManager.default.removeItem(at: output)
+        throw CancellationError()
+    }
+    if pumpResult == .failed || reader.status == .failed {
         let failure = writer.status == .failed
             ? "書き込みに失敗: \(describe(writer.error))"
             : "録音を読み出せない: \(describe(reader.error))"
@@ -121,6 +144,7 @@ private func overlaidComposition(of inputs: [URL], reportSkipped: (String) -> Vo
     let composition = AVMutableComposition()
     var inserted = 0
     for url in inputs {
+        try Task.checkCancellation()
         let asset = AVURLAsset(url: url)
         let tracks: [AVAssetTrack]
         let duration: CMTime
@@ -128,6 +152,7 @@ private func overlaidComposition(of inputs: [URL], reportSkipped: (String) -> Vo
             tracks = try await asset.loadTracks(withMediaType: .audio)
             duration = try await asset.load(.duration)
         } catch {
+            try Task.checkCancellation()
             throw MixError("録音を読めない: \(url.lastPathComponent) (\(error.localizedDescription))")
         }
         guard let source = tracks.first, duration.isNumeric, duration > .zero else {
@@ -140,6 +165,7 @@ private func overlaidComposition(of inputs: [URL], reportSkipped: (String) -> Vo
         do {
             try target.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: source, at: .zero)
         } catch {
+            try Task.checkCancellation()
             throw MixError("録音を重ねられない: \(url.lastPathComponent) (\(error.localizedDescription))")
         }
         inserted += 1
@@ -152,35 +178,97 @@ private func describe(_ error: Error?) -> String {
     error.map { $0.localizedDescription } ?? "不明"
 }
 
+private enum SamplePumpResult {
+    case finished
+    case failed
+    case cancelled
+}
+
 private final class SamplePump: @unchecked Sendable {
     private let reader: AVAssetReader
+    private let writer: AVAssetWriter
     private let output: AVAssetReaderAudioMixOutput
     private let input: AVAssetWriterInput
+    private let started: (@Sendable () -> Void)?
     private let queue = DispatchQueue(label: "live-mindmap.mix")
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<SamplePumpResult, Never>?
+    private var result: SamplePumpResult?
+    private var didReportStart = false
 
-    init(reader: AVAssetReader, output: AVAssetReaderAudioMixOutput, input: AVAssetWriterInput) {
+    init(reader: AVAssetReader, writer: AVAssetWriter, output: AVAssetReaderAudioMixOutput, input: AVAssetWriterInput, started: (@Sendable () -> Void)?) {
         self.reader = reader
+        self.writer = writer
         self.output = output
         self.input = input
+        self.started = started
     }
 
-    func run() async -> Bool {
+    func run() async -> SamplePumpResult {
         await withCheckedContinuation { continuation in
+            lock.lock()
+            if let result {
+                lock.unlock()
+                continuation.resume(returning: result)
+                return
+            }
+            self.continuation = continuation
+            lock.unlock()
+
             input.requestMediaDataWhenReady(on: queue) { [self] in
-                while input.isReadyForMoreMediaData {
+                if !didReportStart {
+                    didReportStart = true
+                    started?()
+                }
+                while input.isReadyForMoreMediaData, !hasResult {
                     if let sample = output.copyNextSampleBuffer() {
                         if !input.append(sample) {
                             reader.cancelReading()
-                            continuation.resume(returning: true)
+                            finish(.failed)
                             return
                         }
                     } else {
                         input.markAsFinished()
-                        continuation.resume(returning: reader.status == .failed)
+                        finish(reader.status == .failed ? .failed : .finished)
                         return
                     }
                 }
             }
         }
+    }
+
+    func cancel() {
+        lock.lock()
+        guard result == nil else {
+            lock.unlock()
+            return
+        }
+        result = .cancelled
+        let continuation = self.continuation
+        self.continuation = nil
+        lock.unlock()
+
+        queue.async { [self] in
+            reader.cancelReading()
+            writer.cancelWriting()
+            continuation?.resume(returning: .cancelled)
+        }
+    }
+
+    private var hasResult: Bool {
+        lock.withLock { result != nil }
+    }
+
+    private func finish(_ outcome: SamplePumpResult) {
+        lock.lock()
+        guard result == nil else {
+            lock.unlock()
+            return
+        }
+        result = outcome
+        let continuation = self.continuation
+        self.continuation = nil
+        lock.unlock()
+        continuation?.resume(returning: outcome)
     }
 }
