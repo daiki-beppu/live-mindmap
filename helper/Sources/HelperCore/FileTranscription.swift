@@ -26,6 +26,8 @@ enum FilePCM {
     case analyzing
 }
 
+typealias FileSampleProvider = AVAssetReaderOutput.Provider<CMReadySampleBuffer<CMSampleBuffer.DynamicContent>>
+
 struct FileAudioSource {
     let asset: AVURLAsset
     let track: AVAssetTrack
@@ -70,7 +72,7 @@ struct FileAudioSource {
         }
     }
 
-    func makeReader(_ kind: FilePCM, timeRange: CMTimeRange? = nil) throws -> (reader: AVAssetReader, output: AVAssetReaderTrackOutput) {
+    func makeReader(_ kind: FilePCM, timeRange: CMTimeRange? = nil) throws -> (reader: AVAssetReader, provider: FileSampleProvider) {
         let reader = try AVAssetReader(asset: asset)
         let settings: [String: Any]
         switch kind {
@@ -98,36 +100,32 @@ struct FileAudioSource {
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw FileTranscriptionError.readFailed("音声を PCM として読み出せない") }
-        reader.add(output)
+        let provider = reader.outputProvider(for: output)
         if let timeRange { reader.timeRange = timeRange }
-        guard reader.startReading() else {
-            throw FileTranscriptionError.readFailed(reader.error?.localizedDescription ?? "不明")
+        do {
+            try reader.start()
+        } catch {
+            throw FileTranscriptionError.readFailed(error.localizedDescription)
         }
-        return (reader, output)
+        return (reader, provider)
     }
 
-    func pcmBuffer(from sample: CMSampleBuffer, _ kind: FilePCM) throws -> AVAudioPCMBuffer {
-        let frames = AVAudioFrameCount(CMSampleBufferGetNumSamples(sample))
+    func pcmBuffer(from sample: CMReadySampleBuffer<CMSampleBuffer.DynamicContent>, _ kind: FilePCM) throws -> AVAudioPCMBuffer {
+        let frames = AVAudioFrameCount(sample.sampleCount)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format(for: kind), frameCapacity: frames) else {
             throw FileTranscriptionError.readFailed("バッファを作れない")
         }
         buffer.frameLength = frames
-        let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(frames), into: buffer.mutableAudioBufferList)
+        let status = sample.withUnsafeSampleBuffer { unsafeSample in
+            CMSampleBufferCopyPCMDataIntoAudioBufferList(unsafeSample, at: 0, frameCount: Int32(frames), into: buffer.mutableAudioBufferList)
+        }
         guard status == noErr else { throw FileTranscriptionError.readFailed("PCM に変換できない (\(status))") }
         return buffer
     }
 }
 
-/// `AVAssetReader` の読み出し（`copyNextSampleBuffer`）は、デコードが済むまでスレッドを止めて待つ。
-/// Swift の並行処理のスレッド（コア数ぶんしかない）の上で呼ぶと、ほかの同期の待ちと重なったときにスレッドが尽きて止まる
-/// （CI のランナーで IT が止まり続けた。Issue #1086）。読み出しは、このキューの上で行う。
-private let fileReadingQueue = DispatchQueue(label: "live-mindmap.file-reading")
-
-private func onFileReadingQueue<T>(_ body: @escaping () throws -> T) async throws -> T {
-    try await withCheckedThrowingContinuation { continuation in
-        fileReadingQueue.async { continuation.resume(with: Result { try body() }) }
-    }
-}
+// `outputProvider.next()` は async API で、旧 `copyNextSampleBuffer()` のように cooperative thread を
+// 止めて待たない。Issue #1086 で必要だったファイル読み出し専用キューは置かない。
 
 public func fileDuration(of url: URL) async throws -> Double {
     try await duration(of: FileAudioSource.open(url), path: url.path)
@@ -205,7 +203,7 @@ public struct FileAudioInputs: AsyncSequence {
                 guard let reading else { return nil }
                 try await alignment?.waitTurn(start: reading.position)
                 try await gate?.waitOpen()
-                let input = try await onFileReadingQueue { try reading.nextInput() }
+                let input = try await reading.nextInput()
                 if input != nil { try await alignment?.waitUntilScreenEventsSent(before: reading.position) }
                 if let input, let diarization {
                     let buffer = input.buffer
@@ -232,14 +230,14 @@ public struct FileAudioInputs: AsyncSequence {
     fileprivate final class Reading {
         let source: FileAudioSource
         let reader: AVAssetReader
-        let output: AVAssetReaderTrackOutput
+        let provider: FileSampleProvider
         var framesRead: Int
         private var needsOrigin: Bool
 
-        init(source: FileAudioSource, reader: AVAssetReader, output: AVAssetReaderTrackOutput, from: Double) {
+        init(source: FileAudioSource, reader: AVAssetReader, provider: FileSampleProvider, from: Double) {
             self.source = source
             self.reader = reader
-            self.output = output
+            self.provider = provider
             self.framesRead = Int((from * source.sampleRate).rounded(.down))
             self.needsOrigin = from > 0
         }
@@ -248,13 +246,13 @@ public struct FileAudioInputs: AsyncSequence {
 
         var position: Double { Double(framesRead) / source.sampleRate }
 
-        func nextInput() throws -> AnalyzerInput? {
-            while let sample = output.copyNextSampleBuffer() {
-                if CMSampleBufferGetNumSamples(sample) == 0 { continue }
+        func nextInput() async throws -> AnalyzerInput? {
+            while let sample = try await provider.next() {
+                if sample.sampleCount == 0 { continue }
                 // 途中から読むと、最初のサンプルは開始位置の少し前から始まることがある。位置は数え直さず、サンプルの PTS（ファイル上の位置）を使う
                 if needsOrigin {
                     needsOrigin = false
-                    let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                    let pts = sample.presentationTimeStamp.seconds
                     if pts.isFinite, pts >= 0 { framesRead = Int((pts * source.sampleRate).rounded()) }
                 }
                 let buffer = try source.pcmBuffer(from: sample, .analyzing)
@@ -272,8 +270,8 @@ public struct FileAudioInputs: AsyncSequence {
         static func open(_ url: URL, from: Double) async throws -> Reading {
             let source = try await FileAudioSource.open(url)
             let timeRange = from > 0 ? CMTimeRange(start: CMTime(seconds: from, preferredTimescale: CMTimeScale(source.sampleRate)), duration: .positiveInfinity) : nil
-            let (reader, output) = try source.makeReader(.analyzing, timeRange: timeRange)
-            return Reading(source: source, reader: reader, output: output, from: from)
+            let (reader, provider) = try source.makeReader(.analyzing, timeRange: timeRange)
+            return Reading(source: source, reader: reader, provider: provider, from: from)
         }
     }
 }
@@ -286,7 +284,7 @@ final class FileLoudness {
         self.source = source
     }
 
-    func verdict(start: Double, end: Double) -> SilenceVerdict {
+    func verdict(start: Double, end: Double) async -> SilenceVerdict {
         guard start.isFinite, end.isFinite, end > start else { return .unmeasurable(.emptySpan) }
         guard end > 0 else { return .unmeasurable(.beforeFirstAudio) }
         let sampleRate = source.sampleRate
@@ -297,7 +295,7 @@ final class FileLoudness {
         let timescale = CMTimeScale(sampleRate)
         let readStart = max(0, Double(firstFrame) / sampleRate - Self.margin)
         let readEnd = Double(endFrame) / sampleRate + Self.margin
-        guard let (reader, output) = try? source.makeReader(.measuring, timeRange: CMTimeRange(
+        guard let (reader, provider) = try? source.makeReader(.measuring, timeRange: CMTimeRange(
             start: CMTime(seconds: readStart, preferredTimescale: timescale),
             end: CMTime(seconds: readEnd, preferredTimescale: timescale)))
         else { return .unmeasurable(.unsupportedFormat) }
@@ -305,17 +303,21 @@ final class FileLoudness {
 
         var sum = 0.0
         var counted = 0
-        while let sample = output.copyNextSampleBuffer() {
-            let first = Int((CMSampleBufferGetPresentationTimeStamp(sample).seconds * sampleRate).rounded())
-            if first >= endFrame { break }
-            guard let buffer = try? source.pcmBuffer(from: sample, .measuring) else { return .unmeasurable(.unsupportedFormat) }
-            let measurable = forEachFrameMeanSquare(of: buffer) { frame, meanSquare in
-                let position = first + frame
-                guard position >= firstFrame, position < endFrame else { return }
-                sum += Double(meanSquare)
-                counted += 1
+        do {
+            while let sample = try await provider.next() {
+                let first = Int((sample.presentationTimeStamp.seconds * sampleRate).rounded())
+                if first >= endFrame { break }
+                guard let buffer = try? source.pcmBuffer(from: sample, .measuring) else { return .unmeasurable(.unsupportedFormat) }
+                let measurable = forEachFrameMeanSquare(of: buffer) { frame, meanSquare in
+                    let position = first + frame
+                    guard position >= firstFrame, position < endFrame else { return }
+                    sum += Double(meanSquare)
+                    counted += 1
+                }
+                if !measurable { return .unmeasurable(.unsupportedFormat) }
             }
-            if !measurable { return .unmeasurable(.unsupportedFormat) }
+        } catch {
+            return .unmeasurable(.unsupportedFormat)
         }
         if reader.status == .failed { return .unmeasurable(.unsupportedFormat) }
         if counted == 0 { return .unmeasurable(.emptySpan) }
@@ -333,7 +335,7 @@ public func transcribeFile(
     let task = Task {
         do {
             for try await result in results {
-                let verdict = try await onFileReadingQueue { loudness.verdict(start: result.start, end: result.end) }
+                let verdict = await loudness.verdict(start: result.start, end: result.end)
                 if case .silent = verdict { continue }
                 continuation.yield(result)
             }
