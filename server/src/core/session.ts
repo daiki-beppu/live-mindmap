@@ -143,7 +143,11 @@ export class SessionLog extends Context.Service<SessionLog, {
 export class InvalidLogEvent extends Schema.TaggedError<InvalidLogEvent>()("InvalidLogEvent", {
   index: Schema.Finite,
   reason: Schema.String,
-}) {}
+}) {
+  override get message(): string {
+    return `出来事 ${this.index} 行目を読めません: ${this.reason}`;
+  }
+}
 
 export class EmptyTitle extends Schema.TaggedError<EmptyTitle>()("EmptyTitle", {}) {
   override get message(): string {

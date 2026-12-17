@@ -1,13 +1,12 @@
 import { forEachReviewChange, reviewSnapshot } from "./review.ts";
-import { SupplementEvent, type LogEvent } from "./session.ts";
-import { SpeakerNameLogEvent } from "./speakerNames.ts";
+import type { LogEvent } from "./session.ts";
+import { decodeKnownLogEvent } from "./logEventValidation.ts";
 import { topicOf } from "./topic.ts";
 import type { CaptionBubble } from "./captions.ts";
 import type { MeetingMap } from "./map.ts";
 import type { Remark } from "./remark.ts";
 import type { Snapshot } from "./snapshot.ts";
 import type { SpeakerNames } from "./personLine.ts";
-import { Schema } from "effect";
 
 export const CAPTION_SECONDS = 8;
 
@@ -21,39 +20,36 @@ export type ReviewTimeline = {
   speakerNames: SpeakerNames;
   duration: number;
   cache: Map<string, Snapshot>;
+  decodedEvents: readonly (LogEvent | undefined)[];
 };
-
-const isSpeakerNameLog = Schema.is(SpeakerNameLogEvent);
 
 export function buildReviewTimeline(events: readonly unknown[]): ReviewTimeline {
   const remarks: { remark: Remark; index: number }[] = [];
   const reflections: Reflection[] = [];
   const byId = new Map<string, Remark>();
+  const decodedEvents = events.map(decodeKnownLogEvent);
   let speakerNames: SpeakerNames = {};
   const pushReflection = (round: number, at: number, index: number) => {
     const previous = reflections.at(-1)?.at;
     reflections.push({ round, at: previous === undefined ? at : Math.max(at, previous), index });
   };
-  events.forEach((event, index) => {
-    if (isSpeakerNameLog(event)) {
-      speakerNames = { ...speakerNames, [event.label]: event.name };
-      return;
-    }
-    const e = event as LogEvent;
-    if (e.type === "remark") {
+  decodedEvents.forEach((e, index) => {
+    if (e === undefined) return;
+    if (e.type === "speaker-name") {
+      speakerNames = { ...speakerNames, [e.label]: e.name };
+    } else if (e.type === "remark") {
       remarks.push({ remark: e.remark, index });
       byId.set(e.remark.id, e.remark);
     } else if (e.type === "diff" && e.error === undefined) {
       const ends = e.input.fresh.slice(0, e.processedRemarks ?? e.input.fresh.length).map((id) => byId.get(id)?.end ?? Number.NEGATIVE_INFINITY);
       pushReflection((reflections.at(-1)?.round ?? 0) + 1, Math.max(...ends), index);
     } else if (e.type === "supplement") {
-      const supplement = Schema.decodeUnknownSync(SupplementEvent)(event);
-      pushReflection(reflections.at(-1)?.round ?? 0, supplement.reflectedAt, index);
+      pushReflection(reflections.at(-1)?.round ?? 0, e.reflectedAt, index);
     }
   });
   const reflectionTimes = [...new Set(reflections.map((r) => r.at))].sort((a, b) => a - b);
   const duration = Math.max(0, ...remarks.map((r) => r.remark.end), ...reflections.map((r) => r.at));
-  return { events, remarks, reflections, reflectionTimes, speakerNames, duration, cache: new Map() };
+  return { events, remarks, reflections, reflectionTimes, speakerNames, duration, cache: new Map(), decodedEvents };
 }
 
 export function snapshotAt(timeline: ReviewTimeline, t: number): Snapshot {
@@ -65,10 +61,10 @@ export function snapshotAt(timeline: ReviewTimeline, t: number): Snapshot {
   const key = `${keptReflections}:${keptRemarkIds.size}`;
   const cached = timeline.cache.get(key);
   if (cached) return cached;
-  const kept = events.slice(0, cutoff).flatMap((event) => {
-    const e = event as LogEvent;
-    if (e.type === "remark") return keptRemarkIds.has(e.remark.id) ? [event] : [];
-    if (e.type === "diff" && (e.error !== undefined || e.processedRemarks !== undefined)) return [{ ...e, input: { ...e.input, fresh: e.input.fresh.filter((id) => keptRemarkIds.has(id)) } }];
+  const kept = events.slice(0, cutoff).flatMap((event, offset) => {
+    const e = timeline.decodedEvents[offset];
+    if (e?.type === "remark") return keptRemarkIds.has(e.remark.id) ? [event] : [];
+    if (e?.type === "diff" && (e.error !== undefined || e.processedRemarks !== undefined)) return [{ ...e, input: { ...e.input, fresh: e.input.fresh.filter((id) => keptRemarkIds.has(id)) } }];
     return [event];
   });
   const snapshot = reviewSnapshot(kept);

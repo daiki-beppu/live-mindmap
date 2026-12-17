@@ -200,13 +200,15 @@ export type WriteExportsOptions = {
   readonly summarize?: MeetingSummaryAsk;
 };
 
+const LogStartedAt = Schema.Struct({ at: Schema.String });
+
 const readStartedAt = Effect.fnUntraced(function* (dir: string) {
   const fs = yield* FileSystem.FileSystem;
   return yield* fs.readFileString(join(dir, LOG_FILE)).pipe(
     Effect.map((text) => {
       try {
-        const first = JSON.parse(text.split("\n", 1)[0] ?? "{}") as unknown;
-        return typeof first === "object" && first !== null && "at" in first && typeof first.at === "string" ? first.at : undefined;
+        const decoded = Schema.decodeUnknownResult(LogStartedAt)(JSON.parse(text.split("\n", 1)[0] ?? "{}"));
+        return Result.isSuccess(decoded) ? decoded.success.at : undefined;
       } catch {
         return undefined;
       }
