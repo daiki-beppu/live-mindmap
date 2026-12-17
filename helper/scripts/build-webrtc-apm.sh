@@ -43,9 +43,9 @@ if [ "$(git -C "$SRC" rev-parse --verify --quiet HEAD || true)" != "$COMMIT" ]; 
 fi
 
 rm -rf "$BUILD"
-uvx --from meson --with ninja meson setup "$BUILD" "$SRC" \
+uvx --from meson==1.12.1 --with ninja==1.13.2 meson setup "$BUILD" "$SRC" \
   --default-library=static --buildtype=release -Dabseil-cpp:default_library=static
-uvx --from meson --with ninja meson compile -C "$BUILD"
+uvx --from meson==1.12.1 --with ninja==1.13.2 meson compile -C "$BUILD"
 
 rm -rf "$LIB"
 mkdir -p "$LIB"

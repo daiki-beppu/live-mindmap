@@ -22,7 +22,7 @@ let package = Package(
     ],
     dependencies: [
         // 版が変わると話者分離の結果が変わり得るので範囲にせず固定し、上げるときは speakerAccuracy を測る（#1838）。
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.0", traits: ["Diarizer", "NemoTextProcessing"]),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7", traits: ["Diarizer", "NemoTextProcessing"]),
     ],
     targets: [
         .target(
