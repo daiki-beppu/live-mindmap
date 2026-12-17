@@ -33,9 +33,9 @@ public func mixInputs(inSession session: URL, track: Track?) throws -> [URL] {
 }
 
 
-// `Provider.next()` / `Receiver.append()` は caller の executor に残る async API で、macOS 26 の実装は
-// 音声処理待ちの間その executor を占有し得る。多数の mix が並ぶテストで cooperative pool を埋めないよう、
-// 読み書きの pump だけは専用の serial queue に置く。
+// mix の状態更新と reader / writer の寿命管理は serial queue に揃える。`Provider.next()` /
+// `Receiver.append()` の blocking 待ちは actor の再入で並び得るので、同時実行数は
+// AVMediaBlockingLimiter 側で絞る。
 @globalActor
 actor MixExecutionActor {
     static let shared = MixExecutionActor()
@@ -135,13 +135,13 @@ func mixRecordings(
     do {
         try await withTaskCancellationHandler {
             var didReportStart = false
-            while let sample = try await provider.next() {
+            while let sample = try await avMediaBlockingLimiter.withPermit { try await provider.next() } {
                 try Task.checkCancellation()
                 if !didReportStart {
                     didReportStart = true
                     pumpStarted?()
                 }
-                try await receiver.append(sample)
+                try await avMediaBlockingLimiter.withPermit { try await receiver.append(sample) }
             }
             receiver.finish()
         } onCancel: {

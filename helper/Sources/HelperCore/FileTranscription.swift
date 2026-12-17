@@ -124,8 +124,8 @@ struct FileAudioSource {
     }
 }
 
-// `next()` は async API でも、macOS 26 の実装ではデコード待ちが呼び出し側の executor に残ることがある。
-// 多数のファイル読み出しが cooperative pool を埋めないよう、音声ファイルの読み出しは専用の serial queue に残す。
+// 音声ファイル読み出しの変換と reader の寿命管理は serial queue に揃える。`Provider.next()` 自体の
+// blocking 待ちは actor の再入で並び得るので、同時実行数は AVMediaBlockingLimiter 側で絞る。
 @globalActor
 fileprivate actor FileReadingActor {
     static let shared = FileReadingActor()
@@ -263,7 +263,7 @@ public struct FileAudioInputs: AsyncSequence {
         var position: Double { Double(framesRead) / source.sampleRate }
 
         func nextInput() async throws -> AnalyzerInput? {
-            while let sample = try await provider.next() {
+            while let sample = try await avMediaBlockingLimiter.withPermit { try await provider.next() } {
                 if sample.sampleCount == 0 { continue }
                 // 途中から読むと、最初のサンプルは開始位置の少し前から始まることがある。位置は数え直さず、サンプルの PTS（ファイル上の位置）を使う
                 if needsOrigin {
@@ -321,7 +321,7 @@ fileprivate final class FileLoudness {
         var sum = 0.0
         var counted = 0
         do {
-            while let sample = try await provider.next() {
+            while let sample = try await avMediaBlockingLimiter.withPermit { try await provider.next() } {
                 let first = Int((sample.presentationTimeStamp.seconds * sampleRate).rounded())
                 if first >= endFrame { break }
                 guard let buffer = try? source.pcmBuffer(from: sample, .measuring) else { return .unmeasurable(.unsupportedFormat) }

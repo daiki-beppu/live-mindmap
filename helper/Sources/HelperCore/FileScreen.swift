@@ -112,7 +112,7 @@ actor FileScreenReader {
         }
         if finished || Task.isCancelled { return .end }
         do {
-            if let sample = try await provider.next() {
+            if let sample = try await avMediaBlockingLimiter.withPermit { try await provider.next() } {
                 let time = sample.presentationTimeStamp.seconds
                 guard time.isFinite, thinner.admits(time), let rendered = render(sample) else { return snapshot([]) }
                 lastTime = time
