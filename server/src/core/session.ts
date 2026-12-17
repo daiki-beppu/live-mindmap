@@ -734,37 +734,34 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
     }
   });
 
-  const writeRemark = (r: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) =>
-    Effect.gen(function* () {
-      yield* Ref.update(ref, (s) => ({ ...s, remarks: [...s.remarks, r] }));
-      const extra = { ...(original === undefined ? {} : { raw: original.raw, words: original.words }), ...(wordTimes === undefined ? {} : { wordTimes }) };
-      const noContent = !r.duplicate && !hasContent(r.text);
-      yield* log.write({ type: "remark", remark: r, ...(noContent ? { noContent: true } : {}), ...extra });
-      yield* notifyDiscussionIfIdle;
-      if (r.duplicate || noContent) return;
-      yield* Ref.update(ref, (s) => ({ ...s, pending: [...s.pending, r], catchUpUntil: s.diffUpdate.status === "paused" ? r.id : s.catchUpUntil }));
-    });
+  const writeRemark = Effect.fnUntraced(function* (r: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) {
+    yield* Ref.update(ref, (s) => ({ ...s, remarks: [...s.remarks, r] }));
+    const extra = { ...(original === undefined ? {} : { raw: original.raw, words: original.words }), ...(wordTimes === undefined ? {} : { wordTimes }) };
+    const noContent = !r.duplicate && !hasContent(r.text);
+    yield* log.write({ type: "remark", remark: r, ...(noContent ? { noContent: true } : {}), ...extra });
+    yield* notifyDiscussionIfIdle;
+    if (r.duplicate || noContent) return;
+    yield* Ref.update(ref, (s) => ({ ...s, pending: [...s.pending, r], catchUpUntil: s.diffUpdate.status === "paused" ? r.id : s.catchUpUntil }));
+  });
 
   return {
     push: (r, original, wordTimes) => Effect.andThen(writeRemark(r, original, wordTimes), startDiffIfReady()),
-    pushMany: (remarks) =>
-      Effect.gen(function* () {
-        for (const { remark, original, wordTimes } of remarks) yield* writeRemark(remark, original, wordTimes);
-        if (remarks.length > 0) yield* startDiffIfReady();
-      }),
+    pushMany: Effect.fnUntraced(function* (remarks) {
+      for (const { remark, original, wordTimes } of remarks) yield* writeRemark(remark, original, wordTimes);
+      if (remarks.length > 0) yield* startDiffIfReady();
+    }),
     idle,
-    pushScreen: (change, lines) =>
-      Effect.gen(function* () {
-        const file = yield* Ref.modify(ref, (s): [string | null, SessionState & Runtime] => {
-          const file = change.image ? screenFileName(change.start, s.screenFiles) : null;
-          return [file, { ...s, screenFiles: file ? new Set([...s.screenFiles, file]) : s.screenFiles }];
-        });
-        if (change.image && file) yield* log.writeScreen(file, change.image.bytes);
-        yield* transition(Effect.uninterruptible(Effect.gen(function* () {
-          yield* log.write({ type: "screen", start: change.start, image: file, ...(change.ocrFailed === true ? { ocrFailed: true } : lines === undefined ? {} : { lines }) });
-          yield* Ref.update(ref, (s) => ({ ...s, screenQueue: ScreenQueue.receive(s.screenQueue, { start: change.start, image: file }, s.diffUpdate.status === "paused") }));
-        })));
-      }),
+    pushScreen: Effect.fnUntraced(function* (change, lines) {
+      const file = yield* Ref.modify(ref, (s): [string | null, SessionState & Runtime] => {
+        const file = change.image ? screenFileName(change.start, s.screenFiles) : null;
+        return [file, { ...s, screenFiles: file ? new Set([...s.screenFiles, file]) : s.screenFiles }];
+      });
+      if (change.image && file) yield* log.writeScreen(file, change.image.bytes);
+      yield* transition(Effect.uninterruptible(Effect.gen(function* () {
+        yield* log.write({ type: "screen", start: change.start, image: file, ...(change.ocrFailed === true ? { ocrFailed: true } : lines === undefined ? {} : { lines }) });
+        yield* Ref.update(ref, (s) => ({ ...s, screenQueue: ScreenQueue.receive(s.screenQueue, { start: change.start, image: file }, s.diffUpdate.status === "paused") }));
+      })));
+    }),
     pushScreenOff: ({ start, reason }) => log.write({ type: "screen-off", start, reason }),
     flush: Effect.gen(function* () {
       yield* flushDiff;

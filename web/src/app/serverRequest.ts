@@ -36,14 +36,13 @@ const post = (path: PostPath, body: unknown): Effect.Effect<Response, ServerUnre
 export const postToServer = (path: PostPath, body: unknown): Effect.Effect<void, ServerUnreachable | ServerRejected> =>
   Effect.asVoid(post(path, body));
 
-export const postJsonToServer = <A>(path: PostPath, body: unknown, schema: Schema.Decoder<A>): Effect.Effect<A, ServerUnreachable | ServerRejected | ServerResponseInvalid> =>
-  Effect.gen(function* () {
-    const response = yield* post(path, body);
-    const json: unknown = yield* Effect.tryPromise({
-      try: () => response.json(),
-      catch: () => new ServerResponseInvalid({ message: "サーバーの応答が JSON ではありません" }),
-    });
-    return yield* Schema.decodeUnknownEffect(schema)(json).pipe(
-      Effect.mapError((error) => new ServerResponseInvalid({ message: `サーバーの応答が不正です: ${error.message}` })),
-    );
+export const postJsonToServer = Effect.fnUntraced(function* <A>(path: PostPath, body: unknown, schema: Schema.Decoder<A>): Effect.fn.Return<A, ServerUnreachable | ServerRejected | ServerResponseInvalid> {
+  const response = yield* post(path, body);
+  const json: unknown = yield* Effect.tryPromise({
+    try: () => response.json(),
+    catch: () => new ServerResponseInvalid({ message: "サーバーの応答が JSON ではありません" }),
   });
+  return yield* Schema.decodeUnknownEffect(schema)(json).pipe(
+    Effect.mapError((error) => new ServerResponseInvalid({ message: `サーバーの応答が不正です: ${error.message}` })),
+  );
+});

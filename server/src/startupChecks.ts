@@ -74,23 +74,24 @@ export class StartupChecks extends Context.Service<StartupChecks, { readonly rep
           ? ["警告: ANTHROPIC_API_KEY が見つかりません。実際の認証は Claude SDK が決定します"] : [])],
       }));
     }
+    const prepareImpl = Effect.fn("startupChecks.prepare")(function* (input: PrepareInput) {
+      const { missing, warnings } = yield* check(input);
+      if (missing.length > 0) return yield* new StartupDepsMissing({ items: missing });
+      if (input.entry === "resume" || (input.entry === "recorded" && input.noMap)) return { warnings };
+      const scope = yield* Effect.scope;
+      const prepared = yield* prepareUpdater(input.plan).pipe(
+        Effect.provideContext(Context.add(preparationServices, Scope.Scope, scope)), Effect.mapError(startupPreparationFailure),
+      );
+      const notices = prepared.notice === undefined ? [] : [prepared.notice];
+      const supplement = (input.entry === "start" || input.entry === "play") && input.route !== "claude" ? ["補足なしで始めます"] : [];
+      return { updaterLayer: prepared.layer, warnings: [...warnings, ...notices, ...supplement] };
+    });
     function prepare(input: Play & { readonly plan: UpdatePlan }): Effect.Effect<Prepared, Failure, Scope.Scope>;
     function prepare(input: PrepareMap): Effect.Effect<Prepared, Failure, Helpers | Scope.Scope>;
     function prepare(input: PrepareOnly): Effect.Effect<Warnings, Failure, Helpers>;
     function prepare(input: PrepareInput): Effect.Effect<Prepared | Warnings, Failure, Helpers | Scope.Scope>;
     function prepare(input: PrepareInput): Effect.Effect<Prepared, Failure, Scope.Scope> | Effect.Effect<Warnings, Failure, Helpers> | Effect.Effect<Prepared | Warnings, Failure, Helpers | Scope.Scope> {
-      return Effect.gen(function* () {
-        const { missing, warnings } = yield* check(input);
-        if (missing.length > 0) return yield* new StartupDepsMissing({ items: missing });
-        if (input.entry === "resume" || (input.entry === "recorded" && input.noMap)) return { warnings };
-        const scope = yield* Effect.scope;
-        const prepared = yield* prepareUpdater(input.plan).pipe(
-          Effect.provideContext(Context.add(preparationServices, Scope.Scope, scope)), Effect.mapError(startupPreparationFailure),
-        );
-        const notices = prepared.notice === undefined ? [] : [prepared.notice];
-        const supplement = (input.entry === "start" || input.entry === "play") && input.route !== "claude" ? ["補足なしで始めます"] : [];
-        return { updaterLayer: prepared.layer, warnings: [...warnings, ...notices, ...supplement] };
-      });
+      return prepareImpl(input);
     }
     return StartupChecks.of({ report, prepare });
   }));

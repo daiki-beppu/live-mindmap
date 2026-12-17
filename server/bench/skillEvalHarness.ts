@@ -73,62 +73,60 @@ const unusedPort = (): Effect.Effect<number, SkillEvalHarnessFailed> =>
     });
   });
 
-const waitForServerReady = (runInfoPath: string, timeoutMs = 30_000): Effect.Effect<RunningServer, SkillEvalHarnessFailed> =>
-  Effect.gen(function* () {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (existsSync(runInfoPath)) {
-        const info = yield* Effect.try({
-          try: () => decodeRunInfo(readFileSync(runInfoPath, "utf8")),
-          catch: () => null,
-        }).pipe(Effect.orElseSucceed(() => null));
-        if (info !== null) {
-          const ok = yield* Effect.tryPromise({
-            try: async () => {
-              const res = await fetch(`http://127.0.0.1:${info.port}/session/status`, { signal: AbortSignal.timeout(1_000) });
-              await res.text();
-              return res.status === 200;
-            },
-            catch: () => false,
-          }).pipe(Effect.orElseSucceed(() => false));
-          if (ok) return { port: info.port, sessionsDir: info.sessionsDir };
-        }
+const waitForServerReady = Effect.fnUntraced(function* (runInfoPath: string, timeoutMs = 30_000): Effect.fn.Return<RunningServer, SkillEvalHarnessFailed> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (existsSync(runInfoPath)) {
+      const info = yield* Effect.try({
+        try: () => decodeRunInfo(readFileSync(runInfoPath, "utf8")),
+        catch: () => null,
+      }).pipe(Effect.orElseSucceed(() => null));
+      if (info !== null) {
+        const ok = yield* Effect.tryPromise({
+          try: async () => {
+            const res = await fetch(`http://127.0.0.1:${info.port}/session/status`, { signal: AbortSignal.timeout(1_000) });
+            await res.text();
+            return res.status === 200;
+          },
+          catch: () => false,
+        }).pipe(Effect.orElseSucceed(() => false));
+        if (ok) return { port: info.port, sessionsDir: info.sessionsDir };
       }
-      yield* Effect.sleep("150 millis");
     }
-    return yield* new SkillEvalHarnessFailed({ message: `serve.ts の起動待ちがタイムアウトしました: ${runInfoPath}` });
-  });
+    yield* Effect.sleep("150 millis");
+  }
+  return yield* new SkillEvalHarnessFailed({ message: `serve.ts の起動待ちがタイムアウトしました: ${runInfoPath}` });
+});
 
-const bootServe = (
+const bootServe = Effect.fn("skillEval.bootServe")(function* (
   claudeMissing: boolean,
-): Effect.Effect<RunningServer, SkillEvalHarnessFailed, Scope.Scope | ChildProcessSpawner.ChildProcessSpawner> =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const webPort = yield* unusedPort();
-    const runInfoPath = join(serverDir, ".run", `${webPort}.json`);
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      LIVE_MINDMAP_VERIFY_DISCUSSION: "0",
-      LIVE_MINDMAP_VERIFY_REAL_HELPER: "0",
-      LIVE_MINDMAP_VERIFY_CLAUDE_MISSING: claudeMissing ? "1" : "0",
-      NO_COLOR: "1",
-    };
-    yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(runInfoPath, { force: true })));
-    const handle = yield* spawner.spawn(
-      ChildProcess.make(process.execPath, [join(serverDir, "test/fixtures/e2eServe.ts"), "--web-port", String(webPort), "--events", "2"], {
-        cwd: serverDir,
-        env,
-        extendEnv: false,
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      }),
-    ).pipe(
-      Effect.mapError((error) => new SkillEvalHarnessFailed({ message: `serve.ts の起動に失敗しました: ${String(error)}` })),
-    );
-    yield* Effect.addFinalizer(() => handle.kill().pipe(Effect.ignore({ log: "Debug", message: "serve.ts の終了処理" })));
-    return yield* waitForServerReady(runInfoPath);
-  });
+): Effect.fn.Return<RunningServer, SkillEvalHarnessFailed, Scope.Scope | ChildProcessSpawner.ChildProcessSpawner> {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const webPort = yield* unusedPort();
+  const runInfoPath = join(serverDir, ".run", `${webPort}.json`);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    LIVE_MINDMAP_VERIFY_DISCUSSION: "0",
+    LIVE_MINDMAP_VERIFY_REAL_HELPER: "0",
+    LIVE_MINDMAP_VERIFY_CLAUDE_MISSING: claudeMissing ? "1" : "0",
+    NO_COLOR: "1",
+  };
+  yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(runInfoPath, { force: true })));
+  const handle = yield* spawner.spawn(
+    ChildProcess.make(process.execPath, [join(serverDir, "test/fixtures/e2eServe.ts"), "--web-port", String(webPort), "--events", "2"], {
+      cwd: serverDir,
+      env,
+      extendEnv: false,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    }),
+  ).pipe(
+    Effect.mapError((error) => new SkillEvalHarnessFailed({ message: `serve.ts の起動に失敗しました: ${String(error)}` })),
+  );
+  yield* Effect.addFinalizer(() => handle.kill().pipe(Effect.ignore({ log: "Debug", message: "serve.ts の終了処理" })));
+  return yield* waitForServerReady(runInfoPath);
+});
 
 const postJson = (url: string, body?: unknown): Effect.Effect<number, SkillEvalHarnessFailed> =>
   Effect.tryPromise({
@@ -152,62 +150,57 @@ export const makeServerPool: Effect.Effect<ServerPool, SkillEvalHarnessFailed, S
     let standard: RunningServer | null = null;
     let claudeMissing: RunningServer | null = null;
 
-    const getStandard = (): Effect.Effect<RunningServer, SkillEvalHarnessFailed> =>
-      Effect.gen(function* () {
-        if (standard === null) {
-          standard = yield* bootServe(false).pipe(
-            Scope.provide(poolScope),
-            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          );
-        }
-        return standard;
-      });
+    const getStandard = Effect.fnUntraced(function* (): Effect.fn.Return<RunningServer, SkillEvalHarnessFailed> {
+      if (standard === null) {
+        standard = yield* bootServe(false).pipe(
+          Scope.provide(poolScope),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        );
+      }
+      return standard;
+    });
 
-    const getClaudeMissing = (): Effect.Effect<RunningServer, SkillEvalHarnessFailed> =>
-      Effect.gen(function* () {
-        if (claudeMissing === null) {
-          claudeMissing = yield* bootServe(true).pipe(
-            Scope.provide(poolScope),
-            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          );
-        }
-        return claudeMissing;
-      });
+    const getClaudeMissing = Effect.fnUntraced(function* (): Effect.fn.Return<RunningServer, SkillEvalHarnessFailed> {
+      if (claudeMissing === null) {
+        claudeMissing = yield* bootServe(true).pipe(
+          Scope.provide(poolScope),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        );
+      }
+      return claudeMissing;
+    });
 
-    const stopIfRunning = (port: number): Effect.Effect<void, SkillEvalHarnessFailed> =>
-      Effect.gen(function* () {
-        const status = yield* postJson(`http://127.0.0.1:${port}/session/stop`);
-        if (status !== 200 && status !== 404 && status !== 409) {
-          return yield* new SkillEvalHarnessFailed({ message: `セッション停止の準備が失敗しました (HTTP ${status})` });
-        }
-      });
+    const stopIfRunning = Effect.fnUntraced(function* (port: number): Effect.fn.Return<void, SkillEvalHarnessFailed> {
+      const status = yield* postJson(`http://127.0.0.1:${port}/session/stop`);
+      if (status !== 200 && status !== 404 && status !== 409) {
+        return yield* new SkillEvalHarnessFailed({ message: `セッション停止の準備が失敗しました (HTTP ${status})` });
+      }
+    });
 
-    const startMeeting = (port: number): Effect.Effect<void, SkillEvalHarnessFailed> =>
-      Effect.gen(function* () {
-        const status = yield* postJson(`http://127.0.0.1:${port}/session/start`, {
-          app: "us.zoom.xos",
-          audio: false,
-          screen: false,
-        });
-        if (status !== 200) {
-          return yield* new SkillEvalHarnessFailed({ message: `会議開始の準備が失敗しました (HTTP ${status})` });
-        }
+    const startMeeting = Effect.fnUntraced(function* (port: number): Effect.fn.Return<void, SkillEvalHarnessFailed> {
+      const status = yield* postJson(`http://127.0.0.1:${port}/session/start`, {
+        app: "us.zoom.xos",
+        audio: false,
+        screen: false,
       });
+      if (status !== 200) {
+        return yield* new SkillEvalHarnessFailed({ message: `会議開始の準備が失敗しました (HTTP ${status})` });
+      }
+    });
 
-    const prepareForScene = (setup: ServerSetup): Effect.Effect<RunningServer | null, SkillEvalHarnessFailed> =>
-      Effect.gen(function* () {
-        if (setup === "none") return null;
-        if (setup === "claude-missing") return yield* getClaudeMissing();
-        const server = yield* getStandard();
+    const prepareForScene = Effect.fnUntraced(function* (setup: ServerSetup): Effect.fn.Return<RunningServer | null, SkillEvalHarnessFailed> {
+      if (setup === "none") return null;
+      if (setup === "claude-missing") return yield* getClaudeMissing();
+      const server = yield* getStandard();
+      yield* stopIfRunning(server.port);
+      if (setup === "running-meeting") {
+        yield* startMeeting(server.port);
+      } else if (setup === "stopped-session") {
+        yield* startMeeting(server.port);
         yield* stopIfRunning(server.port);
-        if (setup === "running-meeting") {
-          yield* startMeeting(server.port);
-        } else if (setup === "stopped-session") {
-          yield* startMeeting(server.port);
-          yield* stopIfRunning(server.port);
-        }
-        return server;
-      });
+      }
+      return server;
+    });
 
     return { prepareForScene };
   });

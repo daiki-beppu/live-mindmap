@@ -46,22 +46,19 @@ export const withReplayCorrection = Effect.fnUntraced(function* (
 
   return {
     ...session,
-    push: (remark, original, wordTimes?) =>
-      Effect.gen(function* () {
-        const corrected = yield* correctPush({ remark, ...(original === undefined ? {} : { original }), ...(wordTimes === undefined ? {} : { wordTimes }) });
-        yield* session.push(corrected.remark, corrected.original, corrected.wordTimes);
-      }),
-    pushMany: (remarks) =>
-      Effect.gen(function* () {
-        yield* session.pushMany(yield* Effect.forEach(remarks, correctPush));
-      }),
-    pushScreen: (change, lines) =>
-      Effect.gen(function* () {
-        yield* session.pushScreen(change, lines);
-        const screenAdded = yield* vocabulary.addScreen(lines);
-        yield* vocabulary.settled;
-        yield* screenAdded;
-      }),
+    push: Effect.fnUntraced(function* (remark, original, wordTimes?) {
+      const corrected = yield* correctPush({ remark, ...(original === undefined ? {} : { original }), ...(wordTimes === undefined ? {} : { wordTimes }) });
+      yield* session.push(corrected.remark, corrected.original, corrected.wordTimes);
+    }),
+    pushMany: Effect.fnUntraced(function* (remarks) {
+      yield* session.pushMany(yield* Effect.forEach(remarks, correctPush));
+    }),
+    pushScreen: Effect.fnUntraced(function* (change, lines) {
+      yield* session.pushScreen(change, lines);
+      const screenAdded = yield* vocabulary.addScreen(lines);
+      yield* vocabulary.settled;
+      yield* screenAdded;
+    }),
   } satisfies Session;
 });
 
