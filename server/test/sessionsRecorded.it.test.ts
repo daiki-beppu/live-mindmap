@@ -62,6 +62,23 @@ describe("Sessions と録画 sink の保存・再起動", () => {
     ]);
   }));
 
+  it.live("2トラックの録画は到着順ではなく end 順に保存する", () => Effect.gen(function* () {
+    const script: Script = {
+      duration: 10,
+      remarks: [],
+      events: [
+        { type: "remark", track: "相手", start: 0, end: 10, text: "相手@0-10" },
+        { type: "remark", track: "自分", start: 3, end: 5, text: "自分@3-5" },
+      ],
+    };
+    const r = yield* resource(script);
+    const { dir } = yield* r.run({ selfFile: r.selfFile });
+    expect(remarksOf(logLines(dir)).map(({ track, start, end, text }) => ({ track, start, end, text }))).toEqual([
+      { track: "自分", start: 3, end: 5, text: "自分@3-5" },
+      { track: "相手", start: 0, end: 10, text: "相手@0-10" },
+    ]);
+  }));
+
   it.live.each([false, true])("録画の音声ファイルを書き、自分用の録音は指定時だけ保存する（selfTrack=%s）", (selfTrack) => Effect.gen(function* () {
     const r = yield* resource(THREE);
     const { dir } = yield* r.run(selfTrack ? { selfFile: r.selfFile } : {});

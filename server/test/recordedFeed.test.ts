@@ -94,6 +94,18 @@ describe("recordedFeed", () => {
     expect(labels(r)).toEqual(["相手@2", "自分@4", "相手@6", "自分@6.2"]);
   }));
 
+  it.effect("長さの違う発言は start 順ではなく end 順に入る", () => Effect.gen(function* () {
+    const r = yield* makeFeed({ selfTrack: true });
+    const custom = (track: Track, start: number, end: number): CorrectedRemark => ({
+      rest: { track, start, end, text: `${track}@${start}-${end}` },
+      original: undefined, wordTimes: undefined, replacements: [],
+    });
+    yield* r.feed.remark(custom("相手", 0, 10));
+    yield* r.feed.remark(custom("自分", 3, 5));
+    yield* r.feed.finish;
+    expect(labels(r)).toEqual(["自分@3-5", "相手@0-10"]);
+  }));
+
   it.effect("片方のトラックだけでもfinishで全部入る", () => Effect.gen(function* () {
     const r = yield* makeFeed({ selfTrack: true });
     yield* r.feed.remark(remark(2));
