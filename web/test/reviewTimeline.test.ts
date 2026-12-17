@@ -31,6 +31,40 @@ const events = [
   remark("r5", "相手", 32, 40, "最後の発言。"),
 ];
 
+describe("buildReviewTimeline の入力境界", () => {
+  it.each([
+    { name: "null", event: null },
+    { name: "配列", event: [] },
+    { name: "type のないオブジェクト", event: { note: "x" } },
+    { name: "type が文字列でないオブジェクト", event: { type: 7 } },
+  ])("既知の種類ではない $name は従来どおり読み飛ばす", ({ event }) => {
+    const tl = buildReviewTimeline([{ type: "start", title: "定例" }, event, remark("r1", "相手", 0, 5, "あ。")]);
+    expect(tl.duration).toBe(5);
+  });
+
+  it.each([
+    { name: "remark の必須項目欠落", event: { type: "remark" } },
+    { name: "diff の必須項目欠落", event: { type: "diff", input: 5 } },
+    { name: "supplement の必須項目欠落", event: { type: "supplement", op: null, category: null } },
+  ])("不正な既知イベント（$name）はイベント index を持つエラーになる", ({ event }) => {
+    expect(() => buildReviewTimeline([{ type: "start", title: "定例" }, { type: "intake", note: "読み飛ばす" }, event])).toThrow(/出来事 2 行目/);
+  });
+
+  it("未知の種類を含む従来形式のログは読み飛ばして復元する", () => {
+    const tl = buildReviewTimeline([
+      { type: "start", title: "定例" },
+      { type: "intake", note: "旧形式" },
+      { type: "future-event", payload: { nested: true } },
+      remark("r1", "相手", 0, 5, "あ。"),
+      diff(["r1"], [add("t1", "採用", ["r1"])]),
+    ]);
+
+    expect(tl.duration).toBe(5);
+    expect(tl.reflections).toMatchObject([{ round: 1, at: 5, index: 4 }]);
+    expect(snapshotAt(tl, 5).nodes.map((node) => node.text)).toEqual(["定例", "採用"]);
+  });
+});
+
 describe("buildReviewTimeline（反映の一覧・会議の長さ）", () => {
   it("反映は 1 からの通し番号と、fresh の発言の end の最大。会議の長さは発言の end の最大（未反映の発言も数える）", () => {
     const tl = buildReviewTimeline(events);
