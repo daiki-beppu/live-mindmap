@@ -23,7 +23,7 @@ private final class CallCounter: @unchecked Sendable {
 private func connect(to server: WebSocketServer, port: UInt16) async throws -> URLSessionWebSocketTask {
     let task = helperSocketTask(port: port)
     task.resume()
-    for _ in 0..<100 where await server.clientCount != 1 { try await Task.sleep(for: .milliseconds(50)) }
+    try await awaitTestEvent("WebSocket client の登録") { await server.waitForClient() }
     return task
 }
 

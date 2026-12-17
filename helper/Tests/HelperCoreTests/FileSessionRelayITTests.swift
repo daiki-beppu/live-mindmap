@@ -262,6 +262,12 @@ private struct Rig {
         }
     }
 
+    // relay 完了は送信キューへの投入まで。close の前に届く全フレームを取り込む。
+    func drain() async {
+        await server.stop()
+        await receiving.value
+    }
+
     func stop() async {
         receiving.cancel()
         socket.cancel(with: .goingAway, reason: nil)
@@ -327,7 +333,7 @@ struct FileSessionRelayITTests {
             #expect(abs(theirsTranscriber.lastEnd - 4.0) < 0.01)
             #expect(abs(mineTranscriber.lastEnd - 4.0) < 0.01)
             try await waitUntil("screen が届く") { !rig.screens.values.isEmpty }
-            try await Task.sleep(for: .milliseconds(200))
+            await rig.drain()
             #expect(rig.screens.values.allSatisfy { $0.start >= 3.0 - 0.001 })
         }
     }
@@ -341,8 +347,8 @@ struct FileSessionRelayITTests {
             defer { relaying.cancel() }
             try await relaying.value
             try await waitUntil("3.0 の変化の screen が届く") { rig.screens.values.contains { abs($0.start - 3.0) < 0.001 } }
-            try await Task.sleep(for: .milliseconds(200))
             #expect(!rig.screens.values.isEmpty)
+            await rig.drain()
             #expect(rig.screens.values.allSatisfy { $0.start >= 2.0 - 0.001 })
             #expect(abs(theirsTranscriber.lastEnd - 4.0) < 0.01)
             #expect(abs(mineTranscriber.lastEnd - 4.0) < 0.01)
@@ -417,7 +423,7 @@ struct FileSessionRelayITTests {
             if theirsWhiteFrom != nil || mineWhiteFrom != nil {
                 try await waitUntil("screen が届く") { rig.screens.values.count >= 2 }
             }
-            try await Task.sleep(for: .milliseconds(200))
+            await rig.drain()
             #expect(rig.screens.values.allSatisfy { $0.hasImage })
             starts = rig.screens.values.map(\.start)
         }

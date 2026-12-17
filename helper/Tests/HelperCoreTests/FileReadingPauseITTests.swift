@@ -166,7 +166,7 @@ struct FileReadingPauseITTests {
         let port = try await server.start()
         let socket = helperSocketTask(port: port)
         socket.resume()
-        for _ in 0..<100 where await server.clientCount != 1 { try await Task.sleep(for: .milliseconds(50)) }
+        try await awaitTestEvent("WebSocket client の登録") { await server.waitForClient() }
         try #require(await server.clientCount == 1)
         let screens = GateCounter()
         let receiving = Task {
