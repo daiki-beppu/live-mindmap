@@ -1,18 +1,21 @@
 import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
-import type { SpeakerNameBody } from "../../../../server/src/serverProtocol.ts";
-import { postToServer } from "../serverRequest.ts";
+import { ServerWrites } from "../serverWrites.ts";
 import { SessionLayoutMessage } from "./message.ts";
 
-export const RequestSpeakerName = Command.make(
+export class RequestSpeakerName extends Command.Service<RequestSpeakerName>()(
   "RequestSpeakerName",
-  { args: { label: Schema.String, name: Schema.String } },
-  ({ label, name }) =>
-    postToServer("/session/speaker-name", { label, name } satisfies typeof SpeakerNameBody["Encoded"]).pipe(
-      Effect.ignore({ log: "Debug", message: "話者の名前を server に送れない" }),
-      Effect.as(SessionLayoutMessage.CompletedRequestSpeakerName()),
-    ),
-);
+  { args: { label: Schema.String, name: Schema.String }, success: SessionLayoutMessage },
+) {
+  static readonly layer = this.toLayer(Effect.gen(function* () {
+    const writes = yield* ServerWrites;
+    return ({ label, name }: { readonly label: string; readonly name: string }) =>
+      writes.speakerName(label, name).pipe(
+        Effect.ignore({ log: "Debug", message: "話者の名前を server に送れない" }),
+        Effect.as(SessionLayoutMessage.CompletedRequestSpeakerName()),
+      );
+  }));
+}
 
 export const WaitIntakeNoticeDismissal = Command.make(
   "WaitIntakeNoticeDismissal",
