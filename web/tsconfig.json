@@ -24,7 +24,10 @@
           "unknownInEffectCatch": "error",
           "anyUnknownInErrorContext": "error",
           "unstableApiUsage": "off",
-          "instanceOfSchema": "error"
+          "instanceOfSchema": "error",
+          "schemaNumber": "error",
+          "schemaClassMissingBrand": "off", // 採用判断は issue #2213 と PR #2234
+          "unnecessaryTypeofType": "error"
         }
       }
     ]

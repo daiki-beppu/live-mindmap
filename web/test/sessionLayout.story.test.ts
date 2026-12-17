@@ -12,7 +12,7 @@ import { SessionLayoutMessage as Message } from "../src/app/sessionLayout/messag
 const layout = makeApp(false);
 const layoutStory = (initial: Model) => Story.make(layout, { initial });
 
-type SessionModel = typeof Model.Type;
+type SessionModel = Model;
 type Notices = Pick<SessionModel, "intakeNotice" | "screenNotice" | "tapNotice" | "viewingNotice">;
 type Simulation = StorySimulation<Model, Message>;
 

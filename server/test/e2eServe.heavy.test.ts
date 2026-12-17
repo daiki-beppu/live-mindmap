@@ -10,7 +10,7 @@ import { SnapshotFrame, type Snapshot } from "../src/core/snapshot.ts";
 
 const serverDir = join(import.meta.dirname, "..");
 const TIMEOUT = 60_000;
-const RunInfo = Schema.Struct({ port: Schema.Number, sessionsDir: Schema.String, filesPort: Schema.Number, events: Schema.Number });
+const RunInfo = Schema.Struct({ port: Schema.Finite, sessionsDir: Schema.String, filesPort: Schema.Finite, events: Schema.Finite });
 
 async function unusedPort(): Promise<number> {
   return new Promise((resolve, reject) => {

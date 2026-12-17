@@ -7,7 +7,7 @@ import { MapSurfaceMessage } from "./message.ts";
 export const idleElapsedStream = ({ isWaiting, afterMs }: { isWaiting: boolean; afterMs: number }): Stream.Stream<MapSurfaceMessage> =>
   Stream.when(Stream.fromEffect(Effect.sleep(afterMs).pipe(Effect.as(MapSurfaceMessage.ElapsedIdleTime()))), Effect.sync(() => isWaiting));
 
-export const pointerStream = (): Stream.Stream<MapSurfaceMessage> =>
+export const pointerStream: Stream.Stream<MapSurfaceMessage> =
   Stream.callback<MapSurfaceMessage>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
@@ -36,6 +36,6 @@ export const subscriptions = <Msg>(
   const isPressing = Option.exists(model, (m) => Option.isSome(m.pointer));
   return [
     (options.includeAnimationFrame ?? true) && isAnimating && HtmlSubscription.onAnimationFrame((deltaMs) => toMsg(MapSurfaceMessage.TickedAnimationFrame({ deltaMs }))),
-    isPressing && Subscription.make("mapSurfacePointer", pointerStream().pipe(Stream.map(toMsg))),
+    isPressing && Subscription.make("mapSurfacePointer", pointerStream.pipe(Stream.map(toMsg))),
   ];
 };

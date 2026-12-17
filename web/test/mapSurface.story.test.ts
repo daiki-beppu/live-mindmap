@@ -12,7 +12,7 @@ import { layout } from "../src/layout.ts";
 import { interpolate, startPositions } from "../src/motion.ts";
 import { foldingActions } from "./foldingActions.ts";
 
-type MapSurfaceModel = typeof Model.Type;
+type MapSurfaceModel = Model;
 
 const node = (id: string, parent: string | null, kind: Exclude<SnapshotNode["kind"], "補足"> = "議題"): Exclude<SnapshotNode, { kind: "補足" }> => ({ id, parent, kind, text: id, evidence: parent ? ["r1"] : [] });
 const snapshot: Snapshot = { nodes: [node("root", null, "会議"), node("A", "root"), node("P", "A", "論点")], round: 1, changes: [], remarks: [] };

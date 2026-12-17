@@ -13,8 +13,8 @@ const compatibleRequest = Schema.Struct({
   messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })),
   response_format: Schema.Struct({ json_schema: Schema.Struct({ schema: Schema.Struct({
     properties: Schema.Struct({
-      文: Schema.optionalKey(Schema.Struct({ minItems: Schema.Number, maxItems: Schema.Number })),
-      項目: Schema.optionalKey(Schema.Struct({ maxItems: Schema.Number })),
+      文: Schema.optionalKey(Schema.Struct({ minItems: Schema.Finite, maxItems: Schema.Finite })),
+      項目: Schema.optionalKey(Schema.Struct({ maxItems: Schema.Finite })),
     }),
   }) }) }),
 });

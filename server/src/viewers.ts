@@ -5,7 +5,7 @@ import type { ViewerFrame as ViewerFrameSchema } from "./core/index.ts";
 const FEED_END = Symbol("live-mindmap/server/Viewers/end");
 type Feed = string | typeof FEED_END;
 
-export type ViewerFrame = typeof ViewerFrameSchema.Type;
+export type ViewerFrame = ViewerFrameSchema;
 export type SendFrame<F extends ViewerFrame = ViewerFrame> = (frame: F) => Effect.Effect<void>;
 export type NotIntakeFrame = Exclude<ViewerFrame, { type: "intake" }>;
 

@@ -15,7 +15,7 @@ const MacState = Schema.Struct({
 const Ready = Schema.Struct({ type: Schema.Literal("ready"), url: Schema.NonEmptyString, contextSize: Schema.Literal(8192) });
 const failed = (message: string) => new UpdaterUnavailable({ message });
 const decode = <S extends Schema.Top>(schema: S, text: string) =>
-  Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(text).pipe(
+  Schema.decodeEffect(Schema.fromJsonString(schema))(text).pipe(
     Effect.mapError((error) => failed(`Apple の子プロセスの出力が不正です: ${error.message}`)),
   );
 

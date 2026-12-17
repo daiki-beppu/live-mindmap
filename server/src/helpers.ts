@@ -220,13 +220,13 @@ const make = Effect.fnUntraced(function* (helper: HelperCommand) {
   const check = Effect.fnUntraced(function* (options: { readonly screen: boolean }) {
     const { stdout, stderr, code } = yield* runHelperCommand(spawner, helper, ["check", ...(options.screen ? [] : ["--no-screen"])], { forceKillAfter: stopTimeoutMs });
     if (code !== 0) return yield* new HelperCheckFailure({ message: `ヘルパーの check が失敗しました: ${stderr.trim() || `終了コード ${code}`}` });
-    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(options.screen ? HelperCheckSchema : HelperCheckNoScreenSchema))(stdout);
+    return yield* Schema.decodeEffect(Schema.fromJsonString(options.screen ? HelperCheckSchema : HelperCheckNoScreenSchema))(stdout);
   }, Effect.scoped, Effect.mapError((error) => new HelperCheckFailure({ message: error.message })));
 
   const creationDate = Effect.fnUntraced(function* (file: string) {
     const { stdout, stderr, code } = yield* runHelperCommand(spawner, helper, ["creation-date", "--file", file], { forceKillAfter: stopTimeoutMs });
     if (code !== 0) return yield* new HelperCreationDateFailure({ message: `ヘルパーの creation-date が失敗しました: ${stderr.trim() || `終了コード ${code}`}` });
-    const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(HelperCreationDateSchema))(stdout);
+    const decoded = yield* Schema.decodeEffect(Schema.fromJsonString(HelperCreationDateSchema))(stdout);
     return decoded.creationDate;
   }, Effect.scoped, Effect.mapError((error) => new HelperCreationDateFailure({ message: error.message })));
 

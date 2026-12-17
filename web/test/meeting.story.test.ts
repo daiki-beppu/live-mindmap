@@ -105,7 +105,7 @@ describe("会議中の update: Model は本物の Schema に通る", () => {
 });
 
 describe("会議中の update: キー（会議中の行だけ。見返しのキーは効かない）", () => {
-  const REVIEW_ONLY = ["Space", "K", "J", "L", ",", ".", "<", ">", "Home", "End"] as const satisfies ReadonlyArray<typeof KeyId.Type>;
+  const REVIEW_ONLY = ["Space", "K", "J", "L", ",", ".", "<", ">", "Home", "End"] as const satisfies ReadonlyArray<KeyId>;
   const shown = run([snapshotMessage(SECOND), measured]).model;
 
   it("見返しのキーを押しても Model は変わらず、Command も出ない（スナップショットの前でも後でも）", () => {

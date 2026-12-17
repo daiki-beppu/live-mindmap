@@ -9,7 +9,7 @@ export type ReframeWriteError = ServerWriteError | ServerResponseInvalid;
 export class ServerWrites extends Context.Service<ServerWrites, {
   readonly selfPause: (paused: boolean) => Effect.Effect<void, ServerWriteError>;
   readonly reframeVoice: (active: boolean, at: number) => Effect.Effect<void, ServerWriteError>;
-  readonly reframe: (instruction: string) => Effect.Effect<typeof ReframeResult.Type, ReframeWriteError>;
+  readonly reframe: (instruction: string) => Effect.Effect<ReframeResult, ReframeWriteError>;
   readonly speakerName: (label: string, name: string) => Effect.Effect<void, ServerWriteError>;
 }>()("live-mindmap/web/ServerWrites") {
   static readonly layer = Layer.succeed(ServerWrites, {

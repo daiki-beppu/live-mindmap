@@ -28,7 +28,7 @@ import { MapIcon, TimelineIcon } from "../viewIcons.ts";
 import { subscriptions } from "./subscription.ts";
 
 export const ReframeState = Schema.Struct({
-  revision: Schema.Number,
+  revision: Schema.Finite,
   dismissedVoice: Schema.Option(Schema.String),
   draft: Schema.String,
   instruction: Schema.Option(Schema.String),

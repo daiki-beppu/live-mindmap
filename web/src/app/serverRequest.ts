@@ -5,7 +5,7 @@ type PostPath = Extract<(typeof ServerRoutes)[keyof typeof ServerRoutes], { read
 
 export class ServerUnreachable extends Schema.TaggedError<ServerUnreachable>()("ServerUnreachable", { cause: Schema.Defect() }) {}
 
-export class ServerRejected extends Schema.TaggedError<ServerRejected>()("ServerRejected", { status: Schema.Number, message: Schema.optionalKey(Schema.String) }) {}
+export class ServerRejected extends Schema.TaggedError<ServerRejected>()("ServerRejected", { status: Schema.Finite, message: Schema.optionalKey(Schema.String) }) {}
 
 export class ServerResponseInvalid extends Schema.TaggedError<ServerResponseInvalid>()("ServerResponseInvalid", { message: Schema.String }) {}
 
