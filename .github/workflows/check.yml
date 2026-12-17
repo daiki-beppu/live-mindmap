@@ -43,7 +43,9 @@ jobs:
     with:
       run-ts: ${{ needs.changes.outputs.ts == 'true' }}
       run-external: ${{ needs.changes.outputs.external == 'true' }}
-      run-helper: ${{ needs.changes.outputs.swift == 'true' }}
+      # macos-26 runner が割り当たる前に job が abandon されて check が落ちるので、PR のゲートからは外す。
+      # helper の検証は手元の macOS で行う。再開するときは swift == 'true' に戻す。
+      run-helper: false
       restore-caches: true
       save-shared-caches: true
       save-main-caches: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
