@@ -271,22 +271,35 @@ describe("cli recorded --no-map", () => {
     expect(r.stdout.join("")).toContain("セッションなし");
   }));
 
-  it.live("生成したフォルダをplayへ渡すと、指定済みの目的と議題も初期マップへ保持する", () => Effect.gen(function* () {
+  it.live("生成したフォルダをplayへ渡すと、指定済みの目的・議題・持ち越しも初期マップへ保持する", () => Effect.gen(function* () {
     const r = yield* resource(THREE);
     const file = join(r.root, "agenda.txt");
     writeFileSync(file, "目的: 導入方針を決める\n1. 現状確認 (5分)\n2. 導入案の比較\n");
     yield* r.cli(["recorded", r.file, "--no-map", "--agenda", file]);
     const original = onlyFolder(r.sessionsDir);
     const agenda = { purpose: "導入方針を決める", items: [{ text: "現状確認", plannedMinutes: 5 }, { text: "導入案の比較" }] };
-    expect(log(original).find((event) => event.type === "start")?.agenda).toEqual(agenda);
+    const carryover = { source: "前回", items: [{ kind: "論点" as const, text: "評価基準を誰が決めるか" }, { kind: "TODO" as const, text: "求人票を直す" }] };
+    const lines = readFileSync(join(original, LOG_FILE), "utf8").trimEnd().split("\n");
+    lines[0] = JSON.stringify({ ...(JSON.parse(lines[0]!) as object), carryover });
+    writeFileSync(join(original, LOG_FILE), `${lines.join("\n")}\n`);
+    expect(log(original).find((event) => event.type === "start")).toMatchObject({ agenda, carryover });
     const outputStart = r.stdout.length;
     yield* r.cli(["play", original, "--judge", "off"], { LIVE_MINDMAP_SESSIONS: join(r.root, "replayed"), LIVE_MINDMAP_PORT: "0" });
     const replayed = dirname(r.stdout.slice(outputStart).join("").trim().split("\n")[0]!);
+    expect(log(replayed).find((event) => event.type === "start")?.carryover).toEqual(carryover);
     const map = Schema.decodeUnknownSync(JsonExport)(JSON.parse(readFileSync(join(replayed, "map.json"), "utf8")));
     expect(map.root).toHaveProperty("purpose", agenda.purpose);
-    expect(map.root.children.slice(0, 2)).toEqual([
+    expect(map.root.children.slice(0, 3)).toEqual([
       expect.objectContaining({ kind: "議題", text: "現状確認", agendaIndex: 1, plannedMinutes: 5 }),
       expect.objectContaining({ kind: "議題", text: "導入案の比較", agendaIndex: 2 }),
+      expect.objectContaining({
+        kind: "議題",
+        text: "持ち越し",
+        children: [
+          expect.objectContaining({ kind: "論点", text: "評価基準を誰が決めるか" }),
+          expect.objectContaining({ kind: "TODO", text: "求人票を直す", todoStatus: "未完了" }),
+        ],
+      }),
     ]);
   }).pipe(Effect.scoped));
 

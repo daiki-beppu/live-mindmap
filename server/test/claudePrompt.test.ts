@@ -68,6 +68,21 @@ describe("Agent SDK を読み込めない環境でのプロンプト生成", () 
     expect(sdkLoad).not.toHaveBeenCalled();
   });
 
+  it("TODO の完了の出し方を system prompt・スキーマ・差分入力に載せる", async () => {
+    const { buildPrompt, DIFF_SYSTEM, OUTPUT_SCHEMA } = await import("../src/claudePrompt.ts");
+    expect(DIFF_SYSTEM).toContain("todoStatus: 完了");
+    expect(DIFF_SYSTEM).toContain("持ち越し");
+    expect(JSON.stringify(OUTPUT_SCHEMA)).toContain("todoStatus");
+
+    const before = applyOps(emptyMap("定例"), [
+      { op: "add", ref: "a", kind: "議題", parent: "root", text: "採用", evidence: ["r1"] },
+      { op: "add", ref: "b", kind: "TODO", parent: "a", text: "求人票を直す", evidence: ["r1"] },
+    ], new Set(["r1"]), { round: 1, at: 1 }, new Map()).map;
+    const after = applyOps(before, [{ op: "update", node: "n2", todoStatus: "完了", evidence: ["r2"] }], new Set(["r1", "r2"]), { round: 2, at: 2 }, new Map()).map;
+    const prompt = buildPrompt({ map: after, recent: [], fresh: [] }, before);
+    expect(prompt).toContain("- 更新 n2 TODO(完了): 求人票を直す");
+  });
+
   it("脱線の現在値と解除が、初回と差分のモデル入力に現れる", async () => {
     const { buildPrompt } = await import("../src/claudePrompt.ts");
     const plain = applyOps(emptyMap("採用"), [{ op: "add", ref: "a", kind: "議題", parent: "root", text: "旅行", evidence: ["r1"] }], new Set(["r1"]), { round: 1, at: 1 }, new Map()).map;

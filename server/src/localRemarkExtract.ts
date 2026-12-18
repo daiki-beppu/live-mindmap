@@ -1,5 +1,6 @@
 import { Effect, Layer, Schema } from "effect";
 import {
+  CARRYOVER_TITLE,
   children,
   DiffUpdater,
   InferredSpeakerName,
@@ -92,7 +93,9 @@ const BASE_SYSTEM = `あなたは会議のマインドマップを差分で更�
 
 議題と済み:
 - 既存の話し中の議題IDをそのまま使うのが基本。ただし1つの議題に子が8件以上たまり別の観点・店舗・テーマへ移ったら、詰め込まず「新しい議題」を選び、20字以内の議題名を「題」に書く。
-- 新しい議題へ移るときは、終わった前の議題IDを「済み」に入れる。結論が出て終わった論点IDでもよい。終わっていなければ「なし」。`;
+- 新しい議題へ移るときは、終わった前の議題IDを「済み」に入れる。結論が出て終わった論点IDでもよい。終わっていなければ「なし」。
+
+TODOの完了: 新しい発言が、現在のマップにあるTODOをやり終えた・完了したと明確に報告したときだけ、そのTODO idを配列に入れる。進行中や予定の確認だけでは入れない。なければ空配列。`;
 
 const SOLO_RULES = `
 壁打ち: 一人で次の会議のアジェンダや論点を整理するセッション。議題は会議で扱う候補のまとまりとして簡潔に立て、論点・案・課題・要点の構造を優先する。決定とTODOは、話し手が明示的に方針を決めたとき、または後でやると言ったときだけ抽出する。`;
@@ -135,6 +138,7 @@ export type RemarkExtract = {
   readonly 名前?: readonly InferredSpeakerName[];
   readonly 補足の削除?: readonly string[];
   readonly 脱線?: readonly { readonly id: string; readonly digression: boolean; readonly evidence: string }[];
+  readonly TODOの完了?: readonly string[];
   readonly 項目: readonly ExtractItem[];
 };
 
@@ -235,10 +239,11 @@ function resolveVerifiedKind(original: "決定" | "TODO", verdict: VerifyVerdict
 
 function renderOpenMap(map: MeetingMap) {
   const openTopics = children(map, ROOT_ID).filter((node) => node.kind === "議題" && !node.talkStatus);
-  const visibleTopics = openTopics.slice(-MAX_VISIBLE_OPEN_TOPICS);
+  const visibleTopics = openTopics.filter((node, index) => index >= openTopics.length - MAX_VISIBLE_OPEN_TOPICS || node.text === CARRYOVER_TITLE);
   const topics: string[] = [];
   const closable: string[] = [];
   const attachable: string[] = [];
+  const todos: string[] = [];
   const lines = [`- root 会議: ${map.nodes[ROOT_ID]!.text}`];
   const appendChildren = (id: string, depth: number, detailed: boolean) => {
     const indent = "  ".repeat(depth);
@@ -254,6 +259,7 @@ function renderOpenMap(map: MeetingMap) {
         appendChildren(node.id, depth + 1, detailed);
       } else if (detailed && (node.kind === "決定" || node.kind === "TODO")) {
         lines.push(`${indent}- ${node.id} ${node.kind}: ${node.text}`);
+        if (node.kind === "TODO" && node.todoStatus !== "完了") todos.push(node.id);
       } else if (recentAttachIds.has(node.id)) {
         lines.push(`${indent}- ${node.id} ${node.kind}: ${node.text}`);
         attachable.push(node.id);
@@ -266,9 +272,9 @@ function renderOpenMap(map: MeetingMap) {
     lines.push(`  - ${topic.id} 議題: ${topic.text}${crowdNote}`);
     topics.push(topic.id);
     closable.push(topic.id);
-    appendChildren(topic.id, 2, idx >= visibleTopics.length - 2);
+    appendChildren(topic.id, 2, topic.text === CARRYOVER_TITLE || idx >= visibleTopics.length - 2);
   });
-  return { lines, topics, closable, attachable: attachable.slice(-MAX_ATTACHABLE_PARENTS) };
+  return { lines, topics, closable, attachable: attachable.slice(-MAX_ATTACHABLE_PARENTS), todos };
 }
 
 export function extractRequest(
@@ -278,7 +284,7 @@ export function extractRequest(
   speakerNames?: DiffInput["speakerNames"],
   usage: SessionUsage = "meeting",
 ): ExtractRequest {
-  const { lines, topics, closable, attachable } = renderOpenMap(map);
+  const { lines, topics, closable, attachable, todos } = renderOpenMap(map);
   const lastRecent = recent.slice(-1);
   const hasLabeledSpeaker = [...lastRecent, remark].some((r) => r.speaker !== undefined && LABELED_SPEAKER.test(r.speaker));
   const supplements = supplementsOf(map);
@@ -300,6 +306,7 @@ export function extractRequest(
           }))),
         }
       : {}),
+    ...(todos.length > 0 ? { TODOの完了: Schema.optionalKey(Schema.Array(Schema.Literals(todos))) } : {}),
     項目: Schema.Array(makeItemSchema(attachable)).check(Schema.isMaxLength(MAX_ITEMS)),
   };
   const schema = Schema.Struct(fields);
@@ -473,6 +480,21 @@ function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidenc
   return { uniqueItems, evidenceUpdates };
 }
 
+const rawUpdateOps = (raw: RemarkExtract, map: MeetingMap, evidence: readonly string[]): DiffOutput["ops"] => [
+  ...(raw.脱線 ?? []).flatMap((item) => item.id === "新しい議題" ? [] : [{ op: "update" as const, node: item.id, digression: item.digression, evidence: [item.evidence] }]),
+  ...[...new Set(raw.TODOの完了 ?? [])].flatMap((node) => map.nodes[node]?.todoStatus === "完了" ? [] : [{ op: "update" as const, node, todoStatus: "完了" as const, evidence: [...evidence] }]),
+  ...[...new Set(raw.補足の削除 ?? [])].map((node) => ({ op: "delete" as const, node })),
+];
+
+const closeOpsFor = (raw: RemarkExtract, topic: string, topicOps: DiffOutput["ops"], map: MeetingMap, ops: DiffOutput["ops"]): DiffOutput["ops"] => {
+  const touchedNodes = new Set(ops.flatMap((op) => (op.op === "add" ? [op.parent] : op.op === "update" ? [op.node] : [])));
+  if (raw.済み !== "なし" && raw.済み !== topic && !touchedNodes.has(raw.済み)) return [{ op: "close", node: raw.済み }];
+  if (topicOps.length === 0 || raw.済み !== "なし") return [];
+  const prevOpen = children(map, ROOT_ID).filter((node) => node.kind === "議題" && !node.talkStatus).at(-1);
+  if (prevOpen === undefined || children(map, prevOpen.id).length < CROWDED_TOPIC_CHILDREN || touchedNodes.has(prevOpen.id)) return [];
+  return [{ op: "close", node: prevOpen.id }];
+};
+
 export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap, usage: SessionUsage = "meeting"): DiffOutput["ops"] {
   let sequence = 0;
   const nextRef = () => `新${++sequence}`;
@@ -485,21 +507,8 @@ export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap
   for (const item of uniqueItems) {
     ops.push(...itemToOps(item, topic, points, map, evidence, nextRef));
   }
-  for (const item of raw.脱線 ?? []) {
-    if (item.id !== "新しい議題") ops.push({ op: "update", node: item.id, digression: item.digression, evidence: [item.evidence] });
-  }
-  for (const node of new Set(raw.補足の削除 ?? [])) {
-    ops.push({ op: "delete", node });
-  }
-  const touchedNodes = new Set(ops.flatMap((op) => (op.op === "add" ? [op.parent] : op.op === "update" ? [op.node] : [])));
-  if (raw.済み !== "なし" && raw.済み !== topic && !touchedNodes.has(raw.済み)) {
-    ops.push({ op: "close", node: raw.済み });
-  } else if (topicOps.length > 0 && raw.済み === "なし") {
-    const prevOpen = children(map, ROOT_ID).filter((node) => node.kind === "議題" && !node.talkStatus).at(-1);
-    if (prevOpen && children(map, prevOpen.id).length >= CROWDED_TOPIC_CHILDREN && !touchedNodes.has(prevOpen.id)) {
-      ops.push({ op: "close", node: prevOpen.id });
-    }
-  }
+  ops.push(...rawUpdateOps(raw, map, evidence));
+  ops.push(...closeOpsFor(raw, topic, topicOps, map, ops));
   return ops;
 }
 

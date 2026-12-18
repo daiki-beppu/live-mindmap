@@ -60,7 +60,7 @@ describe("ChatGPT の差分更新と通常失敗後の状態", () => {
       const body = Schema.decodeUnknownSync(Schema.Struct({ text: Schema.Struct({ format: Schema.Struct({ schema: Schema.Unknown }) }) }))(jsonRequestBody(request));
       assertStrictJsonSchema(body.text.format.schema);
       expect(JSON.stringify(body.text.format.schema)).toContain('"criteria"');
-      return response(completedSse({ ops: ops.map((op) => ({ text: null, planStatus: null, assignee: null, assigneeSpeaker: null, digression: null, ...op })), names: null }));
+      return response(completedSse({ ops: ops.map((op) => ({ text: null, planStatus: null, todoStatus: null, assignee: null, assigneeSpeaker: null, digression: null, ...op })), names: null }));
     });
     yield* provide(Effect.gen(function* () {
       const updater = yield* open({});

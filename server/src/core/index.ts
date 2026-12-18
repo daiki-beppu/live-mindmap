@@ -3,6 +3,7 @@ export * from "./agendaExport.ts";
 export * from "./agendaNotice.ts";
 export * from "./discussionNotice.ts";
 export * from "./changes.ts";
+export * from "./carryover.ts";
 export * from "./correction.ts";
 export * from "./diffUpdate.ts";
 export * from "./drawnix.ts";

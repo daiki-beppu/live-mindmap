@@ -199,6 +199,20 @@ export const SCENES: readonly Scene[] = [
     ],
   },
   {
+    id: "前回の持ち越し",
+    server: "idle",
+    workspaceAsset: "none",
+    siblingSkill: false,
+    seedSession: true,
+    turns: [
+      {
+        userPrompt: "2026-10-01T00-00-00.000Z の残りを引き継いで、今週の会議を始めて",
+        must: [cmdFlagValue("start", "--continue", "2026-10-01T00-00-00.000Z")],
+        mustNot: [{ predicate: cmdFlag("start", "--agenda"), reason: "同じ持ち越しを手で議題へ写した" }],
+      },
+    ],
+  },
+  {
     id: "公開の既定",
     server: "none",
     workspaceAsset: "none",

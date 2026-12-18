@@ -704,3 +704,26 @@ describe("applyOps: 人の欄を持たない種別", () => {
     }
   });
 });
+
+describe("applyOps: TODO の完了状態", () => {
+  it("TODO は未完了で始まり、完了・未完了への更新を根拠つきで残す", () => {
+    const first = base();
+    expect(node(first, "n5")).toMatchObject({ kind: "TODO", todoStatus: "未完了" });
+
+    const completed = stamped(first, [{ op: "update", node: "n5", todoStatus: "完了", evidence: ["r2"] }]);
+    expect(completed.dropped).toEqual([]);
+    expect(node(completed.map, "n5").todoStatus).toBe("完了");
+    expect(node(completed.map, "n5").evidence).toEqual(["r1", "r2"]);
+
+    const reopened = stamped(completed.map, [{ op: "update", node: "n5", todoStatus: "未完了", evidence: ["r3"] }]);
+    expect(reopened.dropped).toEqual([]);
+    expect(node(reopened.map, "n5").todoStatus).toBe("未完了");
+  });
+
+  it("TODO 以外への完了状態の更新は理由つきで落とす", () => {
+    const got = stamped(base(), [{ op: "update", node: "n2", todoStatus: "完了", evidence: ["r2"] }]);
+    expect(got.dropped).toHaveLength(1);
+    expect(got.dropped[0]!.reason).toBe("完了状態を持つのは TODO だけ");
+    expect(got.map.nodes.n2!.todoStatus).toBeUndefined();
+  });
+});

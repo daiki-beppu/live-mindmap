@@ -13,6 +13,8 @@ export const PLAN_STATUSES = ["検討中", "却下"] as const;
 const PlanStatusSchema = Schema.Literals(PLAN_STATUSES);
 export const PointStatus = Schema.Literals(["未決", "決定済み"]);
 export type PointStatus = typeof PointStatus["Type"];
+export const TodoStatus = Schema.Literals(["未完了", "完了"]);
+export type TodoStatus = typeof TodoStatus["Type"];
 
 export const ROOT_ID = "root";
 
@@ -21,6 +23,7 @@ const NodeFields = {
   parent: Schema.mutableKey(Schema.NullOr(Schema.String)),
   text: Schema.mutableKey(Schema.String),
   planStatus: Schema.optionalKey(Schema.mutableKey(PlanStatusSchema)),
+  todoStatus: Schema.optionalKey(Schema.mutableKey(TodoStatus)),
   assignee: Schema.optionalKey(Schema.mutableKey(Schema.String)),
   assigneeSpeaker: Schema.optionalKey(Schema.mutableKey(Schema.String)),
   proposer: Schema.optionalKey(Schema.mutableKey(Schema.String)),
@@ -73,6 +76,7 @@ export const Op = Schema.Union([
     text: Schema.optionalKey(Schema.String),
     evidence: Evidence,
     planStatus: Schema.optionalKey(PlanStatusSchema),
+    todoStatus: Schema.optionalKey(TodoStatus),
     criteria: Schema.optionalKey(Schema.Array(Schema.String)),
     assignee: Schema.optionalKey(Schema.String),
     assigneeSpeaker: Schema.optionalKey(AssigneeSpeaker),
@@ -259,6 +263,7 @@ function newNode(op: Omit<OpOf<"add">, "kind"> & { kind: Exclude<Kind, "補足">
     ...(op.digression ? { digression: true } : {}),
     ...(op.kind === "案" ? { planStatus: "検討中" as const } : {}),
     ...(op.kind === "案" && op.proposer ? { proposer: op.proposer } : {}),
+    ...(op.kind === "TODO" ? { todoStatus: "未完了" as const } : {}),
     ...(op.kind === "TODO" && op.assignee ? { assignee: op.assignee } : {}),
     ...(op.kind === "TODO" && !op.assignee && op.assigneeSpeaker ? { assigneeSpeaker: op.assigneeSpeaker } : {}),
     ...(op.kind === "TODO" && op.due ? { due: op.due } : {}),
@@ -311,12 +316,15 @@ function updateFields(n: MapNode, op: OpOf<"update">, round: number, allowed: re
   const evidenceAdded = op.evidence.some((u) => !n.evidence.includes(u));
   const assigned = assignmentOf(n, op);
   const criteriaChanged = updateCriteria(n, op.criteria, allowed);
+  const todoStatusChanged = n.kind === "TODO" && op.todoStatus !== undefined && op.todoStatus !== n.todoStatus;
   const contentChanged = (!!op.text && op.text !== n.text)
     || (!!op.planStatus && op.planStatus !== n.planStatus)
+    || todoStatusChanged
     || assigned.changed || criteriaChanged;
   if (evidenceAdded) n.evidenceRound = round;
   if (op.text) n.text = op.text;
   if (op.planStatus) n.planStatus = op.planStatus;
+  if (todoStatusChanged) n.todoStatus = op.todoStatus;
   assigned.apply();
   if (op.digression === true) n.digression = true;
   else if (op.digression === false) delete n.digression;
@@ -329,6 +337,7 @@ function applyUpdate(s: ApplyState, op: OpOf<"update">): Applied {
   if (!n) return "対象が無い";
   if (n.kind === "補足") return "差分更新では補足を更新できない";
   if (op.planStatus && n.kind !== "案") return "状態を持つのは案だけ";
+  if (op.todoStatus && n.kind !== "TODO") return "完了状態を持つのは TODO だけ";
   const err = evidenceError(s.known, op.evidence) ?? digressionError(s.map, n.kind, n.parent, op.digression);
   if (err) return err;
   const { contentChanged, evidenceAdded } = updateFields(n, op, s.round, s.criteria);

@@ -57,9 +57,70 @@ describe("extractRequest", () => {
     expect(req.prompt).toContain("直前の発言");
     expect(req.prompt).toContain("新しい発言");
   });
+
+  it("未完了 TODO だけを完了報告の対象にし、完了報告の出し方を抽出系へ渡す", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "持ち越し", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "TODO", text: "人通りを数える", evidence: ["r1"], todoStatus: "未完了" },
+        n3: { id: "n3", parent: "n1", kind: "TODO", text: "日程を決める", evidence: ["r1"], todoStatus: "完了" },
+      },
+      order: ["root", "n1", "n2", "n3"],
+      nextId: 4,
+    };
+    const req = extractRequest(map, [], remark({ id: "r2", start: 10, text: "人通りを数え終わりました" }));
+    const rootSchema = req.jsonSchema as { properties: Record<string, unknown> };
+    expect(req.system).toContain("TODOの完了");
+    expect(rootSchema.properties).toHaveProperty("TODOの完了");
+    expect(JSON.stringify(rootSchema.properties["TODOの完了"])).toContain("n2");
+    expect(JSON.stringify(rootSchema.properties["TODOの完了"])).not.toContain("n3");
+  });
+
+  it("話題が進んでも持ち越し議題の未完了 TODO を完了報告の対象に残す", () => {
+    const laterTopics = Object.fromEntries([10, 11, 12, 13].map((n) => [
+      `n${n}`,
+      { id: `n${n}`, parent: "root", kind: "議題" as const, text: `話題${n}`, evidence: ["r1"] },
+    ]));
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "持ち越し", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "TODO", text: "人通りを数える", evidence: ["r1"], todoStatus: "未完了" },
+        ...laterTopics,
+      },
+      order: ["root", "n1", "n2", "n10", "n11", "n12", "n13"],
+      nextId: 14,
+    };
+    const req = extractRequest(map, [], remark({ id: "r2", start: 10, text: "人通りを数え終わりました" }));
+    expect(req.prompt).toContain("n2 TODO: 人通りを数える");
+    expect(JSON.stringify((req.jsonSchema as { properties: Record<string, unknown> }).properties["TODOの完了"])).toContain("n2");
+  });
 });
 
 describe("toExtractOps", () => {
+  it("完了報告を既存 TODO の完了更新へ変換し、完了済みには重ねない", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "持ち越し", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "TODO", text: "人通りを数える", evidence: ["r1"], todoStatus: "未完了" },
+        n3: { id: "n3", parent: "n1", kind: "TODO", text: "日程を決める", evidence: ["r1"], todoStatus: "完了" },
+      },
+      order: ["root", "n1", "n2", "n3"],
+      nextId: 4,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      TODOの完了: ["n2", "n3"],
+      項目: [],
+    };
+    expect(toExtractOps(raw, remark({ id: "r2", start: 10, text: "人通りを数え終わりました" }), map)).toEqual([
+      { op: "update", node: "n2", todoStatus: "完了", evidence: ["r2"] },
+    ]);
+  });
+
   it("決定・TODO・案・済みを操作へ変換し、既存ノードや同一発言内の重複本文を除外する", () => {
     const map: MeetingMap = {
       nodes: {

@@ -516,6 +516,10 @@ describe("話者の書き出し: map.md", () => {
       const exp = withNames([todo({ assignee: "高橋", assigneeSpeaker: "相手 B", due: "10/15" })], { "相手 B": "田中" });
       expect(section(exp, "## TODO")).toEqual(["- 資料を送る（担当：高橋・期限：10/15）（03:10）"]);
     });
+    it("完了した TODO は、担当と期限の前に完了を出す", () => {
+      const exp = withNames([todo({ todoStatus: "完了", assignee: "高橋", due: "10/15" })]);
+      expect(section(exp, "## TODO")).toEqual(["- 資料を送る（完了・担当：高橋・期限：10/15）（03:10）"]);
+    });
   });
 
   it("決定・論点には人の欄を足さない（出した人・担当の話者を持っていても）", () => {

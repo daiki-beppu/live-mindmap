@@ -512,6 +512,61 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
     expect(rows.find((row) => row.type === "start")).toHaveProperty("agenda", agenda);
   }).pipe(Effect.scoped));
 
+  it.live.each(["名前", "フォルダ"] as const)("start --continue は前回の未決論点と未完了 TODO を発言前の持ち越し枝へ載せ、前回の記録を変えない（指定: %s）", (form) => Effect.gen(function* () {
+    const r = yield* resource("authorized", false);
+    const exportNode = (id: string, kind: string, text: string, init: Record<string, unknown> = {}) => ({ id, kind, text, evidence: [], children: [], ...init });
+    const previous = join(r.sessionsDir, "2026-12-01T10-00-00");
+    mkdirSync(previous, { recursive: true });
+    const previousExport = {
+      root: exportNode("root", "会議", "前回", {
+        children: [
+          exportNode("n1", "議題", "採用", {
+            children: [
+              exportNode("n2", "論点", "面接は何回か", { pointStatus: "決定済み", children: [exportNode("n3", "決定", "2 回にする")] }),
+              exportNode("n4", "論点", "評価基準を誰が決めるか", { pointStatus: "未決" }),
+              exportNode("n5", "TODO", "求人票を直す", { assignee: "佐藤", due: "来週", todoStatus: "未完了" }),
+              exportNode("n6", "TODO", "日程を決める", { todoStatus: "完了" }),
+            ],
+          }),
+        ],
+      }),
+    };
+    const before = JSON.stringify(previousExport);
+    writeFileSync(join(previous, "export.json"), before);
+    const beforeLog = `${JSON.stringify({ type: "start", title: "前回" })}\n`;
+    writeFileSync(join(previous, "log.jsonl"), beforeLog);
+
+    yield* runCli(["start", "--app", "us.zoom.xos", "--no-audio", "--no-screen", "--continue", form === "名前" ? basename(previous) : previous]).pipe(Effect.provide(r.deps.layer));
+
+    const sessionDir = r.deps.stdout.join("").trim();
+    expect(sessionDir).not.toBe(previous);
+    const rows = readFileSync(join(sessionDir, "log.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    expect(rows.find((row) => row.type === "start")).toHaveProperty("carryover", {
+      source: basename(previous),
+      items: [
+        { kind: "論点", text: "評価基準を誰が決めるか" },
+        { kind: "TODO", text: "求人票を直す", assignee: "佐藤", due: "来週" },
+      ],
+    });
+    expect(rows.some((row) => row.type === "remark")).toBe(false);
+    const current = JSON.parse(readFileSync(join(sessionDir, "export.json"), "utf8"));
+    const branch = current.root.children.find((node: { text: string }) => node.text === "持ち越し");
+    expect(branch.children.map((node: { kind: string; text: string }) => [node.kind, node.text])).toEqual([
+      ["論点", "評価基準を誰が決めるか"],
+      ["TODO", "求人票を直す"],
+    ]);
+    expect(branch.children[1]).toMatchObject({ assignee: "佐藤", due: "来週", todoStatus: "未完了" });
+    expect(readFileSync(join(previous, "export.json"), "utf8")).toBe(before);
+    expect(readFileSync(join(previous, "log.jsonl"), "utf8")).toBe(beforeLog);
+  }).pipe(Effect.scoped));
+
+  it.live("start --continue はセッションが無ければ開始前に断る", () => Effect.gen(function* () {
+    const r = yield* resource("authorized", false);
+    const result = yield* Effect.result(runCli(["start", "--app", "us.zoom.xos", "--no-audio", "--no-screen", "--continue", "absent-session"]).pipe(Effect.provide(r.deps.layer)));
+    expect(Result.isFailure(result)).toBe(true);
+    expect(r.launches).toEqual([]);
+  }).pipe(Effect.scoped));
+
   it.live("start --agenda は形式が違うファイルを開始前に断る", () => Effect.gen(function* () {
     const r = yield* resource("authorized", false);
     const file = join(dirname(r.sessionsDir), "agenda.txt");

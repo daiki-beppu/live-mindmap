@@ -70,6 +70,10 @@ describe("diffMaps: 反映の前後のマップと、反映で記録した統合
     it("担当者が変わらない更新は記録しない", () => {
       expect(changesOf([{ op: "update", node: "n8", evidence: ["r1"], assigneeSpeaker: "相手 A" }], withTodos())).toEqual([]);
     });
+
+    it("完了状態が変わると「更新」になる（本文も根拠も変わらなくても）", () => {
+      expect(changesOf([{ op: "update", node: "n7", evidence: ["r1"], todoStatus: "完了" }], withTodos())).toEqual([{ change: "更新", node: "n7", kind: "TODO", text: "担当なし" }]);
+    });
   });
 
   it("更新: 案の出した人だけが違うマップの比較は、変わったことにしない（出した人は更新で変わらない）", () => {

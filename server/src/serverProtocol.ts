@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { IntakeStatusReport } from "./core/intake.ts";
 import { OcrSummary, RecordedEvent } from "./core/recordedProgress.ts";
 import { Agenda } from "./core/agenda.ts";
+import { Carryover } from "./core/carryover.ts";
 import { ReframeResult } from "./core/reframe.ts";
 import { SummaryStyleValue } from "./core/summary.ts";
 import { OpenShareStatus, ShareMail, ShareStatus } from "./core/viewingShare.ts";
@@ -20,6 +21,7 @@ const SessionStartCommon = {
   vocab: Vocabulary,
   criteria: Schema.optionalKey(Schema.Array(Schema.String)),
   agenda: Schema.optionalKey(Agenda),
+  carryover: Schema.optionalKey(Carryover),
   model: Schema.optionalKey(TransferredModel),
   judge: Schema.optionalKey(TransferredJudge),
 };
