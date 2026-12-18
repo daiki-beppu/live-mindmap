@@ -221,7 +221,7 @@ describe("Devin CLI ルート", () => {
     expect(fake.spawned).toHaveLength(2);
     expect(fake.spawned[0]!.args).toEqual(["models", "list", "--format", "json"]);
     expect(fake.spawned[1]!.command.command).toBe("devin");
-    expect(fake.spawned[1]!.cwd).toMatch(/^\/tmp\/live-mindmap-devin-/);
+    expect(fake.spawned[1]!.cwd).toMatch(/live-mindmap-devin-/);
     expect(fake.spawned[1]!.args).toEqual([
       "--config", `${fake.spawned[1]!.cwd}/config.json`,
       "acp",

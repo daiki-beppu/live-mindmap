@@ -171,8 +171,8 @@ describe("Devin CLI 実プロセス境界（heavy IT）", () => {
     expect(marker).toContain("tools:read,write,edit,apply_patch,notebook_read,notebook_edit,grep,glob,find_file_by_name,exec,get_output,write_to_process,kill_shell,webfetch,web_search,read_page_content,ask_user_question,todo_write,exit_plan_mode,skill,run_subagent,read_subagent,request_scope,mcp_list_servers,mcp_list_tools,mcp_call_tool,mcp_read_resource");
     expect(marker).toContain("flags:{\"subagents\":false,\"autoUpdate\":false,\"cloud\":false}");
     expect(marker).toContain("deleted:devin-heavy-session");
-    expect(marker).toMatch(/home:\/tmp\/live-mindmap-devin-/);
-    expect(marker).toMatch(/data:\/tmp\/live-mindmap-devin-/);
+    expect(marker).toMatch(/home:.*live-mindmap-devin-[^\/\\]*[\/\\]home/);
+    expect(marker).toMatch(/data:.*live-mindmap-devin-[^\/\\]*[\/\\]data-home/);
     const isolatedHome = /home:(.*)/.exec(marker)?.[1]?.trim();
     expect(isolatedHome).toBeDefined();
     const workspaceRemoved = yield* Effect.tryPromise(() => stat(dirname(isolatedHome!))).pipe(
