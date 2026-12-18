@@ -135,7 +135,8 @@ export const VocabPoolEvent = Schema.Struct({ type: Schema.Literal("vocab-pool")
 export const ModelCallEvent = Schema.Struct({
   type: Schema.Literal("model-call"),
   call: Schema.Literals(["katakana", "summary"]),
-  usage: DiffUsage,
+  usage: Schema.optionalKey(DiffUsage),
+  error: Schema.optionalKey(Schema.Literal(true)),
 });
 export const LogEvent = Schema.Union([DiscussionNoticeEvent, AgendaNoticeEvent, StartEvent, TitleEvent, RemarkEvent, VocabEvent, VocabPoolEvent, ModelCallEvent, ScreenEvent, ScreenOffEvent, ScreenInputSkippedEvent, DiffEvent, SupplementEvent, DiffUpdatePausedEvent, DiffUpdateRetryEvent, DiffUpdateResumedEvent, DiffUpdateStateEvent, SpeakerNameLogEvent]);
 export type LogEvent = typeof LogEvent["Type"];

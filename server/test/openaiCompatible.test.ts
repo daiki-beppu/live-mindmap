@@ -88,6 +88,13 @@ describe("OpenAI互換の要求とv5変換（C02・C03）", () => {
     }
   }));
 
+  it.effect("入出力が欠けた usage は実測ゼロとして扱わない", () => Effect.gen(function* () {
+    const fake = fakeClient((_body, call) => call === 1 ? none : { ops: [], names: null }, 200, { prompt_tokens: 0 });
+    const updater = yield* open(model).pipe(Effect.provideService(HttpClient.HttpClient, fake.client));
+    const result = yield* updater.update({ ...input("面接官は3人です。"), criteria: ["運用負荷"] });
+    expect(result.usage).toBeUndefined();
+  }));
+
   it.effect("completion の usage を uncached input と cacheRead に分けて返す", () => Effect.gen(function* () {
     const usage = { prompt_tokens: 100, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 40 } };
     const fake = fakeClient((_body, call) => call === 1 ? none : { ops: [], names: null }, 200, usage);

@@ -46,14 +46,14 @@ const usageOf = (
   usage: typeof ResponseUsage.Type | null | undefined,
   model: string,
 ): DiffUsage | undefined => {
-  if (usage === undefined || usage === null) return undefined;
-  const totalInput = Math.max(0, Math.trunc(usage.input_tokens ?? 0));
+  if (typeof usage?.input_tokens !== "number" || typeof usage.output_tokens !== "number") return undefined;
+  const totalInput = Math.max(0, Math.trunc(usage.input_tokens));
   const cacheRead = Math.min(totalInput, Math.max(0, Math.trunc(usage.input_tokens_details?.cached_tokens ?? 0)));
   return {
     input: totalInput - cacheRead,
     cacheWrite: 0,
     cacheRead,
-    output: Math.max(0, Math.trunc(usage.output_tokens ?? 0)),
+    output: Math.max(0, Math.trunc(usage.output_tokens)),
     model,
   };
 };

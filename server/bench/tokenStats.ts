@@ -153,10 +153,8 @@ const countRemark = (acc: Accumulator, remark: unknown): void => {
 
 const countScreen = (acc: Accumulator, event: LogLine): void => {
   acc.screenEvents += 1;
-  if (typeof event.image === "string") {
-    acc.screenImages += 1;
-    acc.seconds = Math.max(acc.seconds, numberOf(event.start) ?? 0);
-  }
+  acc.seconds = Math.max(acc.seconds, numberOf(event.start) ?? 0);
+  if (typeof event.image === "string") acc.screenImages += 1;
 };
 
 const noopOps = (ops: unknown): boolean => Array.isArray(ops) && ops.every((op) => isObject(op) && op.op === "noop");

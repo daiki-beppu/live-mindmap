@@ -73,6 +73,16 @@ describe("tokenStats", () => {
     expect(row && formatRow(row)).toContain("1（100%）");
   });
 
+  it("画像のない画面変化も長さに含め、未計測と失敗を区別する", () => {
+    const stats = tokenStats("run", [
+      { type: "screen", start: 60, image: null },
+      { type: "model-call", call: "summary" },
+      { type: "model-call", call: "summary", error: true },
+    ]);
+    expect(stats.seconds).toBe(60);
+    expect(stats.rows[0]).toMatchObject({ screen: "なし", calls: 2, errors: 1, usageCalls: 0 });
+  });
+
   it("壊れた行とオブジェクトでない行は飛ばす", () => {
     expect(parseTokenLog(['{"type":"diff"', "42", "null", JSON.stringify({ type: "diff", ops: [{ op: "noop", reason: "x" }] })].join("\n"))).toEqual([{ type: "diff", ops: [{ op: "noop", reason: "x" }] }]);
   });

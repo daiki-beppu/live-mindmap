@@ -2,11 +2,11 @@ import { Context, Effect, Fiber, FiberSet, Ref, type Scope } from "effect";
 import {
   correctRemark, katakanaTable, parseVocabEntry, requestScreenWords, wordsForKatakana,
   type SessionWriteFailed, type DiffUpdater, type LogEvent, type PoolWord, type Replacement,
-  type ScreenVocabularyState, type SettledRemark, type VocabularyWord, type DiffUsage, type KatakanaAnswers,
+  type ScreenVocabularyState, type SettledRemark, type VocabularyWord, type KatakanaAnswers,
 } from "./core/index.ts";
 import type { Readings } from "./readings.ts";
 
-export type ReadingResult = ReadonlyMap<string, string> & { readonly usage?: DiffUsage };
+export type ReadingResult = ReadonlyMap<string, string> & { readonly modelCall?: ModelCallLogLine };
 export type ReadingSource = (
   surfaces: ReadonlyArray<string>,
   explicit?: ReadonlyMap<string, string>,
@@ -30,10 +30,11 @@ export const modelReadings = (katakana: DiffUpdater["Service"]["katakana"], read
     const autoSurfaces = explicit === undefined ? surfaces : surfaces.filter((surface) => !explicit.has(surface));
     const asked = wordsForKatakana(autoSurfaces);
     const askedSet = new Set(asked);
-    const answered: KatakanaAnswers = asked.length > 0 && katakana !== undefined
-      ? yield* katakana(asked).pipe(Effect.catch(() => Effect.succeed([])))
-      : [];
-    const table = katakanaTable(asked, answered);
+    const called = asked.length > 0 && katakana !== undefined;
+    const answered: KatakanaAnswers | undefined = called
+      ? yield* katakana(asked).pipe(Effect.catch(() => Effect.succeed(undefined)))
+      : undefined;
+    const table = katakanaTable(asked, answered ?? []);
     const direct = surfaces.flatMap((surface) => {
       const given = explicit?.get(surface);
       if (given !== undefined) return [given];
@@ -49,7 +50,13 @@ export const modelReadings = (katakana: DiffUpdater["Service"]["katakana"], read
       const romaji = key === undefined ? undefined : romajiOf.get(key);
       return romaji ? [[surface, romaji] as const] : [];
     }));
-    return answered.usage === undefined ? found : Object.assign(new Map(found), { usage: answered.usage });
+    if (!called) return found;
+    const modelCall: ModelCallLogLine = {
+      type: "model-call", call: "katakana",
+      ...(answered === undefined ? { error: true as const } : {}),
+      ...(answered?.usage === undefined ? {} : { usage: answered.usage }),
+    };
+    return Object.assign(found, { modelCall });
   });
 
 export type SessionVocabulary = {
@@ -86,8 +93,8 @@ export const makeSessionVocabulary = Effect.fnUntraced(function* (options: {
       const found = yield* Effect.interruptible(read(surfaces, explicit)).pipe(
         Effect.onInterrupt(() => log({ type: "vocab", words: surfaces.map((surface) => ({ surface, romaji: null, source })) })),
       );
-      if (found.usage !== undefined && options.logUsage !== undefined) {
-        yield* options.logUsage({ type: "model-call", call: "katakana", usage: found.usage });
+      if (found.modelCall !== undefined && options.logUsage !== undefined) {
+        yield* options.logUsage(found.modelCall);
       }
       const words = surfaces.map((surface) => ({ surface, romaji: found.get(surface) || null, source }));
       yield* log({ type: "vocab", words });

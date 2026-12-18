@@ -346,6 +346,17 @@ describe("modelReadings", () => {
     expect(result).toEqual(new Map([["Notion", "nooshon"], ["Figma", "figuma"], ["OJT", "oojiitii"], ["港南店", "kounanten"]]));
   }));
 
+  it.effect("usage がなくても呼び出しを記録し、モデルを使わない語は数えない", () => Effect.gen(function* () {
+    const calls: LogEvent[] = [];
+    const { vocabulary } = yield* open(modelReadings(models({}).katakana, reader({}).readings), {
+      logUsage: (line) => Effect.sync(() => { calls.push(line); }),
+    });
+    yield* vocabulary.addUser(["Notion"]).pipe(Effect.asVoid);
+    yield* vocabulary.addUser(["OJT"]).pipe(Effect.asVoid);
+    yield* vocabulary.settled;
+    expect(calls).toEqual([{ type: "model-call", call: "katakana" }]);
+  }));
+
   it.effect("モデルの usage を model-call として記録する", () => Effect.gen(function* () {
     const usage = { input: 10, cacheWrite: 2, cacheRead: 30, output: 4, model: "test-model" };
     const model = models({ Notion: "ノーション" }, usage);

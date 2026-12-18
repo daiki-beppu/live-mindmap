@@ -134,15 +134,15 @@ export const layerClaude = (model: string) => Layer.effect(
     const advance = (o: Open, f: (x: Open) => Open) =>
       Ref.update(current, (c) => (Option.isSome(c) && c.value.scope === o.scope ? Option.some(f(c.value)) : c));
 
-    // 型は必須だが、値は null や欠けがありうる（usage 自体が無い result も流れる）ので 0 に寄せる
+    // 入出力が欠けた応答は未計測とし、キャッシュの欠損だけ 0 に寄せる
     const usageOf = (
       u: Partial<Record<"input_tokens" | "cache_creation_input_tokens" | "cache_read_input_tokens" | "output_tokens", number | null>> | undefined,
       model: string,
-    ): DiffUsage => ({
-      input: u?.input_tokens ?? 0,
+    ): DiffUsage | undefined => typeof u?.input_tokens !== "number" || typeof u.output_tokens !== "number" ? undefined : ({
+      input: u.input_tokens,
       cacheWrite: u?.cache_creation_input_tokens ?? 0,
       cacheRead: u?.cache_read_input_tokens ?? 0,
-      output: u?.output_tokens ?? 0,
+      output: u.output_tokens,
       model,
     });
 

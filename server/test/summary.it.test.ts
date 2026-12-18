@@ -130,7 +130,7 @@ describe("会議の要約", () => {
     const usage = { input: 10, cacheWrite: 2, cacheRead: 30, output: 4, model: "test-model" };
     const summarize: MeetingSummaryAsk = (input) => Effect.sync(() => {
       asked.push({ style: input.style, ...(input.note === undefined ? {} : { note: input.note }) });
-      return { ...summary(), usage };
+      return asked.length === 1 ? { ...summary(), usage } : summary();
     });
     const usageLines: Extract<LogEvent, { type: "model-call" }>[] = [];
     const logUsage = (line: Extract<LogEvent, { type: "model-call" }>) => Effect.sync(() => { usageLines.push(line); });
@@ -158,7 +158,7 @@ describe("会議の要約", () => {
     expect(asked).toEqual([{ style: "alerts", note: "やることを上に" }, { style: "brief", note: "" }]);
     expect(usageLines).toEqual([
       { type: "model-call", call: "summary", usage },
-      { type: "model-call", call: "summary", usage },
+      { type: "model-call", call: "summary" },
     ]);
   })));
 

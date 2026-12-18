@@ -207,10 +207,10 @@ const computeUsageDelta = (
   prev: CumulativeUsage,
   model: string,
 ): { readonly usage?: DiffUsage; readonly next: CumulativeUsage } => {
-  if (u === undefined || u === null) return { next: prev };
-  const inputTotal = Math.trunc(u.input_tokens ?? 0);
+  if (typeof u?.input_tokens !== "number" || typeof u.output_tokens !== "number") return { next: prev };
+  const inputTotal = Math.trunc(u.input_tokens);
   const cacheReadTotal = Math.trunc(u.cache_read_tokens ?? 0);
-  const outputTotal = Math.trunc(u.output_tokens ?? 0);
+  const outputTotal = Math.trunc(u.output_tokens);
   return {
     usage: {
       input: Math.max(0, inputTotal - prev.input),
