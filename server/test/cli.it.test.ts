@@ -532,7 +532,10 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
       }),
     };
     const before = JSON.stringify(previousExport);
+    const beforeFinal = JSON.stringify(previousExport, null, 2);
     writeFileSync(join(previous, "export.json"), before);
+    writeFileSync(join(previous, "map.json"), beforeFinal);
+    if (form === "フォルダ") rmSync(join(previous, "export.json"));
     const beforeLog = `${JSON.stringify({ type: "start", title: "前回" })}\n`;
     writeFileSync(join(previous, "log.jsonl"), beforeLog);
 
@@ -556,7 +559,7 @@ describe("ヘルパーの開始前の確かめ（Issue #709）", () => {
       ["TODO", "求人票を直す"],
     ]);
     expect(branch.children[1]).toMatchObject({ assignee: "佐藤", due: "来週", todoStatus: "未完了" });
-    expect(readFileSync(join(previous, "export.json"), "utf8")).toBe(before);
+    expect(readFileSync(join(previous, form === "フォルダ" ? "map.json" : "export.json"), "utf8")).toBe(form === "フォルダ" ? beforeFinal : before);
     expect(readFileSync(join(previous, "log.jsonl"), "utf8")).toBe(beforeLog);
   }).pipe(Effect.scoped));
 

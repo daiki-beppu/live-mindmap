@@ -549,7 +549,11 @@ const readCarryover = Effect.fnUntraced(function* (session: Option.Option<string
       ? named
       : undefined;
   if (dir === undefined) return yield* new CommandFailed({ message: `セッションのフォルダがありません: ${input}` });
-  const path = join(dir, EXPORT_FILE);
+  const fs = yield* FileSystem.FileSystem;
+  const exportPath = join(dir, EXPORT_FILE);
+  const finalPath = join(dir, "map.json");
+  const path = (yield* fs.exists(exportPath)) ? exportPath : (yield* fs.exists(finalPath)) ? finalPath : undefined;
+  if (path === undefined) return yield* new CommandFailed({ message: `セッションのマップがありません: ${exportPath} または ${finalPath}` });
   const text = yield* readTextFile(path).pipe(Effect.mapError((e) => new CommandFailed({ message: `${path} が読めません: ${fileReason(e)}` })));
   const exported = yield* Schema.decodeEffect(Schema.fromJsonString(JsonExport))(text).pipe(
     Effect.mapError((e) => new CommandFailed({ message: `${path} が読めません: ${decodeReason(e)}` })),
