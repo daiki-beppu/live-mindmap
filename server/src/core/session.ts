@@ -22,7 +22,7 @@ import { acceptInferredNames, nameSpeaker as updateSpeakerName, restoreSpeakerNa
 import type { ChangeEntry, Snapshot, SnapshotNode } from "./snapshot.ts";
 import { Word, WordTime } from "./words.ts";
 import type { ReframeAsk } from "./reframe.ts";
-import type { MeetingSummaryAsk } from "./summary.ts";
+import type { MeetingSummaryAsk, MeetingSummaryVisualAsk } from "./summary.ts";
 import { DiffUsage } from "./usage.ts";
 
 export type ScreenChange = {
@@ -75,6 +75,8 @@ export class DiffUpdater extends Context.Service<DiffUpdater, {
   readonly supplement?: SupplementAsk;
   readonly reframe?: ReframeAsk;
   readonly summarize?: MeetingSummaryAsk;
+  readonly summarizeVisual?: MeetingSummaryVisualAsk;
+  readonly summaryVisualImages?: boolean;
   readonly lifecycle?: Stream.Stream<DiffUpdateLifecycle>;
 }>()("live-mindmap/core/DiffUpdater") {}
 
@@ -136,7 +138,7 @@ export const VocabEvent = Schema.Struct({
 export const VocabPoolEvent = Schema.Struct({ type: Schema.Literal("vocab-pool"), session: Schema.Int });
 export const ModelCallEvent = Schema.Struct({
   type: Schema.Literal("model-call"),
-  call: Schema.Literals(["katakana", "summary"]),
+  call: Schema.Literals(["katakana", "summary", "summary-visual"]),
   usage: Schema.optionalKey(DiffUsage),
   error: Schema.optionalKey(Schema.Literal(true)),
 });

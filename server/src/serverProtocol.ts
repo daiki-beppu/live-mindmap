@@ -60,6 +60,8 @@ export const ReframeBody = Schema.Struct({ instruction: Schema.NonEmptyString.ch
 export const SessionStopBody = Schema.Struct({
   summary: Schema.optionalKey(SummaryStyleValue),
   summaryNote: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
+  summaryDirection: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
+  summaryCriteria: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMaxLength(180))).check(Schema.isMaxLength(12))),
 });
 export const ReframeVoiceBody = Schema.Struct({ active: Schema.Boolean, at: Schema.Finite });
 

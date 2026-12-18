@@ -1,7 +1,7 @@
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
 import { readyManagedDeps } from "./fixtures/readyManagedDeps.ts";
 import { defaultClaude } from "../src/modelSelection.ts";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -17,7 +17,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { MapCapture } from "../src/capture.ts";
 import { ReviewBuild } from "../src/review.ts";
 import { runCli } from "../src/cli.ts";
-import { type DiffInput, type Op, type Snapshot } from "../src/core/index.ts";
+import { type DiffInput, type MeetingSummaryInput, type MeetingSummaryVisualInput, type Op, type Snapshot } from "../src/core/index.ts";
 import { fakeListener } from "./fakeListener.ts";
 import { fakeAudioMix } from "./fixtures/audioMix.ts";
 import { fakeScreenJpeg } from "./fixtures/screenJpeg.ts";
@@ -104,6 +104,7 @@ function dependencies(sessionsDir: string, port = "12345") {
         captures.push(snapshot);
         writeFileSync(path, "");
       }),
+      captureSvg: (_svg: string, path: string) => Effect.sync(() => writeFileSync(path, "png")),
     })),
     Layer.succeed(ReviewBuild, ReviewBuild.of({ build: Effect.succeed("<!doctype html><html><body></body></html>") })),
     fakeAudioMix().layer,
@@ -236,9 +237,53 @@ describe("CLI の Effect 境界", () => {
     const dir = yield* directory;
     const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ paths: [], ocrSummary: { failed: 0, images: 0 }, kind: "live" }) });
     const deps = dependencies(dir, String(server.port));
-    yield* runCli(["stop", "--summary", "alerts", "--summary-note", "やることを上に"]).pipe(Effect.provide(deps.layer));
+    yield* runCli(["stop", "--summary", "alerts", "--summary-note", "やることを上に", "--summary-direction", "遅れを見せる", "--summary-criterion", "担当が分かる", "--summary-criterion", "拡大せず読める"]).pipe(Effect.provide(deps.layer));
 
-    expect(JSON.parse(server.requests[0]!.body)).toEqual({ summary: "alerts", summaryNote: "やることを上に" });
+    expect(JSON.parse(server.requests[0]!.body)).toEqual({
+      summary: "alerts",
+      summaryNote: "やることを上に",
+      summaryDirection: "遅れを見せる",
+      summaryCriteria: ["担当が分かる", "拡大せず読める"],
+    });
+  }));
+
+  it.effect("summary は止めたセッションの要約図だけを別の方向性で作り直し、呼び出しをログに残す", () => Effect.gen(function* () {
+    const dir = yield* directory;
+    const sessionDir = join(dir, "meeting");
+    mkdirSync(sessionDir);
+    writeFileSync(join(sessionDir, "log.jsonl"), [
+      { at: "2025-01-01T00:00:00.000Z", type: "start", title: "週次", model: { name: "claude", route: "claude", local: false } },
+    ].map((line) => JSON.stringify(line)).join("\n") + "\n");
+    const factsInputs: unknown[] = [];
+    const visualInputs: unknown[] = [];
+    external.openClaudeUpdater.mockReturnValue({
+      update: () => Effect.succeed({ ops: [] }),
+      summarize: (input: MeetingSummaryInput) => Effect.sync(() => {
+        factsInputs.push(input);
+        return { headline: "結論", topics: [], omitted: null };
+      }),
+      summarizeVisual: (input: MeetingSummaryVisualInput) => Effect.sync(() => {
+        visualInputs.push(input);
+        return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900"><text x="20" y="40">要約</text></svg>` };
+      }),
+      summaryVisualImages: true,
+      close: () => {},
+    });
+    const deps = dependencies(dir);
+
+    yield* runCli(["summary", sessionDir, "--direction", "遅れを見せる", "--criterion", "担当が分かる"]).pipe(Effect.provide(deps.layer));
+
+    expect(deps.stdout.join("")).toBe(`${join(sessionDir, "map-summary.svg")}\n${join(sessionDir, "map-summary.png")}\n`);
+    expect(existsSync(join(sessionDir, "map.md"))).toBe(false);
+    expect(readFileSync(join(sessionDir, "map-summary.svg"), "utf8")).toContain("要約");
+    expect(readFileSync(join(sessionDir, "map-summary.png"), "utf8")).toBe("png");
+    expect(factsInputs).toHaveLength(1);
+    expect(factsInputs[0]).toMatchObject({ direction: "遅れを見せる", criteria: ["担当が分かる"] });
+    expect(visualInputs).toHaveLength(2);
+    expect(visualInputs[0]).toMatchObject({ direction: "遅れを見せる", criteria: ["担当が分かる"] });
+    expect((visualInputs[1] as { checkImage?: Uint8Array }).checkImage).toBeInstanceOf(Uint8Array);
+    const calls = readFileSync(join(sessionDir, "log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((line) => line.type === "model-call");
+    expect(calls.map((line) => line.call)).toEqual(["summary", "summary-visual", "summary-visual"]);
   }));
 
   it.effect("2xx 以外の応答は、本文の error をそのまま ServerFailed の 1 行にする", () => Effect.gen(function* () {

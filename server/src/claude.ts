@@ -1,6 +1,6 @@
 import type { Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Cause, Context, Effect, Exit, Layer, Option, Queue, Ref, Schema, Scope, Stream } from "effect";
-import { DiffOperations, DiffUpdatePaused, DiffUpdater, ReframeResult, type DiffInput, type KatakanaAnswer, type DiffResult, type DiffUsage, type MeetingMap, type MeetingSummaryInput, type ReframeInput, type ScreenChange, type SessionUsage } from "./core/index.ts";
+import { DiffOperations, DiffUpdatePaused, DiffUpdater, MeetingSummaryVisual, ReframeResult, type DiffInput, type KatakanaAnswer, type DiffResult, type DiffUsage, type MeetingMap, type MeetingSummaryInput, type MeetingSummaryVisualInput, type ReframeInput, type ScreenChange, type SessionUsage } from "./core/index.ts";
 
 import { buildPrompt, CRITERIA_OUTPUT_SCHEMA, OUTPUT_SCHEMA, diffSystemFor } from "./claudePrompt.ts";
 import { fmtTime } from "./remarkLine.ts";
@@ -10,6 +10,7 @@ import { SupplementOutput, type SupplementInput } from "./core/supplement.ts";
 import { SUPPLEMENT_JSON_SCHEMA, SUPPLEMENT_SYSTEM, supplementPrompt } from "./supplementPrompt.ts";
 import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
 import { decodeMeetingSummary, SUMMARY_JSON_SCHEMA, SUMMARY_SYSTEM, summaryPrompt } from "./summaryPrompt.ts";
+import { SUMMARY_VISUAL_JSON_SCHEMA, SUMMARY_VISUAL_SYSTEM, summaryVisualPrompt } from "./summaryVisualPrompt.ts";
 import { QUERY_RENEW_CALLS } from "./queryRenew.ts";
 
 export { buildPrompt, NOOP_SCOPE } from "./claudePrompt.ts";
@@ -265,6 +266,26 @@ export const layerClaude = (model: string) => Layer.effect(
       }));
     });
 
-    return DiffUpdater.of({ update, katakana, supplement, reframe, summarize });
+    const summarizeVisual = Effect.fn("DiffUpdater.summarizeVisual")(function* (input: MeetingSummaryVisualInput) {
+      if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
+      return yield* Effect.scoped(Effect.gen(function* () {
+        const o = yield* acquireQuery(SUMMARY_VISUAL_SYSTEM, SUMMARY_VISUAL_JSON_SCHEMA);
+        const prompt = summaryVisualPrompt(input);
+        const content: SDKUserMessage["message"]["content"] = input.checkImage === undefined
+          ? prompt
+          : [
+              { type: "text", text: prompt },
+              { type: "image", source: { type: "base64", media_type: "image/png", data: Buffer.from(input.checkImage).toString("base64") } },
+            ];
+        yield* Queue.offer(o.input, { type: "user", message: { role: "user", content }, parent_tool_use_id: null });
+        const { structured, usage } = yield* awaitStructured(o, "会議の要約図");
+        const decoded = yield* Schema.decodeUnknownEffect(MeetingSummaryVisual)(structured).pipe(
+          Effect.mapError((e) => new DiffOutputInvalid({ message: `会議の要約図の出力が不正: ${e.message}`, issue: e.issue })),
+        );
+        return { ...decoded, ...(usage === undefined ? {} : { usage }) };
+      }));
+    });
+
+    return DiffUpdater.of({ update, katakana, supplement, reframe, summarize, summarizeVisual, summaryVisualImages: true });
   }),
 );

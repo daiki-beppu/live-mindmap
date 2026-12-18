@@ -1,5 +1,5 @@
 import { buildPrompt, diffSystemFor } from "./claudePrompt.ts";
-import { ReframeResult, type DiffInput, type DiffUsage, type MeetingSummaryInput, type ReframeInput, DiffUpdatePaused } from "./core/index.ts";
+import { ReframeResult, type DiffInput, type DiffUsage, type MeetingSummaryInput, type MeetingSummaryVisualInput, type ReframeInput, DiffUpdatePaused } from "./core/index.ts";
 import { httpDiffFormat } from "./httpDiffOutput.ts";
 import { Effect, Option, Predicate, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -10,6 +10,7 @@ import type { Classify, LocalModel } from "./localDiffUpdater.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
 import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
 import { decodeMeetingSummaryJson, SUMMARY_JSON_SCHEMA, SUMMARY_SYSTEM, summaryPrompt } from "./summaryPrompt.ts";
+import { decodeMeetingSummaryVisualJson, SUMMARY_VISUAL_JSON_SCHEMA, SUMMARY_VISUAL_SYSTEM, summaryVisualPrompt } from "./summaryVisualPrompt.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 
 export class ChatgptOutputInvalid extends Schema.TaggedError<ChatgptOutputInvalid>()("ChatgptOutputInvalid", {
@@ -268,5 +269,11 @@ export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<Execut
       Effect.map((decoded) => withUsage(decoded, usage)),
     )),
   );
-  return { classify, katakana, update, reframe, summarize };
+  const summarizeVisual = (input: MeetingSummaryVisualInput) => refuse(exchange(SUMMARY_VISUAL_SYSTEM, summaryVisualPrompt(input), SUMMARY_VISUAL_JSON_SCHEMA)).pipe(
+    Effect.flatMap(({ text, usage }) => decodeMeetingSummaryVisualJson(text).pipe(
+      Effect.mapError(invalidOutput),
+      Effect.map((decoded) => withUsage(decoded, usage)),
+    )),
+  );
+  return { classify, katakana, update, reframe, summarize, summarizeVisual };
 });

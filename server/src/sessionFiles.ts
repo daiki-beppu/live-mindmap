@@ -1,5 +1,5 @@
 import { basename, join } from "node:path";
-import { Cause, Console, DateTime, Deferred, Effect, FileSystem, Layer, PlatformError, Predicate, Ref, Result, Schema, Semaphore } from "effect";
+import { Cause, Console, DateTime, Deferred, Effect, FileSystem, Layer, Option, PlatformError, Predicate, Ref, Result, Schema, Semaphore } from "effect";
 import { CaptureFailed, MapCapture } from "./capture.ts";
 import { ReviewPageFailed, writeReviewPages, type ReviewVariant } from "./review.ts";
 import {
@@ -10,13 +10,18 @@ import {
   makeSession,
   makeTranscriptSession,
   ROOT_ID,
+  RemarkEvent,
   SessionLog,
   SessionWriteFailed,
   StartEvent,
   TitleEvent,
   toJsonExport,
   type IntakeLogEvent,
+  type MeetingSummary,
   type MeetingSummaryAsk,
+  type MeetingSummaryInput,
+  type MeetingSummaryVisualAsk,
+  type MeetingSummaryVisualInput,
   type SelfPauseLogEvent,
   type InvalidLogEvent,
   type Session,
@@ -30,6 +35,7 @@ import type { NotIntakeFrame, SendFrame } from "./viewers.ts";
 import { loadModelConfig } from "./modelConfig.ts";
 import { SummaryConfig, summaryDefaultsFrom } from "./summaryConfig.ts";
 import { renderMeetingSummarySvg } from "./summarySvg.ts";
+import { clockStrings, inspectSummarySvg } from "./summarySvgFacts.ts";
 
 export const EXPORT_FILE = "export.json";
 export const LOG_FILE = "log.jsonl";
@@ -197,7 +203,12 @@ class SummaryWriteFailed extends Schema.TaggedError<SummaryWriteFailed>()("Summa
 export type WriteExportsOptions = {
   readonly summary?: SummaryStyleValue;
   readonly summaryNote?: string;
+  readonly summaryDirection?: string;
+  readonly summaryCriteria?: readonly string[];
   readonly summarize?: MeetingSummaryAsk;
+  readonly summarizeVisual?: MeetingSummaryVisualAsk;
+  readonly summaryVisualImages?: boolean;
+  readonly onlySummary?: boolean;
   readonly logUsage?: (line: Extract<LogEvent, { type: "model-call" }>) => Effect.Effect<void, SessionWriteFailed>;
 };
 
@@ -224,26 +235,188 @@ const summaryDuration = (snapshot: Snapshot): number | undefined => {
   return end > 0 ? end : undefined;
 };
 
-export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, snapshot: Snapshot, formatReason: (e: unknown) => string, names: ReadonlyMap<string, string>, options: WriteExportsOptions = {}) {
-  const paths = yield* writeExportFiles(dir, snapshot, names).pipe(Effect.mapError((e) => new ExportFilesFailed({ message: `マップを書き出せませんでした: ${dir}（${fileReason(e)}）` })));
+const fmtClock = (seconds: number): string => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+const startedClock = (iso: string): string | undefined => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? undefined : `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+};
+
+const visualClocks = (summary: MeetingSummary, title: string, startedAt: string | undefined, duration: number | undefined): ReadonlySet<string> => {
+  const items = summary.topics.flatMap((topic) => [...topic.decisions, ...topic.todos, ...topic.unresolved, ...topic.issues, ...topic.notes]);
+  return new Set([
+    ...items.flatMap((item) => item.at === null ? [] : [fmtClock(item.at)]),
+    ...items.flatMap((item) => item.due === null ? [] : clockStrings(item.due)),
+    ...clockStrings(title),
+    ...(startedAt === undefined ? [] : [startedClock(startedAt), ...clockStrings(startedAt)]),
+    ...(duration === undefined ? [] : [fmtClock(duration)]),
+  ].filter((clock): clock is string => clock !== undefined));
+};
+
+
+type RecordModelCall = (line: Extract<LogEvent, { type: "model-call" }>) => Effect.Effect<void, never>;
+
+const askSummaryVisual = (options: WriteExportsOptions, record: RecordModelCall) => (input: MeetingSummaryVisualInput) => options.summarizeVisual!(input).pipe(
+  Effect.mapError((error) => new SummaryWriteFailed({ message: error.message })),
+  Effect.catchDefect((defect) => Effect.fail(new SummaryWriteFailed({ message: defect instanceof Error ? defect.message : String(defect) }))),
+  Effect.tapError(() => record({ type: "model-call", call: "summary-visual", error: true })),
+);
+
+const captureVisualCheckImage = Effect.fnUntraced(function* (dir: string, svg: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const capture = yield* MapCapture;
+  if (capture.captureSvg === undefined) return yield* new SummaryWriteFailed({ message: "この撮影の実装では要約図を画像で確かめられません" });
+  const checkPath = join(dir, "map-summary-check.png");
+  yield* capture.captureSvg(svg, checkPath).pipe(
+    Effect.mapError((error) => new SummaryWriteFailed({ message: `要約図を画像にできません: ${error.message}` })),
+  );
+  return yield* fs.readFile(checkPath).pipe(
+    Effect.mapError((error) => new SummaryWriteFailed({ message: `要約図の確認画像を読めません: ${fileReason(error)}` })),
+    Effect.ensuring(fs.remove(checkPath, { force: true }).pipe(Effect.ignore({ log: "Debug", message: "要約図の確認画像の掃除を諦める" }))),
+  );
+});
+
+const correctedVisual = Effect.fnUntraced(function* (
+  ask: (input: MeetingSummaryVisualInput) => Effect.Effect<import("./core/index.ts").MeetingSummaryVisualResult, SummaryWriteFailed>,
+  record: RecordModelCall,
+  visualBase: MeetingSummaryVisualInput,
+  svg: string,
+  problems: readonly string[],
+  summary: MeetingSummary,
+  allowedClocks: ReadonlySet<string>,
+) {
+  const corrected = yield* ask({ ...visualBase, previousSvg: svg, problems });
+  yield* record({ type: "model-call", call: "summary-visual", ...(corrected.usage === undefined ? {} : { usage: corrected.usage }) });
+  return { corrected, inspection: inspectSummarySvg(corrected.svg, summary, allowedClocks) };
+});
+
+const generateAiSummarySvg = Effect.fnUntraced(function* (
+  dir: string,
+  options: WriteExportsOptions,
+  record: RecordModelCall,
+  visualBase: MeetingSummaryVisualInput,
+  summary: MeetingSummary,
+  allowedClocks: ReadonlySet<string>,
+) {
+  if (options.summarizeVisual === undefined) return yield* new SummaryWriteFailed({ message: "このモデルは要約図の生成に対応していません" });
+  const ask = askSummaryVisual(options, record);
+  const first = yield* ask(visualBase);
+  yield* record({ type: "model-call", call: "summary-visual", ...(first.usage === undefined ? {} : { usage: first.usage }) });
+  const firstInspection = inspectSummarySvg(first.svg, summary, allowedClocks);
+  if ("problems" in firstInspection) {
+    const { inspection } = yield* correctedVisual(ask, record, visualBase, first.svg, firstInspection.problems, summary, allowedClocks);
+    if ("problems" in inspection) return yield* new SummaryWriteFailed({ message: `AI の描いた SVG を直せませんでした（${inspection.problems.join("、")}）` });
+    return inspection.svg;
+  }
+  if (options.summaryVisualImages !== true) return firstInspection.svg;
+  const checkImage = yield* captureVisualCheckImage(dir, firstInspection.svg);
+  const checked = yield* ask({ ...visualBase, previousSvg: firstInspection.svg, checkImage });
+  yield* record({ type: "model-call", call: "summary-visual", ...(checked.usage === undefined ? {} : { usage: checked.usage }) });
+  const checkedInspection = inspectSummarySvg(checked.svg, summary, allowedClocks);
+  if ("problems" in checkedInspection) {
+    return yield* new SummaryWriteFailed({ message: `画像で確かめた SVG を直せませんでした（${checkedInspection.problems.join("、")}）` });
+  }
+  return checkedInspection.svg;
+});
+
+const timedAiSummarySvg = (
+  dir: string,
+  options: WriteExportsOptions,
+  record: RecordModelCall,
+  visualBase: MeetingSummaryVisualInput,
+  summary: MeetingSummary,
+  allowedClocks: ReadonlySet<string>,
+) => Effect.gen(function* () {
+  const result = yield* generateAiSummarySvg(dir, options, record, visualBase, summary, allowedClocks).pipe(Effect.timeoutOption("90 seconds"));
+  if (Option.isNone(result)) return yield* new SummaryWriteFailed({ message: "AI の図の生成が 90 秒を超えました" });
+  return result.value;
+});
+
+
+const definedValues = <T extends Record<string, unknown>>(values: T): Partial<T> =>
+  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>;
+
+const readSummaryContext = (dir: string, snapshot: Snapshot) => readSessionLog(dir).pipe(
+  Effect.flatMap((log) => log.select([RemarkEvent])),
+  Effect.map((events) => events.map((event) => event.type === "remark" ? event.remark : undefined).filter((remark) => remark !== undefined)),
+  Effect.orElseSucceed(() => snapshot.remarks),
+);
+
+const askMeetingSummary = (options: WriteExportsOptions, record: RecordModelCall) => (input: MeetingSummaryInput) => options.summarize!(input).pipe(
+  Effect.mapError((error) => new SummaryWriteFailed({ message: error.message })),
+  Effect.catchDefect((defect) => Effect.fail(new SummaryWriteFailed({ message: defect instanceof Error ? defect.message : String(defect) }))),
+  Effect.tapError(() => record({ type: "model-call", call: "summary", error: true })),
+);
+
+const renderFallbackSummarySvg = (
+  summary: MeetingSummary,
+  title: string,
+  style: MeetingSummaryInput["style"],
+  startedAt: string | undefined,
+  duration: number | undefined,
+) => Effect.try({
+  try: () => renderMeetingSummarySvg({ summary, title, style, ...definedValues({ startedAt, duration }) }),
+  catch: (error) => new SummaryWriteFailed({ message: error instanceof Error ? error.message : String(error) }),
+});
+
+const chooseSummarySvg = Effect.fnUntraced(function* (
+  dir: string,
+  options: WriteExportsOptions,
+  record: RecordModelCall,
+  visualBase: MeetingSummaryVisualInput,
+  summary: MeetingSummary,
+  title: string,
+  style: MeetingSummaryInput["style"],
+  startedAt: string | undefined,
+  duration: number | undefined,
+) {
+  const wantsAiLayout = visualBase.direction !== undefined || (visualBase.criteria?.length ?? 0) > 0;
+  const allowedClocks = visualClocks(summary, title, startedAt, duration);
+  const visual = wantsAiLayout
+    ? yield* timedAiSummarySvg(dir, options, record, visualBase, summary, allowedClocks).pipe(Effect.match({
+      onFailure: (error) => ({ error }),
+      onSuccess: (value) => ({ value }),
+    }))
+    : undefined;
+  if (visual !== undefined && "value" in visual) return { svg: visual.value, aiReason: undefined };
+  return {
+    svg: yield* renderFallbackSummarySvg(summary, title, style, startedAt, duration),
+    aiReason: visual !== undefined && "error" in visual ? visual.error.message : undefined,
+  };
+});
+
+
+type Warn = (message: string) => Effect.Effect<void>;
+type OrWarn = <A, E, R>(effect: Effect.Effect<A, E, R>, warning: (reason: string) => string) => Effect.Effect<A | undefined, never, R>;
+type WarningTools = {
+  readonly warnings: string[];
+  readonly warn: Warn;
+  readonly orWarn: OrWarn;
+};
+
+const makeWarningTools = (formatReason: (e: unknown) => string): WarningTools => {
   const warnings: string[] = [];
-  const warn = Effect.fnUntraced(function* (message: string) {
+  const warn: Warn = Effect.fnUntraced(function* (message: string) {
     warnings.push(message);
     yield* Console.error(message);
   });
-  const orWarn = <A, E, R>(effect: Effect.Effect<A, E, R>, warning: (reason: string) => string) =>
+  const orWarn: OrWarn = <A, E, R>(effect: Effect.Effect<A, E, R>, warning: (reason: string) => string) =>
     Effect.catchCauseIf(
       effect,
       (cause) => Cause.hasFails(cause) && !Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
       (cause) => Effect.as(warn(warning(formatReason(Cause.squash(cause)))), undefined),
-    );
-  const png = join(dir, "map.png");
-  const captured = yield* orWarn(
-    Effect.as(Effect.flatMap(MapCapture, (service) => service.capture(snapshot, png)), true),
-    captureWarning,
-  );
-  if (captured) paths.push(png);
+    ) as Effect.Effect<A | undefined, never, R>;
+  return { warnings, warn, orWarn };
+};
 
+const writeSummaryFiles = Effect.fnUntraced(function* (
+  dir: string,
+  snapshot: Snapshot,
+  names: ReadonlyMap<string, string>,
+  options: WriteExportsOptions,
+  { warn, orWarn }: WarningTools,
+) {
+  const paths: string[] = [];
   // 設定が読めないときは off の可能性があるため、既定値で会議内容を送らない。
   const configuredSummary = options.summary === "off" || options.summarize === undefined ? undefined : yield* orWarn(
     loadModelConfig().pipe(
@@ -253,59 +426,76 @@ export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, 
     (reason) => summaryWarning("map-summary.svg", `要約の設定を読めません: ${reason}`),
   );
   const summaryStyle = options.summary ?? configuredSummary?.style;
-  if (summaryStyle !== undefined && summaryStyle !== "off" && options.summarize !== undefined) {
-    const svgPath = join(dir, "map-summary.svg");
-    const pngPath = join(dir, "map-summary.png");
-    const writeSummary = Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const title = snapshot.nodes.find((node) => node.id === ROOT_ID)?.text ?? basename(dir);
-      const note = options.summaryNote ?? configuredSummary?.note;
-      const record = (line: Extract<LogEvent, { type: "model-call" }>) => options.logUsage === undefined
-        ? Effect.void
-        : orWarn(options.logUsage(line), (reason) => `要約の呼び出しを記録できません: ${reason}`);
-      const summary = yield* options.summarize!({
-        style: summaryStyle,
-        ...(note === undefined ? {} : { note }),
-        snapshot,
-        speakerNames: names,
-      }).pipe(
-        Effect.mapError((error) => new SummaryWriteFailed({ message: error.message })),
-        Effect.catchDefect((defect) => Effect.fail(new SummaryWriteFailed({ message: defect instanceof Error ? defect.message : String(defect) }))),
-        Effect.tapError(() => record({ type: "model-call", call: "summary", error: true })),
-      );
-      yield* record({ type: "model-call", call: "summary", ...(summary.usage === undefined ? {} : { usage: summary.usage }) });
-      const startedAt = yield* readStartedAt(dir);
-      const duration = summaryDuration(snapshot);
-      const svg = yield* Effect.try({
-        try: () => renderMeetingSummarySvg({
-          summary,
-          title,
-          style: summaryStyle,
-          ...(startedAt === undefined ? {} : { startedAt }),
-          ...(duration === undefined ? {} : { duration }),
-        }),
-        catch: (error) => new SummaryWriteFailed({ message: error instanceof Error ? error.message : String(error) }),
-      });
-      yield* fs.writeFileString(svgPath, svg.endsWith("\n") ? svg : `${svg}\n`);
-      return svg;
+  if (summaryStyle === undefined || summaryStyle === "off" || options.summarize === undefined) return paths;
+
+  const svgPath = join(dir, "map-summary.svg");
+  const pngPath = join(dir, "map-summary.png");
+  const writeSummary = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const title = snapshot.nodes.find((node) => node.id === ROOT_ID)?.text ?? basename(dir);
+    const note = options.summaryNote ?? configuredSummary?.note;
+    const direction = options.summaryDirection ?? configuredSummary?.direction;
+    const criteria = options.summaryCriteria ?? configuredSummary?.criteria;
+    const record = (line: Extract<LogEvent, { type: "model-call" }>) => options.logUsage === undefined
+      ? Effect.void
+      : orWarn(options.logUsage(line), (reason) => `要約の呼び出しを記録できません: ${reason}`).pipe(Effect.asVoid, Effect.orElseSucceed(() => undefined));
+    const contextRemarks = yield* readSummaryContext(dir, snapshot);
+    const summary = yield* askMeetingSummary(options, record)({
+      style: summaryStyle,
+      ...definedValues({ note, direction, criteria }),
+      snapshot,
+      contextRemarks,
+      speakerNames: names,
     });
-    const summarySvg = yield* orWarn(writeSummary, (reason) => summaryWarning("map-summary.svg", reason));
-    if (summarySvg !== undefined) {
-      paths.push(svgPath);
-      const summaryPng = yield* orWarn(
-        Effect.as(Effect.flatMap(MapCapture, (service) => service.captureSvg === undefined
-          ? Effect.fail(new CaptureFailed({ message: "この撮影の実装では SVG から PNG を作れません" }))
-          : service.captureSvg(summarySvg, pngPath)), true),
-        (reason) => summaryWarning("map-summary.png", reason),
-      );
-      if (summaryPng) paths.push(pngPath);
-    }
+    yield* record({ type: "model-call", call: "summary", ...(summary.usage === undefined ? {} : { usage: summary.usage }) });
+    const startedAt = yield* readStartedAt(dir);
+    const duration = summaryDuration(snapshot);
+    const visualBase: MeetingSummaryVisualInput = {
+      summary,
+      title,
+      style: summaryStyle,
+      ...definedValues({ note, direction, criteria, startedAt, duration }),
+    };
+    const chosen = yield* chooseSummarySvg(dir, options, record, visualBase, summary, title, summaryStyle, startedAt, duration);
+    if (chosen.aiReason !== undefined) yield* warn(`map-summary.svg は AI の図を使えず、既存の描画に戻しました: ${chosen.aiReason}`);
+    yield* fs.writeFileString(svgPath, chosen.svg.endsWith("\n") ? chosen.svg : `${chosen.svg}\n`);
+    return chosen.svg;
+  });
+  const summarySvg = yield* orWarn(writeSummary, (reason) => summaryWarning("map-summary.svg", reason));
+  if (summarySvg === undefined) return paths;
+  paths.push(svgPath);
+  const summaryPng = yield* orWarn(
+    Effect.as(Effect.flatMap(MapCapture, (service) => service.captureSvg === undefined
+      ? Effect.fail(new CaptureFailed({ message: "この撮影の実装では SVG から PNG を作れません" }))
+      : service.captureSvg(summarySvg, pngPath)), true),
+    (reason) => summaryWarning("map-summary.png", reason),
+  );
+  if (summaryPng) paths.push(pngPath);
+  return paths;
+});
+
+export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, snapshot: Snapshot, formatReason: (e: unknown) => string, names: ReadonlyMap<string, string>, options: WriteExportsOptions = {}) {
+  const paths = options.onlySummary === true
+    ? []
+    : yield* writeExportFiles(dir, snapshot, names).pipe(Effect.mapError((e) => new ExportFilesFailed({ message: `マップを書き出せませんでした: ${dir}（${fileReason(e)}）` })));
+  const { warnings, warn, orWarn } = makeWarningTools(formatReason);
+  if (options.onlySummary !== true) {
+    const png = join(dir, "map.png");
+    const captured = yield* orWarn(
+      Effect.as(Effect.flatMap(MapCapture, (service) => service.capture(snapshot, png)), true),
+      captureWarning,
+    );
+    if (captured) paths.push(png);
   }
 
-  const reviewed = yield* orWarn(writeReviews(dir), (reason) => reviewWarning("map.html", reason));
-  if (reviewed) {
-    paths.push(...reviewed.paths);
-    for (const { file, reason } of reviewed.skipped) yield* warn(reviewWarning(file, reason));
+  paths.push(...yield* writeSummaryFiles(dir, snapshot, names, options, { warnings, warn, orWarn }));
+
+  if (options.onlySummary !== true) {
+    const reviewed = yield* orWarn(writeReviews(dir), (reason) => reviewWarning("map.html", reason));
+    if (reviewed) {
+      paths.push(...reviewed.paths);
+      for (const { file, reason } of reviewed.skipped) yield* warn(reviewWarning(file, reason));
+    }
   }
   return { paths, warnings };
 });

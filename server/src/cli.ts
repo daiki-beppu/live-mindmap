@@ -4,7 +4,7 @@ import { NodeChildProcessSpawner, NodeHttpClient, NodeRuntime, NodeServices } fr
 import { AppleIntelligence, appleCommand } from "./appleIntelligence.ts";
 import { Cause, Clock, Console, DateTime, Effect, Exit, Fiber, FileSystem, Layer, Option, PlatformError, Predicate, Result, Schedule, Schema, Stream, type Runtime } from "effect";
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http";
-import { Argument, Command, Flag } from "effect/cli";
+import { Argument, Command, Flag, Param } from "effect/cli";
 import { AudioMix } from "./audioMix.ts";
 import { MapCapture } from "./capture.ts";
 import { Playwright } from "./playwright.ts";
@@ -74,6 +74,10 @@ import {
   type PlaybackScreen,
   restoreSession,
   restoreState,
+  snapshotOf,
+  speakerNameMap,
+  SessionWriteFailed,
+  logTimestamp,
   toMarkdown,
   TranscriptFile,
   type IntakeStatusReport,
@@ -398,6 +402,13 @@ const recordPlayback = Effect.fn("recordPlayback")(function* (
   );
 });
 
+const preparePlaybackUpdater = Effect.fnUntraced(function* (plan: UpdatePlan) {
+  const selected = planModel(plan);
+  const { updaterLayer, warnings } = yield* (yield* StartupChecks).prepare({ entry: "play", route: selected.route, plan });
+  yield* writeWarnings(warnings);
+  return updaterLayer;
+});
+
 const play = Command.make(
   "play",
   {
@@ -428,8 +439,7 @@ const play = Command.make(
     function* ({ realtime, screen, transcript, model, judge, local }) {
       const plan = yield* resolvePlan({ model: Option.getOrUndefined(model), judge: Option.getOrUndefined(judge), local });
       const selected = planModel(plan);
-      const { updaterLayer, warnings } = yield* (yield* StartupChecks).prepare({ entry: "play", route: selected.route, plan });
-      yield* writeWarnings(warnings);
+      const updaterLayer = yield* preparePlaybackUpdater(plan);
       return yield* Effect.gen(function* () {
         const port = yield* portConfig;
         const folder = yield* isDirectory(transcript);
@@ -838,12 +848,21 @@ const stop = Command.make(
       Flag.withDescription("この回の要約にだけ添える注文（500字まで。省略すると設定の summary.note）"),
       Flag.optional,
     ),
+    summaryDirection: Flag.String("summary-direction").pipe(
+      Flag.withDescription("この回の要約図の方向性（誰が何のために読むか。省略すると設定の summary.direction）"),
+      Flag.optional,
+    ),
+    summaryCriteria: Param.variadic(Flag.String("summary-criterion")).pipe(
+      Param.withDescription("この回の要約図の良し悪しの指標（繰り返し指定。省略すると設定の summary.criteria）"),
+    ),
   },
-  Effect.fn("stop")(function* ({ summary, summaryNote }) {
+  Effect.fn("stop")(function* ({ summary, summaryNote, summaryDirection, summaryCriteria }) {
     const port = yield* portConfig;
     const body = {
       ...(Option.isSome(summary) ? { summary: summary.value } : {}),
       ...(Option.isSome(summaryNote) ? { summaryNote: summaryNote.value } : {}),
+      ...(Option.isSome(summaryDirection) ? { summaryDirection: summaryDirection.value } : {}),
+      ...(summaryCriteria.length > 0 ? { summaryCriteria } : {}),
     };
     const { paths, ocrSummary, kind, warnings } = yield* requestServer(port, ServerRoutes.sessionStop, { body });
     yield* writeWarnings((warnings ?? []).map(oneLine));
@@ -852,7 +871,7 @@ const stop = Command.make(
   }),
 ).pipe(
   Command.withDescription(
-    "ライブのセッションを終了し、map.md・map.json・map.drawnix・map.png・map-summary.svg・map-summary.png・map.html（録音があれば、その後に音声つきの map-audio.html も）を書き出して、そのパスを出す。要約は --summary で型を変えられる（off で作らない）。要約の生成には差分更新と同じモデルを 1 回呼ぶ",
+    "ライブのセッションを終了し、map.md・map.json・map.drawnix・map.png・map-summary.svg・map-summary.png・map.html（録音があれば、その後に音声つきの map-audio.html も）を書き出して、そのパスを出す。要約は --summary で型を変えられる（off で作らない）。--summary-direction または --summary-criterion があるときは AI に図の配置も組ませ、要約の生成には差分更新と同じモデルを最大 3 回呼び（ないときは 1 回）、AI の描画は 90 秒で打ち切る",
   ),
 );
 
@@ -1047,6 +1066,77 @@ const review = Command.make(
 ).pipe(
   Command.withDescription(
     "セッションの log.jsonl から、見返し用の map.html を作り直してパスを出す。フォルダに録音（相手*.m4a・自分*.m4a）があれば、その後に音声つきの map-audio.html も作る。--self-only を付けると、自分*.m4a があるときだけ、自分の声だけを埋め込んだ map-audio-自分.html だけを作り（map.html・map-audio.html は触らない。上書きは確認しない。録音が無い・mix が失敗したら 0 以外で終わる）。--self-only なしでは、mix が失敗したら map-audio.html だけ諦めて、理由を標準エラーに出す。サーバーは要らない",
+  ),
+);
+
+
+const summaryCommand = Command.make(
+  "summary",
+  {
+    session: Argument.String("session").pipe(
+      Argument.withDescription("要約図を作り直すセッションのフォルダ（省略すると log.jsonl を持つ最新のセッション）"),
+      Argument.optional,
+    ),
+    style: Flag.Literals("style", ["brief", "alerts", "detail", "off"]).pipe(
+      Flag.withDescription("要約の型（省略すると設定の summary.style）"),
+      Flag.optional,
+    ),
+    note: Flag.String("note").pipe(
+      Flag.withDescription("この作り直しにだけ添える注文（省略すると設定の summary.note）"),
+      Flag.optional,
+    ),
+    direction: Flag.String("direction").pipe(
+      Flag.withDescription("要約図の方向性（誰が何のために読むか。省略すると設定の summary.direction）"),
+      Flag.optional,
+    ),
+    criteria: Param.variadic(Flag.String("criterion")).pipe(
+      Param.withDescription("要約図の良し悪しの指標（繰り返し指定。省略すると設定の summary.criteria）"),
+    ),
+    model: modelFlag,
+    local: localFlag,
+  },
+  Effect.fn("summary")(
+    function* ({ session, style, note, direction, criteria, model, local }) {
+      if (Option.isSome(style) && style.value === "off") {
+        return yield* new CommandFailed({ message: "summary コマンドでは --style off は使えません。要約を作らないときは実行しないでください" });
+      }
+      const log = yield* sessionLog(session);
+      const start = yield* startOf(log);
+      const loggedModel = start.model?.name;
+      const requestedModel = Option.isSome(model) ? model.value : local ? undefined : loggedModel;
+      const plan = yield* resolvePlan({ ...(requestedModel === undefined ? {} : { model: requestedModel }), judge: "off", local });
+      const updaterLayer = yield* preparePlaybackUpdater(plan);
+      return yield* Effect.gen(function* () {
+        const state = yield* restoreState(log.events).pipe(
+          Effect.catchTag("InvalidLogEvent", (error) => Effect.fail(log.brokenAt(error))),
+        );
+        const snapshot = snapshotOf(state);
+        const updater = yield* DiffUpdater;
+        const fs = yield* FileSystem.FileSystem;
+        const logPath = join(log.dir, LOG_FILE);
+        const { paths } = yield* writeExportsAndCapture(log.dir, snapshot, describe, speakerNameMap(state.speakerNames), {
+          ...(Option.isSome(style) ? { summary: style.value } : {}),
+          ...(Option.isSome(note) ? { summaryNote: note.value } : {}),
+          ...(Option.isSome(direction) ? { summaryDirection: direction.value } : {}),
+          ...(criteria.length > 0 ? { summaryCriteria: criteria } : {}),
+          ...(updater.summarize === undefined ? {} : { summarize: updater.summarize }),
+          ...(updater.summarizeVisual === undefined ? {} : { summarizeVisual: updater.summarizeVisual }),
+          ...(updater.summaryVisualImages === undefined ? {} : { summaryVisualImages: updater.summaryVisualImages }),
+          onlySummary: true,
+          logUsage: (line) => fs.writeFileString(logPath, `${JSON.stringify({ at: logTimestamp(), ...line })}\n`, { flag: "a" }).pipe(
+            Effect.mapError((cause) => new SessionWriteFailed({ path: logPath, cause })),
+          ),
+        }).pipe(Effect.mapError((error) => new CommandFailed({ message: error.message })));
+        if (paths.length === 0) return yield* new CommandFailed({ message: "要約の設定が off です。--style を指定するか、設定の summary.style を変えてください" });
+        yield* write(paths.map((path) => `${path}\n`).join(""));
+      }).pipe(Effect.provide(updaterLayer));
+    },
+    Effect.scoped,
+    Effect.provide(StartupChecks.layer({ prepareUpdater: planLayer })),
+  ),
+).pipe(
+  Command.withDescription(
+    "止めたセッションの log.jsonl から差分更新を呼ばずにマップを戻し、map-summary.svg・map-summary.png だけを作り直す。--direction や --criterion を変えると、AI が組む配置や図の種類を見比べられる。要約にはセッション開始時のモデル（--model で変更可）を使い、呼び出しは log.jsonl に記録する。サーバーは要らない",
   ),
 );
 
@@ -1579,7 +1669,7 @@ const root = Command.make("live-mindmap").pipe(
       + "  会議の文字起こし・ライブのセッションから、議論のマインドマップを組み立てる（ADR 0003）。"
       + "exit code 3 = 開始に要るものが未導入。exit code 4 = 発言の文字・録音を含む公開で、利用者の確認（--confirmed）が無い",
   ),
-  Command.withSubcommands([login, logout, vocab, speakerCommand, play, apps, start, solo, recorded, stop, status, titleCommand, share, resume, exportCommand, restore, review, publish, evaluate, models, checkCommand, installCommand, updateCommand, serverCommand, skillCommand]),
+  Command.withSubcommands([login, logout, vocab, speakerCommand, play, apps, start, solo, recorded, stop, status, titleCommand, share, resume, exportCommand, restore, review, summaryCommand, publish, evaluate, models, checkCommand, installCommand, updateCommand, serverCommand, skillCommand]),
 );
 
 export const runCli = Command.runWith(root, { version: VERSION });

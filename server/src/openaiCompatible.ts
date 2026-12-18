@@ -1,5 +1,5 @@
 import { buildPrompt, diffSystemFor } from "./claudePrompt.ts";
-import { ReframeResult, type DiffInput, type DiffUsage, type MeetingSummaryInput, type ReframeInput } from "./core/index.ts";
+import { ReframeResult, type DiffInput, type DiffUsage, type MeetingSummaryInput, type MeetingSummaryVisualInput, type ReframeInput } from "./core/index.ts";
 import { decodeHttpDiffOutput, HTTP_DIFF_OUTPUT_SCHEMA } from "./httpDiffOutput.ts";
 import { Config, Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -10,6 +10,7 @@ import type { ExtractModel } from "./localRemarkExtract.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
 import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
 import { decodeMeetingSummaryJson, SUMMARY_JSON_SCHEMA, SUMMARY_SYSTEM, summaryPrompt } from "./summaryPrompt.ts";
+import { decodeMeetingSummaryVisualJson, SUMMARY_VISUAL_JSON_SCHEMA, SUMMARY_VISUAL_SYSTEM, summaryVisualPrompt } from "./summaryVisualPrompt.ts";
 
 class CompatibleFailed extends Schema.TaggedError<CompatibleFailed>()("CompatibleFailed", { message: Schema.String }) {}
 class CompatibleUnavailable extends Schema.TaggedError<CompatibleUnavailable>()("CompatibleUnavailable", { message: Schema.String }) {}
@@ -126,5 +127,12 @@ export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<Exe
     )),
     Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) || Schema.is(CompatibleFailed)(error) ? error : new CompatibleFailed({ message: "互換モデルの会議の要約を取得できません" })),
   );
-  return { classify, extract, verify, katakana, update, reframe, summarize };
+  const summarizeVisual = (input: MeetingSummaryVisualInput) => exchange(SUMMARY_VISUAL_SYSTEM, summaryVisualPrompt(input), SUMMARY_VISUAL_JSON_SCHEMA, Math.max(maxTokens, 8000)).pipe(
+    Effect.flatMap(({ content, usage }) => decodeMeetingSummaryVisualJson(content).pipe(
+      Effect.mapError(() => new CompatibleFailed({ message: "互換モデルの会議の要約図が不正です" })),
+      Effect.map((decoded) => ({ ...decoded, ...(usage === undefined ? {} : { usage }) })),
+    )),
+    Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) || Schema.is(CompatibleFailed)(error) ? error : new CompatibleFailed({ message: "互換モデルの会議の要約図を取得できません" })),
+  );
+  return { classify, extract, verify, katakana, update, reframe, summarize, summarizeVisual };
 });

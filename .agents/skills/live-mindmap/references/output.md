@@ -5,6 +5,7 @@
 - **`export`.** Print the latest session's map to stdout without creating files.
 - **`export --format agenda`.** Use this handoff when the user asks to carry a solo session's agenda or open questions into a later meeting and wants an editable agenda. Run it immediately after that solo session, before another session becomes the latest. Save stdout to an agenda file, let the user edit it when they want changes, and pass that file to a later `start` or `solo` only when they ask to start it. When the user instead wants the previous meeting's unresolved points and incomplete TODOs carried over unchanged, use the `--continue` handoff described in `references/live.md`; do not duplicate the same items through both handoffs.
 - **`review`.** Regenerate local review HTML (`map.html`, and `map-audio.html` when recordings exist) from a session's log. Pass `--self-only` only when the user asks for their own voice track alone.
+- **`summary`.** Use this when the user wants a finished meeting summarized again after seeing the first image, especially with a different direction or evaluation criteria. Do not manually edit the generated SVG; carry the user's revised direction or criteria into the regeneration. Treat its documented model calls as part of the requested regeneration.
 - **`share`.** Share the live view from this Mac during a meeting.
 - **`publish`.** Upload a review page to the user's Cloudflare account with an expiry so viewers can open it without this Mac running.
 

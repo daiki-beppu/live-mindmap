@@ -1,5 +1,6 @@
 import { Schema, type Effect } from "effect";
 import type { Snapshot } from "./snapshot.ts";
+import type { Remark } from "./remark.ts";
 import type { DiffUsage } from "./usage.ts";
 
 export const SUMMARY_STYLES = ["brief", "alerts", "detail"] as const;
@@ -46,10 +47,34 @@ export type MeetingSummary = typeof MeetingSummary.Type;
 export type MeetingSummaryInput = {
   readonly style: SummaryStyle;
   readonly note?: string;
+  readonly direction?: string;
+  readonly criteria?: readonly string[];
   readonly snapshot: Snapshot;
+  readonly contextRemarks?: readonly Remark[];
   readonly speakerNames?: ReadonlyMap<string, string>;
+};
+
+export const MeetingSummaryVisual = Schema.Struct({
+  svg: Schema.NonEmptyString.check(Schema.isMaxLength(100_000)),
+});
+export type MeetingSummaryVisual = typeof MeetingSummaryVisual.Type;
+
+export type MeetingSummaryVisualInput = {
+  readonly summary: MeetingSummary;
+  readonly title: string;
+  readonly style: SummaryStyle;
+  readonly note?: string;
+  readonly direction?: string;
+  readonly criteria?: readonly string[];
+  readonly startedAt?: string;
+  readonly duration?: number;
+  readonly previousSvg?: string;
+  readonly problems?: readonly string[];
+  readonly checkImage?: Uint8Array;
 };
 
 export type MeetingSummaryError = { readonly _tag: string; readonly message: string };
 export type MeetingSummaryResult = MeetingSummary & { readonly usage?: DiffUsage };
 export type MeetingSummaryAsk = (input: MeetingSummaryInput) => Effect.Effect<MeetingSummaryResult, MeetingSummaryError>;
+export type MeetingSummaryVisualResult = MeetingSummaryVisual & { readonly usage?: DiffUsage };
+export type MeetingSummaryVisualAsk = (input: MeetingSummaryVisualInput) => Effect.Effect<MeetingSummaryVisualResult, MeetingSummaryError>;

@@ -25,13 +25,19 @@ export const SettingsStartPatch = Schema.Struct({
   audio: Schema.optionalKey(Schema.Boolean),
   screen: Schema.optionalKey(Schema.Boolean),
 });
+const SummaryDirection = Schema.NonEmptyString.check(Schema.isMaxLength(500));
+const SummaryCriteria = Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(180))).check(Schema.isMaxLength(12));
 export const SettingsSummary = Schema.Struct({
   style: SummaryStyleValue,
   note: Schema.optionalKey(Schema.NonEmptyString.check(Schema.isMaxLength(500))),
+  direction: Schema.optionalKey(SummaryDirection),
+  criteria: Schema.optionalKey(SummaryCriteria),
 });
 export const SettingsSummaryPatch = Schema.Struct({
   style: Schema.optionalKey(SummaryStyleValue),
   note: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
+  direction: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
+  criteria: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMaxLength(180))).check(Schema.isMaxLength(12))),
 });
 export const SettingsStatus = Schema.Struct({
   path: Schema.String,

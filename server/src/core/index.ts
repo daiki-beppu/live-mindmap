@@ -51,6 +51,7 @@ export {
   RemarkEvent,
   restoreSession,
   restoreState,
+  snapshotOf,
   ScreenEvent,
   ScreenOffEvent,
   SessionLog,

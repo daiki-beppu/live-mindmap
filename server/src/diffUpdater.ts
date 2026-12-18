@@ -51,11 +51,11 @@ export const prepareUpdaterLayer = Effect.fnUntraced(function* (model: Executabl
   }
   if (model.route === "chatgpt") {
     const remote = yield* prepareChatgpt(model);
-    return Layer.succeed(DiffUpdater, DiffUpdater.of({ update: remote.update, katakana: remote.katakana, reframe: remote.reframe, summarize: remote.summarize }));
+    return Layer.succeed(DiffUpdater, DiffUpdater.of({ update: remote.update, katakana: remote.katakana, reframe: remote.reframe, summarize: remote.summarize, summarizeVisual: remote.summarizeVisual }));
   }
   const remote = yield* prepareCompatible(model);
   return Layer.effect(DiffUpdater, Effect.gen(function* () {
     const compact = Context.get(yield* Layer.build(localExtractUpdaterLayer(remote)), DiffUpdater);
-    return DiffUpdater.of({ ...compact, freshLimit: (criteria) => criteria?.length ? undefined : 1, update: (input) => input.criteria?.length ? remote.update(input) : compact.update(input), reframe: remote.reframe, summarize: remote.summarize });
+    return DiffUpdater.of({ ...compact, freshLimit: (criteria) => criteria?.length ? undefined : 1, update: (input) => input.criteria?.length ? remote.update(input) : compact.update(input), reframe: remote.reframe, summarize: remote.summarize, summarizeVisual: remote.summarizeVisual });
   }));
 }, Effect.mapError((failure) => Schema.is(UpdaterUnavailable)(failure) ? failure : new UpdaterUnavailable({ message: failure.message })));

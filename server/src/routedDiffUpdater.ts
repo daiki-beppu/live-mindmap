@@ -83,5 +83,7 @@ export const routedUpdater = (parts: Parts) => Effect.sync(() => {
     ...(parts.sonnet.katakana ? { katakana: parts.sonnet.katakana } : {}),
     ...(parts.sonnet.reframe ? { reframe: parts.sonnet.reframe } : {}),
     ...(parts.sonnet.summarize ? { summarize: parts.sonnet.summarize } : {}),
+    ...(parts.sonnet.summarizeVisual ? { summarizeVisual: parts.sonnet.summarizeVisual } : {}),
+    ...(parts.sonnet.summaryVisualImages === undefined ? {} : { summaryVisualImages: parts.sonnet.summaryVisualImages }),
   });
 });

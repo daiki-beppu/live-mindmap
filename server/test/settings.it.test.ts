@@ -96,11 +96,11 @@ describe("設定ファイルの読み書き", () => {
     const configPath = join(dir, "config.json");
     const layer = layerFor(configPath);
 
-    const saved = yield* saveSettings({ summary: { style: "alerts", note: "やることを上に" } }).pipe(Effect.provide(layer));
-    expect(saved.summary).toEqual({ style: "alerts", note: "やることを上に" });
-    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ summary: { style: "alerts", note: "やることを上に" } });
+    const saved = yield* saveSettings({ summary: { style: "alerts", note: "やることを上に", direction: "遅れを見せる", criteria: ["担当が分かる"] } }).pipe(Effect.provide(layer));
+    expect(saved.summary).toEqual({ style: "alerts", note: "やることを上に", direction: "遅れを見せる", criteria: ["担当が分かる"] });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ summary: { style: "alerts", note: "やることを上に", direction: "遅れを見せる", criteria: ["担当が分かる"] } });
 
-    yield* saveSettings({ summary: { style: "detail", note: "" } }).pipe(Effect.provide(layer));
+    yield* saveSettings({ summary: { style: "detail", note: "", direction: "", criteria: [] } }).pipe(Effect.provide(layer));
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
 
