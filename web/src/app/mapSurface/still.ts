@@ -9,12 +9,12 @@ export const StillSurfaceEvents = UiSchema.TaggedEnum({ MeasuredFit: { fits: Sch
 
 export const StillSurface = Html.component({
   name: "StillSurface",
-  props: Schema.Struct({ snapshot: Snapshot }),
+  props: Schema.Struct({ snapshot: Snapshot, speakerNames: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) }),
   model: MapSurfaceModel,
   message: MapSurfaceMessage,
   events: StillSurfaceEvents,
 }).make({
-  init: ($) => init($.props.snapshot, "still", false),
+  init: ($) => init($.props.snapshot, "still", false, $.props.speakerNames ?? {}),
   update: ($, message) => {
     if (message._tag !== "MeasuredMapSurface") return $.model;
     const { model } = update($.model, message);

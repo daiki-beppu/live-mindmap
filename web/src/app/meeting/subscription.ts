@@ -61,9 +61,9 @@ export const subscriptions = (model: MeetingModel) => {
   const liveTimeline = Option.exists(model.session, (s) => s.viewMode === "timeline");
   const surfaceModel = Option.flatMap(model.session, (s) => {
     if (s.viewMode === "map" && Option.isSome(s.reframe.result) && Option.isSome(s.reframe.surface)) {
-      return Option.some({ mode: "live" as const, snapshot: reframeSnapshot(s.reframe.result.value), speakerNames: {}, ...s.reframe.surface.value });
+      return Option.some({ mode: "live" as const, snapshot: reframeSnapshot(s.reframe.result.value), speakerNames: model.feed.speakerNames, ...s.reframe.surface.value });
     }
-    return Option.map(model.feed.snapshot, (snapshot) => ({ mode: "live" as const, snapshot, speakerNames: {}, ...s.mapSurface }));
+    return Option.map(model.feed.snapshot, (snapshot) => ({ mode: "live" as const, snapshot, speakerNames: model.feed.speakerNames, ...s.mapSurface }));
   });
   const hasSelection = Option.exists(surfaceModel, (surface) => Option.isSome(surface.viewing.selection));
   return [

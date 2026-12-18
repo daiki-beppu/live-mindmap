@@ -77,16 +77,16 @@ const originalSurfaceOf = (feed: LiveFeedModel, session: SessionModel): Option.O
 const initialReframeSurface = (result: ReframeResult, isMac: boolean): typeof MapSurfaceStored.Type =>
   mapSurfaceToStored(mapSurfaceInit(reframeSnapshot(result), "live", isMac));
 
-const reframeSurfaceOf = (session: SessionModel, isMac: boolean): Option.Option<MapSurfaceModel> =>
+const reframeSurfaceOf = (feed: LiveFeedModel, session: SessionModel, isMac: boolean): Option.Option<MapSurfaceModel> =>
   Option.map(session.reframe.result, (result) => ({
     mode: "live" as const,
     snapshot: reframeSnapshot(result),
-    speakerNames: {},
+    speakerNames: feed.speakerNames,
     ...Option.getOrElse(session.reframe.surface, () => initialReframeSurface(result, isMac)),
   }));
 
 const surfaceOf = (feed: LiveFeedModel, session: SessionModel, isMac: boolean): Option.Option<MapSurfaceModel> => {
-  const reframed = reframeSurfaceOf(session, isMac);
+  const reframed = reframeSurfaceOf(feed, session, isMac);
   return Option.isSome(reframed) ? reframed : originalSurfaceOf(feed, session);
 };
 
@@ -121,7 +121,7 @@ const applySurface = (model: MeetingModel, event: MapSurfaceMessage, target: "ac
   if (Option.isNone(model.session)) return { model };
   const session = model.session.value;
   const useReframe = target === "active" && session.viewMode !== "timeline" && Option.isSome(session.reframe.result);
-  const surface = useReframe ? reframeSurfaceOf(session, model.isMac) : originalSurfaceOf(model.feed, session);
+  const surface = useReframe ? reframeSurfaceOf(model.feed, session, model.isMac) : originalSurfaceOf(model.feed, session);
   if (Option.isNone(surface)) return { model };
   const next = mapSurfaceUpdate(surface.value, event);
   const stored = mapSurfaceToStored(next.model);
