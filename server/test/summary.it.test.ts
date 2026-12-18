@@ -8,7 +8,7 @@ import { mergeSummaryPatch, sparseSummaryConfig, summaryDefaultsFrom } from "../
 import { normalizeMeetingSummaryOutput, SUMMARY_APPLE_JSON_SCHEMA, SUMMARY_JSON_SCHEMA, summaryPrompt } from "../src/summaryPrompt.ts";
 import { renderMeetingSummarySvg } from "../src/summarySvg.ts";
 import { sanitizeSummarySvg } from "../src/summarySvgSanitize.ts";
-import { summarySvgFactProblems } from "../src/summarySvgFacts.ts";
+import { inspectSummarySvg, summarySvgFactProblems } from "../src/summarySvgFacts.ts";
 import { writeExportsAndCapture } from "../src/sessionFiles.ts";
 import { fakeExportServices } from "./fixtures/exportServices.ts";
 
@@ -130,6 +130,8 @@ describe("会議の要約", () => {
       `<svg width="1600" height="900"><text onclick="alert(1)">x</text></svg>`,
       `<svg width="1600" height="900"><image href="https://example.invalid/x.png"/></svg>`,
       `<svg width="1600" height="900"><text fill="url(https://example.invalid/x)">x</text></svg>`,
+      `<svg width="1600" height="900"><text>&#0;</text></svg>`,
+      `<svg width="1600" height="900"><text fill="url(//example.invalid/x">x</text></svg>`,
       `<!DOCTYPE svg><svg width="1600" height="900"><text>x</text></svg>`,
     ]) {
       expect(sanitizeSummarySvg(unsafe)).toBeUndefined();
@@ -139,6 +141,8 @@ describe("会議の要約", () => {
   it("AI の SVG に facts に無い担当・期限・時刻があることを検出する", () => {
     const facts = summary([topic({ todos: [{ ...item("直す"), at: 754, assignee: "佐藤", due: "明日" }] })]);
     expect(summarySvgFactProblems(`<svg width="1600" height="900"><text>担当: 佐藤 / 期限: 明日 / 12:34</text></svg>`, facts, new Set(["12:34"]))).toEqual([]);
+    expect(inspectSummarySvg('<svg width="1600" height="900"><title>会議</title><rect/></svg>', facts)).toHaveProperty("problems");
+    expect(summarySvgFactProblems("<text><tspan>担当:</tspan><tspan>鈴木</tspan></text>", facts)).toEqual(["担当「鈴木」は facts にありません"]);
     const spaced = summary([topic({ todos: [{ ...item("直す"), assignee: "佐藤 太郎", due: "明日" }] })]);
     expect(summarySvgFactProblems(`<svg width="1600" height="900"><text>担当: 佐藤 太郎 / 期限: 明日</text></svg>`, spaced)).toEqual([]);
     expect(summarySvgFactProblems(`<svg width="1600" height="900"><text>担当: 佐藤</text><text>期限: 明日</text></svg>`, facts)).toEqual([]);

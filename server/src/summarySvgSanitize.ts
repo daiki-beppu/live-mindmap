@@ -167,8 +167,9 @@ const parseTag = (raw: string): ParsedTag | undefined => {
 const badValue = (name: string, value: string): boolean => {
   if (name === "xmlns") return value !== XML_NS;
   if (/(?:javascript|vbscript|data|file|blob|https?)\s*:/i.test(value)) return true;
-  const urls = value.match(/url\s*\([^)]*\)/gi) ?? [];
-  return urls.some((url) => !/^url\s*\(\s*["']?#[-_.\w]+["']?\s*\)$/i.test(url));
+  // CSS escapes and incomplete functions can be normalized by the renderer.
+  if (value.includes("\\") || value.includes("/*")) return true;
+  return /url\s*\(/i.test(value) && !/^url\s*\(\s*(["']?)#[-_.\w]+\1\s*\)$/i.test(value);
 };
 
 const numericAttribute = (attrs: ParsedTag["attrs"], name: string): number | undefined => {
@@ -257,5 +258,8 @@ export const sanitizeSummarySvg = (input: string): string | undefined => {
   }
 
   if (!state.rootSeen || state.stack.length !== 0) return undefined;
-  return `${state.output.join("")}\n`;
+  const svg = state.output.join("");
+  // XML 1.0 Char, after decoding numeric references in text and attributes.
+  if (/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(svg)) return undefined;
+  return svg + "\n";
 };

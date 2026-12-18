@@ -247,6 +247,28 @@ describe("CLI の Effect 境界", () => {
     });
   }));
 
+  it.effect("summary は stop と同じ上限で指標を検査してからログを読む", () => Effect.gen(function* () {
+    const dir = yield* directory;
+    const failure = yield* runCli(["summary", dir, "--criterion", "あ".repeat(181)]).pipe(Effect.provide(dependencies(dir).layer), Effect.flip);
+    expect(failure).toMatchObject({ message: expect.stringContaining("--criterion") });
+  }));
+
+  it.effect("summary は生成失敗を設定 off と誤案内しない", () => Effect.gen(function* () {
+    const dir = yield* directory;
+    const sessionDir = join(dir, "meeting");
+    mkdirSync(sessionDir);
+    writeFileSync(join(sessionDir, "log.jsonl"), [
+      { at: "2025-01-01T00:00:00.000Z", type: "start", title: "週次", model: { name: "claude", route: "claude", local: false } },
+    ].map((line) => JSON.stringify(line)).join("\n") + "\n");
+    external.openClaudeUpdater.mockReturnValue({
+      update: () => Effect.succeed({ ops: [] }),
+      summarize: () => Effect.die(new Error("生成失敗")),
+      close: () => {},
+    });
+    const failure = yield* runCli(["summary", sessionDir, "--style", "detail"]).pipe(Effect.provide(dependencies(dir).layer), Effect.flip);
+    expect(failure).toMatchObject({ message: "要約図を作り直せませんでした" });
+  }));
+
   it.effect("summary は止めたセッションの要約図だけを別の方向性で作り直し、呼び出しをログに残す", () => Effect.gen(function* () {
     const dir = yield* directory;
     const sessionDir = join(dir, "meeting");

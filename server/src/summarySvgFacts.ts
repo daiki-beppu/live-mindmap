@@ -7,6 +7,7 @@ const itemsOf = (summary: MeetingSummary): readonly MeetingSummaryItem[] =>
 
 const textLines = (svg: string): readonly string[] =>
   decodeXmlEntities(svg.replace(/<\/(?:text|tspan)>/g, "\n").replace(/<[^>]+>/g, " "))
+    .replace(/((?:担当|期限)\s*[:：])\s*\n\s*/g, "$1 ")
     .split("\n")
     .map((line) => line.replaceAll(/[^\S\n]+/g, " ").trim())
     .filter((line) => line !== "");
@@ -53,6 +54,9 @@ export const inspectSummarySvg = (raw: string, summary: MeetingSummary, allowedC
   if (svg === undefined) {
     return { problems: ["SVG が安全条件または XML 構文を満たしません。script・外部読み込み・許可外の要素を除き、XML として成立させてください"] };
   }
+  const hasText = [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)]
+    .some((match) => match[1]!.replace(/<[^>]+>/g, "").trim() !== "");
+  if (!hasText) return { problems: ["要約の本文を text 要素に書いてください"] };
   const problems = summarySvgFactProblems(svg, summary, allowedClocks);
   return problems.length === 0 ? { svg } : { problems };
 };

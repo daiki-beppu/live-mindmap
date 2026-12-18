@@ -118,7 +118,7 @@ import {
 import { describe, fileReason, formatIssues, InvalidTruthFile, oneLine, readScreenTruthFile, readTextFile, readTruthFile } from "./truthFile.ts";
 import { Viewers, type SendFrame } from "./viewers.ts";
 import { StartupRefusal } from "./managedDepsProtocol.ts";
-import { ServerRoutes, type ServerRoute } from "./serverProtocol.ts";
+import { ServerRoutes, SessionStopBody, type ServerRoute } from "./serverProtocol.ts";
 import { StartupChecks } from "./startupChecks.ts";
 import { exitCodeTeardown, reportEntryFailure } from "./entryFailure.ts";
 import { StartupDepsMissing } from "./startupDepsMissing.ts";
@@ -1100,6 +1100,15 @@ const summaryCommand = Command.make(
       if (Option.isSome(style) && style.value === "off") {
         return yield* new CommandFailed({ message: "summary コマンドでは --style off は使えません。要約を作らないときは実行しないでください" });
       }
+      const summaryOptions = {
+        ...(Option.isSome(style) ? { summary: style.value } : {}),
+        ...(Option.isSome(note) ? { summaryNote: note.value } : {}),
+        ...(Option.isSome(direction) ? { summaryDirection: direction.value } : {}),
+        ...(criteria.length > 0 ? { summaryCriteria: criteria } : {}),
+      };
+      if (!Schema.is(SessionStopBody)(summaryOptions)) {
+        return yield* new CommandFailed({ message: "--note と --direction は各500字以内、--criterion は各180字以内で12件までです" });
+      }
       const log = yield* sessionLog(session);
       const start = yield* startOf(log);
       const loggedModel = start.model?.name;
@@ -1114,11 +1123,8 @@ const summaryCommand = Command.make(
         const updater = yield* DiffUpdater;
         const fs = yield* FileSystem.FileSystem;
         const logPath = join(log.dir, LOG_FILE);
-        const { paths } = yield* writeExportsAndCapture(log.dir, snapshot, describe, speakerNameMap(state.speakerNames), {
-          ...(Option.isSome(style) ? { summary: style.value } : {}),
-          ...(Option.isSome(note) ? { summaryNote: note.value } : {}),
-          ...(Option.isSome(direction) ? { summaryDirection: direction.value } : {}),
-          ...(criteria.length > 0 ? { summaryCriteria: criteria } : {}),
+        const { paths, warnings } = yield* writeExportsAndCapture(log.dir, snapshot, describe, speakerNameMap(state.speakerNames), {
+          ...summaryOptions,
           ...(updater.summarize === undefined ? {} : { summarize: updater.summarize }),
           ...(updater.summarizeVisual === undefined ? {} : { summarizeVisual: updater.summarizeVisual }),
           ...(updater.summaryVisualImages === undefined ? {} : { summaryVisualImages: updater.summaryVisualImages }),
@@ -1127,6 +1133,8 @@ const summaryCommand = Command.make(
             Effect.mapError((cause) => new SessionWriteFailed({ path: logPath, cause })),
           ),
         }).pipe(Effect.mapError((error) => new CommandFailed({ message: error.message })));
+        if (paths.length === 0 && warnings.length > 0) return yield* new CommandFailed({ message: "要約図を作り直せませんでした" });
+        if (paths.length === 0 && updater.summarize === undefined) return yield* new CommandFailed({ message: "指定したモデルは要約に対応していません" });
         if (paths.length === 0) return yield* new CommandFailed({ message: "要約の設定が off です。--style を指定するか、設定の summary.style を変えてください" });
         yield* write(paths.map((path) => `${path}\n`).join(""));
       }).pipe(Effect.provide(updaterLayer));
