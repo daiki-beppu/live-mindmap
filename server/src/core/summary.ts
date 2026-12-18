@@ -1,5 +1,6 @@
 import { Schema, type Effect } from "effect";
 import type { Snapshot } from "./snapshot.ts";
+import type { DiffUsage } from "./usage.ts";
 
 export const SUMMARY_STYLES = ["brief", "alerts", "detail"] as const;
 export const SUMMARY_STYLE_VALUES = [...SUMMARY_STYLES, "off"] as const;
@@ -50,4 +51,5 @@ export type MeetingSummaryInput = {
 };
 
 export type MeetingSummaryError = { readonly _tag: string; readonly message: string };
-export type MeetingSummaryAsk = (input: MeetingSummaryInput) => Effect.Effect<MeetingSummary, MeetingSummaryError>;
+export type MeetingSummaryResult = MeetingSummary & { readonly usage?: DiffUsage };
+export type MeetingSummaryAsk = (input: MeetingSummaryInput) => Effect.Effect<MeetingSummaryResult, MeetingSummaryError>;

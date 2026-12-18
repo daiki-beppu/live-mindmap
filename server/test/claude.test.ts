@@ -9,7 +9,7 @@ import { emptyMap, type DiffInput, type MeetingMap, type Op, type ScreenChange, 
 
 // 実際の SDK は 1 つの応答を内容のブロックごとに別の assistant として流し、同じ message.id・同じ入力とキャッシュの usage を持つ。
 // その output_tokens は仮の小さい値で、その turn の正しい usage は result が持つ。modelUsage・total_cost_usd は query 全体の累計
-type Behavior = "supplement" | "supplementMany" | "supplementNone" | "limit" | "limitNoReset" | "warned" | "readings" | "reframe" | "ok" | "fail" | "throw" | "end" | "missing" | "invalid" | "extra" | "names" | "badBasis" | "hang" | "retried" | "nullcache";
+type Behavior = "supplement" | "supplementMany" | "supplementNone" | "limit" | "limitNoReset" | "warned" | "readings" | "reframe" | "summary" | "ok" | "fail" | "throw" | "end" | "missing" | "invalid" | "extra" | "names" | "badBasis" | "hang" | "retried" | "nullcache";
 type Message = { type: string; message?: { role?: string; content?: unknown }; parent_tool_use_id?: unknown };
 
 const assistant = (id: string, outputTokens: number, model = "claude-haiku-5-5") => ({
@@ -33,6 +33,7 @@ const structuredResponses = (behavior: Behavior, result: object, first: object, 
     supplementNone: { op: null, category: null },
     readings: { readings: [{ word: "Notion", katakana: "ノーション" }, { word: "Figma", katakana: "フィグマ" }] },
     reframe: { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] },
+    summary: { headline: "全体の結論", omitted: null, topics: [] },
     invalid: { ops: [{ op: "add", evidence: [] }] },
     names: { ops: [{ op: "noop", reason: "名乗り" }], names: [NAME] },
     badBasis: { ops: [], names: [{ ...NAME, basis: "推測" }] },
@@ -2270,7 +2271,8 @@ describe("英字の語のカタカナの読み（katakana。Issue #642）", () =
 
       const answer = yield* updater.katakana!(["Notion", "Figma"]);
 
-      expect(answer).toEqual([{ surface: "Notion", katakana: "ノーション" }, { surface: "Figma", katakana: "フィグマ" }]);
+      expect([...answer]).toEqual([{ surface: "Notion", katakana: "ノーション" }, { surface: "Figma", katakana: "フィグマ" }]);
+      expect(answer.usage).toEqual({ input: 100, cacheWrite: 20, cacheRead: 3000, output: 520, model: "claude-haiku-5-5" });
       expect(created).toHaveLength(2);
       expect(created[1]!.messages).toHaveLength(1);
       const prompt = texts(created[1]!)[0]!;
@@ -2562,5 +2564,22 @@ describe("Claude の観点まとめ直し", () => {
     expect(prompt).toContain("派ごとに、利点と欠点を並べて");
     expect(prompt).toContain("会議: 技術選定");
     expect(prompt).toContain("- [議題] フロントエンドの技術");
+  }));
+});
+
+describe("Claude の会議の要約", () => {
+  it.effect("要約の usage を結果へ載せる", () => Effect.gen(function* () {
+    const h = yield* setup(() => "summary");
+    const snapshot: Snapshot = {
+      nodes: [{ id: "root", parent: null, kind: "会議", text: "朝会", evidence: [] }],
+      round: 1,
+      changes: [],
+      remarks: [],
+    };
+
+    const result = yield* h.updater.summarize!({ style: "brief", snapshot });
+
+    expect(result.usage).toEqual({ input: 100, cacheWrite: 20, cacheRead: 3000, output: 520, model: "claude-haiku-5-5" });
+    expect(h.created[0]!.closeCalls).toBe(1);
   }));
 });

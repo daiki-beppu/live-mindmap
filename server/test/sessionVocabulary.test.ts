@@ -299,11 +299,12 @@ describe("sessionVocabulary", () => {
   }));
 });
 
-const models = (table: Readonly<Record<string, string>>) => {
+const models = (table: Readonly<Record<string, string>>, usage?: { input: number; cacheWrite: number; cacheRead: number; output: number; model: string }) => {
   const calls: string[][] = [];
   const katakana: NonNullable<DiffUpdater["Service"]["katakana"]> = (words) => Effect.sync(() => {
     calls.push([...words]);
-    return words.flatMap((surface) => table[surface] === undefined ? [] : [{ surface, katakana: table[surface]! }]);
+    const answers = words.flatMap((surface) => table[surface] === undefined ? [] : [{ surface, katakana: table[surface]! }]);
+    return usage === undefined ? answers : Object.assign([...answers], { usage });
   });
   return { calls, katakana };
 };
@@ -343,6 +344,19 @@ describe("modelReadings", () => {
     expect(model.calls).toEqual([["Notion", "Figma"]]);
     expect(reading.calls).toEqual([["OJT", "港南店", "ノーション", "フィグマ"]]);
     expect(result).toEqual(new Map([["Notion", "nooshon"], ["Figma", "figuma"], ["OJT", "oojiitii"], ["港南店", "kounanten"]]));
+  }));
+
+  it.effect("モデルの usage を model-call として記録する", () => Effect.gen(function* () {
+    const usage = { input: 10, cacheWrite: 2, cacheRead: 30, output: 4, model: "test-model" };
+    const model = models({ Notion: "ノーション" }, usage);
+    const reading = reader({ ノーション: "nooshon" });
+    const usageLines: Extract<LogEvent, { type: "model-call" }>[] = [];
+    const { vocabulary } = yield* open(modelReadings(model.katakana, reading.readings), {
+      logUsage: (line) => Effect.sync(() => { usageLines.push(line); }),
+    });
+    yield* vocabulary.addUser(["Notion"]).pipe(Effect.asVoid);
+    yield* vocabulary.settled;
+    expect(usageLines).toEqual([{ type: "model-call", call: "katakana", usage }]);
   }));
 
   it.effect("略語と非英字だけならモデルを呼ばず直接読む", () => Effect.gen(function* () {

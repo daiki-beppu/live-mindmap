@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
-import { MeetingSummary, type MeetingSummaryAsk, type MeetingSummaryTopic, type Snapshot } from "../src/core/index.ts";
+import { MeetingSummary, type LogEvent, type MeetingSummaryAsk, type MeetingSummaryTopic, type Snapshot } from "../src/core/index.ts";
 import { mergeSummaryPatch, sparseSummaryConfig, summaryDefaultsFrom } from "../src/summaryConfig.ts";
 import { normalizeMeetingSummaryOutput, SUMMARY_APPLE_JSON_SCHEMA, SUMMARY_JSON_SCHEMA, summaryPrompt } from "../src/summaryPrompt.ts";
 import { renderMeetingSummarySvg } from "../src/summarySvg.ts";
@@ -127,18 +127,21 @@ describe("会議の要約", () => {
       now: 60,
     };
     const asked: Array<{ style: string; note?: string }> = [];
+    const usage = { input: 10, cacheWrite: 2, cacheRead: 30, output: 4, model: "test-model" };
     const summarize: MeetingSummaryAsk = (input) => Effect.sync(() => {
       asked.push({ style: input.style, ...(input.note === undefined ? {} : { note: input.note }) });
-      return summary();
+      return { ...summary(), usage };
     });
+    const usageLines: Extract<LogEvent, { type: "model-call" }>[] = [];
+    const logUsage = (line: Extract<LogEvent, { type: "model-call" }>) => Effect.sync(() => { usageLines.push(line); });
     const layer = Layer.mergeAll(
       fakeExportServices(),
       ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: dir, LIVE_MINDMAP_CONFIG: configPath })),
     );
     const format = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-    const configured = yield* writeExportsAndCapture(dir, snapshot, format, new Map(), { summarize }).pipe(Effect.provide(layer));
-    const explicit = yield* writeExportsAndCapture(dir, snapshot, format, new Map(), { summarize, summary: "brief", summaryNote: "" }).pipe(Effect.provide(layer));
+    const configured = yield* writeExportsAndCapture(dir, snapshot, format, new Map(), { summarize, logUsage }).pipe(Effect.provide(layer));
+    const explicit = yield* writeExportsAndCapture(dir, snapshot, format, new Map(), { summarize, logUsage, summary: "brief", summaryNote: "" }).pipe(Effect.provide(layer));
 
     for (const written of [configured, explicit]) {
       expect(written.paths.map((path) => path.split("/").pop())).toEqual(["map.md", "map.json", "map.drawnix", "map.png", "map-summary.svg", "map-summary.png", "map.html"]);
@@ -153,6 +156,10 @@ describe("会議の要約", () => {
       expect(off.warnings).toEqual([]);
     }
     expect(asked).toEqual([{ style: "alerts", note: "やることを上に" }, { style: "brief", note: "" }]);
+    expect(usageLines).toEqual([
+      { type: "model-call", call: "summary", usage },
+      { type: "model-call", call: "summary", usage },
+    ]);
   })));
 
   it("summary 設定は detail を既定にし、空 note は消して書ける分だけ残す", () => {

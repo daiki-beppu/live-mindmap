@@ -198,6 +198,7 @@ export type WriteExportsOptions = {
   readonly summary?: SummaryStyleValue;
   readonly summaryNote?: string;
   readonly summarize?: MeetingSummaryAsk;
+  readonly logUsage?: (line: Extract<LogEvent, { type: "model-call" }>) => Effect.Effect<void, SessionWriteFailed>;
 };
 
 const LogStartedAt = Schema.Struct({ at: Schema.String });
@@ -268,6 +269,12 @@ export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, 
         Effect.mapError((error) => new SummaryWriteFailed({ message: error.message })),
         Effect.catchDefect((defect) => Effect.fail(new SummaryWriteFailed({ message: defect instanceof Error ? defect.message : String(defect) }))),
       );
+      if (summary.usage !== undefined && options.logUsage !== undefined) {
+        yield* orWarn(
+          options.logUsage({ type: "model-call", call: "summary", usage: summary.usage }),
+          (reason) => `要約の usage を記録できません: ${reason}`,
+        );
+      }
       const startedAt = yield* readStartedAt(dir);
       const duration = summaryDuration(snapshot);
       const svg = yield* Effect.try({

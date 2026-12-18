@@ -1,7 +1,8 @@
 import { Schema, type Effect } from "effect";
 import { SupplementOrigin, type MapNode } from "./map.ts";
 import type { Remark } from "./remark.ts";
-import type { DiffUpdateError, DiffUsage } from "./session.ts";
+import type { DiffUpdateError } from "./session.ts";
+import type { DiffUsage } from "./usage.ts";
 
 const Content = {
   text: Schema.String,

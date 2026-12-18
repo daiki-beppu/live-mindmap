@@ -516,32 +516,43 @@ export const prepareAntigravity: (
         prompt: string,
         label: string,
         decode: (result: typeof ResultEnvelope.Type) => Effect.Effect<A, AntigravityOutputInvalid>,
-      ): Effect.fn.Return<A, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused, Scope.Scope> {
+      ): Effect.fn.Return<{ readonly value: A; readonly usage?: DiffUsage }, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused, Scope.Scope> {
         const scope = yield* Scope.Scope;
         const proc = yield* acquireProcess(spawner, binary, model, scope).pipe(
           Effect.mapError((error) => new AntigravityQueryFailed({ message: error.message, cause: error })),
         );
         yield* Queue.offer(proc.input, encodeUserTurn(prompt));
         const result = yield* awaitTurnResult(proc, label);
-        return yield* decode(result);
+        const value = yield* decode(result);
+        const { usage } = computeUsageDelta(result.usage, ZERO_USAGE, proc.resolvedModel);
+        return { value, ...(usage === undefined ? {} : { usage }) };
       });
 
       const katakana = Effect.fn("DiffUpdater.katakana")(function* (words: ReadonlyArray<string>): Effect.fn.Return<KatakanaAnswer[], AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
         if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
         if (words.length === 0) return [];
-        return yield* Effect.scoped(askOnce(buildKatakanaTurnPrompt(words), "読みの取得", (result) =>
-          decodeResultPayload(KatakanaOutput, result, "読みの取得").pipe(Effect.map(toAnswers)),
+        return yield* Effect.scoped(Effect.map(
+          askOnce(buildKatakanaTurnPrompt(words), "読みの取得", (result) =>
+            decodeResultPayload(KatakanaOutput, result, "読みの取得").pipe(Effect.map(toAnswers)),
+          ),
+          ({ value, usage }) => usage === undefined ? value : Object.assign([...value], { usage }),
         ));
       });
 
       const reframe = Effect.fn("DiffUpdater.reframe")(function* (input: ReframeInput): Effect.fn.Return<ReframeResult, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
         if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
-        return yield* Effect.scoped(askOnce(buildReframeTurnPrompt(input), "マップのまとめ直し", (result) => decodeResultPayload(ReframeResult, result, "マップのまとめ直し")));
+        return yield* Effect.scoped(Effect.map(
+          askOnce(buildReframeTurnPrompt(input), "マップのまとめ直し", (result) => decodeResultPayload(ReframeResult, result, "マップのまとめ直し")),
+          ({ value }) => value,
+        ));
       });
 
       const summarize = Effect.fn("DiffUpdater.summarize")(function* (input: MeetingSummaryInput): Effect.fn.Return<MeetingSummary, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
         if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
-        return yield* Effect.scoped(askOnce(buildSummaryTurnPrompt(input), "会議の要約", (result) => decodeResultPayload(MeetingSummary, result, "会議の要約", normalizeMeetingSummaryOutput)));
+        return yield* Effect.scoped(Effect.map(
+          askOnce(buildSummaryTurnPrompt(input), "会議の要約", (result) => decodeResultPayload(MeetingSummary, result, "会議の要約", normalizeMeetingSummaryOutput)),
+          ({ value, usage }) => ({ ...value, ...(usage === undefined ? {} : { usage }) }),
+        ));
       });
 
       return DiffUpdater.of({ update, katakana, reframe, summarize });

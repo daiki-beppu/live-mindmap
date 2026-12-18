@@ -40,7 +40,6 @@ export {
   DiffEvent,
   SupplementEvent,
   DiffUpdater,
-  DiffUsage,
   EmptyTitle,
   hasContent,
   InvalidLogEvent,
@@ -61,13 +60,14 @@ export {
 } from "./session.ts";
 export { PACED_CALL_REMARKS } from "./session.ts";
 export { SessionWriteFailed } from "./sessionWriteFailed.ts";
-export type { DiffInput, DiffResult, DiffUpdateError, KatakanaAsk, PreviousResponse, ScreenChange, Session, SessionPushInput } from "./session.ts";
+export type { DiffInput, DiffResult, DiffUpdateError, KatakanaAnswers, KatakanaAsk, PreviousResponse, ScreenChange, Session, SessionPushInput } from "./session.ts";
 export * from "./settle.ts";
 export type { SettledRemark } from "./remarkGate.ts";
 export * from "./captions.ts";
 export * from "./speakers.ts";
 export * from "./topic.ts";
 export * from "./transcript.ts";
+export * from "./usage.ts";
 export * from "./viewingShare.ts";
 export * from "./viewerFrame.ts";
 export * from "./vocabularyPool.ts";

@@ -22,6 +22,7 @@ import type { ChangeEntry, Snapshot, SnapshotNode } from "./snapshot.ts";
 import { Word, WordTime } from "./words.ts";
 import type { ReframeAsk } from "./reframe.ts";
 import type { MeetingSummaryAsk } from "./summary.ts";
+import { DiffUsage } from "./usage.ts";
 
 export type ScreenChange = {
   readonly start: number;
@@ -47,14 +48,6 @@ export type PreviousResponse = {
 };
 export type DiffUpdateError = { readonly _tag: string; readonly message: string };
 
-export const DiffUsage = Schema.Struct({
-  input: Schema.Int,
-  cacheWrite: Schema.Int,
-  cacheRead: Schema.Int,
-  output: Schema.Int,
-  model: Schema.String,
-});
-export type DiffUsage = typeof DiffUsage["Type"];
 export const DiffQuery = Schema.Struct({
   generation: Schema.Int,
   call: Schema.Int,
@@ -70,7 +63,9 @@ type JudgeRecord = typeof JudgeRecord["Type"];
 export type DiffResult = Omit<DiffOutput, "ops"> & { readonly ops: Op[]; readonly usage?: DiffUsage; readonly judge?: JudgeRecord; readonly query?: DiffQuery; readonly supplement?: SupplementAsk };
 export type DiffUpdateFailure = DiffUpdateError & { readonly judge?: JudgeRecord };
 
-export type KatakanaAsk = (words: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<KatakanaAnswer>, DiffUpdateError>;
+// 既存の呼び出し側が配列として扱える形のまま、usage を返せる経路では添えられるようにする。
+export type KatakanaAnswers = ReadonlyArray<KatakanaAnswer> & { readonly usage?: DiffUsage };
+export type KatakanaAsk = (words: ReadonlyArray<string>) => Effect.Effect<KatakanaAnswers, DiffUpdateError>;
 
 export class DiffUpdater extends Context.Service<DiffUpdater, {
   readonly update: (input: DiffInput) => Effect.Effect<DiffResult, DiffUpdateFailure>;
@@ -137,7 +132,12 @@ export const VocabEvent = Schema.Struct({
   words: Schema.Array(Schema.Struct({ surface: Schema.String, romaji: Schema.NullOr(Schema.String), source: Schema.Literals(["user", "screen", "carried"]) })),
 });
 export const VocabPoolEvent = Schema.Struct({ type: Schema.Literal("vocab-pool"), session: Schema.Int });
-export const LogEvent = Schema.Union([DiscussionNoticeEvent, AgendaNoticeEvent, StartEvent, TitleEvent, RemarkEvent, VocabEvent, VocabPoolEvent, ScreenEvent, ScreenOffEvent, ScreenInputSkippedEvent, DiffEvent, SupplementEvent, DiffUpdatePausedEvent, DiffUpdateRetryEvent, DiffUpdateResumedEvent, DiffUpdateStateEvent, SpeakerNameLogEvent]);
+export const ModelCallEvent = Schema.Struct({
+  type: Schema.Literal("model-call"),
+  call: Schema.Literals(["katakana", "summary"]),
+  usage: DiffUsage,
+});
+export const LogEvent = Schema.Union([DiscussionNoticeEvent, AgendaNoticeEvent, StartEvent, TitleEvent, RemarkEvent, VocabEvent, VocabPoolEvent, ModelCallEvent, ScreenEvent, ScreenOffEvent, ScreenInputSkippedEvent, DiffEvent, SupplementEvent, DiffUpdatePausedEvent, DiffUpdateRetryEvent, DiffUpdateResumedEvent, DiffUpdateStateEvent, SpeakerNameLogEvent]);
 export type LogEvent = typeof LogEvent["Type"];
 
 export class SessionLog extends Context.Service<SessionLog, {

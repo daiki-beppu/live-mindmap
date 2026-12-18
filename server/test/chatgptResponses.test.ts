@@ -204,11 +204,13 @@ describe("ChatGPT Responses（C03）", () => {
   it.effect("katakana は語を 1 回の要求にまとめ、読みの instructions・schema で送り、語ごとのカタカナを返す。差分更新の要求とは別の instructions と schema", () => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
     const http = fakeChatgptHttp((_request, call) => response(completedSse(call === 1 ? probe
-      : { readings: [{ word: "Notion", katakana: "ノーション" }, { word: "Figma", katakana: "フィグマ" }] })));
+      : { readings: [{ word: "Notion", katakana: "ノーション" }, { word: "Figma", katakana: "フィグマ" }] },
+    call === 1 ? undefined : { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 40 } })));
     yield* provide(Effect.gen(function* () {
       const updater = yield* open({});
       const answer = yield* updater.katakana!(["Notion", "Figma"]);
-      expect(answer).toEqual([{ surface: "Notion", katakana: "ノーション" }, { surface: "Figma", katakana: "フィグマ" }]);
+      expect([...answer]).toEqual([{ surface: "Notion", katakana: "ノーション" }, { surface: "Figma", katakana: "フィグマ" }]);
+      expect(answer.usage).toEqual({ input: 60, cacheWrite: 0, cacheRead: 40, output: 20, model: CHATGPT_MODEL.model });
       expect(http.requests).toHaveLength(2);
       const body = jsonRequestBody(http.requests[1]!);
       expect(body).toMatchObject({ model: CHATGPT_MODEL.model, store: false, stream: true, text: { format: { type: "json_schema", strict: true } } });

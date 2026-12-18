@@ -218,12 +218,12 @@ export const layerClaude = (model: string) => Layer.effect(
       return yield* Effect.scoped(Effect.gen(function* () {
         const o = yield* acquireQuery(KATAKANA_SYSTEM, KATAKANA_JSON_SCHEMA);
         yield* Queue.offer(o.input, { type: "user", message: { role: "user", content: katakanaPrompt(words) }, parent_tool_use_id: null });
-        const { structured } = yield* awaitStructured(o, "読みの取得");
+        const { structured, usage } = yield* awaitStructured(o, "読みの取得");
         const decoded = yield* Schema.decodeUnknownEffect(KatakanaOutput)(structured).pipe(
           Effect.mapError((e) => new DiffOutputInvalid({ message: `読みの出力が不正: ${e.message}`, issue: e.issue })),
         );
         const answers: KatakanaAnswer[] = toAnswers(decoded);
-        return answers;
+        return usage === undefined ? answers : Object.assign([...answers], { usage });
       }));
     });
 
@@ -257,10 +257,11 @@ export const layerClaude = (model: string) => Layer.effect(
       return yield* Effect.scoped(Effect.gen(function* () {
         const o = yield* acquireQuery(SUMMARY_SYSTEM, SUMMARY_JSON_SCHEMA);
         yield* Queue.offer(o.input, { type: "user", message: { role: "user", content: summaryPrompt(input) }, parent_tool_use_id: null });
-        const { structured } = yield* awaitStructured(o, "会議の要約");
-        return yield* decodeMeetingSummary(structured).pipe(
+        const { structured, usage } = yield* awaitStructured(o, "会議の要約");
+        const decoded = yield* decodeMeetingSummary(structured).pipe(
           Effect.mapError((e) => new DiffOutputInvalid({ message: `会議の要約の出力が不正: ${e.message}`, issue: e.issue })),
         );
+        return { ...decoded, ...(usage === undefined ? {} : { usage }) };
       }));
     });
 

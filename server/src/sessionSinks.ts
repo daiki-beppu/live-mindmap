@@ -145,6 +145,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
             read: modelReadings(baseUpdater?.katakana, readings),
             commonWords,
             log: appendRecordedLog,
+            logUsage: appendRecordedLog,
             carried: started?.words ?? [],
             ...(args.noMap === true && excluded !== undefined ? { excluded: (surfaces: ReadonlyArray<string>) => {
               const words = wordsForKatakana(surfaces);
@@ -283,6 +284,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
                   ([snapshot, json]) => writeExportsAndCapture(dir, snapshot, errorMessage, new Map(Object.entries(json.speakerNames ?? {})), {
                     ...(writeOptions ?? {}),
                     ...(baseUpdater?.summarize === undefined ? {} : { summarize: baseUpdater.summarize }),
+                    logUsage: appendRecordedLog,
                   }),
                 );
                 return { ...written, ocrSummary: yield* flow.ocrSummary };

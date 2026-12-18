@@ -42,7 +42,7 @@ const requestBody = (request: HttpClientRequest.HttpClientRequest): Body => {
   throw new Error("偽HttpClientがJSON bodyを読み取れません");
 };
 
-const fakeClient = (answer: (body: Body, call: number) => unknown, status: number | ((call: number) => number) = 200) => {
+const fakeClient = (answer: (body: Body, call: number) => unknown, status: number | ((call: number) => number) = 200, usage?: unknown) => {
   const requests: { request: HttpClientRequest.HttpClientRequest; body: Body }[] = [];
   const client = HttpClient.make((request) => Effect.sync(() => {
     const body = requestBody(request);
@@ -51,6 +51,7 @@ const fakeClient = (answer: (body: Body, call: number) => unknown, status: numbe
     const code = typeof status === "number" ? status : status(requests.length);
     return HttpClientResponse.fromWeb(request, new Response(JSON.stringify(code >= 400 ? response : {
       choices: [{ message: { role: "assistant", content: JSON.stringify(response) } }],
+      ...(usage === undefined ? {} : { usage }),
     }), { status: code, headers: { "content-type": "application/json" } }));
   }));
   return { client, requests };
@@ -85,6 +86,16 @@ describe("OpenAI互換の要求とv5変換（C02・C03）", () => {
       expect(updater.freshLimit(undefined)).toBe(1);
       expect(updater.freshLimit(["運用負荷"])).toBeUndefined();
     }
+  }));
+
+  it.effect("completion の usage を uncached input と cacheRead に分けて返す", () => Effect.gen(function* () {
+    const usage = { prompt_tokens: 100, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 40 } };
+    const fake = fakeClient((_body, call) => call === 1 ? none : { ops: [], names: null }, 200, usage);
+    const updater = yield* open(model).pipe(Effect.provideService(HttpClient.HttpClient, fake.client));
+
+    const result = yield* updater.update({ ...input("面接官は3人です。"), criteria: ["運用負荷"] });
+
+    expect(result.usage).toEqual({ input: 60, cacheWrite: 0, cacheRead: 40, output: 20, model: "synthetic-model" });
   }));
 
   it.effect("判断軸がある通常モードは追加・更新の差分操作を受け取り、後続入力にも軸を渡す", () => Effect.gen(function* () {
@@ -320,10 +331,12 @@ describe("英字の語のカタカナの読み（Issue #642）", () => {
   const answerBy = (body: Body, call: number) => (call === 1 ? none : body.response_format.json_schema.schema.properties?.readings !== undefined ? readingsAnswer : extracted([]));
 
   it.effect("語を 1 回の要求にまとめ、読みの system・schema で送り、語ごとのカタカナを返す。分類の要求とは別の system と schema", () => Effect.gen(function* () {
-    const fake = fakeClient(answerBy);
+    const usage = { prompt_tokens: 100, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 40 } };
+    const fake = fakeClient(answerBy, 200, usage);
     const updater = yield* open(model).pipe(Effect.provideService(HttpClient.HttpClient, fake.client));
     const answer = yield* updater.katakana!(["Notion", "Figma"]);
-    expect(answer).toEqual([{ surface: "Notion", katakana: "ノーション" }, { surface: "Figma", katakana: "フィグマ" }]);
+    expect([...answer]).toEqual([{ surface: "Notion", katakana: "ノーション" }, { surface: "Figma", katakana: "フィグマ" }]);
+    expect(answer.usage).toEqual({ input: 60, cacheWrite: 0, cacheRead: 40, output: 20, model: "synthetic-model" });
     expect(fake.requests).toHaveLength(2);
     const probe = fake.requests[0]!.body;
     const { request, body } = fake.requests[1]!;

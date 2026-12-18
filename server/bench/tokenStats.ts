@@ -29,6 +29,7 @@ type LogLine = {
   readonly remark?: unknown;
   readonly image?: unknown;
   readonly model?: unknown;
+  readonly call?: unknown;
   readonly start?: unknown;
 };
 
@@ -51,6 +52,7 @@ export type TokenRow = CallStats & {
   readonly screen: "あり" | "なし";
   readonly callType: CallType;
   readonly model: string;
+  readonly seconds: number;
 };
 
 export type SessionTokenStats = {
@@ -139,7 +141,10 @@ type Accumulator = {
   screenImages: number;
 };
 
-const callTypeOf = (type: unknown): CallType | undefined => CALL_TYPES.find((callType) => callType === type);
+const callTypeOf = (event: LogLine): CallType | undefined => {
+  if (event.type === "model-call") return CALL_TYPES.find((callType) => callType === event.call);
+  return CALL_TYPES.find((callType) => callType === event.type);
+};
 
 const countRemark = (acc: Accumulator, remark: unknown): void => {
   acc.remarks += 1;
@@ -198,17 +203,17 @@ const countCall = (acc: Accumulator, event: LogLine, callType: CallType, fallbac
 const countEvent = (acc: Accumulator, event: LogLine, fallbackModel: string): void => {
   if (event.type === "remark") countRemark(acc, event.remark);
   if (event.type === "screen") countScreen(acc, event);
-  const callType = callTypeOf(event.type);
+  const callType = callTypeOf(event);
   if (callType !== undefined) countCall(acc, event, callType, fallbackModel);
 };
 
 const renewalCount = (generations: ReadonlyMap<string, Set<number>>): number | undefined =>
   generations.size === 0 ? undefined : [...generations.values()].reduce((sum, ids) => sum + Math.max(0, ids.size - 1), 0);
 
-const rowsOf = (name: string, route: string, screen: "あり" | "なし", byKey: Accumulator["byKey"]): TokenRow[] =>
+const rowsOf = (name: string, route: string, screen: "あり" | "なし", seconds: number, byKey: Accumulator["byKey"]): TokenRow[] =>
   [...byKey.values()]
     .sort((a, b) => a.callType.localeCompare(b.callType) || a.model.localeCompare(b.model))
-    .map(({ stats, callType, model }): TokenRow => ({ session: name, route, screen, callType, model, ...stats }));
+    .map(({ stats, callType, model }): TokenRow => ({ session: name, route, screen, callType, model, seconds, ...stats }));
 
 export function tokenStats(name: string, events: readonly LogLine[]): SessionTokenStats {
   const start = events.find((event) => event.type === "start");
@@ -226,7 +231,7 @@ export function tokenStats(name: string, events: readonly LogLine[]): SessionTok
     screenEvents: acc.screenEvents,
     screenImages: acc.screenImages,
     queryRenewals: renewalCount(acc.queryGenerations),
-    rows: rowsOf(name, routeInfo.route, screen, acc.byKey),
+    rows: rowsOf(name, routeInfo.route, screen, acc.seconds, acc.byKey),
   };
 }
 
@@ -243,9 +248,12 @@ export function formatSession(s: SessionTokenStats): string {
   return `| ${s.session} | ${s.route} | ${s.usageKind} | ${Math.round(s.seconds)} | ${s.remarks} | ${s.screenEvents} | ${diff.calls} | ${diff.noop}（${pct(diff.noop, diff.calls - diff.errors)}） | ${diff.images} | ${optional(s.queryRenewals)} |`;
 }
 
+const perHour = (tokens: number, seconds: number) => seconds <= 0 ? "-" : String(Math.round((tokens / seconds) * 3600));
+
 export function formatRow(row: TokenRow): string {
   const successful = row.calls - row.errors;
-  return `| ${row.session} | ${row.route} | ${row.screen} | ${row.callType} | ${row.model} | ${row.calls} | ${row.errors} | ${row.noop}（${pct(row.noop, successful)}） | ${row.imageAttachments} | ${row.usageCalls} | ${row.input} | ${row.cacheWrite} | ${row.cacheRead} | ${row.output} |`;
+  const inputTotal = row.input + row.cacheWrite + row.cacheRead;
+  return `| ${row.session} | ${row.route} | ${row.screen} | ${row.callType} | ${row.model} | ${row.calls} | ${row.errors} | ${row.noop}（${pct(row.noop, successful)}） | ${row.imageAttachments} | ${row.usageCalls} | ${row.input} | ${row.cacheWrite} | ${row.cacheRead} | ${row.output} | ${inputTotal} | ${perHour(inputTotal, row.seconds)} | ${perHour(row.output, row.seconds)} |`;
 }
 
 export function formatTables(sessions: readonly SessionTokenStats[]): string {
@@ -260,8 +268,8 @@ export function formatTables(sessions: readonly SessionTokenStats[]): string {
     "",
     "## 呼び出し種別・モデルごと",
     "",
-    "| ラン | モデル経路 | 画面 | 種別 | モデル | 呼び出し | 失敗 | noop | 画像添付 | usageあり | 入力 | cacheWrite | cacheRead | 出力 |",
-    "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| ラン | モデル経路 | 画面 | 種別 | モデル | 呼び出し | 失敗 | noop | 画像添付 | usageあり | 入力 | cacheWrite | cacheRead | 出力 | 入力計 | 入力/時 | 出力/時 |",
+    "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...rows,
     "",
   ].join("\n");
