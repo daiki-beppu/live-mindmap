@@ -347,7 +347,8 @@ const responseOutcome = Effect.fnUntraced(function* (
   }
   if (line.type !== "response" || line.id !== id) return Option.none();
   if (line.error !== undefined) {
-    return yield* classifyTurnFailure(line.error.message, yield* proc.stderrTail, label);
+    const detail = line.error.data === undefined ? "" : JSON.stringify(line.error.data);
+    return yield* classifyTurnFailure([line.error.message, detail].join("\n"), yield* proc.stderrTail, label);
   }
   return Option.some(line.result);
 });
