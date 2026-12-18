@@ -25,4 +25,41 @@ describe("reframeSnapshot", () => {
     expect(snapshot.remarks).toEqual([]);
     expect(snapshot.changes).toEqual([]);
   });
+
+  it("案の proposer と TODO の担当・期限をノードに移し、対象の種別でない行の人の欄は無視する", () => {
+    const snapshot = reframeSnapshot({
+      title: "整理",
+      lines: [
+        { indent: 0, text: "分類" },
+        { indent: 1, text: "[案] 週 1", proposer: "相手 A", assigneeSpeaker: "相手 B" },
+        { indent: 1, text: "[TODO] 資料を送る", assigneeSpeaker: "相手 B", due: "10/15", proposer: "相手 A" },
+        { indent: 1, text: "[TODO] 会場を押さえる", assignee: "高橋" },
+        { indent: 1, text: "[TODO] 連絡する", assignee: "相手 D" },
+      ],
+    });
+
+    expect(snapshot.nodes.find((node) => node.id === "reframe-2")).toMatchObject({ kind: "案", text: "週 1", proposer: "相手 A" });
+    expect(snapshot.nodes.find((node) => node.id === "reframe-2")).not.toHaveProperty("assigneeSpeaker");
+    expect(snapshot.nodes.find((node) => node.id === "reframe-3")).toMatchObject({ kind: "TODO", text: "資料を送る", assigneeSpeaker: "相手 B", due: "10/15" });
+    expect(snapshot.nodes.find((node) => node.id === "reframe-3")).not.toHaveProperty("proposer");
+    expect(snapshot.nodes.find((node) => node.id === "reframe-4")).toMatchObject({ kind: "TODO", text: "会場を押さえる", assignee: "高橋" });
+    expect(snapshot.nodes.find((node) => node.id === "reframe-5")).toMatchObject({ kind: "TODO", text: "連絡する", assigneeSpeaker: "相手 D" });
+    expect(snapshot.nodes.find((node) => node.id === "reframe-5")).not.toHaveProperty("assignee");
+  });
+
+  it("まとめ直しの行が入力の人の欄の表記を残していても、本文から外してノードの欄に移す", () => {
+    const snapshot = reframeSnapshot({
+      title: "整理",
+      lines: [
+        { indent: 0, text: "分類" },
+        { indent: 1, text: "[案] 週 1（出した人: 相手 A）" },
+        { indent: 1, text: "[TODO] 資料を送る（担当の話者: 相手 B/期限: 10/15）" },
+        { indent: 1, text: "[TODO] 会場を押さえる（担当: 相手 C）" },
+      ],
+    });
+
+    expect(snapshot.nodes.find((node) => node.id === "reframe-2")).toMatchObject({ text: "週 1", proposer: "相手 A" });
+    expect(snapshot.nodes.find((node) => node.id === "reframe-3")).toMatchObject({ text: "資料を送る", assigneeSpeaker: "相手 B", due: "10/15" });
+    expect(snapshot.nodes.find((node) => node.id === "reframe-4")).toMatchObject({ text: "会場を押さえる", assigneeSpeaker: "相手 C" });
+  });
 });

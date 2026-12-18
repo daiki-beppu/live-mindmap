@@ -86,7 +86,7 @@ export const toStored = (surface: MapSurfaceModel): typeof MapSurfaceStored.Type
 
 const IDENTITY: Viewport = { x: 0, y: 0, zoom: 1 };
 
-export const init = (snapshot: Snapshot, mode: MapSurfaceModel["mode"], isMac: boolean): MapSurfaceModel => ({
+export const init = (snapshot: Snapshot, mode: MapSurfaceModel["mode"], isMac: boolean, speakerNames: SpeakerNames = {}): MapSurfaceModel => ({
   mode,
   snapshot,
   foldingContext: foldingContextOf(snapshot),
@@ -101,7 +101,7 @@ export const init = (snapshot: Snapshot, mode: MapSurfaceModel["mode"], isMac: b
   gestureScale: Option.none(),
   camera: initialCamera(),
   idleStamp: 0,
-  speakerNames: {},
+  speakerNames,
 });
 
 const MOTION_DURATION_MS = 500;

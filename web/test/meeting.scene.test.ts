@@ -1134,6 +1134,34 @@ describe("会議中の Scene: 話者の名前（Issue #1026）", () => {
     );
   });
 
+  it("観点で並べ替えたマップでも、案の提案者と TODO の担当は同じ名前になり、名前が後から確定しても表示が変わる", () => {
+    meetingScene(init(false),
+      snapshotFrame(PEOPLE),
+      frameRaw({
+        type: "reframe",
+        status: "done",
+        instruction: "人ごとに",
+        result: {
+          title: "人ごとの整理",
+          lines: [
+            { indent: 0, text: "発言者ごと" },
+            { indent: 1, text: "[案] 週 1", proposer: "相手 A" },
+            { indent: 1, text: "[TODO] 見積もり", assigneeSpeaker: "相手 B", due: "10/15" },
+            { indent: 1, text: "[TODO] 資料を送る", assigneeSpeaker: "相手 C" },
+          ],
+        },
+      }),
+      settle,
+      tap((sim) => {
+        expect(texts(sim.html, ".map-node__person")).toEqual(["— 相手 A", "→ 相手 B · 10/15", "→ 相手 C"]);
+      }),
+      names(["相手 A", "田中"], ["相手 B", "田中"]),
+      tap((sim) => {
+        expect(texts(sim.html, ".map-node__person")).toEqual(["— 田中", "→ 田中 · 10/15", "→ 相手 C"]);
+      }),
+    );
+  });
+
   it("名前を付けた後に届いた吹き出しも、前から出ていた吹き出しも、同じ表で名前になる。自分の欄は名前を出さない", () => {
     meetingScene(init(false),
       snapshotFrame(PEOPLE),

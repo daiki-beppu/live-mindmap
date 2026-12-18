@@ -239,7 +239,7 @@ export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, 
     );
   const png = join(dir, "map.png");
   const captured = yield* orWarn(
-    Effect.as(Effect.flatMap(MapCapture, (service) => service.capture(snapshot, png)), true),
+    Effect.as(Effect.flatMap(MapCapture, (service) => service.capture(snapshot, png, Object.fromEntries(names))), true),
     captureWarning,
   );
   if (captured) paths.push(png);

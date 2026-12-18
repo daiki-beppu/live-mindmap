@@ -1135,18 +1135,22 @@ describe("新しい入口（偽の Helpers・SessionSinks を受け取れるサ�
         expect((yield* speakerName(r, nameBody("相手 A", "鈴木"))).status).toBe(204);
       }));
 
-    it.live("start → 名前付け → stop の後、map.md は名前を付けたラベルを名前で・付けないラベルをラベルのまま出し、map.json のノードはラベルのまま、ルートに対応表が載る", () =>
+    it.live("start → 名前付け → stop の後、map.md は名前を付けたラベルを名前で・付けないラベルをラベルのまま出し、map.json のノードはラベルのまま、ルートに対応表が載り、map.png の撮影にも同じ対応表を渡す", () =>
       Effect.gen(function* () {
-        const r = yield* resourceWithFakeHelpers([{ events: twoSpeakers(0) }], { updaterLayer: () => updaterLayer((input) => Effect.sync(() => ({
-          ops: input.fresh.flatMap((remark): Op[] => {
-            if (remark.text.includes("発言1です")) return [{ op: "add", ref: "p1", parent: "root", kind: "案", text: "週 1", evidence: [remark.id] }];
-            if (remark.text.includes("発言2です")) return [
-              { op: "add", ref: "p2", parent: "root", kind: "案", text: "隔週", evidence: [remark.id] },
-              { op: "add", ref: "p3", parent: "root", kind: "TODO", text: "資料を送る", evidence: [remark.id], assigneeSpeaker: "相手 B" },
-            ];
-            return [];
-          }),
-        }))) });
+        const capturedNames: unknown[] = [];
+        const r = yield* resourceWithFakeHelpers([{ events: twoSpeakers(0) }], {
+          capture: (_snapshot, _path, speakerNames) => Effect.sync(() => { capturedNames.push(speakerNames ?? {}); }),
+          updaterLayer: () => updaterLayer((input) => Effect.sync(() => ({
+            ops: input.fresh.flatMap((remark): Op[] => {
+              if (remark.text.includes("発言1です")) return [{ op: "add", ref: "p1", parent: "root", kind: "案", text: "週 1", evidence: [remark.id] }];
+              if (remark.text.includes("発言2です")) return [
+                { op: "add", ref: "p2", parent: "root", kind: "案", text: "隔週", evidence: [remark.id] },
+                { op: "add", ref: "p3", parent: "root", kind: "TODO", text: "資料を送る", evidence: [remark.id], assigneeSpeaker: "相手 B" },
+              ];
+              return [];
+            }),
+          }))),
+        });
         const started = yield* Effect.tryPromise(() => r.request("POST", "/session/start", START, undefined));
         expect(started.status).toBe(200);
         const { dir } = (yield* Effect.tryPromise(() => started.json())) as { dir: string };
@@ -1166,6 +1170,7 @@ describe("新しい入口（偽の Helpers・SessionSinks を受け取れるサ�
         expect(byText("週 1")).toMatchObject({ proposer: "相手 A" });
         expect(byText("隔週")).toMatchObject({ proposer: "相手 B" });
         expect(byText("資料を送る")).toMatchObject({ assigneeSpeaker: "相手 B" });
+        expect(capturedNames).toEqual([{ "相手 B": "田中" }]);
       }));
 
     it.live("セッションを終えて新しく start すると、名前は持ち越されない（画面へ届く表は空）", () =>
