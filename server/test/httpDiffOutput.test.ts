@@ -9,8 +9,8 @@ import {
 } from "../src/httpDiffOutput.ts";
 import { assertStrictJsonSchema } from "./fixtures/strictJsonSchema.ts";
 
-const update = { op: "update", node: "n1", evidence: ["r1"], text: null, planStatus: null, assignee: null, assigneeSpeaker: null, criteria: null, digression: null };
-const plainUpdate = { op: "update", node: "n1", evidence: ["r1"], text: null, planStatus: null, assignee: null, assigneeSpeaker: null, digression: null };
+const update = { op: "update", node: "n1", evidence: ["r1"], text: null, planStatus: null, todoStatus: null, assignee: null, assigneeSpeaker: null, criteria: null, digression: null };
+const plainUpdate = { op: "update", node: "n1", evidence: ["r1"], text: null, planStatus: null, todoStatus: null, assignee: null, assigneeSpeaker: null, digression: null };
 const plainAdd = { op: "add", ref: "a", parent: "n1", kind: "案", text: "試験導入", evidence: ["r1"], assignee: null, assigneeSpeaker: null, due: null, digression: null };
 
 const opMembers = (schema: Record<string, unknown>) =>
@@ -40,6 +40,11 @@ describe("HTTP の差分操作の厳密な構造化出力", () => {
   it.effect.each([null, [], ["採用のしやすさ"]])("更新の null・解除・関係づけを区別して内部操作に戻す（%s）", (criteria) => Effect.gen(function* () {
     const result = yield* decodeHttpDiffOutput(JSON.stringify({ ops: [{ ...update, criteria }], names: null }));
     expect(result).toEqual({ ops: [{ op: "update", node: "n1", evidence: ["r1"], ...(criteria === null ? {} : { criteria }) }] });
+  }));
+
+  it.effect.each([null, "完了", "未完了"])("更新の TODO 状態の null・完了・未完了を区別して内部操作に戻す（%s）", (todoStatus) => Effect.gen(function* () {
+    const result = yield* decodeHttpDiffOutput(JSON.stringify({ ops: [{ ...update, todoStatus }], names: null }));
+    expect(result).toEqual({ ops: [{ op: "update", node: "n1", evidence: ["r1"], ...(todoStatus === null ? {} : { todoStatus }) }] });
   }));
 
   it.effect.each([null, true, false])("更新の脱線の null・付与・解除を区別して内部操作に戻す（%s）", (digression) => Effect.gen(function* () {

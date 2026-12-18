@@ -4,7 +4,8 @@ import type { DiffUpdateStatusReport } from "./diffUpdate.ts";
 import { Cause, Clock, Context, DateTime, Effect, Exit, Fiber, Predicate, Ref, Result, Schema, Stream, type Scope } from "effect";
 import { makeScreenTransitions } from "./screenTransitions.ts";
 import { DIFF_UPDATE_RETRY_MS, DiffUpdatePaused, DiffUpdatePausedEvent, DiffUpdateRetryEvent, DiffUpdateResumedEvent, DiffUpdateStateEvent, type DiffUpdateLifecycle, type DiffUpdateState } from "./diffUpdate.ts";
-import { Agenda, mapWithAgenda } from "./agenda.ts";
+import { Agenda } from "./agenda.ts";
+import { Carryover, mapWithAgendaAndCarryover } from "./carryover.ts";
 import { AgendaNoticeEvent, createAgendaNoticeState, nextAgendaNotice, observeAgendaNotice, recordAgendaNotice, type AgendaNoticeState } from "./agendaNotice.ts";
 import { createDiscussionNoticeState, DISCUSSION_NOTICE_INTERVAL, DiscussionNoticeEvent, nextDiscussionNotice, observeDiscussion, recordDiscussionNotice, type DiscussionNoticeState } from "./discussionNotice.ts";
 import type { KatakanaAnswer } from "./latinWords.ts";
@@ -82,6 +83,7 @@ export const StartEvent = Schema.Struct({
   usage: Schema.optionalKey(SessionUsage),
   criteria: Schema.optionalKey(Schema.Array(Schema.String)),
   agenda: Schema.optionalKey(Agenda),
+  carryover: Schema.optionalKey(Carryover),
   model: Schema.optionalKey(Schema.Struct({ name: Schema.String, route: Schema.String, local: Schema.Boolean })),
 });
 export const TitleEvent = Schema.Struct({ type: Schema.Literal("title"), title: Schema.String });
@@ -273,7 +275,7 @@ export const restoreState = Effect.fnUntraced(function* (
     switch (type) {
       case StartEvent.fields.type.literal: {
         const e = yield* decodeStart(event).pipe(failed);
-        replay = { ...replay, explainedTerms: new Map(), criteria: e.criteria, usage: e.usage ?? "meeting", map: mapWithAgenda(e.title, e.agenda) };
+        replay = { ...replay, explainedTerms: new Map(), criteria: e.criteria, usage: e.usage ?? "meeting", map: mapWithAgendaAndCarryover(e.title, e.agenda, e.carryover) };
         agendaNotice = createAgendaNoticeState(e.agenda);
         break;
       }
@@ -787,11 +789,11 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
   } satisfies Session;
 });
 
-type NewSessionOptions = { readonly title: string; readonly usage?: SessionUsage; readonly criteria?: readonly string[]; readonly agenda?: Agenda; readonly images?: boolean; readonly logShiftMs?: number; readonly carriedTerms?: readonly string[] };
+type NewSessionOptions = { readonly title: string; readonly usage?: SessionUsage; readonly criteria?: readonly string[]; readonly agenda?: Agenda; readonly carryover?: Carryover; readonly images?: boolean; readonly logShiftMs?: number; readonly carriedTerms?: readonly string[] };
 
-const createSession = Effect.fnUntraced(function* ({ title, usage = "meeting", criteria, agenda, images = true, logShiftMs = 0, carriedTerms = [] }: NewSessionOptions, updater: DiffUpdater["Service"] | undefined): Effect.fn.Return<Session, SessionWriteFailed, Scope.Scope | SessionLog> {
+const createSession = Effect.fnUntraced(function* ({ title, usage = "meeting", criteria, agenda, carryover, images = true, logShiftMs = 0, carriedTerms = [] }: NewSessionOptions, updater: DiffUpdater["Service"] | undefined): Effect.fn.Return<Session, SessionWriteFailed, Scope.Scope | SessionLog> {
   const log = yield* SessionLog;
-  yield* log.write({ type: "start", title, usage, ...(criteria?.length ? { criteria: [...criteria] } : {}), ...(agenda === undefined ? {} : { agenda }) });
+  yield* log.write({ type: "start", title, usage, ...(criteria?.length ? { criteria: [...criteria] } : {}), ...(agenda === undefined ? {} : { agenda }), ...(carryover === undefined ? {} : { carryover }) });
   if (!images) yield* log.write({
     type: ScreenInputSkippedEvent.fields.type.literal,
     reason: ScreenInputSkippedEvent.fields.reason.literal,
@@ -802,7 +804,7 @@ const createSession = Effect.fnUntraced(function* ({ title, usage = "meeting", c
     usage,
     discussion: createDiscussionNoticeState(),
     agendaNotice: createAgendaNoticeState(agenda),
-    map: mapWithAgenda(title, agenda),
+    map: mapWithAgendaAndCarryover(title, agenda, carryover),
     speakerNames: new Map(),
     pending: [],
     processed: [],

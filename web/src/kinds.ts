@@ -19,7 +19,7 @@ export function markOf(node: SnapshotNode): string | null {
     case "決定":
       return "✓";
     case "TODO":
-      return "☐";
+      return node.todoStatus === "完了" ? "☑" : "☐";
     default:
       return null;
   }

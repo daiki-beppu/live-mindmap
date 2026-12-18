@@ -49,7 +49,7 @@ ${usage === "solo" ? "一人で話した音声の文字起こし" : "会議の�
 
 ${usage === "solo" ? SOLO_FOCUS : ""}# 差分操作
 - add: 親・種別・本文・根拠（発言 id を 1 つ以上）を指定してノードを作る。ref に仮 id（例 "a1"）を付けると、同じ応答の後続の操作から親として参照できる。仮 id は既存ノードの id（n1 など）と重ねない。論点を解決するには、その論点の子に決定を add する。
-- update: ノードに根拠を足す。本文を変えるのは方針の「本文」の 3 つの場合だけで、それ以外は text を渡さない。案の状態（検討中 / 却下）の切り替えもこれで表す。種別は変えられない。
+- update: ノードに根拠を足す。本文を変えるのは方針の「本文」の 3 つの場合だけで、それ以外は text を渡さない。案の状態（検討中 / 却下）と TODO の状態（未完了 / 完了）の切り替えもこれで表す。種別は変えられない。
 - combine: 同じ種別のノード from を into にまとめる。from の根拠と子は into に移る。
 - move: ノードの親を変える。子孫も一緒に移る。
 - delete: 誤認識や読み違いで作った、子を持たないノードを消す。却下された案は削除せず update で 却下 にする。
@@ -89,6 +89,7 @@ ${usage === "solo" ? SOLO_FOCUS : ""}# 差分操作
 - 「〜さんが〜する」「〜を持ち帰る」「〜に当たる」のように、誰かが後でやると決まった作業は TODO にする。案として置かない。
 - TODO の担当者は、会話に出た名前を assignee に書く。名前が出ないまま話者が自分から引き受けたとき（「私がやります」）に限り、その話者を assigneeSpeaker に書く（発言の行頭の話者。例 相手 A / 自分）。「じゃあお願いします」のように頼まれた側を、話者から推し量って担当者にしない。担当者はその TODO を言い出した話者とは限らない。担当者が後から分かったら、TODO を update して assignee か assigneeSpeaker を渡す。名前が分かったら assignee を渡す。
 - 紹介・解説・体験談・流した動画や資料の解説の中で語られた「〜にする」「〜すべき」は、会議の合意でも作業の割り当てでもない。決定や TODO にせず、要点にする。
+- TODO をやり終えたと報告・確認したら、その TODO を update で todoStatus: 完了 にする。やり直しになったら 未完了 に戻す。完了しても削除しない。進行中や予定の確認だけでは完了にしない。
 
 ## 決めない会議（共有・紹介・雑談）
 - 決定がなくても、話題が変わるたびに議題として立て、その下に要点を add する。紹介、体験談、おすすめ、質問とその答えは、それぞれ議題の下の要点として残す。
@@ -129,6 +130,9 @@ ${usage === "solo" ? SOLO_FOCUS : ""}# 差分操作
 ## 事前の目的と議題
 メッセージに「会議の目的と事前の議題」があるとき、それは開始前に利用者が入力した固定情報。目的をノードに作り直さず、同じ議題を新しく立てず、話が当てはまる既存の議題に根拠・子を足す。次の議題に進んだと分かったら前の議題を close する。予定時間は通知のための情報で、時間だけを理由に議題を閉じない。
 
+## 持ち越し
+「持ち越し」の議題には、前回の会議の未決論点と未完了 TODO が開始前から並ぶ。今回結論が出た論点には通常どおり決定を子に足し、終わった TODO は完了にする。同じ項目を別の議題に作り直さない。
+
 ## その他
 - 文字起こしには誤認識がある。意味が通るように読み替えてよいが、話されていない内容を足さない。
 - 根拠には「新しい発言」の id を使う。直前の発言は文脈を理解するためのもので、根拠に使ってよいのは新しい発言の続きとして必要な場合だけ。
@@ -168,12 +172,19 @@ export const DIFF_SYSTEM = diffSystemFor("stateful");
 export const STATELESS_DIFF_SYSTEM = diffSystemFor("stateless");
 
 
+function nodeStatusLabel(map: MeetingMap, id: string, explicitPlanStatus: boolean): string {
+  const n = map.nodes[id]!;
+  if (n.kind === "論点") return `(${pointStatus(map, id)})`;
+  if (n.kind === "案" && (n.planStatus === "却下" || explicitPlanStatus)) return `(${n.planStatus === "却下" ? "却下" : "検討中"})`;
+  if (n.planStatus === "却下") return "(却下)";
+  if (n.kind === "TODO" && n.todoStatus === "完了") return "(完了)";
+  return "";
+}
+
 function nodeLabel(map: MeetingMap, id: string, explicitPlanStatus = false): string {
   const n = map.nodes[id]!;
-  const status = n.kind === "論点" ? `(${pointStatus(map, id)})`
-    : n.kind === "案" && (n.planStatus === "却下" || explicitPlanStatus) ? `(${n.planStatus === "却下" ? "却下" : "検討中"})` : n.planStatus === "却下" ? "(却下)" : "";
   const digression = digressionLabel(n, explicitPlanStatus);
-  return `${n.id} ${n.kind}${status}${digression}: ${n.text}${n.plannedMinutes === undefined ? "" : `（予定${n.plannedMinutes}分）`}${n.kind === "TODO" ? todoSuffix(n) : ""}`;
+  return `${n.id} ${n.kind}${nodeStatusLabel(map, id, explicitPlanStatus)}${digression}: ${n.text}${n.plannedMinutes === undefined ? "" : `（予定${n.plannedMinutes}分）`}${n.kind === "TODO" ? todoSuffix(n) : ""}`;
 }
 
 function digressionLabel(n: MapNode, explicit: boolean): string {
@@ -243,7 +254,7 @@ function nodeChangeLines(prev: MeetingMap, cur: MeetingMap, refIds: ReadonlyMap<
       lines.push(`- 追加 ${nodeLabel(cur, id, true)} （親: ${n.parent}）${ref === undefined ? "" : `（前回の応答の仮 id ${ref}）`}`);
       continue;
     }
-    const changed = n.text !== old.text || n.planStatus !== old.planStatus || n.assignee !== old.assignee || n.assigneeSpeaker !== old.assigneeSpeaker || n.due !== old.due || !!n.digression !== !!old.digression
+    const changed = n.text !== old.text || n.planStatus !== old.planStatus || n.todoStatus !== old.todoStatus || n.assignee !== old.assignee || n.assigneeSpeaker !== old.assigneeSpeaker || n.due !== old.due || !!n.digression !== !!old.digression
       || (n.kind === "論点" && pointStatus(cur, id) !== pointStatus(prev, id));
     if (changed) lines.push(`- 更新 ${nodeLabel(cur, id, true)}`);
     if (n.parent !== old.parent) lines.push(`- 移動 ${id} → 親: ${n.parent}`);

@@ -28,7 +28,7 @@ function adoptedByCombine(old: MapNode, n: MapNode, combined: AppliedOps["combin
 const sameCriteria = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((name, i) => name === b[i]);
 
 function changedValue(old: MapNode, n: MapNode): boolean {
-  return old.text !== n.text || old.assignee !== n.assignee || old.assigneeSpeaker !== n.assigneeSpeaker
+  return old.text !== n.text || old.assignee !== n.assignee || old.assigneeSpeaker !== n.assigneeSpeaker || old.todoStatus !== n.todoStatus
     || !sameCriteria(old.criteria ?? [], n.criteria ?? [])
     || !!old.digression !== !!n.digression;
 }

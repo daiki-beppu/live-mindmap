@@ -326,6 +326,7 @@ export type LoggedSessionOptions = {
   criteria?: readonly string[];
   usage?: import("./core/index.ts").SessionUsage;
   agenda?: import("./core/index.ts").Agenda;
+  carryover?: import("./core/index.ts").Carryover;
   logShiftMs?: number;
   carriedTerms?: readonly string[];
   send?: SendFrame<NotIntakeFrame>;
@@ -336,7 +337,7 @@ export type LoggedSessionOptions = {
 
 const isDisplayNotice = (event: LogEvent) => event.type === "discussion-notice" || event.type === "agenda-notice";
 
-const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, usage, agenda, logShiftMs = 0, carriedTerms, send, onDiff, onSpeakerName, model }: Omit<LoggedSessionOptions, "model"> & { model: ExecutableModel | undefined }, updater: DiffUpdater["Service"] | undefined) {
+const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, usage, agenda, carryover, logShiftMs = 0, carriedTerms, send, onDiff, onSpeakerName, model }: Omit<LoggedSessionOptions, "model"> & { model: ExecutableModel | undefined }, updater: DiffUpdater["Service"] | undefined) {
   const fs = yield* FileSystem.FileSystem;
   const failed = yield* Deferred.make<SessionWriteFailed>();
   const writeFailure = Deferred.await(failed);
@@ -393,7 +394,7 @@ const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, usage, a
     }),
   );
   const images = supportsImages(model);
-  const options = { title: title ?? basename(dir), criteria, usage, agenda, images, logShiftMs, carriedTerms };
+  const options = { title: title ?? basename(dir), criteria, usage, agenda, carryover, images, logShiftMs, carriedTerms };
   const session = yield* (updater === undefined ? makeTranscriptSession(options) : makeSession(options).pipe(Effect.provideService(DiffUpdater, updater))).pipe(Effect.provide(log));
   yield* serialized(Effect.gen(function* () {
     yield* Ref.set(current, session);

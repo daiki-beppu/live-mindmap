@@ -63,7 +63,7 @@ function reframePanel<Msg>(h: Html.H<Msg>, input: ReframePanelInput<Msg>): View.
 }
 
 function evidenceBody<Msg>(h: Html.H<Msg>, { node, remarks }: Evidence): View.Input<Msg> {
-  const status = node.kind === "論点" ? node.pointStatus : node.kind === "案" ? node.planStatus : undefined;
+  const status = node.kind === "論点" ? node.pointStatus : node.kind === "案" ? node.planStatus : node.kind === "TODO" ? node.todoStatus : undefined;
   return [
     h.p.class("evidence__meta").children(h.span.class("evidence__kind").children(node.kind), status ? h.span.class("evidence__status").children(status) : null),
     h.p.class("evidence__text").children(node.text),
@@ -126,7 +126,7 @@ function todoList<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (m: MapSur
                       at === undefined ? null : h.time.class("todos__time").children(formatClock(at)),
                       who === null ? null : h.span.class("todos__assignee").children(who),
                       node.due === undefined ? null : h.span.class("todos__due").children(node.due),
-                      h.span.class("todos__text").children(node.text),
+                      h.span.class("todos__text").children(node.todoStatus === "完了" ? `完了：${node.text}` : node.text),
                     ),
                 );
             }),

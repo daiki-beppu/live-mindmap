@@ -234,7 +234,7 @@ const reflectionOf = (before: PreviousSurface, after: MapSurfaceModel, surface: 
 };
 
 const sameSnapshot = Schema.toEquivalence(Snapshot);
-const NODE_DISPLAY_FIELDS = ["id", "parent", "kind", "text", "planStatus", "assignee", "assigneeSpeaker", "proposer", "due", "pointStatus", "talkStatus", "touchedAt"] as const satisfies readonly (keyof SnapshotNode)[];
+const NODE_DISPLAY_FIELDS = ["id", "parent", "kind", "text", "planStatus", "todoStatus", "assignee", "assigneeSpeaker", "proposer", "due", "pointStatus", "talkStatus", "touchedAt"] as const satisfies readonly (keyof SnapshotNode)[];
 
 function onlyDigressionChanged(before: Snapshot, after: Snapshot): boolean {
   if (before.currentTopic !== after.currentTopic || before.nodes.length !== after.nodes.length) return false;

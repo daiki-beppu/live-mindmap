@@ -12,7 +12,7 @@ function stamp(node: ExportNode): string {
 
 function todoLabel(node: ExportNode, names: SpeakerNames): string {
   const who = todoAssignee(node, names);
-  const meta = [who && `担当：${who}`, node.due && `期限：${node.due}`].filter(Boolean);
+  const meta = [node.todoStatus === "完了" ? "完了" : null, who && `担当：${who}`, node.due && `期限：${node.due}`].filter(Boolean);
   return meta.length > 0 ? `${node.text}（${meta.join("・")}）` : node.text;
 }
 

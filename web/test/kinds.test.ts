@@ -11,11 +11,12 @@ const n = (kind: Exclude<SnapshotNode["kind"], "補足">, extra: Partial<Exclude
   ...extra,
 });
 
-describe("markOf: 印は 論点 ?、決定済みの論点と決定 ✓、TODO ☐ だけ", () => {
+describe("markOf: 印は 論点 ?、決定済みの論点と決定 ✓、TODO ☐/☑ だけ", () => {
   it("未決の論点は ?", () => expect(markOf(n("論点", { pointStatus: "未決" }))).toBe("?"));
   it("決定済みの論点は ✓", () => expect(markOf(n("論点", { pointStatus: "決定済み" }))).toBe("✓"));
   it("決定は ✓", () => expect(markOf(n("決定"))).toBe("✓"));
   it("TODO は ☐", () => expect(markOf(n("TODO"))).toBe("☐"));
+  it("完了した TODO は ☑", () => expect(markOf(n("TODO", { todoStatus: "完了" }))).toBe("☑"));
   it.each([
     n("議題"),
     n("課題"),

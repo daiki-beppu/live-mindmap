@@ -64,6 +64,7 @@ export type OpenSessionSink = SinkMode & {
   criteria?: readonly string[];
   usage?: import("./core/index.ts").SessionUsage;
   agenda?: import("./core/index.ts").Agenda;
+  carryover?: import("./core/index.ts").Carryover;
   logShiftMs?: number;
   send: SendFrame<NotIntakeFrame>;
 };
@@ -108,7 +109,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
           makeFeed: (session: Session, inlet: Inlet) => Effect.Effect<F, never, Scope.Scope>,
           excluded?: RecordedOptions["excluded"],
         ) {
-          const { dir, title, vocab, criteria, usage, agenda, logShiftMs, send } = args;
+          const { dir, title, vocab, criteria, usage, agenda, carryover, logShiftMs, send } = args;
           // updater を開く。Layer はメモ化されるので、Layer.fresh でセッションごとに別の実体にする（query を使い回さない）。
           const updaterContext = args.noMap === true ? undefined : yield* Layer.build(Layer.fresh(args.updaterLayer)).pipe(Effect.orDie);
           const baseUpdater = updaterContext === undefined ? undefined : Context.get(updaterContext, DiffUpdater);
@@ -128,6 +129,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
             criteria,
             usage,
             agenda,
+            carryover,
             logShiftMs,
             carriedTerms: started?.words.map((word) => word.surface) ?? [],
             send: Effect.fnUntraced(function* (frame: NotIntakeFrame) {

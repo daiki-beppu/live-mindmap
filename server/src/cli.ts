@@ -23,6 +23,7 @@ import { startDefaultsFrom } from "./startConfig.ts";
 import {
   parseAgendaText,
   agendaTextFromExport,
+  carryoverItemsFromExport,
   formatIntakeStatus,
   isScreenBrowser,
   formatShareAlreadyOpen,
@@ -78,7 +79,7 @@ import {
   type IntakeStatusReport,
   type Run,
 } from "./core/index.ts";
-import type { Agenda, SessionUsage } from "./core/index.ts";
+import type { Agenda, Carryover, SessionUsage } from "./core/index.ts";
 import { COMMON_WORDS_PATH, loadCommonWords } from "./commonWords.ts";
 import { withReplayCorrection } from "./replayCorrection.ts";
 import { openListener, serveFeed } from "./http.ts";
@@ -318,7 +319,7 @@ const recordedScreen = (fs: FileSystem.FileSystem, dir: string, decoded: (typeof
 
 const loadSessionLog = Effect.fn("loadSessionLog")(function* (dir: string) {
   const log = yield* readSessionLog(dir).pipe(orFileFailed);
-  const { title, criteria, usage, agenda } = yield* startOf(log);
+  const { title, criteria, usage, agenda, carryover } = yield* startOf(log);
   const fs = yield* FileSystem.FileSystem;
   const remarks: PlaybackRemark[] = [];
   const vocabulary: (typeof VocabEvent)["Type"][] = [];
@@ -339,7 +340,7 @@ const loadSessionLog = Effect.fn("loadSessionLog")(function* (dir: string) {
         break;
     }
   }
-  return { title, criteria, usage, agenda, remarks, screens, vocabulary };
+  return { title, criteria, usage, agenda, carryover, remarks, screens, vocabulary };
 });
 
 const readTranscriptRemarks = Effect.fn("readTranscriptRemarks")(function* (transcript: string) {
@@ -363,14 +364,14 @@ const modelFlag = Flag.String("model").pipe(Flag.withDescription("設定した�
 const localFlag = Flag.Boolean("local").pipe(Flag.withDescription("ローカルモードを求める（Apple Intelligence の子プロセスだけを使い、会議の中身を Mac の外に出さない。--model は apple だけ組み合わせられる）"), Flag.withDefault(false));
 
 const recordPlayback = Effect.fn("recordPlayback")(function* (
-  input: { title: string; criteria?: readonly string[]; usage?: SessionUsage; agenda?: Agenda; remarks: Iterable<PlaybackRemark>; screens: Iterable<PlaybackScreen<CommandFailed>>; realtime: boolean; vocabulary?: ReadonlyArray<(typeof VocabEvent)["Type"]>; pause?: "wait" | "fail"; writePaths?: boolean },
+  input: { title: string; criteria?: readonly string[]; usage?: SessionUsage; agenda?: Agenda; carryover?: Carryover; remarks: Iterable<PlaybackRemark>; screens: Iterable<PlaybackScreen<CommandFailed>>; realtime: boolean; vocabulary?: ReadonlyArray<(typeof VocabEvent)["Type"]>; pause?: "wait" | "fail"; writePaths?: boolean },
   model: ExecutableModel,
   send?: SendFrame,
 ) {
   const sessionsDir = yield* sessionsDirConfig;
   const dir = yield* createSessionDir(sessionsDir).pipe(Effect.mapError((e) => new CommandFailed({ message: describe(e) })));
   const carriedTerms = input.vocabulary?.flatMap((line) => line.words.filter((word) => word.source === "carried").map((word) => word.surface)) ?? [];
-  const { session, appendLog } = yield* openLoggedSession({ dir, title: input.title, criteria: input.criteria, usage: input.usage, agenda: input.agenda, send, model, carriedTerms });
+  const { session, appendLog } = yield* openLoggedSession({ dir, title: input.title, criteria: input.criteria, usage: input.usage, agenda: input.agenda, carryover: input.carryover, send, model, carriedTerms });
   if (send !== undefined) yield* send({ type: "session-mode", local: model.local, session: basename(dir) });
   const replaying = input.vocabulary === undefined
     ? session
@@ -451,7 +452,7 @@ const play = Command.make(
         const remarks = recorded ? recorded.remarks : yield* readTranscriptRemarks(transcript);
         yield* recordPlayback({
           title: recorded ? recorded.title : basename(transcript).replace(/\.transcript\.json$/, ""),
-          remarks, screens, realtime, pause: "wait", writePaths: true, ...(recorded ? { vocabulary: recorded.vocabulary, criteria: recorded.criteria, usage: recorded.usage, agenda: recorded.agenda } : {}),
+          remarks, screens, realtime, pause: "wait", writePaths: true, ...(recorded ? { vocabulary: recorded.vocabulary, criteria: recorded.criteria, usage: recorded.usage, agenda: recorded.agenda, carryover: recorded.carryover } : {}),
         }, selected, send);
       }).pipe(Effect.provide(updaterLayer));
     },
@@ -506,6 +507,7 @@ const liveCriteriaFlag = Flag.File("criteria", { mustExist: true }).pipe(
   Flag.optional,
 );
 const agendaFlag = Flag.File("agenda", { mustExist: true }).pipe(Flag.withDescription("会議の目的と議題のファイル（1 行目は `目的: ...`、2 行目から 1 行 1 議題、末尾に `(15分)` で予定時間）。開始時だけ指定できる"), Flag.optional);
+const continueFlag = Flag.String("continue").pipe(Flag.withDescription("前回のセッションのフォルダ（または保存先直下の名前）。終了時の未決論点と未完了 TODO を持ち越しの枝に載せる"), Flag.optional);
 const noAudioFlag = Flag.Boolean("no-audio").pipe(
   Flag.withDescription("トラックごとの録音（相手.m4a・自分.m4a）をセッションのフォルダに残さない（省略すると設定の start.audio、なければ残す）"),
   Flag.withDefault(false),
@@ -535,6 +537,31 @@ const readAgendaFile = Effect.fnUntraced(function* (path: Option.Option<string>)
   return parsed.agenda;
 });
 
+const readCarryover = Effect.fnUntraced(function* (session: Option.Option<string>) {
+  if (Option.isNone(session)) return undefined;
+  const input = session.value;
+  const direct = resolve(input);
+  const sessionsDir = yield* sessionsDirConfig;
+  const named = basename(input) === input ? resolve(join(sessionsDir, input)) : undefined;
+  const dir = (yield* isDirectory(direct))
+    ? direct
+    : named !== undefined && (yield* isDirectory(named))
+      ? named
+      : undefined;
+  if (dir === undefined) return yield* new CommandFailed({ message: `セッションのフォルダがありません: ${input}` });
+  const fs = yield* FileSystem.FileSystem;
+  const exportPath = join(dir, EXPORT_FILE);
+  const finalPath = join(dir, "map.json");
+  const path = (yield* fs.exists(exportPath)) ? exportPath : (yield* fs.exists(finalPath)) ? finalPath : undefined;
+  if (path === undefined) return yield* new CommandFailed({ message: `セッションのマップがありません: ${exportPath} または ${finalPath}` });
+  const text = yield* readTextFile(path).pipe(Effect.mapError((e) => new CommandFailed({ message: `${path} が読めません: ${fileReason(e)}` })));
+  const exported = yield* Schema.decodeEffect(Schema.fromJsonString(JsonExport))(text).pipe(
+    Effect.mapError((e) => new CommandFailed({ message: `${path} が読めません: ${decodeReason(e)}` })),
+  );
+  const items = carryoverItemsFromExport(exported);
+  return items.length === 0 ? undefined : { source: basename(dir), items };
+});
+
 const modelTransferHeaders = Effect.fnUntraced(function* (plan: UpdatePlan, port: number) {
   if (!needsTransferToken(plan)) return undefined;
   const sessionsDir = yield* sessionsDirConfig;
@@ -554,6 +581,7 @@ type LiveStartFlags = {
   readonly vocab: Option.Option<string>;
   readonly criteria: Option.Option<string>;
   readonly agenda: Option.Option<string>;
+  readonly continue: Option.Option<string>;
 };
 
 type LiveStartTarget =
@@ -568,6 +596,7 @@ const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, tar
   const vocabulary = yield* configuredLines(flags.vocab, defaults.vocab);
   const axes = yield* configuredLines(flags.criteria, defaults.criteria);
   const agenda = yield* readAgendaFile(flags.agenda);
+  const carryover = yield* readCarryover(flags.continue);
   const targetBody: { readonly solo: true } | { readonly app: string; readonly screen: boolean } = yield* Effect.gen(function* () {
     if (target.kind === "solo") return { solo: true as const };
     const app = Option.getOrUndefined(target.app) ?? defaults.app;
@@ -585,6 +614,7 @@ const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, tar
     ...(vocabulary.length > 0 ? { vocab: vocabulary } : {}),
     ...criteriaField(axes),
     ...agendaField(agenda),
+    ...(carryover === undefined ? {} : { carryover }),
     ...planBody(plan),
   }, headers });
   yield* writeWarnings(warnings ?? []);
@@ -608,6 +638,7 @@ const start = Command.make(
     vocab: liveVocabFlag,
     criteria: liveCriteriaFlag,
     agenda: agendaFlag,
+    continue: continueFlag,
   },
   Effect.fn("start")(function* ({ app, noScreen, ...flags }) {
     const dir = yield* requestLiveStart(flags, { kind: "meeting", app, noScreen });
@@ -631,6 +662,7 @@ const solo = Command.make(
     vocab: liveVocabFlag,
     criteria: liveCriteriaFlag,
     agenda: agendaFlag,
+    continue: continueFlag,
   },
   Effect.fn("solo")(function* (flags) {
     const dir = yield* requestLiveStart(flags, { kind: "solo" });
