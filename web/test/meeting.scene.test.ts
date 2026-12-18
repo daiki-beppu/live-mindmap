@@ -1145,8 +1145,8 @@ describe("会議中の Scene: 話者の名前（Issue #1026）", () => {
           title: "人ごとの整理",
           lines: [
             { indent: 0, text: "発言者ごと" },
-            { indent: 1, text: "[案] 週 1", proposer: "相手 A" },
-            { indent: 1, text: "[TODO] 見積もり", assigneeSpeaker: "相手 B", due: "10/15" },
+            { indent: 1, text: "[案（検討中）] 週 1（出した人: 相手 A / 根拠: 1）" },
+            { indent: 1, text: "見積もり", assigneeSpeaker: "相手 B", due: "10/15" },
             { indent: 1, text: "[TODO] 資料を送る", assigneeSpeaker: "相手 C" },
           ],
         },

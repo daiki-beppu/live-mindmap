@@ -9,7 +9,7 @@ type PersonFields = {
 };
 
 const prefixedKind = (text: string): { kind: ReframeKind | undefined; text: string } => {
-  const match = text.match(/^\[(議題|論点|案|決定|課題|TODO|要点)\]\s*/);
+  const match = text.match(/^\[(議題|論点|案|決定|課題|TODO|要点)(?:（(?:検討中|却下)）)?\]\s*/);
   if (match === null) return { kind: undefined, text };
   const kind = KINDS.find((candidate) => candidate === match[1]);
   if (kind === undefined || kind === "補足") return { kind: undefined, text };
@@ -35,7 +35,7 @@ const personDetails = (text: string): { text: string; fields: PersonFields } => 
   const fields: PersonFields = {};
   const rest: string[] = [];
   let found = false;
-  for (const raw of match[2]!.split(/\s*[\/／]\s*(?=(?:出した人|担当の話者|担当|期限)\s*[:：])/)) {
+  for (const raw of match[2]!.split(/\s*[\/／]\s*(?=(?:出した人|担当の話者|担当|期限|判断軸|状態|TODOの状態|脱線|出どころ|根拠)\s*[:：])/)) {
     const part = raw.trim();
     const item = /^([^:：]+)\s*[:：]\s*(.*)$/.exec(part);
     const key = item?.[1]?.trim();
@@ -65,16 +65,22 @@ const todoPeopleOf = (line: ReframeLine, legacy: PersonFields): PersonFields => 
   };
 };
 
-const peopleOf = (kind: ReframeKind | undefined, line: ReframeLine, legacy: PersonFields): PersonFields => {
+const proposalPeopleOf = (line: ReframeLine, legacy: PersonFields): PersonFields => {
   const proposer = line.proposer ?? legacy.proposer;
-  if (kind === "案") return proposer === undefined ? {} : { proposer };
-  return kind === "TODO" ? todoPeopleOf(line, legacy) : {};
+  return proposer === undefined ? {} : { proposer };
 };
 
 const parsedLine = (line: ReframeLine): { kind: ReframeKind | undefined; text: string; people: PersonFields } => {
   const prefixed = prefixedKind(line.text);
   const details = personDetails(prefixed.text);
-  return { kind: prefixed.kind, text: details.text, people: peopleOf(prefixed.kind, line, details.fields) };
+  const todo = todoPeopleOf(line, details.fields);
+  const hasTodo = todo.assignee !== undefined || todo.assigneeSpeaker !== undefined || todo.due !== undefined;
+  const hasProposer = (line.proposer ?? details.fields.proposer) !== undefined;
+  // 種別の接頭辞は任意。人の欄から一意に決まる場合だけ補う。
+  const inferred = hasTodo === hasProposer ? undefined : hasTodo ? "TODO" : "案";
+  const kind = prefixed.kind ?? inferred;
+  if (kind !== "案" && kind !== "TODO") return { ...prefixed, people: {} };
+  return { kind, text: details.text, people: kind === "TODO" ? todo : proposalPeopleOf(line, details.fields) };
 };
 
 export const reframeSnapshot = (result: ReframeResult): Snapshot => {
