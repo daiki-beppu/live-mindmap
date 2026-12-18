@@ -487,6 +487,7 @@ const models = Command.make("models", {}, Effect.fn("models")(function* () {
     "openai-compatible": "OpenAI 互換",
     chatgpt: "ChatGPT",
     antigravity: "Antigravity",
+    devin: "Devin",
   };
   yield* write(["名前  経路  ローカル  使えるか", ...entries.map((model) =>
     `${model.name}  ${routes[model.route]}  ${model.local ? "はい" : "-"}  ${model.reason === undefined ? "はい" : `いいえ: ${model.reason}`}`,

@@ -203,6 +203,29 @@ describe("モデル選択（Issue #663）", () => {
     }
   });
 
+  it("Devin は model 必須で、images・maxTokens・extraBody・url・apiKeyEnv・effort を拒む", () => {
+    const valid = { models: { devin: { route: "devin", model: "swe" } } };
+    expect(select({ model: "devin" }, undefined, valid)).toEqual({
+      ok: true,
+      model: { name: "devin", route: "devin", model: "swe", local: false },
+      local: false,
+    });
+    expect(select({ local: true, model: "devin" }, undefined, valid).ok).toBe(false);
+    expect(supportsImages({ name: "devin", route: "devin", model: "swe", local: false })).toBe(false);
+    for (const bad of [
+      { route: "devin" },
+      { route: "devin", model: "" },
+      { route: "devin", model: "swe", images: true },
+      { route: "devin", model: "swe", maxTokens: 1024 },
+      { route: "devin", model: "swe", extraBody: { a: 1 } },
+      { route: "devin", model: "swe", url: "https://test.invalid/v1" },
+      { route: "devin", model: "swe", apiKeyEnv: "KEY" },
+      { route: "devin", model: "swe", effort: "low" },
+    ]) {
+      expect(select({ model: "bad" }, undefined, { models: { bad } }).ok).toBe(false);
+    }
+  });
+
   it("7 項目を持つ OpenAI 互換の定義は設定エラーにならない", () => {
     const config = { models: { compatible: {
       route: "openai-compatible", model: "qwen", url: "http://localhost:11434/v1",

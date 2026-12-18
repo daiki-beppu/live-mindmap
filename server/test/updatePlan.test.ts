@@ -9,6 +9,7 @@ const jev: JudgeModel = { name: "jev", route: "system-one", apiKeyEnv: "TYPESAFE
 const compat: ExecutableModel = { name: "local-llm", route: "openai-compatible", model: "synthetic-model", url: "http://127.0.0.1:11434/v1", local: false };
 const chatgpt: ExecutableModel = { name: "gpt", route: "chatgpt", model: "synthetic-gpt", local: false };
 const antigravity: ExecutableModel = { name: "agy-neon", route: "antigravity", model: "gemini-4-neon-medium", effort: "low", local: false };
+const devin: ExecutableModel = { name: "devin", route: "devin", model: "swe", local: false };
 const apple: ExecutableModel = { name: "apple", route: "apple", local: true };
 
 describe("resolvePlan: 振り分けるかを 1 回だけ決める", () => {
@@ -111,8 +112,8 @@ describe("acceptPlan: server は送られてきた本文を検めるだけ", () 
     expect(acceptPlan({})).toEqual({ ok: true, plan: { kind: "single", model: defaultClaude } });
   });
 
-  it("judge が無ければ、model を受けた single になる（compat・chatgpt・antigravity・apple・claude）", () => {
-    for (const model of [compat, chatgpt, antigravity, apple, defaultClaude, { ...defaultClaude, model: "claude-haiku-5-5" }]) {
+  it("judge が無ければ、model を受けた single になる（compat・chatgpt・antigravity・devin・apple・claude）", () => {
+    for (const model of [compat, chatgpt, antigravity, devin, apple, defaultClaude, { ...defaultClaude, model: "claude-haiku-5-5" }]) {
       expect(acceptPlan({ model })).toEqual({ ok: true, plan: { kind: "single", model } });
     }
   });
@@ -147,7 +148,7 @@ describe("acceptPlan: server は送られてきた本文を検めるだけ", () 
 
 describe("planBody / planModel: 計画と HTTP の本文の往復（本文の形は変えない）", () => {
   const plans: readonly UpdatePlan[] = [
-    { kind: "single", model: defaultClaude }, { kind: "single", model: compat }, { kind: "single", model: chatgpt }, { kind: "single", model: antigravity }, { kind: "single", model: apple },
+    { kind: "single", model: defaultClaude }, { kind: "single", model: compat }, { kind: "single", model: chatgpt }, { kind: "single", model: antigravity }, { kind: "single", model: devin }, { kind: "single", model: apple },
     { kind: "routed", judge: jev },
   ];
 
@@ -168,10 +169,11 @@ describe("planBody / planModel: 計画と HTTP の本文の往復（本文の形
 });
 
 describe("needsTransferToken: 転送用トークンの規則は 1 つ", () => {
-  it("single は openai-compatible・chatgpt・antigravity のときだけ要る。claude と apple は要らない", () => {
+  it("single は openai-compatible・chatgpt・antigravity・devin のときだけ要る。claude と apple は要らない", () => {
     expect(needsTransferToken({ kind: "single", model: compat })).toBe(true);
     expect(needsTransferToken({ kind: "single", model: chatgpt })).toBe(true);
     expect(needsTransferToken({ kind: "single", model: antigravity })).toBe(true);
+    expect(needsTransferToken({ kind: "single", model: devin })).toBe(true);
     expect(needsTransferToken({ kind: "single", model: defaultClaude })).toBe(false);
     expect(needsTransferToken({ kind: "single", model: { ...defaultClaude, model: "claude-haiku-5-5" } })).toBe(false);
     expect(needsTransferToken({ kind: "single", model: apple })).toBe(false);

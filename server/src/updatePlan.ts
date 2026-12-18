@@ -56,6 +56,7 @@ export const needsTransferToken = (plan: UpdatePlan): boolean => {
     case "openai-compatible":
     case "chatgpt":
     case "antigravity":
+    case "devin":
       return true;
     case "claude":
     case "apple":

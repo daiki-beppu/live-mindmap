@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, FileSystem, Layer } from "effect";
-import { resolveModelCandidate } from "../src/modelConfig.ts";
-import { unusedApple } from "./fixtures/appleIntelligence.ts";
+import { configuredModels, resolveModelCandidate } from "../src/modelConfig.ts";
+import { availableApple, unusedApple } from "./fixtures/appleIntelligence.ts";
+import { fakeSpawner } from "./fixtures/fakeSpawner.ts";
 
 describe("check のモデル候補解決", () => {
   it.effect.each([
@@ -33,5 +34,28 @@ describe("check のモデル候補解決と判定の設定", () => {
       Effect.provide(Layer.mergeAll(unusedApple, ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: "/synthetic" })))),
     );
     expect(selected.route).toBe("claude");
+  }));
+});
+
+
+describe("models の Devin 利用可否", () => {
+  it.effect("Devin CLI が認証済みなら理由なし、未認証なら対処方法付きの理由を一覧へ出す", () => Effect.gen(function* () {
+    const config = JSON.stringify({ models: { devin: { route: "devin", model: "swe" } } });
+    const fs = FileSystem.makeNoop({ readFileString: () => Effect.succeed(config) });
+    const env = ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: "/synthetic" }));
+
+    const ready = fakeSpawner({ code: 0, stdout: "{\"models\":[]}" });
+    const okEntries = yield* configuredModels().pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provide(Layer.mergeAll(availableApple, ready.layer, env)),
+    );
+    expect(okEntries.find((model) => model.name === "devin")).toMatchObject({ route: "devin", reason: undefined });
+
+    const unauthenticated = fakeSpawner({ code: 1, stderr: "Error: Not logged in. Run `devin auth login` to authenticate." });
+    const ngEntries = yield* configuredModels().pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provide(Layer.mergeAll(availableApple, unauthenticated.layer, env)),
+    );
+    expect(ngEntries.find((model) => model.name === "devin")?.reason).toContain("devin auth login");
   }));
 });

@@ -4,6 +4,7 @@ import { Config, Effect, FileSystem, Option, Schema } from "effect";
 import { configDiagnostic, listModels, modelCandidate, selectModel, type ModelFlags } from "./modelSelection.ts";
 import { fileReason } from "./truthFile.ts";
 import { AppleIntelligence } from "./appleIntelligence.ts";
+import { probeDevinCli } from "./devin.ts";
 
 export class ModelRefused extends Schema.TaggedError<ModelRefused>()("ModelRefused", { message: Schema.String }) {}
 export const reject = (lines: readonly string[]) => new ModelRefused({ message: lines.join("\n") });
@@ -48,5 +49,8 @@ export const configuredModels = Effect.fn("configuredModels")(function* () {
   if (!definitions.ok) return yield* reject(definitions.lines);
   const macState = yield* (yield* AppleIntelligence).availability.pipe(Effect.mapError((error) => new ModelRefused({ message: error.message })));
   const result = listModels({ ...input, macState });
-  return result.ok ? result.models : yield* reject(result.lines);
+  if (!result.ok) return yield* reject(result.lines);
+  if (!result.models.some((model) => model.route === "devin")) return result.models;
+  const probe = yield* probeDevinCli();
+  return probe.ok ? result.models : result.models.map((model) => model.route === "devin" ? { ...model, reason: probe.message } : model);
 });

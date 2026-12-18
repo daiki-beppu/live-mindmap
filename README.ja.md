@@ -68,11 +68,11 @@ AIは毎回マップを作り直さず、既存の構造に次の操作を加え
 - **公開中の一覧と取り下げ**（`cli publish list` / `cli publish withdraw`）: `cli publish list` は、最初に期限切れの後片付け（期限が過ぎた公開の Worker を置き場から消し、状態を「期限切れで消した」にする。行は残る。資格情報が無いと消せず、標準エラーで知らせる）をしてから、手元の公開の記録から、URL・合言葉・期限・中身の段・元のセッション・状態を表で出す。既定は公開中（期限が過ぎてもまだ消していない物を含む）だけで、`--all` で取り下げた物と期限切れで消した物も出す。資格情報があれば、アカウントにある `lmm-` で始まり記録に無い Worker を知らせるだけで、消さない。`cli publish withdraw <Worker 名|URL>...` は、最初に同じ後片付けをしてから（後片付けに失敗しても一覧・取り下げは止まらず、標準エラーで知らせ、記録は公開中のまま残して次の機会に消し直す）、期限の前にその Worker をすぐ消し、記録の状態を「取り下げた」にする（行は残る。Cloudflare 側に既に無い物も成功）。記録に無い名前・URL や消せなかった物があれば 0 以外で返し、まだ置き場にある旨（`--anyone` なら期限まで誰でも見られる）を出す。まとめて取り下げる口・セッション単位の口は無い。ローカルモードかどうかに関係なく使える
 - **書き出しと見返し**（`cli stop`・`cli review`）: 会議中に `log.jsonl` または `export.json` を書けなくなったら取り込みを止め、`cli status` に対象パスと理由を出す。自動では起動し直さない。`cli stop` で md・json・drawnix を書き出せないときは、パスと理由を標準エラーに出し、終了コード1で返る。失敗してもセッションは終了し、サーバーは応答を続ける。続く `cli status` は「セッションなし」になる。`map.png`・`map-summary.svg`・`map-summary.png`・`map.html`・`map-audio.html` を作れないときは、理由を標準エラーに1行ずつ出し、成功した形式のパスを標準出力に出して終了コード0で返る。md・json・drawnix・png（md・json・drawnix には案の出した人・TODO の担当の話者と、書き出しの時点の話者の名前も載る）と、会議の中身を 1 枚にまとめた map-summary.svg・Slack などに画像で出せる map-summary.png（どちらも題名・日時・長さと、議題ごとの決定・TODO・未決の論点・課題を載せ、詳しい型では背景も載せる。差分更新と同じモデルを 1 回呼んで作る）と、シークできる map.html・音声つきの map-audio.html（見返しの字幕もライブと同じ話者つきの吹き出しで、どの時刻でもログで最後に付いた名前で出る。マップの案の出した人・TODO の担当と右の列の TODO の担当も、字幕と同じ名前で出る。名前のない話者はラベルのまま。見返しでは名前を入れられない）。保存された補足は JSON・Drawnix・見返し HTML・書き出しの公開にも種別（`補足`）と出どころ（`会議の中`・`会議の外`）付きで載る。Markdown は一覧・アウトラインの添える先に補足を添え、`会議の外` と明記する。内部の7区分は書き出さない。幅600px未満の見返しはマップを全幅で出し、「右の列」で根拠・変わったことを下から開く。録音はトラックごとに残る。`cli review --self-only` で、自分の声だけの `map-audio-自分.html` も作れる。字幕とマップには相手の発言も残る（詳しくは[ライブのセッション](#ライブのセッション)）
 - **録画から組む**（`cli recorded`、`--judge` で判定のモデルを選択、`--no-map` で文字だけを保存）: 録画した会議のファイルから、ライブと同じセッションを組む（`相手` は話者分離で「相手 A」のように分ける。話者は会議全体で 8 人（自分を含む）まで。1 本の録音では自分も 1 人に数えるので、確実に分けたいときは `--self` を使う）。`--self` の有無にかかわらず、映像の判定の進みに合わせて発言が届き、映像を最後まで読み終える前にセッションを組み始める。`--no-map` はモデルの準備・鍵確認・呼び出しをせず、補正・話者付きの発言を `log.jsonl` に保存してフォルダだけを出す（`map.*` は作らない）。後から `cli play <フォルダ>` でマップにできる。始める前に `cli check --for recorded` で依存を JSON で確認でき、`--no-map` を付ければ helper・speech-ja だけを確認する（常駐サーバーが必要。開始・導入はしない）。一時停止中にヘルパーが接続し直しても、読み取りの停止を新しい接続へ伝える。読み終えた後に利用上限で止まっても、解けるまで待って最後の発言を反映してから終える（待っている間の `cli stop`・Ctrl-C はそこまでの分で終える）
-- **補足を先に読む**: Claudeの経路では、議題・論点・決定の追加や案の却下、補足付き本文の言い直しに合わせて、用語・背景・理由などの補足を自動で作る。差分更新を待たせず、結果は次のマップ更新と一緒に表示する。追加・言い直しは前の補足を画面に足してから60秒空け、消去は待たず、停止時は残りを保存する。会議の外の知識は出どころで区別し、引き継いだ語彙には外部説明を添えない。ChatGPT・Antigravity・OpenAI互換・ローカルモードでは作らず、`start`・`play` の標準エラーに「補足なしで始めます」と一度だけ知らせる。
+- **補足を先に読む**: Claudeの経路では、議題・論点・決定の追加や案の却下、補足付き本文の言い直しに合わせて、用語・背景・理由などの補足を自動で作る。差分更新を待たせず、結果は次のマップ更新と一緒に表示する。追加・言い直しは前の補足を画面に足してから60秒空け、消去は待たず、停止時は残りを保存する。会議の外の知識は出どころで区別し、引き継いだ語彙には外部説明を添えない。ChatGPT・Antigravity・Devin・OpenAI互換・ローカルモードでは作らず、`start`・`play` の標準エラーに「補足なしで始めます」と一度だけ知らせる。
 
 - **やり直す**（`cli play`・`cli restore`）: `cli restore` は `supplement` 行を含むログから、添える先の下に補足ノードも復元する。見返しにも補足を表示する。会議の外の知識は薄い色と斜体で区別し、選ぶと「この語が話された発言」を示す。文字起こしや過去のセッションを流し直す、ログからマップを戻す。`cli restore` はログに保存した話者の名前（推定・手入力・引き継ぎ）も戻し、`export.json` と、その後の `cli export --format json` に同じ名前を残す。`cli play` と `cli eval --model` は再生前に同じ依存確認を通り、Chromium の不足・版違いを警告する。claude 経路で Claude SDK がなければ再生を始めず exit 3 で止まる。`cli play` でも AI が相手の名乗りから名前を推定して付け、`log.jsonl` の `speaker-name`（推定）に残す。以後の差分更新の入力とブラウザの字幕・話者の表示にも名前が出る。終了時の md・html の書き出しにも、その再生で推定した名前が出る。再生は空の名前表から始まり、元のログの名前（推定・手入力・引き継ぎ）は流し直さず、声の特徴の引き継ぎも行わない。`cli eval --model` も元の名前を引き継がず、そのランで推定した名前を保存して以後の差分更新の入力に使うが、ブラウザには送らない。`cli play` は差分更新が利用上限で一時停止しても、解けるまで待って残りの発言を反映してから終える（待っている間の Ctrl-C はそこまでの分で書き出す）。`cli eval --model` は一時停止した時点で欠けたマップを採点せず、0 以外で終わる
   差分更新にはマップ上の補足も見せ、会議の中で誤りを指摘された補足だけを消すよう伝える。補足は差分更新では作らず、子や根拠も足さない。消した語もその会議の説明済みとして保持する。
-- **モデルを選ぶ**: 差分更新は Claude・ChatGPT のサブスク・Antigravity（`agy` CLI）・Apple Intelligence（ローカルモード）。判定（Jev・Clef）で重さに応じてモデルを振り分ける。`pnpm dev` の起動中は `helper/.build/release/live-mindmap-helper settings` のネイティブ設定画面で、会議開始の既定と既定の差分更新モデル・判定モデル（判定なしを含む）を保存できる。ライブ・録画からのセッションの開始前は、claude 以外の経路なら Claude SDK の不足を警告しない
+- **モデルを選ぶ**: 差分更新は Claude・ChatGPT のサブスク・Antigravity（`agy` CLI）・Devin CLI・Apple Intelligence（ローカルモード）。判定（Jev・Clef）で重さに応じてモデルを振り分ける。`pnpm dev` の起動中は `helper/.build/release/live-mindmap-helper settings` のネイティブ設定画面で、会議開始の既定と既定の差分更新モデル・判定モデル（判定なしを含む）を保存できる。ライブ・録画からのセッションの開始前は、claude 以外の経路なら Claude SDK の不足を警告しない
 - **エージェント向け skill**（`.agents/skills/live-mindmap/`・`cli skill install` / `cli skill uninstall`）: 利用者の AI エージェントが、`--help` と CLI の出力をもとに、会議の開始・録画からの作成・見返し・共有・公開やセットアップを進められる。頼まれた操作の既定の振る舞いは確認なしで進め、依存の導入・外に出す範囲の拡大・モデルの追加呼び出し・送り先の変更など、頼まれた範囲を超えるときだけ止めて聞く。`pnpm cli skill install` はサーバーなしで `~/.agents/skills/live-mindmap`・`~/.claude/skills/live-mindmap` と `~/.local/bin/live-mindmap` の symlink を作り（skill の実パスも出す）、`live-mindmap skill uninstall` で skill のリンクだけを外せる
 - **評価**（`cli eval` ほか）: マップの形・音声認識の精度と遅れを測る。`mapShape`・`edgeJudge`・`siblingJudge`・`cli eval`の既存指標から補足を除く。`supplementJudge`は合成会議の補足1件ずつを5ラベルで判定し、件数・割合を前後各2回の合算で比べる。`cli eval`は補足の量・場面の再現率・追加までの秒数・使用トークンを別の列で集計する（[bench README](server/bench/README.md)）。`peopleAccuracy` は保存済みセッションの案の出した人・TODO の担当・推定名を本文なしの表で採点する。`timelineReplay` で台本から正しい話者付きの発言を作り、認識・話者分離を通した場合と比べられる。`speakerAccuracy` はAIを呼ばず、話者分離の精度、混入検出の当たり・誤検出・遅れ、再起動後のつなぎ直しの内訳を本文なしの表で出す（つなぎ直しは `--restart-at` で実際に再起動したときだけ）。同期済みの実録音で、AEC3 の設定候補ごとの毎分の漏れと二音量の発話の残り方を比べる（[helper README](helper/README.md#aec3-の実録音での比較)）
 
@@ -218,7 +218,7 @@ pnpm cli play <文字起こし.transcript.json> --model apple --realtime
 
 `start` と `play` の通常時の選択順は、`--model <名前>` → 環境変数 `LIVE_MINDMAP_MODEL` → 設定ファイルの `default` → 組み込みの `claude` です。`--local` は `apple` を選び、別モデルの `--model` との併用を拒否します。`--model apple` でもローカルモードになります。組み込みは `claude` と `apple`。それ以外は設定に付けた名前で選びます。
 
-設定は `~/.live-mindmap/config.json` の JSON で、`LIVE_MINDMAP_CONFIG` でファイルの場所を変更できます。`LIVE_MINDMAP_MODEL` はモデル名の選択用で、設定ファイルの場所とは別です。`models` は組み込みと設定したモデルの名前・経路・ローカル可否・現在の利用可否を表示します。Apple の可用性は調べますが、ほかの経路の認証や宛先への接続成功を保証する一覧ではありません。
+設定は `~/.live-mindmap/config.json` の JSON で、`LIVE_MINDMAP_CONFIG` でファイルの場所を変更できます。`LIVE_MINDMAP_MODEL` はモデル名の選択用で、設定ファイルの場所とは別です。`models` は組み込みと設定したモデルの名前・経路・ローカル可否・現在の利用可否を表示します。Apple の可用性を調べ、Devin は CLI の導入・認証を調べますが、ほかの経路の認証や、個々のモデル名・宛先への接続成功を保証する一覧ではありません。
 
 `pnpm dev` の起動中は `helper/.build/release/live-mindmap-helper settings` のネイティブ設定画面で、CLI と同じ設定ファイルの `default`（差分更新）・`judge`（判定。`off` は判定なし）と、会議開始の既定（`start.app`・`start.vocab`・`start.criteria`・`start.audio`・`start.screen`）を確認・保存できます。`start` は次の形です。
 
@@ -380,6 +380,40 @@ pnpm cli start --app us.zoom.xos --model agy-neon
 ```
 
 共有画面の画像は AI へ送らず（OCR の文字は語彙補正に使います）、`images`・`maxTokens`・`extraBody` は指定できません。利用上限に当たると差分更新を一時停止します。ローカルモードの対象外です。
+
+### Devin（Devin CLI）
+
+PATH 上の `devin` CLI を ACP（Agent Client Protocol）の子プロセスで呼びます。Devin アカウントと CLI が要ります。事前に [Devin CLI を導入](https://docs.devin.ai/work-with-devin/devin-cli)し、ブラウザで開く認証を終えてください。
+
+```sh
+devin auth login
+devin auth status
+devin models list
+```
+
+次は `config.json` の例です。`my-devin` は利用者が付ける名前で、組み込みのモデル名ではありません。`model` には `swe`・`opus`・`gpt` など、`devin models list` で利用できる名前または短縮名を指定します。
+
+```json
+{
+  "models": {
+    "my-devin": {
+      "route": "devin",
+      "model": "swe"
+    }
+  }
+}
+```
+
+```sh
+pnpm cli models
+pnpm cli start --app us.zoom.xos --model my-devin
+```
+
+`pnpm cli models` で CLI 未導入・未認証・接続失敗を確認できます。開始時にも同じ確認をし、使えないときは会議を始める前に対処方法を表示します。`images`・`maxTokens`・`extraBody`・`effort` は指定できません。利用上限に当たると差分更新を一時停止します。ローカルモードの対象外で、`--no-map` では Devin を呼びません。
+
+Devin へ送るのは、マップ更新に必要なテキストだけです。差分更新では会議名、目的・事前の議題、判断軸、現在のマップまたは前回からの変更、直前と新しい発言（話者ラベル・名前・時刻・本文）を送ります。読みがな補正では英単語、まとめ直しでは指示・判断軸・マップと引用された発言を送ります。要約では注文・方向性・指標・マップと、引用された発言とその前後の発言を送ります。要約図では会議名・開始時刻・長さ・要約項目と、修正するときは直前の SVG と問題点を送ります。音声そのものと共有画面の画像は送りません。画面の OCR 結果そのものは差分更新へ送らず、語彙補正に使います。
+
+実行は、一時に作った空のディレクトリを作業場所とする `in-process` の ACP 子プロセスで、Ask モードに切り替えます。子プロセスのホーム・設定・データ・cache・一時ファイルのディレクトリも一時領域に隔離し、利用者の rules・local plugin・MCP 設定は読み込みません。Devin CLI の認証ファイルがあるときだけ、内容を読まずに一時領域へリンクします。live-mindmap が渡す一時設定では MCP サーバーを付けず、ほかの AI ツールや Devin Cloud からの設定・個人 plugin の読み込みを止め、Ask モードのツールを無効にし、read・edit・grep・glob・exec と MCP ツールを拒否します。組織や管理者が必須化した plugin や hook は Devin CLI の仕様で残ることがあり、プロンプトを受け取る hook があれば送り先もアカウント側の設定に従います。プロセスを閉じるときは ACP の `session/delete` を送りますが、削除済みデータの保持方法は Devin CLI と Devin アカウント側の実装・設定に従います。Devin 呼び出しの診断ログとエラーには認証情報や発言本文を出しません。
 
 ### 外部ランタイムの OpenAI 互換設定
 
