@@ -9,7 +9,7 @@ const CaptureMessage = UiSchema.TaggedEnum({ MeasuredFit: { fits: Schema.Option(
 
 export const Component = Html.component({
   name: "Capture",
-  props: Schema.Struct({ snapshot: Snapshot }),
+  props: Schema.Struct({ snapshot: Snapshot, speakerNames: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) }),
   model: Schema.Option(Schema.Boolean),
   message: CaptureMessage,
 }).make({

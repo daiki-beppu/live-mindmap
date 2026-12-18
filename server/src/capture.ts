@@ -2,8 +2,8 @@ import { join } from "node:path";
 import { Context, Effect, Layer, Schema } from "effect";
 import { createServer as createViteServer } from "vite";
 import type { Page } from "playwright-core";
-import { CAPTURE_OVERFLOW_ATTRIBUTE, CAPTURE_READY_ATTRIBUTE, CAPTURE_SNAPSHOT_GLOBAL } from "./core/capture.ts";
-import type { Snapshot } from "./core/index.ts";
+import { CAPTURE_OVERFLOW_ATTRIBUTE, CAPTURE_READY_ATTRIBUTE, CAPTURE_SNAPSHOT_GLOBAL, CAPTURE_SPEAKER_NAMES_GLOBAL } from "./core/capture.ts";
+import type { Snapshot, SpeakerNames } from "./core/index.ts";
 import { Playwright } from "./playwright.ts";
 
 const WEB_ROOT = join(import.meta.dirname, "../../web");
@@ -30,6 +30,7 @@ const acquireBrowser = Effect.gen(function* () {
 export const withCapturePage = Effect.fnUntraced(function* <A, E, R>(
   snapshot: Snapshot,
   fn: (page: Page) => Effect.Effect<A, E, R>,
+  speakerNames: SpeakerNames = {},
 ) {
   // Why: 使えない撮影で Vite を起動すると、閉じた後も最適化の書き出しが続いて deps_temp が残る。
   const browser = yield* acquireBrowser;
@@ -56,10 +57,12 @@ export const withCapturePage = Effect.fnUntraced(function* <A, E, R>(
   yield* Effect.tryPromise({
     try: () =>
       page.addInitScript(
-        ({ name, value }) => {
-          (globalThis as Record<string, unknown>)[name] = value;
+        ({ snapshotName, snapshotValue, namesName, namesValue }) => {
+          const globals = globalThis as Record<string, unknown>;
+          globals[snapshotName] = snapshotValue;
+          globals[namesName] = namesValue;
         },
-        { name: CAPTURE_SNAPSHOT_GLOBAL, value: snapshot },
+        { snapshotName: CAPTURE_SNAPSHOT_GLOBAL, snapshotValue: snapshot, namesName: CAPTURE_SPEAKER_NAMES_GLOBAL, namesValue: speakerNames },
       ),
     catch: failed,
   });
@@ -77,7 +80,7 @@ export const withCapturePage = Effect.fnUntraced(function* <A, E, R>(
   return yield* fn(page);
 }, Effect.scoped);
 
-const captureMap = (snapshot: Snapshot, path: string): Effect.Effect<void, CaptureFailed, Playwright> =>
+const captureMap = (snapshot: Snapshot, path: string, speakerNames: SpeakerNames = {}): Effect.Effect<void, CaptureFailed, Playwright> =>
   withCapturePage(snapshot, (page) =>
     Effect.tryPromise({
       try: async () => {
@@ -94,6 +97,7 @@ const captureMap = (snapshot: Snapshot, path: string): Effect.Effect<void, Captu
       },
       catch: failed,
     }),
+    speakerNames,
   );
 
 const svgSize = (svg: string): { readonly width: number; readonly height: number } => {
@@ -134,14 +138,14 @@ const captureSvg = (svg: string, path: string): Effect.Effect<void, CaptureFaile
   }));
 
 export class MapCapture extends Context.Service<MapCapture, {
-  readonly capture: (snapshot: Snapshot, path: string) => Effect.Effect<void, CaptureFailed>;
+  readonly capture: (snapshot: Snapshot, path: string, speakerNames?: SpeakerNames) => Effect.Effect<void, CaptureFailed>;
   readonly captureSvg?: (svg: string, path: string) => Effect.Effect<void, CaptureFailed>;
 }>()("live-mindmap/server/MapCapture") {
   static readonly layer = Layer.effect(MapCapture)(
     Effect.gen(function* () {
       const playwright = yield* Playwright;
       return MapCapture.of({
-        capture: (snapshot, path) => captureMap(snapshot, path).pipe(Effect.provideService(Playwright, playwright)),
+        capture: (snapshot, path, speakerNames) => captureMap(snapshot, path, speakerNames ?? {}).pipe(Effect.provideService(Playwright, playwright)),
         captureSvg: (svg, path) => captureSvg(svg, path).pipe(Effect.provideService(Playwright, playwright)),
       });
     }),

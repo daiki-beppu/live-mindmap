@@ -4,7 +4,7 @@ import { HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { CAPTURE_OVERFLOW_ATTRIBUTE, CAPTURE_READY_ATTRIBUTE } from "../../server/src/core/capture.ts";
-import type { Snapshot, SnapshotNode } from "../../server/src/core/index.ts";
+import type { Snapshot, SnapshotNode, SpeakerNames } from "../../server/src/core/index.ts";
 import { StillSurface, StillSurfaceEvents } from "../src/app/mapSurface/still.ts";
 import { Component } from "../src/app/capture/main.ts";
 import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
@@ -33,10 +33,10 @@ const SIZE = { width: 800, height: 600 };
 
 type CaptureScene = { frame: HtmlScene.Steps<typeof Component>; surface: HtmlScene.Steps<typeof StillSurface> };
 
-const runScene = (snapshot: Snapshot, fn: (s: CaptureScene) => void) =>
+const runScene = (snapshot: Snapshot, fn: (s: CaptureScene) => void, speakerNames: SpeakerNames = {}) =>
   Effect.gen(function* () {
-    const frame = yield* HtmlScene.make(Component, { snapshot });
-    const surface = yield* HtmlScene.make(StillSurface, { snapshot });
+    const frame = yield* HtmlScene.make(Component, { snapshot, speakerNames });
+    const surface = yield* HtmlScene.make(StillSurface, { snapshot, speakerNames });
     fn({ frame, surface });
   }).pipe(Effect.scoped, Effect.runSync);
 
@@ -66,6 +66,20 @@ describe("撮影の Scene: ready / overflow の属性", () => {
   it("属性の名前は server と共有する名前そのもの（data-capture-ready / data-capture-overflow）", () => {
     expect(CAPTURE_READY_ATTRIBUTE).toBe("data-capture-ready");
     expect(CAPTURE_OVERFLOW_ATTRIBUTE).toBe("data-capture-overflow");
+  });
+
+  it("案の提案者と TODO の担当を、渡した話者名で描き、名前の無い話者はラベルのままにする", () => {
+    const peopleNodes = [
+      node("root", null, "会議", "定例"),
+      node("P", "root", "案", "週 1", { proposer: "相手 B" }),
+      node("T", "root", "TODO", "資料を送る", { assigneeSpeaker: "相手 B", due: "10/15" }),
+      node("U", "root", "TODO", "会場を押さえる", { assigneeSpeaker: "相手 C" }),
+    ];
+    runScene(snap(peopleNodes), (s) => {
+      measure(s, { root: 40, P: 52, T: 52, U: 52 });
+      const people = Locator.all(s.surface.view as any, Locator.className("map-node__person"));
+      expect(people.map((node) => View.textOf(node as any))).toEqual(["— 田中", "→ 田中 · 10/15", "→ 相手 C"]);
+    }, { "相手 B": "田中" });
   });
 
   it("実測の前は、ready も overflow も付かない", () => {

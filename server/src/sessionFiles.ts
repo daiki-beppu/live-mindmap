@@ -409,6 +409,7 @@ const makeWarningTools = (formatReason: (e: unknown) => string): WarningTools =>
   return { warnings, warn, orWarn };
 };
 
+
 const writeSummaryFiles = Effect.fnUntraced(function* (
   dir: string,
   snapshot: Snapshot,
@@ -482,7 +483,7 @@ export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, 
   if (options.onlySummary !== true) {
     const png = join(dir, "map.png");
     const captured = yield* orWarn(
-      Effect.as(Effect.flatMap(MapCapture, (service) => service.capture(snapshot, png)), true),
+      Effect.as(Effect.flatMap(MapCapture, (service) => service.capture(snapshot, png, Object.fromEntries(names))), true),
       captureWarning,
     );
     if (captured) paths.push(png);

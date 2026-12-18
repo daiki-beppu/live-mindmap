@@ -7,6 +7,7 @@ import { Deferred, Effect, Fiber, Layer, Result, Schema } from "effect";
 import { beforeEach, vi } from "vitest";
 import type { Browser } from "playwright-core";
 import { CaptureFailed, MapCapture, withCapturePage } from "../src/capture.ts";
+import { CAPTURE_SNAPSHOT_GLOBAL, CAPTURE_SPEAKER_NAMES_GLOBAL } from "../src/core/capture.ts";
 import type { Snapshot } from "../src/core/index.ts";
 import { Playwright } from "../src/playwright.ts";
 import { ManagedDepsFailed } from "../src/managedDeps.ts";
@@ -75,7 +76,12 @@ describe("撮影 scope の資源所有権", () => {
     expect(events).toEqual(["browser.acquire", "vite.acquire", "listen", "screenshot", "vite.close", "browser.close"]);
     expect(resources.createServer).toHaveBeenCalledWith(expect.objectContaining({ configFile: false }));
     expect(resources.screenshot).toHaveBeenCalledWith(expect.objectContaining({ path, type: "png" }));
-    expect(resources.addInitScript.mock.calls[0]?.[1]).toMatchObject({ value: snapshot });
+    expect(resources.addInitScript.mock.calls[0]?.[1]).toMatchObject({
+      snapshotName: CAPTURE_SNAPSHOT_GLOBAL,
+      snapshotValue: snapshot,
+      namesName: CAPTURE_SPEAKER_NAMES_GLOBAL,
+      namesValue: {},
+    });
     expect(resources.closeBrowser).toHaveBeenCalledTimes(1);
     expect(resources.closeVite).toHaveBeenCalledTimes(1);
   }));

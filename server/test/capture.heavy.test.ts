@@ -88,6 +88,28 @@ describe("map.png の撮影", () => {
     TIMEOUT,
   );
 
+  it.live("撮影ページは、案の提案者と TODO の担当を渡した話者名で描き、名前の無い話者はラベルのままにする", () => Effect.gen(function* () {
+    const snapshot: Snapshot = {
+      nodes: [
+        { id: "root", parent: null, kind: "会議", text: "週次", evidence: [] },
+        { id: "p1", parent: "root", kind: "案", text: "週 1", evidence: [], proposer: "相手 B" },
+        { id: "t1", parent: "root", kind: "TODO", text: "資料を送る", evidence: [], assigneeSpeaker: "相手 B", due: "10/15" },
+        { id: "t2", parent: "root", kind: "TODO", text: "会場を押さえる", evidence: [], assigneeSpeaker: "相手 C" },
+      ],
+      round: 1,
+      changes: [],
+      remarks: [],
+    };
+
+    const people = yield* withCapturePage(
+      snapshot,
+      (page) => Effect.tryPromise(() => page.locator(".map-node__person").allTextContents()),
+      { "相手 B": "田中" },
+    ).pipe(Effect.provide(managedPlaywright));
+
+    expect(people).toEqual(["— 田中", "→ 田中 · 10/15", "→ 相手 C"]);
+  }), TIMEOUT);
+
   it.live("続けて 2 回撮れる（1 回目で起動した Vite・Chromium を残して競合しない）", () => Effect.gen(function* () {
     const dir = yield* temporary;
     yield* capture(bigSnapshot(), join(dir, "a.png"));
