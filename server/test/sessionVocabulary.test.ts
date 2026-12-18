@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing";
 import { type DiffUpdater, type LogEvent, type SettledRemark } from "../src/core/index.ts";
 import { Readings, ReadingsFailed } from "../src/readings.ts";
 import { createRemarkSettling } from "../src/remarkSettling.ts";
-import { makeSessionVocabulary, modelReadings, RemarkCorrection, type ReadingSource } from "../src/sessionVocabulary.ts";
+import { makeSessionVocabulary, modelReadings, readingCandidateSource, RemarkCorrection, type ReadingSource } from "../src/sessionVocabulary.ts";
 
 type VocabLine = Extract<LogEvent, { type: "vocab" }>;
 type Options = Parameters<typeof makeSessionVocabulary>[0];
@@ -316,6 +316,29 @@ const reader = (table: Readonly<Record<string, string>>) => {
   }) });
   return { calls, readings };
 };
+
+describe("readingCandidateSource（Issue #2271）", () => {
+  it.effect("英字以外も含めて語の表記だけをモデルへ渡し、返ったカタカナを romaji に直す。usage を記録する", () => Effect.gen(function* () {
+    const usage = { input: 3, cacheWrite: 0, cacheRead: 0, output: 2, model: "test-model" };
+    const model = models({ 三輪: "ミワ", Notion: "ノーション" }, usage);
+    const reading = reader({ ミワ: "miwa", ノーション: "nooshon" });
+    const lines: LogEvent[] = [];
+    const source = readingCandidateSource(model.katakana, reading.readings, (line) => Effect.sync(() => { lines.push(line); }))!;
+    const result = yield* source(["三輪", "Notion"]);
+    expect(model.calls).toEqual([["三輪", "Notion"]]);
+    expect(reading.calls).toEqual([["ミワ", "ノーション"]]);
+    expect(result).toEqual(new Map([["三輪", "miwa"], ["Notion", "nooshon"]]));
+    expect(lines).toEqual([{ type: "model-call", call: "katakana", usage }]);
+  }));
+
+  it.effect("モデル失敗は undefined で返し、読み候補を確かめたことにしない", () => Effect.gen(function* () {
+    const katakana: NonNullable<DiffUpdater["Service"]["katakana"]> = () => Effect.fail({ _tag: "FakeKatakanaFailed", message: "モデル失敗" });
+    const reading = reader({ ミワ: "miwa" });
+    const source = readingCandidateSource(katakana, reading.readings)!;
+    expect(yield* source(["三輪"])).toBeUndefined();
+    expect(reading.calls).toEqual([]);
+  }));
+});
 
 describe("modelReadings", () => {
   it.effect("モデルなしでは日本語と略語だけを読み、保存済みの英単語は補正し、新しい英単語はnullで残す", () => Effect.gen(function* () {

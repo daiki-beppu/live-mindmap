@@ -39,7 +39,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 - **Name speakers.** Type a name on the caption, let the AI infer it, and carry named voices into the next session; list or forget them with `cli speaker`.
 - **Pause your microphone.** Capture pauses when the meeting app is not using the microphone; you can also toggle it with M.
 - **Use the shared screen as context.** Slides are sent to the AI and their words help fix proper nouns.
-- **Fix proper nouns with a vocabulary** (`--vocab`, `cli vocab`). Use words from a file, the shared screen and past sessions.
+- **Fix proper nouns with a vocabulary** (`--vocab`, `cli vocab`). Use words from a file, the shared screen and past sessions, with repeated evidence automatically correcting readings and `cli vocab list` showing ineffective words and replacements of common words.
 - **Follow long meetings.** Finished topics fold away and the camera follows the current one.
 - **See what changed.** Press F during a meeting or review to switch between the whole map and the latest changes; Esc returns.
 - **Reframe the map by a chosen lens** (prototype). Enter an instruction such as “group by faction, with pros and cons” in the meeting side panel, or hold R while the map window is focused and speak it, to switch the central map to a separate structure without changing the original map data. The original map keeps updating underneath and can be brought back; the instruction and result are not saved in the session log or exports.

@@ -957,7 +957,7 @@ describe("SessionSinks（実物 Layer）: 過去のセッションの語彙を�
       yield* settle;
       yield* sink.final({ track: "相手", start: 2, end: 4, text: correct.text, words: correct.words });
     });
-  const layerWith = (readings = fakeReadings(READINGS)) => ({ readings, layer: sinksLayer({ updaterLayer: makeRecordingUpdater().updaterLayer, readings }) });
+  const layerWith = (readings = fakeReadings(READINGS), updaterLayer = makeRecordingUpdater().updaterLayer) => ({ readings, layer: sinksLayer({ updaterLayer, readings }) });
 
   it.effect("補足には溜まりのspokenとuserだけを渡し、この会議の入力語彙と画面語彙を混ぜない", () => {
     const calls: SupplementInput[] = [];
@@ -985,12 +985,75 @@ describe("SessionSinks（実物 Layer）: 過去のセッションの語彙を�
     return Effect.gen(function* () {
       const sessionsDir = yield* withTmpSessionsDir();
       const first = yield* runSession(sessionsDir, spokeOnlyKounan);
-      expect(readPool(sessionsDir)).toEqual({ sessions: 1, words: [{ surface: "港南店", romaji: "kounanten", source: "spoken", lastSpoken: 1 }] });
+      expect(readPool(sessionsDir)).toEqual({ sessions: 1, words: [{ surface: "港南店", romaji: "kounanten", source: "spoken", lastSpoken: 1, evidence: { screenSessions: 1, lastScreenSession: 1, readingModelCheckedSession: 1 } }] });
       expect(logEvents(first).filter((e) => e.type === "vocab-pool")).toEqual([expect.objectContaining({ session: 1 })]);
       const second = yield* runSession(sessionsDir, () => Effect.void);
       expect(vocabLines(second)).toEqual([expect.objectContaining({ at: expect.any(String), words: [{ surface: "港南店", romaji: "kounanten", source: "carried" }] })]);
       expect(logEvents(second).filter((e) => e.type === "vocab-pool")).toEqual([expect.objectContaining({ session: 2 })]);
-      expect(readPool(sessionsDir)).toEqual({ sessions: 2, words: [{ surface: "港南店", romaji: "kounanten", source: "spoken", lastSpoken: 1 }] });
+      expect(readPool(sessionsDir)).toEqual({ sessions: 2, words: [{ surface: "港南店", romaji: "kounanten", source: "spoken", lastSpoken: 1, evidence: { screenSessions: 1, lastScreenSession: 1, readingModelCheckedSession: 1 } }] });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("正しい表記の語ごとの読みが 2 セッションそろうと、次回に持ち越す読みを自動で直す（Issue #2271）", () => {
+    const miwa = utterance(["三輪田", "miwata"], ["さん", "san"]);
+    const readings = fakeReadings({ 三輪田: "sanrinta", ミワタ: "miwata" });
+    const { layer } = layerWith(readings, makeRecordingUpdater({ 三輪田: "ミワタ" }).updaterLayer);
+    const speakMiwa = ({ sink, dir }: Context) => Effect.gen(function* () {
+      yield* showScreen(sink, 1, ["三輪田"]);
+      yield* awaitVocabLines(dir, 1);
+      yield* settle;
+      yield* sink.final({ track: "相手", start: 2, end: 4, text: miwa.text, words: miwa.words });
+    });
+    return Effect.gen(function* () {
+      const sessionsDir = yield* withTmpSessionsDir();
+      yield* runSession(sessionsDir, speakMiwa);
+      expect(readPool(sessionsDir).words[0]).toMatchObject({ surface: "三輪田", romaji: "sanrinta" });
+      expect(readPool(sessionsDir).words[0].autoRead).toBeUndefined();
+
+      yield* runSession(sessionsDir, speakMiwa);
+      expect(readPool(sessionsDir).words[0]).toMatchObject({
+        surface: "三輪田",
+        romaji: "miwata",
+        autoRead: true,
+        readingHistory: [{ romaji: "sanrinta", untilSession: 2, reason: "auto-reading" }],
+      });
+
+      const third = yield* runSession(sessionsDir, ({ dir }) => Effect.gen(function* () {
+        yield* awaitVocabLines(dir, 1);
+      }));
+      expect(vocabLines(third)[0]!.words).toContainEqual({ surface: "三輪田", romaji: "miwata", source: "carried" });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("モデルが示した読みに近い音声認識が 2 セッション続くと、次回に持ち越す読みを自動で直す（Issue #2271）", () => {
+    const misheard = utterance(["ミワタ", "miwata"], ["さん", "san"]);
+    const readings = fakeReadings({ 三輪田: "sanrinta", ミワタ: "miwata" });
+    const { layer } = layerWith(readings, makeRecordingUpdater({ 三輪田: "ミワタ" }).updaterLayer);
+    const speakMisheard = ({ sink, dir }: Context) => Effect.gen(function* () {
+      yield* showScreen(sink, 1, ["三輪田"]);
+      yield* awaitVocabLines(dir, 1);
+      yield* settle;
+      yield* sink.final({ track: "相手", start: 2, end: 4, text: misheard.text, words: misheard.words });
+    });
+    return Effect.gen(function* () {
+      const sessionsDir = yield* withTmpSessionsDir();
+      yield* runSession(sessionsDir, speakMisheard);
+      expect(readPool(sessionsDir).words[0]).toMatchObject({
+        surface: "三輪田",
+        romaji: "sanrinta",
+        evidence: {
+          readingModelCheckedSession: 1,
+          readingCandidates: [{ romaji: "miwata", modelSessions: 1, lastModelSession: 1, speechSessions: 1, lastSpeechSession: 1 }],
+        },
+      });
+
+      yield* runSession(sessionsDir, speakMisheard);
+      expect(readPool(sessionsDir).words[0]).toMatchObject({
+        surface: "三輪田",
+        romaji: "miwata",
+        autoRead: true,
+        readingHistory: [{ romaji: "sanrinta", untilSession: 2, reason: "auto-reading" }],
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -1027,7 +1090,7 @@ describe("SessionSinks（実物 Layer）: 過去のセッションの語彙を�
       }), { exports: false, vocab: ["葛西"] });
 
       expect(readPool(sessionsDir).words).toEqual([
-        { surface: "港南店", romaji: "kounanten", source: "spoken", lastSpoken: 1 },
+        { surface: "港南店", romaji: "kounanten", source: "spoken", lastSpoken: 1, evidence: { screenSessions: 1, lastScreenSession: 1, readingModelCheckedSession: 1 } },
         { surface: "葛西", romaji: "kasai", source: "user", lastSpoken: 0 },
       ]);
     }).pipe(Effect.provide(layer));

@@ -46,7 +46,7 @@ function wordRomaji(word: Word): string {
     : word.romaji;
 }
 
-function matchKey(romaji: string): string {
+export function matchKey(romaji: string): string {
   let s = romaji.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
   for (const [from, to] of KEY_REWRITES) s = s.replaceAll(from, to);
   const out: string[] = [];
@@ -61,14 +61,15 @@ function matchKey(romaji: string): string {
   return out.join("");
 }
 
-function editDistance(a: readonly string[], b: readonly string[]): number {
+function editDistance(a: string, b: string): number {
   if (a.length === 0) return b.length;
   if (b.length === 0) return a.length;
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];
+    const ca = a.charCodeAt(i - 1);
     for (let j = 1; j <= b.length; j++) {
-      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (ca === b.charCodeAt(j - 1) ? 0 : 1));
     }
     prev = cur;
   }
@@ -76,9 +77,7 @@ function editDistance(a: readonly string[], b: readonly string[]): number {
 }
 
 function similarity(a: string, b: string): number {
-  const x = [...a];
-  const y = [...b];
-  return 1 - editDistance(x, y) / Math.max(x.length, y.length);
+  return 1 - editDistance(a, b) / Math.max(a.length, b.length);
 }
 
 const HIRAGANA = /^[ぁ-ゟ]+$/;
@@ -144,8 +143,10 @@ function stepSpan(text: string, words: readonly Word[], i: number, j: number): "
   return word.romaji === "" || PUNCTUATION_OR_SPACE.test(word.surface) ? "break" : "take";
 }
 
-function candidatesFrom(terms: readonly Term[], text: string, words: readonly Word[], commonWords: ReadonlySet<string>, i: number): Candidate[] {
-  const found: Candidate[] = [];
+type PhoneticSpan = { readonly first: number; readonly last: number; readonly spanKey: string };
+
+function phoneticSpansFrom(text: string, words: readonly Word[], i: number): PhoneticSpan[] {
+  const spans: PhoneticSpan[] = [];
   let romaji = "";
   let count = 0;
   for (let j = i; j < words.length && count < MAX_SPAN_WORDS; j++) {
@@ -155,10 +156,17 @@ function candidatesFrom(terms: readonly Term[], text: string, words: readonly Wo
     count++;
     romaji += wordRomaji(words[j]!);
     const spanKey = matchKey(romaji);
-    if (spanKey.length < MIN_SPAN_KEY_LENGTH) continue;
-    const area = spanOf(terms, text, words, i, j);
-    const kanaWords = words.slice(i, j + 1).map((w) => w.surface).filter(isHiraganaOnly);
-    const best = area && bestTerm(terms, area.span, spanKey, kanaWords, commonWords, area.hiraganaEdge);
+    if (spanKey.length >= MIN_SPAN_KEY_LENGTH) spans.push({ first: i, last: j, spanKey });
+  }
+  return spans;
+}
+
+function candidatesFrom(terms: readonly Term[], text: string, words: readonly Word[], commonWords: ReadonlySet<string>, i: number): Candidate[] {
+  const found: Candidate[] = [];
+  for (const span of phoneticSpansFrom(text, words, i)) {
+    const area = spanOf(terms, text, words, span.first, span.last);
+    const kanaWords = words.slice(span.first, span.last + 1).map((w) => w.surface).filter(isHiraganaOnly);
+    const best = area && bestTerm(terms, area.span, span.spanKey, kanaWords, commonWords, area.hiraganaEdge);
     if (area && best) found.push({ location: area.location, length: area.length, span: area.span, term: best.term, score: best.score });
   }
   return found;
@@ -198,6 +206,118 @@ export function correctRemark(vocabulary: readonly VocabularyWord[], text: strin
     text: corrected,
     replacements: picked.map((c) => ({ location: c.location, length: c.length, span: c.span, surface: c.term.surface, score: c.score })),
   };
+}
+
+export type TermInspection =
+  | { readonly kind: "match"; readonly score: number }
+  | { readonly kind: "reading-mismatch"; readonly score: number }
+  | { readonly kind: "common-words"; readonly score: number }
+  | { readonly kind: "matching"; readonly score: number; readonly reason: "length-ratio" | "hiragana-edge" | "short-reading" | "hiragana-part" }
+  | { readonly kind: "no-span"; readonly score: 0 };
+
+type ScoredSpan = {
+  readonly term: Term;
+  readonly span: string;
+  readonly score: number;
+  readonly ratio: number;
+  readonly common: boolean;
+  readonly hiraganaOnly: boolean;
+  readonly hiraganaEdge: boolean;
+  readonly kanaWords: readonly string[];
+};
+
+const inspectionOf = (span: ScoredSpan): TermInspection => {
+  if (span.ratio < MIN_LENGTH_RATIO || span.ratio > MAX_LENGTH_RATIO) return { kind: "matching", reason: "length-ratio", score: span.score };
+  if (span.score < MIN_SCORE) return { kind: "reading-mismatch", score: span.score };
+  if (span.common && (span.hiraganaOnly || (!span.term.latin && (!span.term.user || span.score < 1)))) return { kind: "common-words", score: span.score };
+  if (span.hiraganaEdge && span.score < 1) return { kind: "matching", reason: "hiragana-edge", score: span.score };
+  if (span.term.key.length <= EXACT_ONLY_KEY_LENGTH && span.score < 1) return { kind: "matching", reason: "short-reading", score: span.score };
+  if (span.score < 1 && span.kanaWords.some((word) => !span.term.surface.includes(word))) return { kind: "matching", reason: "hiragana-part", score: span.score };
+  return { kind: "match", score: span.score };
+};
+
+const inspectionRank = (inspection: TermInspection): number => {
+  switch (inspection.kind) {
+    case "match": return 4;
+    case "common-words": return 3;
+    case "matching": return 2;
+    case "reading-mismatch": return 1;
+    case "no-span": return 0;
+  }
+};
+
+const bigramsOf = (key: string): ReadonlySet<string> => {
+  const chars = [...key];
+  if (chars.length === 1) return new Set([key]);
+  return new Set(chars.slice(0, -1).map((c, i) => c + chars[i + 1]!));
+};
+
+const betterInspection = (a: TermInspection | undefined, b: TermInspection): TermInspection => {
+  if (a === undefined) return b;
+  if (a.score !== b.score) return a.score > b.score ? a : b;
+  return inspectionRank(a) >= inspectionRank(b) ? a : b;
+};
+
+// 事後の語彙改善だけに使う診断。直す対象の本文や区間は返さず、読み・守りのどこで外れたかを返す。
+// 音の 2 文字が 1 つも合わない語は、その発言のどの区間とも結び付けられないので、詳しく突き合わせる対象から外す。
+export function inspectVocabularyMatches(vocabulary: readonly VocabularyWord[], text: string, words: readonly Word[], commonWords: ReadonlySet<string>): ReadonlyMap<string, TermInspection> {
+  const entries = vocabulary.flatMap((word) => termsOf(word).map((term) => ({ word, term })));
+  const allTerms = entries.map((entry) => entry.term);
+  if (entries.length === 0 || words.length === 0) return new Map();
+  const byBigram = new Map<string, number[]>();
+  const keyBigrams = entries.map((entry) => bigramsOf(entry.term.key));
+  for (const [index, bigrams] of keyBigrams.entries()) {
+    for (const bigram of bigrams) byBigram.set(bigram, [...byBigram.get(bigram) ?? [], index]);
+  }
+  const best = new Map<string, TermInspection>();
+  const consider = (entryIndex: number, spanKey: string, area: NonNullable<ReturnType<typeof spanOf>>, kanaWords: readonly string[]) => {
+    const entry = entries[entryIndex]!;
+    const ratio = spanKey.length / entry.term.key.length;
+    if (ratio < MIN_LENGTH_RATIO || ratio > MAX_LENGTH_RATIO) {
+      // 長さだけで外れる場合も、近い読みの手がかりがあるときは突合不足として残す。
+      if (![...bigramsOf(spanKey)].some((bigram) => keyBigrams[entryIndex]!.has(bigram))) return;
+    }
+    const scored: ScoredSpan = {
+      term: entry.term,
+      span: area.span,
+      score: similarity(spanKey, entry.term.key),
+      ratio,
+      common: commonWords.has(area.span),
+      hiraganaOnly: isHiraganaOnly(area.span),
+      hiraganaEdge: area.hiraganaEdge,
+      kanaWords,
+    };
+    best.set(entry.word.surface, betterInspection(best.get(entry.word.surface), inspectionOf(scored)));
+  };
+  const phonetics = words.flatMap((_, i) => phoneticSpansFrom(text, words, i));
+  const candidateIndexes = (spanKey: string): ReadonlySet<number> => new Set(
+    [...bigramsOf(spanKey)].flatMap((bigram) => byBigram.get(bigram) ?? []),
+  );
+  for (const phonetic of phonetics) {
+    const area = spanOf(allTerms, text, words, phonetic.first, phonetic.last);
+    if (area === undefined) continue;
+    const candidates = candidateIndexes(phonetic.spanKey);
+    if (candidates.size === 0) continue;
+    const kanaWords = words.slice(phonetic.first, phonetic.last + 1).map((w) => w.surface).filter(isHiraganaOnly);
+    for (const index of candidates) consider(index, phonetic.spanKey, area, kanaWords);
+  }
+  return best;
+}
+
+export function inspectTermMatch(vocabulary: VocabularyWord, text: string, words: readonly Word[], commonWords: ReadonlySet<string>): TermInspection {
+  return inspectVocabularyMatches([vocabulary], text, words, commonWords).get(vocabulary.surface) ?? { kind: "no-span", score: 0 };
+}
+
+export function bestPhoneticScore(romaji: string, text: string, words: readonly Word[]): number {
+  const key = matchKey(romaji);
+  if (key === "" || words.length === 0) return 0;
+  let best = 0;
+  for (const [i] of words.entries()) {
+    for (const span of phoneticSpansFrom(text, words, i)) {
+      best = Math.max(best, similarity(span.spanKey, key));
+    }
+  }
+  return best;
 }
 
 export type CaptionCorrection = { readonly text: string; readonly wordTimes: readonly WordTime[] };

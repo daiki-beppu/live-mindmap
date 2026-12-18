@@ -59,6 +59,36 @@ export const modelReadings = (katakana: DiffUpdater["Service"]["katakana"], read
     return Object.assign(found, { modelCall });
   });
 
+export const readingCandidateSource = (
+  katakana: DiffUpdater["Service"]["katakana"] | undefined,
+  readings: Readings["Service"],
+  logUsage?: (line: ModelCallLogLine) => Effect.Effect<void, SessionWriteFailed>,
+) => {
+  if (katakana === undefined) return undefined;
+  return Effect.fnUntraced(function* (surfaces: ReadonlyArray<string>) {
+    if (surfaces.length === 0) return new Map<string, string>();
+    const answered = yield* katakana(surfaces).pipe(Effect.catch(() => Effect.succeed(undefined)));
+    if (answered === undefined) return undefined;
+    if (logUsage !== undefined) {
+      yield* logUsage({
+        type: "model-call", call: "katakana",
+        ...(answered.usage === undefined ? {} : { usage: answered.usage }),
+      }).pipe(Effect.ignore({ log: "Debug", message: "語彙の読み候補を作ったモデル呼び出しの使用量を記録できない" }));
+    }
+    const table = katakanaTable(surfaces, answered);
+    const katakanaReadings = [...new Set(table.values())];
+    const read = katakanaReadings.length === 0
+      ? []
+      : yield* readings.readings(katakanaReadings).pipe(Effect.catchTag("ReadingsFailed", () => Effect.succeed([])));
+    const romajiOf = new Map(read.map((r) => [r.surface, r.romaji] as const));
+    return new Map(surfaces.flatMap((surface) => {
+      const key = table.get(surface);
+      const romaji = key === undefined ? undefined : romajiOf.get(key);
+      return romaji === undefined ? [] : [[surface, romaji] as const];
+    }));
+  });
+}
+
 export type SessionVocabulary = {
   correct: (settled: SettledRemark) => Effect.Effect<CorrectedRemark>;
   // 外側で追加を開始し、内側で完了を待つ。ライブ中は処理を進め、再生時は補正前に追加を待つため。

@@ -5,20 +5,25 @@ import {
   emptyPool,
   finishPoolSession,
   forgetPoolWord,
+  noteModelReadings,
+  provisionalScreenPoolWords,
   formatPoolTable,
   POOL_DROP_AFTER_SESSIONS,
   sessionVocabularyUsage,
+  VOCABULARY_READING_UPDATE_SESSIONS,
+  type SessionWordEvidence,
   type VocabularyPool,
 } from "../src/core/vocabularyPool.ts";
 
 const K = POOL_DROP_AFTER_SESSIONS;
 
 type Usage = Parameters<typeof finishPoolSession>[1];
-const word = (surface: string, flags: { spoken?: boolean; user?: boolean; romaji?: string | null } = {}) => ({
+const word = (surface: string, flags: { spoken?: boolean; user?: boolean; romaji?: string | null; evidence?: SessionWordEvidence } = {}) => ({
   surface,
   romaji: flags.romaji === undefined ? `yomi-${surface}` : flags.romaji,
   spoken: flags.spoken ?? false,
   user: flags.user ?? false,
+  ...(flags.evidence === undefined ? {} : { evidence: flags.evidence }),
 });
 const usageOf = (session: number, ...words: ReturnType<typeof word>[]): Usage => ({ session, words });
 const surfaces = (pool: VocabularyPool) => pool.words.map((w) => w.surface).sort();
@@ -131,9 +136,10 @@ describe("finishPoolSession（終了）", () => {
     expect(entry(pool, "Zendesk")).toMatchObject({ romaji: "zendesuku" });
   });
 
-  it("読みが作れなかった語（romaji が null）で、溜まりにも無い語は、話された語なら溜まりに入れない（直しに使えず、残す理由が無い）", () => {
+  it("読みが作れなかった語（romaji が null）でも、話された語なら読みの証拠を集めるため溜まりに入る。話されなければ入らない", () => {
     const pool = finishPoolSession(emptyPool, usageOf(1, word("謎", { spoken: true, romaji: null })));
-    expect(pool.words).toEqual([]);
+    expect(pool.words).toEqual([{ surface: "謎", romaji: null, source: "spoken", lastSpoken: 1 }]);
+    expect(finishPoolSession(emptyPool, usageOf(1, word("画面だけ", { romaji: null }))).words).toEqual([]);
   });
 
   it("読みが作れなかった足した語は、romaji null の足した語として溜まりに残り、何セッションたっても落ちない。user でなくなれば今までどおり除く", () => {
@@ -192,6 +198,159 @@ describe("finishPoolSession（終了）", () => {
   });
 });
 
+describe("finishPoolSession の自動改善（Issue #2271）", () => {
+  const speech = (romaji: string): SessionWordEvidence => ({ exactReadings: [romaji] });
+
+  it("正しい表記が発言に出た読みが 1 セッションだけでは読みを変えず、証拠のセッション数だけを残す。同じ終了を2回適用しても数え直さない", () => {
+    const usage = usageOf(2, word("三輪", { spoken: true, romaji: "sanrin", evidence: speech("miwa") }));
+    const once = finishPoolSession({ sessions: 1, words: [{ surface: "三輪", romaji: "sanrin", source: "spoken", lastSpoken: 1 }] }, usage);
+    expect(entry(once, "三輪")).toMatchObject({
+      romaji: "sanrin",
+      evidence: { exactReadings: [{ romaji: "miwa", sessions: 1, lastSession: 2 }] },
+    });
+    expect(finishPoolSession(once, usage)).toEqual(once);
+  });
+
+  it("正しい表記の読みとモデルの読みが一致し、別の 2 セッションで確かまれば読みを自動修正し、古い読みを履歴に残す", () => {
+    let pool: VocabularyPool = { sessions: 1, words: [{ surface: "三輪", romaji: "sanrin", source: "spoken", lastSpoken: 1 }] };
+    pool = noteModelReadings(pool, 1, ["三輪"], new Map([["三輪", "miwa"]]));
+    pool = finishPoolSession(pool, usageOf(2, word("三輪", { spoken: true, romaji: "sanrin", evidence: speech("miwa") })));
+    const second = usageOf(3, word("三輪", { spoken: true, romaji: "sanrin", evidence: speech("miwa") }));
+    pool = finishPoolSession(pool, second);
+    expect(entry(pool, "三輪")).toEqual({
+      surface: "三輪",
+      romaji: "miwa",
+      source: "spoken",
+      lastSpoken: 3,
+      evidence: { readingModelCheckedSession: 1 },
+      autoRead: true,
+      readingHistory: [{ romaji: "sanrin", untilSession: 3, reason: "auto-reading" }],
+    });
+    expect(finishPoolSession(pool, second)).toEqual(pool);
+  });
+
+  it("正しい表記に付く読みだけでは自動修正しない（tokenizer の読みを単独の証拠にしない）", () => {
+    let pool: VocabularyPool = { sessions: 1, words: [{ surface: "三輪", romaji: "sanrin", source: "spoken", lastSpoken: 1 }] };
+    pool = finishPoolSession(pool, usageOf(2, word("三輪", { spoken: true, romaji: "sanrin", evidence: speech("miwa") })));
+    pool = finishPoolSession(pool, usageOf(3, word("三輪", { spoken: true, romaji: "sanrin", evidence: speech("miwa") })));
+    expect(entry(pool, "三輪")).toMatchObject({ romaji: "sanrin" });
+    expect(entry(pool, "三輪")?.autoRead).toBeUndefined();
+  });
+
+  it("自動修正には別のセッションの証拠が要る（同じセッションで何回観測しても 1 と数える設計なので変わらない）", () => {
+    expect(VOCABULARY_READING_UPDATE_SESSIONS).toBe(2);
+    const pool = finishPoolSession(
+      { sessions: 1, words: [{ surface: "三輪", romaji: "sanrin", source: "spoken", lastSpoken: 1 }] },
+      usageOf(2, word("三輪", { spoken: true, romaji: "sanrin", evidence: speech("miwa") })),
+    );
+    expect(entry(pool, "三輪")).toMatchObject({ romaji: "sanrin" });
+    expect(entry(pool, "三輪")?.autoRead).toBeUndefined();
+  });
+
+  it("読みの証拠が割れているときは自動修正しない", () => {
+    const pool = finishPoolSession(
+      {
+        sessions: 3,
+        words: [{
+          surface: "三輪",
+          romaji: "sanrin",
+          source: "spoken",
+          lastSpoken: 3,
+          evidence: {
+            exactReadings: [
+              { romaji: "miwa", sessions: 2, lastSession: 3 },
+              { romaji: "minowa", sessions: 2, lastSession: 3 },
+            ],
+          },
+        }],
+      },
+      usageOf(4, word("三輪", { spoken: true, romaji: "sanrin" })),
+    );
+    expect(entry(pool, "三輪")).toMatchObject({ romaji: "sanrin" });
+    expect(entry(pool, "三輪")?.autoRead).toBeUndefined();
+  });
+
+  it("利用者が足した語の読みは、発言の証拠がそろっても自動で上書きしない", () => {
+    let pool: VocabularyPool = { sessions: 1, words: [{ surface: "新羽", romaji: "shinba", source: "user", lastSpoken: 0 }] };
+    pool = finishPoolSession(pool, usageOf(2, word("新羽", { user: true, romaji: "shinba", evidence: speech("nippa") })));
+    pool = finishPoolSession(pool, usageOf(3, word("新羽", { user: true, romaji: "shinba", evidence: speech("nippa") })));
+    expect(entry(pool, "新羽")).toMatchObject({ romaji: "shinba", source: "user" });
+    expect(entry(pool, "新羽")?.autoRead).toBeUndefined();
+  });
+
+  it("読みが無い語でも、正しい表記の読みとモデルの読みが 2 セッションで一致すれば読みを埋める", () => {
+    let pool = finishPoolSession(emptyPool, usageOf(1, word("謎", { spoken: true, romaji: null, evidence: speech("nazo") })));
+    pool = noteModelReadings(pool, 1, ["謎"], new Map([["謎", "nazo"]]));
+    expect(entry(pool, "謎")).toMatchObject({ romaji: null });
+    pool = finishPoolSession(pool, usageOf(2, word("謎", { spoken: true, romaji: null, evidence: speech("nazo") })));
+    expect(entry(pool, "謎")).toMatchObject({
+      romaji: "nazo",
+      autoRead: true,
+      readingHistory: [{ romaji: null, untilSession: 2, reason: "auto-reading" }],
+    });
+  });
+
+  it("モデルが示した読みに、発音らしさの裏付けが別の 2 セッションあれば読みを自動修正する", () => {
+    let pool: VocabularyPool = { sessions: 1, words: [{ surface: "三輪", romaji: "sanrin", source: "spoken", lastSpoken: 1 }] };
+    pool = noteModelReadings(pool, 2, ["三輪"], new Map([["三輪", "miwa"]]));
+    expect(entry(pool, "三輪")?.evidence).toMatchObject({
+      readingModelCheckedSession: 2,
+      readingCandidates: [{ romaji: "miwa", modelSessions: 1, lastModelSession: 2 }],
+    });
+    pool = finishPoolSession(pool, usageOf(3, word("三輪", { spoken: true, romaji: "sanrin", evidence: { speechReadings: ["miwa"] } })));
+    expect(entry(pool, "三輪")).toMatchObject({ romaji: "sanrin" });
+    const second = usageOf(4, word("三輪", { spoken: true, romaji: "sanrin", evidence: { speechReadings: ["miwa"] } }));
+    pool = finishPoolSession(pool, second);
+    expect(entry(pool, "三輪")).toMatchObject({ romaji: "miwa", autoRead: true });
+    expect(finishPoolSession(pool, second)).toEqual(pool);
+  });
+
+  it("画面の候補は確かめるまで次回の語彙へ持ち越さず、発音の裏付けで読みが確かまれば持ち越す語になる", () => {
+    let pool: VocabularyPool = {
+      sessions: 1,
+      words: [{
+        surface: "三輪",
+        romaji: "sanrin",
+        source: "screen",
+        lastSpoken: 0,
+        evidence: { readingCandidates: [{ romaji: "miwa", modelSessions: 1, lastModelSession: 1, speechSessions: 1, lastSpeechSession: 1 }] },
+      }],
+    };
+    expect(beginPoolSession(pool).words).toEqual([]);
+    pool = finishPoolSession(pool, usageOf(2, word("三輪", { romaji: "sanrin", evidence: { speechReadings: ["miwa"] } })));
+    expect(entry(pool, "三輪")).toMatchObject({ source: "spoken", romaji: "miwa", autoRead: true });
+    expect(beginPoolSession(pool).words.map((w) => w.surface)).toEqual(["三輪"]);
+  });
+
+  it("画面に出ただけの語は、モデルの読みが今の読みと違うときだけ確かめる候補として残す", () => {
+    const usage = usageOf(1,
+      word("三輪", { romaji: "sanrin", evidence: { screen: true } }),
+      word("港南", { romaji: "kounan", evidence: { screen: true } }),
+    );
+    const provisional = provisionalScreenPoolWords(usage, 1, new Map([["三輪", "miwa"], ["港南", "kounan"]]));
+    expect(provisional).toEqual([{
+      surface: "三輪",
+      romaji: "sanrin",
+      source: "screen",
+      lastSpoken: 0,
+      evidence: {
+        screenSessions: 1,
+        lastScreenSession: 1,
+        readingModelCheckedSession: 1,
+        readingCandidates: [{ romaji: "miwa", modelSessions: 1, lastModelSession: 1 }],
+      },
+    }]);
+  });
+
+  it("発音らしさだけでは読みを変えず、モデルが候補を返した読みだけが自動修正に使える", () => {
+    let pool: VocabularyPool = { sessions: 1, words: [{ surface: "三輪", romaji: "sanrin", source: "spoken", lastSpoken: 1 }] };
+    pool = finishPoolSession(pool, usageOf(2, word("三輪", { spoken: true, romaji: "sanrin", evidence: { speechReadings: ["miwa"] } })));
+    pool = finishPoolSession(pool, usageOf(3, word("三輪", { spoken: true, romaji: "sanrin", evidence: { speechReadings: ["miwa"] } })));
+    expect(entry(pool, "三輪")).toMatchObject({ romaji: "sanrin" });
+    expect(entry(pool, "三輪")?.autoRead).toBeUndefined();
+  });
+});
+
 describe("溜まりの性質（Formal Spec: invPoolOnlySpokenOrUser・invAgedOutDropped・invUserMarkOnlyInPool・invBounded）", () => {
   const lcg = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
 
@@ -225,8 +384,17 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
   const start = { type: "start", title: "t" };
   const remark = (id: string, text: string, extra: Record<string, unknown> = {}) => ({ type: "remark", remark: { id, track: "相手", start: 0, end: 1, text }, ...extra });
   const vocab = (...words: { surface: string; romaji: string | null; source: "user" | "screen" | "carried" }[]) => ({ type: "vocab", words });
-  const usageFromLog = (events: ReadonlyArray<unknown>) => sessionVocabularyUsage(Stream.fromIterable(events));
-  const byName = (words: ReadonlyArray<{ surface: string }>) => Object.fromEntries(words.map((w) => [w.surface, w]));
+  const usageFromLog = (events: ReadonlyArray<unknown>, commonWords: ReadonlySet<string> = new Set(), candidateReadings: ReadonlyMap<string, ReadonlyArray<string>> = new Map()) => sessionVocabularyUsage(Stream.fromIterable(events), commonWords, candidateReadings);
+  const utterance = (...tokens: ReadonlyArray<readonly [string, string]>) => {
+    let location = 0;
+    const words = tokens.map(([surface, romaji]) => {
+      const word = { surface, romaji, location, length: surface.length };
+      location += surface.length;
+      return word;
+    });
+    return { raw: tokens.map(([surface]) => surface).join(""), words };
+  };
+  const byName = (words: ReadonlyArray<{ surface: string; evidence?: SessionWordEvidence }>) => Object.fromEntries(words.map((w) => [w.surface, w]));
 
   it.effect("vocab-pool の行のセッション番号と、vocab の行の語ごとの「話された／足した」を返す。話されたかは直した後の発言（remark.text）で決める", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([
@@ -242,8 +410,8 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     ]);
     expect(usage?.session).toBe(3);
     const words = byName(usage!.words);
-    expect(words["港南店"]).toEqual({ surface: "港南店", romaji: "kounanten", spoken: true, user: false });
-    expect(words["Zendesk"]).toEqual({ surface: "Zendesk", romaji: "zendesuku", spoken: false, user: false });
+    expect(words["港南店"]).toEqual({ surface: "港南店", romaji: "kounanten", spoken: true, user: false, evidence: { screen: true } });
+    expect(words["Zendesk"]).toEqual({ surface: "Zendesk", romaji: "zendesuku", spoken: false, user: false, evidence: { screen: true } });
     expect(words["葛西"]).toEqual({ surface: "葛西", romaji: "kasai", spoken: false, user: true });
     expect(words["渋谷"]).toEqual({ surface: "渋谷", romaji: null, spoken: false, user: false });
     expect(usage!.words).toHaveLength(4);
@@ -288,7 +456,7 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
       vocab({ surface: "葛西", romaji: "kasai", source: "user" }),
       vocab({ surface: "葛西", romaji: "別", source: "screen" }),
     ]);
-    expect(usage!.words).toEqual([{ surface: "葛西", romaji: "kasai", spoken: false, user: true }]);
+    expect(usage!.words).toEqual([{ surface: "葛西", romaji: "kasai", spoken: false, user: true, evidence: { screen: true } }]);
   }));
 
   it.effect("carried に古い読みがあっても、同じセッションの user の行に非 null の読みがあれば user の読みで上書きする", () => Effect.gen(function* () {
@@ -299,6 +467,105 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
       vocab({ surface: "新羽", romaji: "nippa", source: "user" }),
     ]);
     expect(usage!.words).toEqual([{ surface: "新羽", romaji: "nippa", spoken: false, user: true }]);
+  }));
+
+  it.effect("正しい表記が raw に出たとき、語ごとの romaji を読みの証拠にする。vocab の行より前の発言でも集める", () => Effect.gen(function* () {
+    const original = utterance(["三輪", "miwa"], ["さん", "san"]);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      remark("r1", "三輪さん", original),
+      vocab({ surface: "三輪", romaji: "sanrin", source: "screen" }),
+    ]);
+    expect(byName(usage!.words)["三輪"]).toMatchObject({ evidence: { screen: true, exactReadings: ["miwa"] } });
+  }));
+
+  it.effect("同じ発言で読みが 2 通りに切れるときは、そのセッションの読みの証拠にしない", () => Effect.gen(function* () {
+    const original = utterance(["三輪", "miwa"], ["三輪", "minowa"]);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "三輪", romaji: "sanrin", source: "screen" }),
+      remark("r1", "三輪三輪", original),
+    ]);
+    expect(byName(usage!.words)["三輪"]?.evidence?.exactReadings).toBeUndefined();
+  }));
+
+  it.effect("読みが近いのに補正の下限へ届かない語は、効かなかった理由を読み違いとして集める", () => Effect.gen(function* () {
+    const original = utterance(["サリリン", "saririn"], ["。", ""]);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "三輪", romaji: "sanrin", source: "screen" }),
+      remark("r1", "サリリン。", original),
+    ]);
+    expect(byName(usage!.words)["三輪"]?.evidence?.missed).toEqual({ reading: true });
+  }));
+
+  it.effect("読みは合うのにふつうの語の一覧で止められた語は、理由を共通語として集める", () => Effect.gen(function* () {
+    const original = utterance(["江南", "kounan"], ["に", "ni"]);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "港南", romaji: "kounan", source: "screen" }),
+      remark("r1", "江南に", original),
+    ], new Set(["江南"]));
+    expect(byName(usage!.words)["港南"]?.evidence?.missed).toEqual({ common: true });
+  }));
+
+  it.effect("読みは近いのに補正の守りで止められた語は、理由を突合不足として集める", () => Effect.gen(function* () {
+    const original = utterance(["お野村", "nonomuru"]);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "野々村", romaji: "nonomura", source: "screen" }),
+      remark("r1", "お野村", original),
+    ]);
+    expect(byName(usage!.words)["野々村"]?.evidence?.missed).toEqual({ matching: true });
+  }));
+
+  it.effect("ふつうの語の区間を書き換えた語は、置き換えの証拠と共通語への置き換え数を集める。区間の本文は証拠に残さない", () => Effect.gen(function* () {
+    const original = utterance(["ズーム", "zūmu"], ["で", "de"]);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "Zoom", romaji: "zūmu", source: "screen" }),
+      remark("r1", "Zoomで", original),
+    ], new Set(["ズーム"]));
+    expect(byName(usage!.words)["Zoom"]?.evidence).toMatchObject({ replacements: { total: 1, common: 1 } });
+    expect(JSON.stringify(byName(usage!.words)["Zoom"]?.evidence)).not.toContain("ズーム");
+  }));
+
+  it.effect("語彙に入る前の発言は、効かなかった理由の証拠にしない", () => Effect.gen(function* () {
+    const original = utterance(["江南", "kounan"]);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      remark("r1", "江南", original),
+      vocab({ surface: "港南", romaji: "kounan", source: "screen" }),
+    ], new Set(["江南"]));
+    expect(byName(usage!.words)["港南"]?.evidence?.missed).toBeUndefined();
+  }));
+
+  it.effect("モデルが示した読みに近い誤認識があれば、その読みを発音の証拠にする。正しい表記が強く読み取れる発言では証拠にしない", () => Effect.gen(function* () {
+    const misheard = utterance(["宮", "miya"], ["さん", "san"]);
+    const correct = utterance(["三輪", "sanrin"], ["さん", "san"]);
+    const candidates = new Map([["三輪", ["miwa"]]]);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "三輪", romaji: "sanrin", source: "screen" }),
+      remark("r1", "宮さん", misheard),
+      remark("r2", "三輪さん", correct),
+    ], new Set(), candidates);
+    expect(byName(usage!.words)["三輪"]?.evidence?.speechReadings).toEqual(["miwa"]);
+    const withoutCandidate = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "三輪", romaji: "sanrin", source: "screen" }),
+      remark("r1", "宮さん", misheard),
+    ]);
+    expect(byName(withoutCandidate!.words)["三輪"]?.evidence?.speechReadings).toBeUndefined();
   }));
 
   it.effect("vocab-pool の行が無いログ（play のフォルダ・古いログ）は undefined を返す", () => Effect.gen(function* () {
@@ -374,10 +641,10 @@ describe("formatPoolTable（Issue #646: list）", () => {
       ],
     });
     expect(text).toBe([
-      "| 表記 | 出どころ | 最後に話されてからのセッション数 |",
-      "| --- | --- | --- |",
-      "| 港南店 | 話された語 | 3 |",
-      "| Zendesk | 話された語 | 0 |",
+      "| 表記 | 読み | 出どころ | 最後に話されてからのセッション数 | 自動改善 |",
+      "| --- | --- | --- | --- | --- |",
+      "| 港南店 | kounanten | 話された語 | 3 | - |",
+      "| Zendesk | zendesuku | 話された語 | 0 | - |",
       "",
     ].join("\n"));
   });
@@ -390,7 +657,7 @@ describe("formatPoolTable（Issue #646: list）", () => {
         { surface: "港南店", romaji: "kounanten", source: "user", lastSpoken: 2 },
       ],
     });
-    expect(rows.slice(2, 4)).toEqual(["| 葛西 | 足した語 | 未 |", "| 港南店 | 足した語 | 2 |"]);
+    expect(rows.slice(2, 4)).toEqual(["| 葛西 | kasai | 足した語 | 未 | - |", "| 港南店 | kounanten | 足した語 | 2 | - |"]);
   });
 
   it("溜まりが空なら、表ではなく空だと分かる 1 行（末尾は改行）", () => {
@@ -403,6 +670,6 @@ describe("formatPoolTable（Issue #646: list）", () => {
 
   it("表記の `|` はセルを壊さないようエスケープする", () => {
     const rows = table({ sessions: 1, words: [{ surface: "a|b", romaji: null, source: "user", lastSpoken: 0 }] });
-    expect(rows[2]).toBe("| a\\|b | 足した語 | 未 |");
+    expect(rows[2]).toBe("| a\\|b | 不明 | 足した語 | 未 | - |");
   });
 });
