@@ -1,6 +1,6 @@
 import { Console, Effect, FileSystem, Schema, Stream } from "effect";
 import { join } from "node:path";
-import { beginPoolSession, emptyPool, finishPoolSession, noteModelReadings, provisionalScreenPoolWords, readingCandidatesOf, sessionVocabularyUsage, VocabularyPool, type SessionUsage } from "./core/index.ts";
+import { beginPoolSession, emptyPool, finishPoolSession, noteModelReadings, provisionalScreenPoolWords, readingCandidatesOf, sessionVocabularyUsage, VocabularyPool, type PoolSessionUsage } from "./core/index.ts";
 import { LOG_FILE } from "./sessionFiles.ts";
 import { errorMessage } from "./truthFile.ts";
 
@@ -32,7 +32,7 @@ export const startPoolSession = Effect.fnUntraced(function* (sessionsDir: string
   return { session: begun.session, words: begun.words };
 }, Effect.catch((error) => Effect.as(warn(error), undefined)));
 
-const uncheckedReadingSurfaces = (usage: SessionUsage, finished: VocabularyPool): ReadonlyArray<string> => {
+const uncheckedReadingSurfaces = (usage: PoolSessionUsage, finished: VocabularyPool): ReadonlyArray<string> => {
   const finishedBySurface = new Map(finished.words.map((word) => [word.surface, word] as const));
   return [...new Set(usage.words
     .filter((word) => (word.spoken || word.evidence?.screen === true) && word.user !== true)
@@ -48,7 +48,7 @@ const mergedCandidateReadings = (before: VocabularyPool, readings: ReadonlyMap<s
   return candidates;
 };
 
-const appendProvisionalScreenWords = (finished: VocabularyPool, usage: SessionUsage, readings: ReadonlyMap<string, string>): VocabularyPool => {
+const appendProvisionalScreenWords = (finished: VocabularyPool, usage: PoolSessionUsage, readings: ReadonlyMap<string, string>): VocabularyPool => {
   const existing = new Set(finished.words.map((word) => word.surface));
   const provisional = provisionalScreenPoolWords(usage, usage.session, readings).filter((word) => !existing.has(word.surface));
   return provisional.length === 0 ? finished : { ...finished, words: [...finished.words, ...provisional] };

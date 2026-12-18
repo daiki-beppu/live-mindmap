@@ -96,7 +96,7 @@ export type WordUsage = {
   readonly user: boolean;
   readonly evidence?: SessionWordEvidence;
 };
-export type SessionUsage = { readonly session: number; readonly words: ReadonlyArray<WordUsage> };
+export type PoolSessionUsage = { readonly session: number; readonly words: ReadonlyArray<WordUsage> };
 
 const resolvePoolRomaji = (before: PoolWord | undefined, now: WordUsage | undefined): string | null =>
   now?.user === true && now.romaji !== null ? now.romaji : (before?.romaji ?? now?.romaji ?? null);
@@ -292,7 +292,7 @@ const finishPoolWord = (
   surface: string,
   before: PoolWord | undefined,
   now: WordUsage | undefined,
-  usage: SessionUsage,
+  usage: PoolSessionUsage,
   sessions: number,
 ): PoolWord[] => {
   const user = before?.source === "user" || now?.user === true;
@@ -308,7 +308,7 @@ const finishPoolWord = (
   return [finishedWordOf(surface, user, source, lastSpoken, updated)];
 };
 
-export function finishPoolSession(pool: VocabularyPool, usage: SessionUsage): VocabularyPool {
+export function finishPoolSession(pool: VocabularyPool, usage: PoolSessionUsage): VocabularyPool {
   const sessions = Math.max(pool.sessions, usage.session);
   const prior = new Map(pool.words.map((w) => [w.surface, w] as const));
   const used = new Map(usage.words.map((w) => [w.surface, w] as const));
@@ -349,7 +349,7 @@ export function noteModelReadings(pool: VocabularyPool, session: number, checked
   };
 }
 
-export function provisionalScreenPoolWords(usage: SessionUsage, session: number, readings: ReadonlyMap<string, string>): PoolWord[] {
+export function provisionalScreenPoolWords(usage: PoolSessionUsage, session: number, readings: ReadonlyMap<string, string>): PoolWord[] {
   return usage.words.flatMap((word) => {
     if (word.user || word.evidence?.screen !== true) return [];
     const candidate = readings.get(word.surface);
@@ -679,7 +679,7 @@ const spokenSurfaces = (vocab: ReadonlyMap<string, VocabState>, remarks: Readonl
   return spoken;
 };
 
-export const sessionVocabularyUsage = Effect.fnUntraced(function* <E>(events: Stream.Stream<unknown, E>, commonWords: ReadonlySet<string> = new Set(), candidateReadings: ReadonlyMap<string, ReadonlyArray<string>> = new Map()): Effect.fn.Return<SessionUsage | undefined, InvalidLogEvent | E> {
+export const sessionVocabularyUsage = Effect.fnUntraced(function* <E>(events: Stream.Stream<unknown, E>, commonWords: ReadonlySet<string> = new Set(), candidateReadings: ReadonlyMap<string, ReadonlyArray<string>> = new Map()): Effect.fn.Return<PoolSessionUsage | undefined, InvalidLogEvent | E> {
   const { session, vocab, remarks } = yield* collectVocabularyEvents(events);
   if (session === undefined) return undefined;
   const spoken = spokenSurfaces(vocab, remarks);

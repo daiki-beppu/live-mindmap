@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeRuntime } from "@effect/platform-node";
-import { Effect } from "effect";
+import { Effect, FileSystem } from "effect";
 import { Command } from "effect/cli";
 import { beginPoolSession, correctRemark, emptyPool, type VocabularyPool } from "../src/core/index.ts";
 import { exitNaturally } from "../src/exitNaturally.ts";
@@ -45,7 +45,7 @@ type ScenarioRow = {
   readonly overwritten: number;
 };
 
-const runScenario = (scenario: string, said: Utterance): Effect.Effect<ScenarioRow> =>
+const runScenario = (scenario: string, said: Utterance): Effect.Effect<ScenarioRow, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const sessionsDir = mkdtempSync(join(tmpdir(), "vocab-improvement-"));
     const path = vocabularyPoolPath(sessionsDir);
