@@ -274,6 +274,15 @@ function renderOpenMap(map: MeetingMap) {
     closable.push(topic.id);
     appendChildren(topic.id, 2, topic.text === CARRYOVER_TITLE || idx >= visibleTopics.length - 2);
   });
+  // 議題の「済み」は TODO の完了とは別。議題を再開せず完了報告だけ受け付ける。
+  for (const topic of children(map, ROOT_ID)) {
+    if (topic.kind !== "議題" || topic.text !== CARRYOVER_TITLE || !topic.talkStatus) continue;
+    for (const node of children(map, topic.id)) {
+      if (node.kind !== "TODO" || node.todoStatus === "完了") continue;
+      lines.push(`  - ${node.id} TODO: ${node.text}`);
+      todos.push(node.id);
+    }
+  }
   return { lines, topics, closable, attachable: attachable.slice(-MAX_ATTACHABLE_PARENTS), todos };
 }
 

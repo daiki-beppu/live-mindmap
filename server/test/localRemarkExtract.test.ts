@@ -77,7 +77,7 @@ describe("extractRequest", () => {
     expect(JSON.stringify(rootSchema.properties["TODOの完了"])).not.toContain("n3");
   });
 
-  it("話題が進んでも持ち越し議題の未完了 TODO を完了報告の対象に残す", () => {
+  it.each([undefined, "済み"] as const)("議題の状態が %s で話題が進んでも持ち越し議題の未完了 TODO を完了報告の対象に残す", (talkStatus) => {
     const laterTopics = Object.fromEntries([10, 11, 12, 13].map((n) => [
       `n${n}`,
       { id: `n${n}`, parent: "root", kind: "議題" as const, text: `話題${n}`, evidence: ["r1"] },
@@ -85,7 +85,7 @@ describe("extractRequest", () => {
     const map: MeetingMap = {
       nodes: {
         ...emptyMap("定例").nodes,
-        n1: { id: "n1", parent: "root", kind: "議題", text: "持ち越し", evidence: ["r1"] },
+        n1: { id: "n1", parent: "root", kind: "議題", text: "持ち越し", ...(talkStatus ? { talkStatus } : {}), evidence: ["r1"] },
         n2: { id: "n2", parent: "n1", kind: "TODO", text: "人通りを数える", evidence: ["r1"], todoStatus: "未完了" },
         ...laterTopics,
       },

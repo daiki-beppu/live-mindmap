@@ -27,15 +27,24 @@ const isIncompleteTodo = (node: ExportNode): boolean => node.todoStatus !== "完
 
 const flatten = (node: ExportNode): readonly ExportNode[] => [node, ...node.children.flatMap(flatten)];
 
+// 話者 ID は会議ごとに割り振られるため、今回の同じ ID で名前を引き直さない。
+function previousAssignee(node: ExportNode, names: JsonExport["speakerNames"]): string | undefined {
+  const speaker = node.assigneeSpeaker;
+  if (node.assignee !== undefined || speaker === undefined) return node.assignee;
+  return names && Object.hasOwn(names, speaker) ? names[speaker] : `前回の${speaker}`;
+}
+
 export function carryoverItemsFromExport(exp: JsonExport): CarryoverItem[] {
   const nodes = flatten(exp.root).filter((node) => node.id !== exp.root.id);
-  const pick = (node: ExportNode, kind: "論点" | "TODO"): CarryoverItem => ({
-    kind,
-    text: node.text,
-    ...(kind === "TODO" && node.assignee !== undefined ? { assignee: node.assignee } : {}),
-    ...(kind === "TODO" && node.assigneeSpeaker !== undefined ? { assigneeSpeaker: node.assigneeSpeaker } : {}),
-    ...(kind === "TODO" && node.due !== undefined ? { due: node.due } : {}),
-  });
+  const pick = (node: ExportNode, kind: "論点" | "TODO"): CarryoverItem => {
+    const assignee = kind === "TODO" ? previousAssignee(node, exp.speakerNames) : undefined;
+    return {
+      kind,
+      text: node.text,
+      ...(assignee === undefined ? {} : { assignee }),
+      ...(kind === "TODO" && node.due !== undefined ? { due: node.due } : {}),
+    };
+  };
   return [
     ...nodes.filter((node) => node.kind === "論点" && isUndecidedPoint(node)).map((node) => pick(node, "論点")),
     ...nodes.filter((node) => node.kind === "TODO" && isIncompleteTodo(node)).map((node) => pick(node, "TODO")),

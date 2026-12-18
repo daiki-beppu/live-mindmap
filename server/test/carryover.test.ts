@@ -16,6 +16,7 @@ const node = (id: string, kind: Exclude<ExportNode["kind"], "補足">, text: str
 describe("前回セッションからの持ち越し", () => {
   it("未決の論点と未完了の TODO だけを抜き出し、決定済みの論点と完了済みの TODO は除く", () => {
     const exp: JsonExport = {
+      speakerNames: { "相手 A": "田中" },
       root: node("root", "会議", "前回", {
         children: [
           node("n1", "議題", "採用", {
@@ -30,7 +31,10 @@ describe("前回セッションからの持ち越し", () => {
             ],
           }),
           node("n7", "議題", "予算", {
-            children: [node("n8", "TODO", "見積もりを取る", { todoStatus: "未完了", assigneeSpeaker: "相手 A" })],
+            children: [
+              node("n8", "TODO", "見積もりを取る", { todoStatus: "未完了", assigneeSpeaker: "相手 A" }),
+              node("n9", "TODO", "予算を確認", { assigneeSpeaker: "相手 B" }),
+            ],
           }),
         ],
       }),
@@ -39,7 +43,8 @@ describe("前回セッションからの持ち越し", () => {
     expect(carryoverItemsFromExport(exp)).toEqual([
       { kind: "論点", text: "評価基準を誰が決めるか" },
       { kind: "TODO", text: "求人票を直す", assignee: "佐藤", due: "来週" },
-      { kind: "TODO", text: "見積もりを取る", assigneeSpeaker: "相手 A" },
+      { kind: "TODO", text: "見積もりを取る", assignee: "田中" },
+      { kind: "TODO", text: "予算を確認", assignee: "前回の相手 B" },
     ]);
   });
 
