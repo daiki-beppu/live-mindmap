@@ -5,34 +5,41 @@ import { decodeXmlEntities } from "./xmlEntities.ts";
 const itemsOf = (summary: MeetingSummary): readonly MeetingSummaryItem[] =>
   summary.topics.flatMap((topic) => [...topic.decisions, ...topic.todos, ...topic.unresolved, ...topic.issues, ...topic.notes]);
 
-const textOf = (svg: string): string => decodeXmlEntities(svg.replace(/<[^>]+>/g, " ").replaceAll(/\s+/g, " "));
+const textLines = (svg: string): readonly string[] =>
+  decodeXmlEntities(svg.replace(/<\/(?:text|tspan)>/g, "\n").replace(/<[^>]+>/g, " "))
+    .split("\n")
+    .map((line) => line.replaceAll(/[^\S\n]+/g, " ").trim())
+    .filter((line) => line !== "");
+
+const textOf = (svg: string): string => textLines(svg).join(" ");
 
 const valuesFor = (summary: MeetingSummary, key: "assignee" | "due"): ReadonlySet<string> =>
   new Set(itemsOf(summary).flatMap((item) => item[key] === null ? [] : [item[key]]));
 
-const valueEnd = (text: string, index: number): boolean => index >= text.length || /[\s。，、（）()|\/]/.test(text[index]!);
+const labeledValue = (rest: string): string =>
+  (/^([\s\S]*?)(?:\s+[/|](?=\s)|\s*[。，、]|\s+(?=(?:担当|期限)\s*[:：])|$)/.exec(rest)?.[1] ?? "").trim();
 
-const mismatches = (text: string, label: "担当" | "期限", valid: ReadonlySet<string>): readonly string[] => {
+const mismatchesInLine = (line: string, label: "担当" | "期限", valid: ReadonlySet<string>): readonly string[] => {
   const found = new Set<string>();
   const marker = new RegExp(`${label}\\s*[:：]\\s*`, "g");
-  for (const match of text.matchAll(marker)) {
-    const start = match.index! + match[0].length;
-    const rest = text.slice(start);
-    const exact = [...valid].find((value) => rest.startsWith(value) && valueEnd(text, start + value.length));
-    if (exact !== undefined) continue;
-    const value = /^[^\s。，、（）()|\/]+/.exec(rest)?.[0];
-    if (value !== undefined && value !== "") found.add(value);
+  for (const match of line.matchAll(marker)) {
+    const value = labeledValue(line.slice(match.index! + match[0].length));
+    if (value !== "" && !valid.has(value)) found.add(value);
   }
   return [...found];
 };
+
+const mismatches = (lines: readonly string[], label: "担当" | "期限", valid: ReadonlySet<string>): readonly string[] =>
+  [...new Set(lines.flatMap((line) => mismatchesInLine(line, label, valid)))];
 
 export const clockStrings = (text: string): readonly string[] =>
   [...text.matchAll(/\b\d{1,3}:\d{2}\b/g)].map((match) => match[0]!);
 
 export const summarySvgFactProblems = (svg: string, summary: MeetingSummary, allowedClocks: ReadonlySet<string> = new Set()): readonly string[] => {
   const text = textOf(svg);
-  const assignees = mismatches(text, "担当", valuesFor(summary, "assignee"));
-  const dues = mismatches(text, "期限", valuesFor(summary, "due"));
+  const lines = textLines(svg);
+  const assignees = mismatches(lines, "担当", valuesFor(summary, "assignee"));
+  const dues = mismatches(lines, "期限", valuesFor(summary, "due"));
   const clocks = clockStrings(text).filter((clock) => !allowedClocks.has(clock));
   return [
     ...assignees.map((value) => `担当「${value}」は facts にありません`),

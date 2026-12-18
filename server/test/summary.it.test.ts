@@ -141,6 +141,10 @@ describe("会議の要約", () => {
     expect(summarySvgFactProblems(`<svg width="1600" height="900"><text>担当: 佐藤 / 期限: 明日 / 12:34</text></svg>`, facts, new Set(["12:34"]))).toEqual([]);
     const spaced = summary([topic({ todos: [{ ...item("直す"), assignee: "佐藤 太郎", due: "明日" }] })]);
     expect(summarySvgFactProblems(`<svg width="1600" height="900"><text>担当: 佐藤 太郎 / 期限: 明日</text></svg>`, spaced)).toEqual([]);
+    expect(summarySvgFactProblems(`<svg width="1600" height="900"><text>担当: 佐藤</text><text>期限: 明日</text></svg>`, facts)).toEqual([]);
+    expect(summarySvgFactProblems(`<svg width="1600" height="900"><text>担当: 佐藤 太郎 / 期限: 明日</text></svg>`, facts)).toEqual([
+      "担当「佐藤 太郎」は facts にありません",
+    ]);
     expect(summarySvgFactProblems(`<svg width="1600" height="900"><text>担当: 鈴木 / 期限: 来週 / 99:00</text></svg>`, facts, new Set(["12:34"]))).toEqual([
       "担当「鈴木」は facts にありません",
       "期限「来週」は facts にありません",
