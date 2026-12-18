@@ -132,10 +132,20 @@ const DISABLED_ACP_TOOLS = [
   "ask_user_question", "todo_write", "exit_plan_mode",
   "skill", "run_subagent", "read_subagent", "request_scope",
   "mcp_list_servers", "mcp_list_tools", "mcp_call_tool", "mcp_read_resource",
+  "scripted_tools",
 ];
 
 const DEVIN_ACP_CONFIG = {
-  permissions: { deny: [...DISABLED_ACP_TOOLS, "mcp__*"] },
+  permissions: {
+    deny: [
+      ...DISABLED_ACP_TOOLS,
+      "mcp__*",
+      "Read(**)",
+      "Write(**)",
+      "Fetch(http://*)",
+      "Fetch(https://*)",
+    ],
+  },
   disabled_tools: DISABLED_ACP_TOOLS,
   subagents_enabled: false,
   auto_update: false,
@@ -163,8 +173,17 @@ const buildAcpArgs = (model: DevinModel, configPath: string): readonly string[] 
 type IsolatedWorkspace = {
   readonly directory: string;
   readonly configPath: string;
-  readonly env: Record<string, string>;
+  readonly env: Record<string, string | undefined>;
 };
+
+const SCRUBBED_ENV_PREFIXES = ["DEVIN_", "CHISEL_", "CLAUDE_CODE_", "OPENAI_", "ANTHROPIC_", "BEDROCK_", "OTEL_"];
+const SCRUBBED_ENV_NAMES = ["ACP_BACKEND", "WINDSURF_API_SERVER_URL", "WINDSURF_WEBSITE_URL", "SAVE_LOCAL_TRAJECTORIES", "USE_COMPLETIONS"];
+
+const scrubbedProcessEnv = (): Record<string, undefined> => Object.fromEntries(
+  Object.keys(process.env)
+    .filter((key) => SCRUBBED_ENV_NAMES.includes(key) || SCRUBBED_ENV_PREFIXES.some((prefix) => key.startsWith(prefix)))
+    .map((key) => [key, undefined]),
+);
 
 const storedCredentialsPath = (): string => {
   if (process.platform === "win32") {
@@ -197,11 +216,17 @@ const makeIsolatedWorkspace = (): IsolatedWorkspace => {
     directory,
     configPath: join(directory, "config.json"),
     env: {
+      ...scrubbedProcessEnv(),
       HOME: home,
       USERPROFILE: home,
       XDG_CONFIG_HOME: configHome,
       XDG_DATA_HOME: dataHome,
+      XDG_CACHE_HOME: cacheHome,
       APPDATA: appData,
+      TMPDIR: temp,
+      TEMP: temp,
+      TMP: temp,
+      ACP_BACKEND: undefined,
     },
   };
   linkStoredCredentials(workspace);
@@ -237,8 +262,14 @@ export const probeDevinCli = Effect.fnUntraced(function* (
 ): Effect.fn.Return<DevinCliProbe, never, ChildProcessSpawner.ChildProcessSpawner> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const run = Effect.scoped(Effect.gen(function* () {
-    const handle = yield* spawner.spawn(ChildProcess.make(binary, ["models", "list", "--format", "json"], {
-      cwd: tmpdir(),
+    const workspace = yield* Effect.acquireRelease(
+      Effect.sync(() => makeIsolatedWorkspace()),
+      (isolated) => Effect.sync(() => rmSync(isolated.directory, { recursive: true, force: true })),
+    );
+    const handle = yield* spawner.spawn(ChildProcess.make(binary, ["--config", workspace.configPath, "models", "list", "--format", "json", "--process-model", "in-process"], {
+      cwd: workspace.directory,
+      env: workspace.env,
+      extendEnv: true,
       stdin: "ignore",
       forceKillAfter: 3_000,
     }));

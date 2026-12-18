@@ -15,7 +15,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const args = process.argv.slice(2);
-if (args[0] === "models") {
+if (args.includes("models")) {
   process.stdout.write(JSON.stringify({ models: [] }) + "\\n");
   process.exit(0);
 }
@@ -62,8 +62,15 @@ rl.on("line", (line) => {
     const config = JSON.parse(readFileSync(configPath, "utf8"));
     record("tools:" + config.disabled_tools.join(","));
     record("flags:" + JSON.stringify({ subagents: config.subagents_enabled, autoUpdate: config.auto_update, cloud: config.read_config_from.cloud }));
+    record("deny:" + config.permissions.deny.join(","));
     record("home:" + process.env.HOME);
     record("data:" + process.env.XDG_DATA_HOME);
+    record("env:" + JSON.stringify({
+      acpBackend: process.env.ACP_BACKEND ?? "<unset>",
+      devinDir: process.env.DEVIN_DIR ?? "<unset>",
+      openaiApiBase: process.env.OPENAI_API_BASE ?? "<unset>",
+      otelEndpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "<unset>",
+    }));
   }
   const payload = turn === 1
     ? { ops: [{ op: "add", ref: "a1", parent: "root", kind: "議題", text: "Devin パイプの議題", evidence: ["r1"] }] }
@@ -122,11 +129,28 @@ describe("Devin CLI 実プロセス境界（heavy IT）", () => {
       forbiddenManagedDeps,
     );
 
+    const previousEnv = {
+      ACP_BACKEND: process.env.ACP_BACKEND,
+      DEVIN_DIR: process.env.DEVIN_DIR,
+      OPENAI_API_BASE: process.env.OPENAI_API_BASE,
+      OTEL_EXPORTER_OTLP_ENDPOINT: process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
+    };
+    process.env.ACP_BACKEND = "openai";
+    process.env.DEVIN_DIR = "/unexpected-devin-dir";
+    process.env.OPENAI_API_BASE = "https://unexpected.example.test/v1";
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "https://unexpected-otel.example.test";
+    const restoreEnv = Effect.sync(() => {
+      for (const [key, value] of Object.entries(previousEnv)) {
+        if (value === undefined) Reflect.deleteProperty(process.env, key);
+        else process.env[key] = value;
+      }
+    });
     const sessionScope = yield* Scope.make();
     const updaterLayer = yield* prepareUpdaterLayer(model).pipe(
       Effect.provide(deps),
       Effect.provideService(DevinBinary, scriptPath),
       Scope.provide(sessionScope),
+      Effect.ensuring(restoreEnv),
     );
 
     const updaterContext = yield* Layer.build(updaterLayer).pipe(Scope.provide(sessionScope));
@@ -168,11 +192,16 @@ describe("Devin CLI 実プロセス境界（heavy IT）", () => {
 
     const marker = yield* Effect.tryPromise(() => readFile(markerPath, "utf8"));
     expect(marker).toContain("mode:ask");
-    expect(marker).toContain("tools:read,write,edit,apply_patch,notebook_read,notebook_edit,grep,glob,find_file_by_name,exec,get_output,write_to_process,kill_shell,webfetch,web_search,read_page_content,ask_user_question,todo_write,exit_plan_mode,skill,run_subagent,read_subagent,request_scope,mcp_list_servers,mcp_list_tools,mcp_call_tool,mcp_read_resource");
+    expect(marker).toContain("tools:read,write,edit,apply_patch,notebook_read,notebook_edit,grep,glob,find_file_by_name,exec,get_output,write_to_process,kill_shell,webfetch,web_search,read_page_content,ask_user_question,todo_write,exit_plan_mode,skill,run_subagent,read_subagent,request_scope,mcp_list_servers,mcp_list_tools,mcp_call_tool,mcp_read_resource,scripted_tools");
     expect(marker).toContain("flags:{\"subagents\":false,\"autoUpdate\":false,\"cloud\":false}");
+    expect(marker).toContain("Read(**)");
+    expect(marker).toContain("Write(**)");
+    expect(marker).toContain("Fetch(http://*)");
+    expect(marker).toContain("Fetch(https://*)");
     expect(marker).toContain("deleted:devin-heavy-session");
     expect(marker).toMatch(/home:.*live-mindmap-devin-[^\/\\]*[\/\\]home/);
     expect(marker).toMatch(/data:.*live-mindmap-devin-[^\/\\]*[\/\\]data-home/);
+    expect(marker).toContain('env:{"acpBackend":"<unset>","devinDir":"<unset>","openaiApiBase":"<unset>","otelEndpoint":"<unset>"}');
     const isolatedHome = /home:(.*)/.exec(marker)?.[1]?.trim();
     expect(isolatedHome).toBeDefined();
     const workspaceRemoved = yield* Effect.tryPromise(() => stat(dirname(isolatedHome!))).pipe(

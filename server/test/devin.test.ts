@@ -219,7 +219,8 @@ describe("Devin CLI ルート", () => {
     yield* prepareDevin(defaultModel).pipe(Effect.provide(fake.layer));
 
     expect(fake.spawned).toHaveLength(2);
-    expect(fake.spawned[0]!.args).toEqual(["models", "list", "--format", "json"]);
+    expect(fake.spawned[0]!.args.slice(2)).toEqual(["models", "list", "--format", "json", "--process-model", "in-process"]);
+    expect(fake.spawned[0]!.args[0]).toBe("--config");
     expect(fake.spawned[1]!.command.command).toBe("devin");
     expect(fake.spawned[1]!.cwd).toMatch(/live-mindmap-devin-/);
     expect(fake.spawned[1]!.args).toEqual([
@@ -237,8 +238,12 @@ describe("Devin CLI ルート", () => {
         HOME: `${fake.spawned[1]!.cwd}/home`,
         XDG_CONFIG_HOME: `${fake.spawned[1]!.cwd}/config-home`,
         XDG_DATA_HOME: `${fake.spawned[1]!.cwd}/data-home`,
+        XDG_CACHE_HOME: `${fake.spawned[1]!.cwd}/cache-home`,
+        TMPDIR: `${fake.spawned[1]!.cwd}/tmp`,
+        ACP_BACKEND: undefined,
       },
     });
+    expect(Object.hasOwn(fake.spawned[1]!.command.options.env ?? {}, "ACP_BACKEND")).toBe(true);
   }));
 
   it.effect("CLI 未導入と未認証は開始前に UpdaterUnavailable へする", () => Effect.gen(function* () {
