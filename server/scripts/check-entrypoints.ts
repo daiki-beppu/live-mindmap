@@ -8,6 +8,7 @@ const BENCH_TEARDOWNS = {
   "bench/tokenStats.ts": "exitNaturally",
   "bench/mapShape.ts": "exitNaturally",
   "bench/sttAccuracy.ts": "exitNaturally",
+  "bench/vocabImprovement.ts": "exitNaturally",
   "bench/sttLatency.ts": "exitNaturally",
   "bench/sttReplay.ts": "exitNaturallyForManagedDeps",
   "bench/speechEnds.ts": "exitNaturally",
