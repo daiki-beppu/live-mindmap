@@ -73,6 +73,7 @@ type Open = {
   readonly query: Query;
   readonly output: AsyncIterator<SDKMessage>;
   readonly calls: number;
+  readonly generation: number;
   readonly usage: SessionUsage;
   readonly sent?: MeetingMap;
 };
@@ -88,6 +89,7 @@ export const layerClaude = (model: string) => Layer.effect(
     };
     const sessionScope = yield* Scope.Scope;
     const current = yield* Ref.make(Option.none<Open>());
+    const queryGenerations = yield* Ref.make(0);
     const retainedScreens = yield* Ref.make<readonly ScreenChange[]>([]);
     const closed = yield* Ref.make(false);
     yield* Effect.addFinalizer(() => Ref.set(closed, true));
@@ -116,8 +118,9 @@ export const layerClaude = (model: string) => Layer.effect(
 
     const open = Effect.fn("claude.open")(function* (criteria: readonly string[] | undefined, usage: SessionUsage) {
       const scope = yield* Scope.fork(sessionScope, "sequential");
+      const generation = yield* Ref.updateAndGet(queryGenerations, (n) => n + 1);
       return yield* acquireQuery(diffSystem(usage), criteria?.length ? CRITERIA_OUTPUT_SCHEMA : OUTPUT_SCHEMA).pipe(
-        Effect.map((q): Open => ({ scope, ...q, calls: 0, usage })),
+        Effect.map((q): Open => ({ scope, ...q, calls: 0, generation, usage })),
         Scope.provide(scope),
         Effect.tapError(() => Scope.close(scope, Exit.void)),
       );
@@ -131,15 +134,15 @@ export const layerClaude = (model: string) => Layer.effect(
     const advance = (o: Open, f: (x: Open) => Open) =>
       Ref.update(current, (c) => (Option.isSome(c) && c.value.scope === o.scope ? Option.some(f(c.value)) : c));
 
-    // 型は必須だが、値は null や欠けがありうる（usage 自体が無い result も流れる）ので 0 に寄せる
+    // 入出力が欠けた応答は未計測とし、キャッシュの欠損だけ 0 に寄せる
     const usageOf = (
       u: Partial<Record<"input_tokens" | "cache_creation_input_tokens" | "cache_read_input_tokens" | "output_tokens", number | null>> | undefined,
       model: string,
-    ): DiffUsage => ({
-      input: u?.input_tokens ?? 0,
+    ): DiffUsage | undefined => typeof u?.input_tokens !== "number" || typeof u.output_tokens !== "number" ? undefined : ({
+      input: u.input_tokens,
       cacheWrite: u?.cache_creation_input_tokens ?? 0,
       cacheRead: u?.cache_read_input_tokens ?? 0,
-      output: u?.output_tokens ?? 0,
+      output: u.output_tokens,
       model,
     });
 
@@ -203,7 +206,8 @@ export const layerClaude = (model: string) => Layer.effect(
         if (screens.length) yield* Ref.set(retainedScreens, [...retained, ...screens].slice(-RETAINED_SCREENS_MAX));
         yield* Queue.offer(o.input, { type: "user", message: { role: "user", content }, parent_tool_use_id: null });
         yield* advance(o, (x) => ({ ...x, sent: input.map }));
-        return yield* awaitResult(o);
+        const result = yield* awaitResult(o);
+        return { ...result, query: { generation: o.generation, call: o.calls + 1 } };
       }).pipe(
         Effect.onError(() => discard(o)),
       );
@@ -214,12 +218,12 @@ export const layerClaude = (model: string) => Layer.effect(
       return yield* Effect.scoped(Effect.gen(function* () {
         const o = yield* acquireQuery(KATAKANA_SYSTEM, KATAKANA_JSON_SCHEMA);
         yield* Queue.offer(o.input, { type: "user", message: { role: "user", content: katakanaPrompt(words) }, parent_tool_use_id: null });
-        const { structured } = yield* awaitStructured(o, "読みの取得");
+        const { structured, usage } = yield* awaitStructured(o, "読みの取得");
         const decoded = yield* Schema.decodeUnknownEffect(KatakanaOutput)(structured).pipe(
           Effect.mapError((e) => new DiffOutputInvalid({ message: `読みの出力が不正: ${e.message}`, issue: e.issue })),
         );
         const answers: KatakanaAnswer[] = toAnswers(decoded);
-        return answers;
+        return usage === undefined ? answers : Object.assign([...answers], { usage });
       }));
     });
 
@@ -253,10 +257,11 @@ export const layerClaude = (model: string) => Layer.effect(
       return yield* Effect.scoped(Effect.gen(function* () {
         const o = yield* acquireQuery(SUMMARY_SYSTEM, SUMMARY_JSON_SCHEMA);
         yield* Queue.offer(o.input, { type: "user", message: { role: "user", content: summaryPrompt(input) }, parent_tool_use_id: null });
-        const { structured } = yield* awaitStructured(o, "会議の要約");
-        return yield* decodeMeetingSummary(structured).pipe(
+        const { structured, usage } = yield* awaitStructured(o, "会議の要約");
+        const decoded = yield* decodeMeetingSummary(structured).pipe(
           Effect.mapError((e) => new DiffOutputInvalid({ message: `会議の要約の出力が不正: ${e.message}`, issue: e.issue })),
         );
+        return { ...decoded, ...(usage === undefined ? {} : { usage }) };
       }));
     });
 

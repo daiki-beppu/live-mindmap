@@ -46,14 +46,14 @@ const usageOf = (
   usage: typeof ResponseUsage.Type | null | undefined,
   model: string,
 ): DiffUsage | undefined => {
-  if (usage === undefined || usage === null) return undefined;
-  const totalInput = Math.max(0, Math.trunc(usage.input_tokens ?? 0));
+  if (typeof usage?.input_tokens !== "number" || typeof usage.output_tokens !== "number") return undefined;
+  const totalInput = Math.max(0, Math.trunc(usage.input_tokens));
   const cacheRead = Math.min(totalInput, Math.max(0, Math.trunc(usage.input_tokens_details?.cached_tokens ?? 0)));
   return {
     input: totalInput - cacheRead,
     cacheWrite: 0,
     cacheRead,
-    output: Math.max(0, Math.trunc(usage.output_tokens ?? 0)),
+    output: Math.max(0, Math.trunc(usage.output_tokens)),
     model,
   };
 };
@@ -231,6 +231,8 @@ export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<Execut
     Effect.mapError((error) => Schema.is(ChatgptUnavailable)(error) || Schema.is(DiffUpdatePaused)(error) ? error : new ChatgptUnavailable({ message: "ChatGPT の応答を取得・検証できません" })),
   );
   const invalidOutput = () => new ChatgptOutputInvalid({ message: "ChatGPT の応答がスキーマに合いません" });
+  const withUsage = <A extends object>(value: A, usage: DiffUsage | undefined) =>
+    usage === undefined ? value : { ...value, usage };
   const classify = (input: Parameters<Classify>[0]) => refuse(exchange(SYSTEM, input.prompt, input.jsonSchema)).pipe(
     Effect.flatMap(({ text }) => Schema.decodeEffect(Schema.fromJsonString(input.schema), { onExcessProperty: "error" })(text).pipe(
       Effect.mapError(invalidOutput),
@@ -238,17 +240,20 @@ export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<Execut
   );
   yield* classify(probeRequest());
   const katakana: LocalModel["katakana"] = (words) => refuse(exchange(KATAKANA_SYSTEM, katakanaPrompt(words), KATAKANA_JSON_SCHEMA)).pipe(
-    Effect.flatMap(({ text }) => Schema.decodeEffect(Schema.fromJsonString(KatakanaOutput), { onExcessProperty: "error" })(text).pipe(
+    Effect.flatMap(({ text, usage }) => Schema.decodeEffect(Schema.fromJsonString(KatakanaOutput), { onExcessProperty: "error" })(text).pipe(
       Effect.mapError(invalidOutput),
+      Effect.map((decoded) => {
+        const answers = toAnswers(decoded);
+        return usage === undefined ? answers : Object.assign([...answers], { usage });
+      }),
     )),
-    Effect.map(toAnswers),
   );
   const update = (input: DiffInput) => {
     const format = httpDiffFormat(input.criteria);
     return refuse(exchange(diffSystemFor("stateless", input.usage ?? "meeting"), buildPrompt(input), format.schema)).pipe(
       Effect.flatMap(({ text, usage }) => format.decode(text).pipe(
         Effect.mapError(invalidOutput),
-        Effect.map((decoded) => ({ ...decoded, ...(usage === undefined ? {} : { usage }) })),
+        Effect.map((decoded) => withUsage(decoded, usage)),
       )),
     );
   };
@@ -258,8 +263,9 @@ export const prepareChatgpt = Effect.fnUntraced(function* (model: Extract<Execut
     )),
   );
   const summarize = (input: MeetingSummaryInput) => refuse(exchange(SUMMARY_SYSTEM, summaryPrompt(input), SUMMARY_JSON_SCHEMA)).pipe(
-    Effect.flatMap(({ text }) => decodeMeetingSummaryJson(text).pipe(
+    Effect.flatMap(({ text, usage }) => decodeMeetingSummaryJson(text).pipe(
       Effect.mapError(invalidOutput),
+      Effect.map((decoded) => withUsage(decoded, usage)),
     )),
   );
   return { classify, katakana, update, reframe, summarize };

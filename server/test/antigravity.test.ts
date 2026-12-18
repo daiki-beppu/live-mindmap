@@ -364,6 +364,7 @@ describe("Antigravity CLI ルート", () => {
       {
         onTurn: (_c, _t, proc) => proc.emit(resultLine({
           response: JSON.stringify({ readings: [{ word: "Foldkit", katakana: "フォールドキット" }] }),
+          usage: { input_tokens: 100, cache_read_tokens: 40, output_tokens: 20 },
         })),
       },
     ]);
@@ -374,7 +375,8 @@ describe("Antigravity CLI ルート", () => {
     expect(fake.spawned).toHaveLength(1);
 
     const readings = yield* updater.katakana!(["Foldkit"]);
-    expect(readings).toEqual([{ surface: "Foldkit", katakana: "フォールドキット" }]);
+    expect([...readings]).toEqual([{ surface: "Foldkit", katakana: "フォールドキット" }]);
+    expect(readings.usage).toEqual({ input: 100, cacheWrite: 0, cacheRead: 40, output: 20, model: "gemini-4-neon-medium" });
     expect(fake.spawned).toHaveLength(2);
     expect(fake.spawned[1]!.closed).toBe(true);
   }));

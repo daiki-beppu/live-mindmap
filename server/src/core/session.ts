@@ -23,6 +23,7 @@ import type { ChangeEntry, Snapshot, SnapshotNode } from "./snapshot.ts";
 import { Word, WordTime } from "./words.ts";
 import type { ReframeAsk } from "./reframe.ts";
 import type { MeetingSummaryAsk } from "./summary.ts";
+import { DiffUsage } from "./usage.ts";
 
 export type ScreenChange = {
   readonly start: number;
@@ -48,14 +49,11 @@ export type PreviousResponse = {
 };
 export type DiffUpdateError = { readonly _tag: string; readonly message: string };
 
-export const DiffUsage = Schema.Struct({
-  input: Schema.Int,
-  cacheWrite: Schema.Int,
-  cacheRead: Schema.Int,
-  output: Schema.Int,
-  model: Schema.String,
+export const DiffQuery = Schema.Struct({
+  generation: Schema.Int,
+  call: Schema.Int,
 });
-export type DiffUsage = typeof DiffUsage["Type"];
+export type DiffQuery = typeof DiffQuery["Type"];
 const JudgeRecord = Schema.Struct({
   model: Schema.String,
   ms: Schema.Finite,
@@ -63,10 +61,12 @@ const JudgeRecord = Schema.Struct({
   failure: Schema.optionalKey(Schema.String),
 });
 type JudgeRecord = typeof JudgeRecord["Type"];
-export type DiffResult = Omit<DiffOutput, "ops"> & { readonly ops: Op[]; readonly usage?: DiffUsage; readonly judge?: JudgeRecord; readonly supplement?: SupplementAsk };
+export type DiffResult = Omit<DiffOutput, "ops"> & { readonly ops: Op[]; readonly usage?: DiffUsage; readonly judge?: JudgeRecord; readonly query?: DiffQuery; readonly supplement?: SupplementAsk };
 export type DiffUpdateFailure = DiffUpdateError & { readonly judge?: JudgeRecord };
 
-export type KatakanaAsk = (words: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<KatakanaAnswer>, DiffUpdateError>;
+// 既存の呼び出し側が配列として扱える形のまま、usage を返せる経路では添えられるようにする。
+export type KatakanaAnswers = ReadonlyArray<KatakanaAnswer> & { readonly usage?: DiffUsage };
+export type KatakanaAsk = (words: ReadonlyArray<string>) => Effect.Effect<KatakanaAnswers, DiffUpdateError>;
 
 export class DiffUpdater extends Context.Service<DiffUpdater, {
   readonly update: (input: DiffInput) => Effect.Effect<DiffResult, DiffUpdateFailure>;
@@ -112,6 +112,7 @@ export const DiffEvent = Schema.Struct({
   processedRemarks: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   usage: Schema.optionalKey(DiffUsage),
   judge: Schema.optionalKey(JudgeRecord),
+  query: Schema.optionalKey(DiffQuery),
   call: Schema.optionalKey(Schema.Struct({ startedAt: Schema.String, endedAt: Schema.String })),
 });
 
@@ -133,7 +134,13 @@ export const VocabEvent = Schema.Struct({
   words: Schema.Array(Schema.Struct({ surface: Schema.String, romaji: Schema.NullOr(Schema.String), source: Schema.Literals(["user", "screen", "carried"]) })),
 });
 export const VocabPoolEvent = Schema.Struct({ type: Schema.Literal("vocab-pool"), session: Schema.Int });
-export const LogEvent = Schema.Union([DiscussionNoticeEvent, AgendaNoticeEvent, StartEvent, TitleEvent, RemarkEvent, VocabEvent, VocabPoolEvent, ScreenEvent, ScreenOffEvent, ScreenInputSkippedEvent, DiffEvent, SupplementEvent, DiffUpdatePausedEvent, DiffUpdateRetryEvent, DiffUpdateResumedEvent, DiffUpdateStateEvent, SpeakerNameLogEvent]);
+export const ModelCallEvent = Schema.Struct({
+  type: Schema.Literal("model-call"),
+  call: Schema.Literals(["katakana", "summary"]),
+  usage: Schema.optionalKey(DiffUsage),
+  error: Schema.optionalKey(Schema.Literal(true)),
+});
+export const LogEvent = Schema.Union([DiscussionNoticeEvent, AgendaNoticeEvent, StartEvent, TitleEvent, RemarkEvent, VocabEvent, VocabPoolEvent, ModelCallEvent, ScreenEvent, ScreenOffEvent, ScreenInputSkippedEvent, DiffEvent, SupplementEvent, DiffUpdatePausedEvent, DiffUpdateRetryEvent, DiffUpdateResumedEvent, DiffUpdateStateEvent, SpeakerNameLogEvent]);
 export type LogEvent = typeof LogEvent["Type"];
 
 export class SessionLog extends Context.Service<SessionLog, {
@@ -646,11 +653,11 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
           ),
           Effect.flatMap(({ exit, call }) =>
             exit.pipe(
-              Effect.flatMap(({ ops, usage, judge, processedRemarks, names, supplement }) => {
+              Effect.flatMap(({ ops, usage, judge, query, processedRemarks, names, supplement }) => {
                 const count = processedRemarks ?? fresh.length;
                 return !Number.isInteger(count) || count <= 0 || count > fresh.length
                   ? Effect.fail({ _tag: "InvalidProcessedRemarks", message: "反映数が入力の発言数に対して不正です", ...(judge === undefined ? {} : { judge }) })
-                  : Effect.succeed({ ok: true as const, ops, names, usage, judge, processedRemarks, supplement, count, call: call as CallTimes | undefined });
+                  : Effect.succeed({ ok: true as const, ops, names, usage, judge, query, processedRemarks, supplement, count, call: call as CallTimes | undefined });
               }),
               Effect.catchCause((cause) => Effect.map(classifyUnlessInterrupt(cause), (failure) => ({ ...failure, call: call as CallTimes | undefined }))),
             ),
@@ -697,7 +704,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
           const { event, dropped, accepted, before, reflectedAt } = yield* Ref.modify(ref, (s) => {
             const byId = new Map(s.remarks.map((r) => [r.id, r]));
             const ops = attributePeople(outcome.ops, byId);
-            const event: typeof DiffEvent.Type = { type: "diff", input, ops, dropped: [], ...presentFields(outcome, ["processedRemarks", "usage", "judge", "call"]) };
+            const event: typeof DiffEvent.Type = { type: "diff", input, ops, dropped: [], ...presentFields(outcome, ["processedRemarks", "usage", "judge", "query", "call"]) };
             const applied = reflectDiff({ map: s.map, explainedTerms: s.explainedTerms, criteria: s.criteria, history: s, ledger: { byId, known: s.known, processed: s.processed } }, event);
             const screenQueue = ScreenQueue.consume(s.screenQueue, event, cutoff);
             const accepted = acceptInferredNames(outcome.names, applied.state.ledger.known, byId);

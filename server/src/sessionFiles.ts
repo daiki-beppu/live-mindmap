@@ -198,6 +198,7 @@ export type WriteExportsOptions = {
   readonly summary?: SummaryStyleValue;
   readonly summaryNote?: string;
   readonly summarize?: MeetingSummaryAsk;
+  readonly logUsage?: (line: Extract<LogEvent, { type: "model-call" }>) => Effect.Effect<void, SessionWriteFailed>;
 };
 
 const LogStartedAt = Schema.Struct({ at: Schema.String });
@@ -259,6 +260,9 @@ export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, 
       const fs = yield* FileSystem.FileSystem;
       const title = snapshot.nodes.find((node) => node.id === ROOT_ID)?.text ?? basename(dir);
       const note = options.summaryNote ?? configuredSummary?.note;
+      const record = (line: Extract<LogEvent, { type: "model-call" }>) => options.logUsage === undefined
+        ? Effect.void
+        : orWarn(options.logUsage(line), (reason) => `要約の呼び出しを記録できません: ${reason}`);
       const summary = yield* options.summarize!({
         style: summaryStyle,
         ...(note === undefined ? {} : { note }),
@@ -267,7 +271,9 @@ export const writeExportsAndCapture = Effect.fnUntraced(function* (dir: string, 
       }).pipe(
         Effect.mapError((error) => new SummaryWriteFailed({ message: error.message })),
         Effect.catchDefect((defect) => Effect.fail(new SummaryWriteFailed({ message: defect instanceof Error ? defect.message : String(defect) }))),
+        Effect.tapError(() => record({ type: "model-call", call: "summary", error: true })),
       );
+      yield* record({ type: "model-call", call: "summary", ...(summary.usage === undefined ? {} : { usage: summary.usage }) });
       const startedAt = yield* readStartedAt(dir);
       const duration = summaryDuration(snapshot);
       const svg = yield* Effect.try({

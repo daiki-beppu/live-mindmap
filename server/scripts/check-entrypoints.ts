@@ -5,6 +5,7 @@ export type Violation = { path: string; line?: number; message: string };
 
 const BENCH_TEARDOWNS = {
   "bench/sessionStats.ts": "exitNaturally",
+  "bench/tokenStats.ts": "exitNaturally",
   "bench/mapShape.ts": "exitNaturally",
   "bench/sttAccuracy.ts": "exitNaturally",
   "bench/sttLatency.ts": "exitNaturally",

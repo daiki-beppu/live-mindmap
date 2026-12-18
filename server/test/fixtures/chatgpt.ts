@@ -23,8 +23,8 @@ export const encodedRequestBody = (request: HttpClientRequest.HttpClientRequest)
 };
 export const classification = (sentences: readonly object[]) => ({ 議題: { id: "新しい議題", 題: "採用" }, 文: sentences, 済み: "なし", 名前: [] });
 export const sseEvent = (event: object) => `data: ${JSON.stringify(event)}\n\n`;
-export const completedSse = (answer: unknown) => sseEvent({ type: "response.output_text.delta", delta: JSON.stringify(answer) })
-  + sseEvent({ type: "response.completed", response: { id: "synthetic-response", status: "completed" } });
+export const completedSse = (answer: unknown, usage?: unknown) => sseEvent({ type: "response.output_text.delta", delta: JSON.stringify(answer) })
+  + sseEvent({ type: "response.completed", response: { id: "synthetic-response", status: "completed", ...(usage === undefined ? {} : { usage }) } });
 
 export const fakeChatgptHttp = (reply: (request: HttpClientRequest.HttpClientRequest, call: number) => Response | Effect.Effect<Response>) => {
   const requests: HttpClientRequest.HttpClientRequest[] = [];

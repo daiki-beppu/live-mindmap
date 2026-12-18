@@ -2,15 +2,17 @@ import { Context, Effect, Fiber, FiberSet, Ref, type Scope } from "effect";
 import {
   correctRemark, katakanaTable, parseVocabEntry, requestScreenWords, wordsForKatakana,
   type SessionWriteFailed, type DiffUpdater, type LogEvent, type PoolWord, type Replacement,
-  type ScreenVocabularyState, type SettledRemark, type VocabularyWord,
+  type ScreenVocabularyState, type SettledRemark, type VocabularyWord, type KatakanaAnswers,
 } from "./core/index.ts";
 import type { Readings } from "./readings.ts";
 
+export type ReadingResult = ReadonlyMap<string, string> & { readonly modelCall?: ModelCallLogLine };
 export type ReadingSource = (
   surfaces: ReadonlyArray<string>,
   explicit?: ReadonlyMap<string, string>,
-) => Effect.Effect<ReadonlyMap<string, string>>;
+) => Effect.Effect<ReadingResult>;
 export type VocabLogLine = Extract<LogEvent, { type: "vocab" }>;
+export type ModelCallLogLine = Extract<LogEvent, { type: "model-call" }>;
 
 export type CorrectedRemark = {
   rest: Omit<SettledRemark, "words" | "wordTimes">;
@@ -28,10 +30,11 @@ export const modelReadings = (katakana: DiffUpdater["Service"]["katakana"], read
     const autoSurfaces = explicit === undefined ? surfaces : surfaces.filter((surface) => !explicit.has(surface));
     const asked = wordsForKatakana(autoSurfaces);
     const askedSet = new Set(asked);
-    const answered = asked.length > 0 && katakana !== undefined
-      ? yield* katakana(asked).pipe(Effect.catch(() => Effect.succeed([])))
-      : [];
-    const table = katakanaTable(asked, answered);
+    const called = asked.length > 0 && katakana !== undefined;
+    const answered: KatakanaAnswers | undefined = called
+      ? yield* katakana(asked).pipe(Effect.catch(() => Effect.succeed(undefined)))
+      : undefined;
+    const table = katakanaTable(asked, answered ?? []);
     const direct = surfaces.flatMap((surface) => {
       const given = explicit?.get(surface);
       if (given !== undefined) return [given];
@@ -42,11 +45,18 @@ export const modelReadings = (katakana: DiffUpdater["Service"]["katakana"], read
       ? []
       : yield* readings.readings(toRead).pipe(Effect.catchTag("ReadingsFailed", () => Effect.succeed([])));
     const romajiOf = new Map(read.map((r) => [r.surface, r.romaji] as const));
-    return new Map(surfaces.flatMap((surface) => {
+    const found = new Map(surfaces.flatMap((surface) => {
       const key = explicit?.get(surface) ?? (askedSet.has(surface) ? table.get(surface) : surface);
       const romaji = key === undefined ? undefined : romajiOf.get(key);
       return romaji ? [[surface, romaji] as const] : [];
     }));
+    if (!called) return found;
+    const modelCall: ModelCallLogLine = {
+      type: "model-call", call: "katakana",
+      ...(answered === undefined ? { error: true as const } : {}),
+      ...(answered?.usage === undefined ? {} : { usage: answered.usage }),
+    };
+    return Object.assign(found, { modelCall });
   });
 
 export type SessionVocabulary = {
@@ -61,6 +71,7 @@ export const makeSessionVocabulary = Effect.fnUntraced(function* (options: {
   read: ReadingSource;
   commonWords: ReadonlySet<string>;
   log: (line: VocabLogLine) => Effect.Effect<void, SessionWriteFailed>;
+  logUsage?: (line: ModelCallLogLine) => Effect.Effect<void, SessionWriteFailed>;
   carried: ReadonlyArray<Pick<PoolWord, "surface" | "romaji">>;
   excluded?: (surfaces: ReadonlyArray<string>) => Effect.Effect<void>;
 }): Effect.fn.Return<SessionVocabulary, SessionWriteFailed, Scope.Scope> {
@@ -82,6 +93,9 @@ export const makeSessionVocabulary = Effect.fnUntraced(function* (options: {
       const found = yield* Effect.interruptible(read(surfaces, explicit)).pipe(
         Effect.onInterrupt(() => log({ type: "vocab", words: surfaces.map((surface) => ({ surface, romaji: null, source })) })),
       );
+      if (found.modelCall !== undefined && options.logUsage !== undefined) {
+        yield* options.logUsage(found.modelCall);
+      }
       const words = surfaces.map((surface) => ({ surface, romaji: found.get(surface) || null, source }));
       yield* log({ type: "vocab", words });
       const excluded = words.filter((word) => word.romaji === null).map((word) => word.surface);

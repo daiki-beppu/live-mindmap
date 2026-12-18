@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { findEntrypointViolations } from "../scripts/check-entrypoints.ts";
 import type { SourceFile } from "../../scripts/sourceFiles.ts";
 
-const BENCH = ["bench/sessionStats.ts", "bench/sttAccuracy.ts", "bench/sttLatency.ts", "bench/sttReplay.ts", "bench/speechEnds.ts", "bench/edgeJudge.ts", "bench/mapShape.ts", "bench/siblingJudge.ts", "bench/supplementJudge.ts", "bench/speakerReplay.ts", "bench/speakerAccuracy.ts", "bench/timelineReplay.ts", "bench/peopleAccuracy.ts", "bench/chatgptAblation.ts", "bench/skillEval.ts"];
+const BENCH = ["bench/sessionStats.ts", "bench/tokenStats.ts", "bench/sttAccuracy.ts", "bench/sttLatency.ts", "bench/sttReplay.ts", "bench/speechEnds.ts", "bench/edgeJudge.ts", "bench/mapShape.ts", "bench/siblingJudge.ts", "bench/supplementJudge.ts", "bench/speakerReplay.ts", "bench/speakerAccuracy.ts", "bench/timelineReplay.ts", "bench/peopleAccuracy.ts", "bench/chatgptAblation.ts", "bench/skillEval.ts"];
 const teardownOf = (path: string) => (path === "bench/sttReplay.ts" ? "exitNaturallyForManagedDeps" : "exitNaturally");
 const benchBody = (path: string) => `NodeRuntime.runMain({ teardown: ${teardownOf(path)} })(main);\n`;
 const BENCH_BODY = benchBody("bench/sttLatency.ts");
@@ -137,6 +137,7 @@ describe("findEntrypointViolations", () => {
         { path: "src/server.ts", content: "NodeRuntime.runMain(program);\nprocess.exit(1);\nconst t = onExit(x);\n" },
         { path: "src/cli.ts", content: "export const a = 1;\n" },
         { path: "bench/sessionStats.ts", content: "NodeRuntime.runMain({})(main);\nprocess.exit(1);\n" },
+        { path: "bench/tokenStats.ts", content: BENCH_BODY },
         { path: "bench/mapShape.ts", content: BENCH_BODY },
         { path: "bench/sttAccuracy.ts", content: BENCH_BODY },
         { path: "bench/sttLatency.ts", content: BENCH_BODY },
