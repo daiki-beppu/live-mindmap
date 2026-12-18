@@ -98,6 +98,19 @@ describe("OpenAI互換の要求とv5変換（C02・C03）", () => {
     expect(result.usage).toEqual({ input: 60, cacheWrite: 0, cacheRead: 40, output: 20, model: "synthetic-model" });
   }));
 
+  it.effect("判断軸なしでは抽出と検証の usage を合算して返す", () => Effect.gen(function* () {
+    const usage = { prompt_tokens: 100, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 40 } };
+    const fake = fakeClient((body, call) => call === 1 ? none : isVerify(body) ? verifyOk(body) : extracted([
+      item({ 種類: "TODO", 本文: "求人票を直す" }),
+    ]), 200, usage);
+    const updater = yield* open(model).pipe(Effect.provideService(HttpClient.HttpClient, fake.client));
+
+    const result = yield* updater.update(input("求人票を直します。"));
+
+    expect(fake.requests).toHaveLength(3);
+    expect(result.usage).toEqual({ input: 120, cacheWrite: 0, cacheRead: 80, output: 40, model: "synthetic-model" });
+  }));
+
   it.effect("判断軸がある通常モードは追加・更新の差分操作を受け取り、後続入力にも軸を渡す", () => Effect.gen(function* () {
     const criteria = ["採用のしやすさ", "運用負荷"];
     const ops: Op[] = [{ op: "update", node: "n1", evidence: ["r1"], criteria: [criteria[1]!] }];

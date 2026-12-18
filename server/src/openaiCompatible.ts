@@ -96,13 +96,15 @@ export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<Exe
     Effect.mapError((error) => Schema.is(CompatibleUnavailable)(error) ? error : new CompatibleFailed({ message: "互換モデルの読みの応答が不正です" })),
   );
   const extract: ExtractModel["extract"] = (input) => exchange(input.system, input.prompt, input.jsonSchema).pipe(
-    Effect.flatMap(({ content }) => Schema.decodeEffect(Schema.fromJsonString(input.schema), { onExcessProperty: "error" })(content).pipe(
+    Effect.flatMap(({ content, usage }) => Schema.decodeEffect(Schema.fromJsonString(input.schema), { onExcessProperty: "error" })(content).pipe(
       Effect.mapError(() => new CompatibleFailed({ message: "互換モデルの項目抽出が不正です" })),
+      Effect.map((decoded) => ({ ...decoded, ...(usage === undefined ? {} : { usage }) })),
     )),
   );
   const verify: NonNullable<ExtractModel["verify"]> = (input) => exchange(input.system, input.prompt, input.jsonSchema).pipe(
-    Effect.flatMap(({ content }) => Schema.decodeEffect(Schema.fromJsonString(input.schema), { onExcessProperty: "error" })(content).pipe(
+    Effect.flatMap(({ content, usage }) => Schema.decodeEffect(Schema.fromJsonString(input.schema), { onExcessProperty: "error" })(content).pipe(
       Effect.mapError(() => new CompatibleFailed({ message: "互換モデルの項目検証が不正です" })),
+      Effect.map((decoded) => ({ ...decoded, ...(usage === undefined ? {} : { usage }) })),
     )),
   );
   const update = (input: DiffInput) => exchange(diffSystemFor(input.usage === "solo" ? "stateless" : "stateful", input.usage ?? "meeting"), buildPrompt(input), HTTP_DIFF_OUTPUT_SCHEMA).pipe(

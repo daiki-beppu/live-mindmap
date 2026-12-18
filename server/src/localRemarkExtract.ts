@@ -8,6 +8,7 @@ import {
   type DiffInput,
   type DiffOutput,
   type DiffUpdateError,
+  type DiffUsage,
   type KatakanaAsk,
   type MeetingMap,
   type Remark,
@@ -156,9 +157,11 @@ export type VerifyRequest = {
   readonly jsonSchema: object;
 };
 
+export type ExtractResult = RemarkExtract & { readonly usage?: DiffUsage };
+export type VerifyResult = VerifyVerdict & { readonly usage?: DiffUsage };
 export type ExtractModel = {
-  readonly extract: (request: ExtractRequest) => Effect.Effect<RemarkExtract, DiffUpdateError>;
-  readonly verify?: (request: VerifyRequest) => Effect.Effect<VerifyVerdict, DiffUpdateError>;
+  readonly extract: (request: ExtractRequest) => Effect.Effect<ExtractResult, DiffUpdateError>;
+  readonly verify?: (request: VerifyRequest) => Effect.Effect<VerifyResult, DiffUpdateError>;
   readonly katakana: KatakanaAsk;
 };
 
@@ -503,6 +506,18 @@ export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap
   return ops;
 }
 
+const sumUsage = (usages: readonly DiffUsage[]): DiffUsage | undefined => {
+  const first = usages[0];
+  if (first === undefined) return undefined;
+  return {
+    input: usages.reduce((sum, usage) => sum + usage.input, 0),
+    cacheWrite: usages.reduce((sum, usage) => sum + usage.cacheWrite, 0),
+    cacheRead: usages.reduce((sum, usage) => sum + usage.cacheRead, 0),
+    output: usages.reduce((sum, usage) => sum + usage.output, 0),
+    model: first.model,
+  };
+};
+
 const verifyItems = Effect.fnUntraced(function* (
   items: RemarkExtract["項目"],
   remark: Remark,
@@ -511,6 +526,7 @@ const verifyItems = Effect.fnUntraced(function* (
   usage: SessionUsage,
 ) {
   const verified: ExtractItem[] = [];
+  const usages: DiffUsage[] = [];
   for (const item of items) {
     const body = item.本文.trim();
     const kind = normalizeKind(item, body);
@@ -522,10 +538,11 @@ const verifyItems = Effect.fnUntraced(function* (
     const verdict = yield* verify(verifyOutcomeRequest(kind, body, remark, recent, usage)).pipe(
       Effect.catch(() => Effect.succeed(null)),
     );
+    if (verdict?.usage !== undefined) usages.push(verdict.usage);
     const finalKind = verdict === null ? kind : resolveVerifiedKind(kind, verdict);
     if (finalKind !== null) verified.push({ ...item, 種類: finalKind });
   }
-  return verified;
+  return { verified, usages };
 });
 
 export const localExtractUpdaterLayer = ({ extract, verify, katakana }: ExtractModel) => Layer.succeed(DiffUpdater, DiffUpdater.of({
@@ -533,10 +550,12 @@ export const localExtractUpdaterLayer = ({ extract, verify, katakana }: ExtractM
   update: Effect.fnUntraced(function* ({ map, recent, fresh, speakerNames, usage }: DiffInput): Effect.fn.Return<DiffOutput, DiffUpdateError> {
     const remark = fresh[0]!;
     const raw = yield* extract(extractRequest(map, recent, remark, speakerNames, usage ?? "meeting"));
-    const verified = verify ? { ...raw, 項目: yield* verifyItems(raw.項目, remark, recent, verify, usage ?? "meeting") } : raw;
+    const checked = verify ? yield* verifyItems(raw.項目, remark, recent, verify, usage ?? "meeting") : { verified: raw.項目, usages: [] };
+    const verified = { ...raw, 項目: checked.verified };
     const ops = toExtractOps(verified, remark, map, usage ?? "meeting");
     const names = [...(raw.名前 ?? [])];
-    return { ops, processedRemarks: 1, ...(names.length > 0 ? { names } : {}) };
+    const totalUsage = sumUsage([...(raw.usage === undefined ? [] : [raw.usage]), ...checked.usages]);
+    return { ops, processedRemarks: 1, ...(names.length > 0 ? { names } : {}), ...(totalUsage === undefined ? {} : { usage: totalUsage }) };
   }),
   katakana,
 }));
