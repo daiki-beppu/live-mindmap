@@ -49,8 +49,8 @@ describe("設定画面の状態", () => {
   });
 
   it("停止時の要約の既定を返し、不正な型では detail に戻す", () => {
-    const status = inspectSettings({ ...location, config: { summary: { style: "alerts", note: "やることを上に" } }, exists: true });
-    expect(status.summary).toEqual({ style: "alerts", note: "やることを上に" });
+    const status = inspectSettings({ ...location, config: { summary: { style: "alerts", note: "やることを上に", direction: "遅れを見せる", criteria: ["担当が分かる"] } }, exists: true });
+    expect(status.summary).toEqual({ style: "alerts", note: "やることを上に", direction: "遅れを見せる", criteria: ["担当が分かる"] });
     expect(inspectSettings({ ...location, config: { summary: { style: "unknown" } }, exists: true }).summary).toEqual({ style: "detail" });
   });
 

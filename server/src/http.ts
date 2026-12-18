@@ -165,6 +165,8 @@ const SessionRoutes = HttpRouter.addAll([
     const writeOptions = {
       ...(body.summary === undefined ? {} : { summary: body.summary }),
       ...(body.summaryNote === undefined ? {} : { summaryNote: body.summaryNote }),
+      ...(body.summaryDirection === undefined ? {} : { summaryDirection: body.summaryDirection }),
+      ...(body.summaryCriteria === undefined ? {} : { summaryCriteria: body.summaryCriteria }),
     };
     const stopped = yield* sessions.stopWithOptions(writeOptions);
     return yield* jsonOf(ServerRoutes.sessionStop.response)(stopped);

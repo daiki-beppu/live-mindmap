@@ -31,6 +31,7 @@ describe("tokenStats", () => {
       JSON.stringify({ type: "supplement", op: null, category: null, usage: usage(50, 0, 40, 5, "claude-sonnet-5-5"), ms: 1, reflectedAt: 1 }),
       JSON.stringify({ type: "model-call", call: "katakana", usage: usage(10, 0, 0, 2, "claude-sonnet-5-5") }),
       JSON.stringify({ type: "model-call", call: "summary", usage: usage(70, 0, 60, 9, "claude-sonnet-5-5") }),
+      JSON.stringify({ type: "model-call", call: "summary-visual", usage: usage(90, 0, 70, 30, "claude-sonnet-5-5") }),
     ].join("\n")));
 
     expect(stats.remarks).toBe(1);
@@ -46,6 +47,7 @@ describe("tokenStats", () => {
     expect(stats.rows.find((row) => row.callType === "supplement")).toMatchObject({ input: 50, cacheRead: 40 });
     expect(stats.rows.find((row) => row.callType === "katakana")).toMatchObject({ input: 10, output: 2 });
     expect(stats.rows.find((row) => row.callType === "summary")).toMatchObject({ input: 70, output: 9 });
+    expect(stats.rows.find((row) => row.callType === "summary-visual")).toMatchObject({ input: 90, output: 30 });
 
     const output = formatTables([stats]);
     expect(output).not.toContain(secret);

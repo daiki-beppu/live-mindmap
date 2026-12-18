@@ -110,10 +110,21 @@ const captureSvg = (svg: string, path: string): Effect.Effect<void, CaptureFaile
   Effect.scoped(Effect.gen(function* () {
     const browser = yield* acquireBrowser;
     const size = svgSize(svg);
-    const page = yield* Effect.tryPromise({
-      try: () => browser.newPage({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: 2 }),
+    const context = yield* Effect.acquireRelease(
+      Effect.tryPromise({
+        try: () => browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: 2, javaScriptEnabled: false }),
+        catch: failed,
+      }),
+      (context) => Effect.promise(() => context.close()),
+    );
+    yield* Effect.tryPromise({
+      try: () => context.route("**/*", (route) => {
+        const protocol = new URL(route.request().url()).protocol;
+        return protocol === "http:" || protocol === "https:" ? route.abort() : route.continue();
+      }),
       catch: failed,
     });
+    const page = yield* Effect.tryPromise({ try: () => context.newPage(), catch: failed });
     yield* Effect.tryPromise({
       try: () => page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}</style></head><body>${svg}</body></html>`, { waitUntil: "load" }),
       catch: failed,

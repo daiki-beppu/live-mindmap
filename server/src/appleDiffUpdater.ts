@@ -1,6 +1,6 @@
 import { Console, Effect, Exit, Layer, Queue, Ref, Result, Schema, Scope, Stream, type Cause } from "effect";
 import { AppleIntelligence } from "./appleIntelligence.ts";
-import { DiffUpdater, DiffUpdateStopped, type DiffUpdateLifecycle, type MeetingSummaryAsk, type ReframeAsk } from "./core/index.ts";
+import { DiffUpdater, DiffUpdateStopped, type DiffUpdateLifecycle, type MeetingSummaryAsk, type MeetingSummaryVisualAsk, type ReframeAsk } from "./core/index.ts";
 import { localExtractUpdaterLayer, type ExtractModel } from "./localRemarkExtract.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { prepareCompatible } from "./openaiCompatible.ts";
@@ -9,7 +9,7 @@ import { SUMMARY_APPLE_JSON_SCHEMA } from "./summaryPrompt.ts";
 
 const MAX_RESTARTS = 3;
 class AppleRestarting extends Schema.TaggedError<AppleRestarting>()("AppleRestarting", { message: Schema.String }) {}
-type AppleModel = ExtractModel & { readonly reframe: ReframeAsk; readonly summarize: MeetingSummaryAsk };
+type AppleModel = ExtractModel & { readonly reframe: ReframeAsk; readonly summarize: MeetingSummaryAsk; readonly summarizeVisual: MeetingSummaryVisualAsk };
 type Availability = { readonly status: "running"; readonly model: AppleModel } |
   { readonly status: "restarting" } | DiffUpdateStopped;
 
@@ -66,6 +66,7 @@ export const prepareAppleUpdater = Effect.fnUntraced(function* (model: Extract<E
   const katakana: ExtractModel["katakana"] = (words) => Effect.flatMap(running(), (m) => m.katakana(words));
   const reframe: ReframeAsk = (input) => Effect.flatMap(running(), (m) => m.reframe(input));
   const summarize: MeetingSummaryAsk = (input) => Effect.flatMap(running(), (m) => m.summarize(input));
+  const summarizeVisual: MeetingSummaryVisualAsk = (input) => Effect.flatMap(running(), (m) => m.summarizeVisual(input));
   const updater = yield* DiffUpdater.pipe(Effect.provide(localExtractUpdaterLayer({ extract, verify, katakana })));
-  return Layer.succeed(DiffUpdater, DiffUpdater.of({ ...updater, reframe, summarize, lifecycle: Stream.fromQueue(notifications) }));
+  return Layer.succeed(DiffUpdater, DiffUpdater.of({ ...updater, reframe, summarize, summarizeVisual, lifecycle: Stream.fromQueue(notifications) }));
 });

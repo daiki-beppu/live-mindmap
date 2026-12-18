@@ -7,7 +7,7 @@ import { describe } from "../src/truthFile.ts";
 import { benchProgram, MissingSessionDir, readInputText, write } from "./entry.ts";
 import { sessionDirs } from "./sessionStats.ts";
 
-const CALL_TYPES = ["diff", "supplement", "katakana", "summary"] as const;
+const CALL_TYPES = ["diff", "supplement", "katakana", "summary", "summary-visual"] as const;
 type CallType = (typeof CALL_TYPES)[number];
 
 type Usage = {

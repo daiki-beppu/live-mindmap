@@ -24,6 +24,7 @@ import {
   DiffUpdatePaused,
   DiffUpdater,
   MeetingSummary,
+  MeetingSummaryVisual,
   PlainDiffOperations,
   ReframeResult,
   STDERR_TAIL_LINES,
@@ -34,12 +35,14 @@ import {
   type KatakanaAnswer,
   type MeetingMap,
   type MeetingSummaryInput,
+  type MeetingSummaryVisualInput,
   type ReframeInput,
   type SessionUsage,
 } from "./core/index.ts";
 import { buildPrompt, CRITERIA_OUTPUT_SCHEMA, diffSystemFor, OUTPUT_SCHEMA } from "./claudePrompt.ts";
 import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
 import { normalizeMeetingSummaryOutput, SUMMARY_JSON_SCHEMA, SUMMARY_SYSTEM, summaryPrompt } from "./summaryPrompt.ts";
+import { SUMMARY_VISUAL_JSON_SCHEMA, SUMMARY_VISUAL_SYSTEM, summaryVisualPrompt } from "./summaryVisualPrompt.ts";
 import { QUERY_RENEW_CALLS } from "./queryRenew.ts";
 import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
@@ -200,6 +203,9 @@ const buildReframeTurnPrompt = (input: ReframeInput): string =>
 
 const buildSummaryTurnPrompt = (input: MeetingSummaryInput): string =>
   [SUMMARY_SYSTEM, jsonRules(SUMMARY_JSON_SCHEMA), summaryPrompt(input)].join("\n\n");
+
+const buildSummaryVisualTurnPrompt = (input: MeetingSummaryVisualInput): string =>
+  [SUMMARY_VISUAL_SYSTEM, jsonRules(SUMMARY_VISUAL_JSON_SCHEMA), summaryVisualPrompt(input)].join("\n\n");
 
 // agy stream-json の result.usage は同一会話の累計値であり、output_tokens に thinking_tokens が含まれる。
 const computeUsageDelta = (
@@ -555,7 +561,15 @@ export const prepareAntigravity: (
         ));
       });
 
-      return DiffUpdater.of({ update, katakana, reframe, summarize });
+      const summarizeVisual = Effect.fn("DiffUpdater.summarizeVisual")(function* (input: MeetingSummaryVisualInput): Effect.fn.Return<MeetingSummaryVisual, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
+        if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
+        return yield* Effect.scoped(Effect.map(
+          askOnce(buildSummaryVisualTurnPrompt(input), "会議の要約図", (result) => decodeResultPayload(MeetingSummaryVisual, result, "会議の要約図")),
+          ({ value, usage }) => ({ ...value, ...(usage === undefined ? {} : { usage }) }),
+        ));
+      });
+
+      return DiffUpdater.of({ update, katakana, reframe, summarize, summarizeVisual });
     }),
   );
 });
