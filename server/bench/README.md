@@ -1,6 +1,6 @@
 # bench: eval の道具
 
-eval は、本物のモデル・音声認識の出力を数字で測るもので、合否は出さず、手で回す。CI のチェックには含まれない。ここには `cli eval`・`edgeJudge`・`siblingJudge`・`supplementJudge`・`mapShape`・`sttAccuracy`・`sttLatency`・`sttReplay`・`speechEnds`・`speakerReplay`・`speakerAccuracy`・`timelineReplay`・`peopleAccuracy`・`skillEval` の手順と入出力の形を書く。使い方の細部（フラグの説明）は各コマンドの `--help` が正本。
+eval は、本物のモデル・音声認識の出力を数字で測るもので、合否は出さず、手で回す。CI のチェックには含まれない。ここには `cli eval`・`edgeJudge`・`siblingJudge`・`supplementJudge`・`mapShape`・`sttAccuracy`・`sttLatency`・`sttReplay`・`vocabImprovement`・`speechEnds`・`speakerReplay`・`speakerAccuracy`・`timelineReplay`・`peopleAccuracy`・`skillEval` の手順と入出力の形を書く。使い方の細部（フラグの説明）は各コマンドの `--help` が正本。
 
 実会議の録音・文字起こしなどの素材はリポジトリの外にある。置き場所と中身は `~/live-mindmap-samples/README.md` を参照。リポジトリ内には `server/bench/meetings/`（正解・文字起こしの JSON と `lecture.timeline.tsv`）がある。
 
@@ -391,6 +391,19 @@ node bench/sttAccuracy.ts bench/meetings/lecture.timeline.tsv bench/meetings/lec
   - CER の表（台本の文字数・CER・置換・脱落・挿入）。
   - `--terms` を渡したときは、正解率の行と、語ごとの表（語・正解・かな違い・出現・崩れ方）。
   - 最後に「多い食い違い」の一覧。
+
+## vocabImprovement（語彙の自動改善）
+
+語彙の読みを自動で直す規則を、発言本文を残さない制御素材で before/after 計測する。実会議の素材は使わず、画面に出た語・音声認識の語と読み・モデルの読み候補を道具の中に固定する。出力は Markdown 表で、`sttAccuracy --terms` と同じ正解率の数え方を使う。
+
+```sh
+cd server
+node bench/vocabImprovement.ts
+```
+
+自動修正は次回のセッションから効く。利用者が登録した語は読み候補の照会と自動修正から除く。今の読みと異なるモデル候補について、正しい表記に付いた読みの一致、または候補に近い音声認識のどちらかが 2 セッション以上あれば更新する。正しい表記の読みが競合するときや音声の支持数が首位で並ぶときは保留する。自動修正した漢字だけの語は、同音の人名などを守るため、漢字だけの区間を置換しない。カナからは引き続き補正する。結果は `cli vocab list` で確認し、不要な語は `cli vocab forget` で消せる。
+
+誤置換は、各セッション開始時の語彙で別人の「美和さん」を補正し、置換件数を合計する。この対照発言は学習と正解率の集計には含めない。自動停止は未実装のため停止数は常に 0。
 
 ## mapShape（マップの形の物差し）
 

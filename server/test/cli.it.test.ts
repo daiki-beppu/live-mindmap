@@ -1283,7 +1283,7 @@ describe("CLI", () => {
         const pool = JSON.parse(readFileSync(vocabularyPoolPath(root), "utf8"));
         expect(pool.sessions).toBe(3);
         expect(bySurface(pool)).toEqual(bySurface({ words: [
-          { surface: "港南店", romaji: "kounanten", source: "spoken", lastSpoken: 3 },
+          { surface: "港南店", romaji: "kounanten", source: "spoken", lastSpoken: 3, evidence: { screenSessions: 1, lastScreenSession: 3 } },
           { surface: "葛西", romaji: "kasai", source: "user", lastSpoken: 0 },
         ] }));
         expect(readFileSync(join(session, "log.jsonl"), "utf8")).toBe(logBefore);
@@ -1402,7 +1402,7 @@ describe("CLI", () => {
       return Predicate.hasProperty(failure, "message") ? String(failure.message) : "";
     };
 
-    it.effect("list は溜まりの語を、表記・出どころ・最後に話されてからのセッション数で表に出す（足しただけで話されていない語は「未」）。ファイルは変えない", () => Effect.gen(function* () {
+    it.effect("list は溜まりの語を、表記・読み・出どころ・最後に話されてからのセッション数・自動改善で表に出す（足しただけで話されていない語は「未」）。ファイルは変えない", () => Effect.gen(function* () {
       const root = yield* temporaryDirectory;
       writePool(root, POOL);
       const before = readFileSync(vocabularyPoolPath(root), "utf8");
@@ -1412,11 +1412,11 @@ describe("CLI", () => {
 
       const lines = deps.stdout.join("").trimEnd().split("\n");
       expect(lines).toEqual([
-        "| 表記 | 出どころ | 最後に話されてからのセッション数 |",
-        "| --- | --- | --- |",
-        "| 港南店 | 話された語 | 3 |",
-        "| 葛西 | 足した語 | 未 |",
-        "| Zendesk | 足した語 | 1 |",
+        "| 表記 | 読み | 出どころ | 最後に話されてからのセッション数 | 自動改善 |",
+        "| --- | --- | --- | --- | --- |",
+        "| 港南店 | kounanten | 話された語 | 3 | - |",
+        "| 葛西 | kasai | 足した語 | 未 | - |",
+        "| Zendesk | zendesuku | 足した語 | 1 | - |",
       ]);
       expect(readFileSync(vocabularyPoolPath(root), "utf8")).toBe(before);
     }));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { correctRemark, placeCorrectionForCaptions, type VocabularyWord, type Word } from "../src/core/index.ts";
+import { correctRemark, inspectTermMatch, placeCorrectionForCaptions, type VocabularyWord, type Word } from "../src/core/index.ts";
 
 // 語の読み（romaji）は、実際の CFStringTokenizer（ja）が返した値（macOS で確認）を使う。
 
@@ -28,6 +28,13 @@ const correctWith = (commonWords: readonly string[], vocabulary: VocabularyWord[
 const PUNCT: Token = ["。", "｡"];
 
 describe("correctRemark: 正しく直す", () => {
+  it("自動で読みを直した漢字の語は同音の漢字を守り、カナを直す", () => {
+    const learned = { ...vocab("三輪", "miwa", "carried"), autoRead: true };
+    expect(correct([learned], ["美和", "miwa"], ["さん", "san"]).text).toBe("美和さん");
+    expect(correct([learned], ["ミワ", "miwa"], ["さん", "san"]).text).toBe("三輪さん");
+    expect(correct([vocab("三輪", "miwa", "user")], ["美和", "miwa"]).text).toBe("三輪");
+  });
+
   const cases: Array<{
     name: string;
     vocabulary: VocabularyWord[];
@@ -456,6 +463,28 @@ describe("correctRemark: ふつうの語の一覧の守り（Issue #641）", () 
   ])("一覧に載る区間は %s 由来の語では完全一致でも置き換えない", (_label, source) => {
     const result = correctWith(["江南"], [vocab("港南", "kounan", source)], ["江南", "kounan"]);
     expect(result).toEqual({ text: "江南", replacements: [] });
+  });
+});
+
+describe("inspectTermMatch（語彙改善の診断）", () => {
+  const inspectWith = (commonWords: readonly string[], word: VocabularyWord, ...tokens: Token[]) => {
+    const { text, words } = utterance(...tokens);
+    return inspectTermMatch(word, text, words, new Set(commonWords));
+  };
+
+  it("置き換えられる区間は match、読みが遠いときは reading-mismatch", () => {
+    expect(inspectWith([], vocab("港南店", "kounanten"), ["江南", "kounan"], ["店", "ten"])).toEqual({ kind: "match", score: 1 });
+    expect(inspectWith([], vocab("三輪", "sanrin"), ["サリリン", "saririn"], ["。", ""]).kind).toBe("reading-mismatch");
+  });
+
+  it("ふつうの語の一覧で止まる完全一致は common-words、守りで止まる近似は matching", () => {
+    expect(inspectWith(["江南"], vocab("港南", "kounan"), ["江南", "kounan"])).toEqual({ kind: "common-words", score: 1 });
+    expect(inspectWith([], vocab("野々村", "nonomura"), ["お野村", "nonomuru"])).toMatchObject({ kind: "matching", reason: "hiragana-edge" });
+  });
+
+  it("診断には区間の本文を入れない", () => {
+    const result = inspectWith(["江南"], vocab("港南", "kounan"), ["江南", "kounan"]);
+    expect(JSON.stringify(result)).not.toContain("江南");
   });
 });
 

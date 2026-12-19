@@ -10,7 +10,7 @@ Run `live-mindmap check --for recorded` (with `--no-map` when skipping map gener
 
 ## Cost, re-runs, and model destination
 
-- Do not ask about model cost before a user-requested `recorded` or `play`.
+- Do not ask about model cost before a user-requested `recorded` or `play`. Finishing a recorded session can include the same vocabulary-reading check as stopping a live session; it sends isolated term text, not remark text.
 - Ask before proposing a re-run or a model comparison, because it adds model calls.
 - If `recorded` fails and the CLI message notes that you can rebuild from the start by running `recorded` again, treat that as a fact and ask the user before re-running.
 - If a run fails or is rejected, do not retry by changing `--local`, `--model`, or `--judge`. Report the reason and ask how to proceed.

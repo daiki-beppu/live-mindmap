@@ -9,7 +9,7 @@ import { type EmptyTitle, type ReframeResult, type SessionWriteFailed, DiffUpdat
 import { startPoolSession, updatePoolFromSession } from "./vocabularyPool.ts";
 import { AudioMix } from "./audioMix.ts";
 import { Readings } from "./readings.ts";
-import { makeSessionVocabulary, modelReadings } from "./sessionVocabulary.ts";
+import { makeSessionVocabulary, modelReadings, readingCandidateSource } from "./sessionVocabulary.ts";
 import { recordedFeed, type RecordedFeed, type TrackEnds } from "./recordedFeed.ts";
 import { directFeed, makeRemarkFlow, type Ending, type Feed, type Inlet } from "./remarkFlow.ts";
 import type { Session } from "./core/index.ts";
@@ -280,7 +280,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
                 yield* vocabulary.settled;
                 const failure = yield* writeError;
                 if (failure !== undefined) return yield* failure;
-                yield* updatePoolFromSession(dir, dirname(dir));
+                yield* updatePoolFromSession(dir, dirname(dir), commonWords, readingCandidateSource(baseUpdater?.katakana, readings, appendRecordedLog));
                 const written = args.noMap === true ? { paths: [], warnings: [] } : yield* Effect.flatMap(
                   Effect.all([session.snapshot, session.exportJson]),
                   ([snapshot, json]) => writeExportsAndCapture(dir, snapshot, errorMessage, new Map(Object.entries(json.speakerNames ?? {})), {
