@@ -28,6 +28,13 @@ const correctWith = (commonWords: readonly string[], vocabulary: VocabularyWord[
 const PUNCT: Token = ["。", "｡"];
 
 describe("correctRemark: 正しく直す", () => {
+  it("自動で読みを直した漢字の語は同音の漢字を守り、カナを直す", () => {
+    const learned = { ...vocab("三輪", "miwa", "carried"), autoRead: true };
+    expect(correct([learned], ["美和", "miwa"], ["さん", "san"]).text).toBe("美和さん");
+    expect(correct([learned], ["ミワ", "miwa"], ["さん", "san"]).text).toBe("三輪さん");
+    expect(correct([vocab("三輪", "miwa", "user")], ["美和", "miwa"]).text).toBe("三輪");
+  });
+
   const cases: Array<{
     name: string;
     vocabulary: VocabularyWord[];

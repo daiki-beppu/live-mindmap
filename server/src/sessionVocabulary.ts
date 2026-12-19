@@ -102,7 +102,7 @@ export const makeSessionVocabulary = Effect.fnUntraced(function* (options: {
   commonWords: ReadonlySet<string>;
   log: (line: VocabLogLine) => Effect.Effect<void, SessionWriteFailed>;
   logUsage?: (line: ModelCallLogLine) => Effect.Effect<void, SessionWriteFailed>;
-  carried: ReadonlyArray<Pick<PoolWord, "surface" | "romaji">>;
+  carried: ReadonlyArray<Pick<PoolWord, "surface" | "romaji" | "autoRead">>;
   excluded?: (surfaces: ReadonlyArray<string>) => Effect.Effect<void>;
 }): Effect.fn.Return<SessionVocabulary, SessionWriteFailed, Scope.Scope> {
   const { read, commonWords, log, carried } = options;
@@ -114,7 +114,7 @@ export const makeSessionVocabulary = Effect.fnUntraced(function* (options: {
   if (carried.length > 0) {
     yield* Effect.uninterruptible(Effect.gen(function* () {
       yield* log({ type: "vocab", words: carried.map((w) => ({ surface: w.surface, romaji: w.romaji, source: "carried" })) });
-      yield* Ref.set(vocabulary, carried.flatMap((w) => w.romaji === null ? [] : [{ surface: w.surface, romaji: w.romaji, source: "carried" as const }]));
+      yield* Ref.set(vocabulary, carried.flatMap((w) => w.romaji === null ? [] : [{ surface: w.surface, romaji: w.romaji, source: "carried" as const, ...(w.autoRead ? { autoRead: true } : {}) }]));
     }));
   }
 

@@ -1,6 +1,6 @@
 import type { Word, WordTime } from "./words.ts";
 
-export type VocabularyWord = { readonly surface: string; readonly romaji: string; readonly source?: "user" | "screen" | "carried" };
+export type VocabularyWord = { readonly surface: string; readonly romaji: string; readonly autoRead?: boolean; readonly source?: "user" | "screen" | "carried" };
 
 export type Replacement = {
   readonly location: number;
@@ -88,7 +88,7 @@ export const normalizeSurface = (s: string): string => s.normalize("NFKC").toLow
 const isHiraganaOnly = (s: string): boolean => HIRAGANA.test(s);
 const isLatinOnly = (s: string): boolean => /^[A-Za-z]+$/.test(s.normalize("NFKC"));
 
-type Term = { readonly surface: string; readonly key: string; readonly latin: boolean; readonly user: boolean };
+type Term = { readonly surface: string; readonly key: string; readonly latin: boolean; readonly user: boolean; readonly protectKanji: boolean };
 type Candidate = { readonly location: number; readonly length: number; readonly span: string; readonly term: Term; readonly score: number };
 
 function spanOf(terms: readonly Term[], text: string, words: readonly Word[], i: number, j: number): { location: number; length: number; span: string; hiraganaEdge: boolean } | undefined {
@@ -121,11 +121,15 @@ function scoreOf(term: Term, spanKey: string, isCommon: boolean, hiraganaEdge: b
   return score < MIN_SCORE ? undefined : score;
 }
 
+const kanjiOnly = /^\p{Script=Han}+$/u;
+const protectsSpelling = (term: Term, span: string) => term.protectKanji && kanjiOnly.test(span);
+
 function bestTerm(terms: readonly Term[], span: string, spanKey: string, kanaWords: readonly string[], commonWords: ReadonlySet<string>, hiraganaEdge: boolean): { term: Term; score: number } | undefined {
   let best: { term: Term; score: number } | undefined;
   const isCommon = commonWords.has(span);
   const hiraganaOnly = isHiraganaOnly(span);
   for (const term of terms) {
+    if (protectsSpelling(term, span)) continue;
     const score = scoreOf(term, spanKey, isCommon, hiraganaEdge, hiraganaOnly);
     if (score !== undefined && (best === undefined || score > best.score)) best = { term, score };
   }
@@ -178,11 +182,12 @@ function findCandidates(terms: readonly Term[], text: string, words: readonly Wo
 
 function termsOf(v: VocabularyWord): Term[] {
   const key = matchKey(v.romaji);
+  const protectKanji = v.autoRead === true && kanjiOnly.test(v.surface);
   const user = v.source === "user";
-  const result: Term[] = key === "" ? [] : [{ surface: v.surface, key, latin: isLatinOnly(v.surface), user }];
+  const result: Term[] = key === "" ? [] : [{ surface: v.surface, key, latin: isLatinOnly(v.surface), user, protectKanji }];
   const spoken = acronymKey(v.surface);
   if (spoken !== undefined && spoken !== "" && spoken !== key) {
-    result.push({ surface: v.surface, key: spoken, latin: false, user });
+    result.push({ surface: v.surface, key: spoken, latin: false, user, protectKanji });
   }
   return result;
 }
@@ -212,7 +217,7 @@ export type TermInspection =
   | { readonly kind: "match"; readonly score: number }
   | { readonly kind: "reading-mismatch"; readonly score: number }
   | { readonly kind: "common-words"; readonly score: number }
-  | { readonly kind: "matching"; readonly score: number; readonly reason: "length-ratio" | "hiragana-edge" | "short-reading" | "hiragana-part" }
+  | { readonly kind: "matching"; readonly score: number; readonly reason: "length-ratio" | "hiragana-edge" | "short-reading" | "hiragana-part" | "kanji" }
   | { readonly kind: "no-span"; readonly score: 0 };
 
 type ScoredSpan = {
@@ -226,10 +231,13 @@ type ScoredSpan = {
   readonly kanaWords: readonly string[];
 };
 
+const blockedByCommonWords = (span: ScoredSpan) => span.common && (span.hiraganaOnly || (!span.term.latin && (!span.term.user || span.score < 1)));
+
 const inspectionOf = (span: ScoredSpan): TermInspection => {
   if (span.ratio < MIN_LENGTH_RATIO || span.ratio > MAX_LENGTH_RATIO) return { kind: "matching", reason: "length-ratio", score: span.score };
   if (span.score < MIN_SCORE) return { kind: "reading-mismatch", score: span.score };
-  if (span.common && (span.hiraganaOnly || (!span.term.latin && (!span.term.user || span.score < 1)))) return { kind: "common-words", score: span.score };
+  if (protectsSpelling(span.term, span.span)) return { kind: "matching", reason: "kanji", score: span.score };
+  if (blockedByCommonWords(span)) return { kind: "common-words", score: span.score };
   if (span.hiraganaEdge && span.score < 1) return { kind: "matching", reason: "hiragana-edge", score: span.score };
   if (span.term.key.length <= EXACT_ONLY_KEY_LENGTH && span.score < 1) return { kind: "matching", reason: "short-reading", score: span.score };
   if (span.score < 1 && span.kanaWords.some((word) => !span.term.surface.includes(word))) return { kind: "matching", reason: "hiragana-part", score: span.score };

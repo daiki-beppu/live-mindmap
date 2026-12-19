@@ -36,6 +36,7 @@ const uncheckedReadingSurfaces = (usage: PoolSessionUsage, finished: VocabularyP
   const finishedBySurface = new Map(finished.words.map((word) => [word.surface, word] as const));
   return [...new Set(usage.words
     .filter((word) => (word.spoken || word.evidence?.screen === true) && word.user !== true)
+    .filter((word) => finishedBySurface.get(word.surface)?.source !== "user")
     .filter((word) => finishedBySurface.get(word.surface)?.evidence?.readingModelCheckedSession === undefined)
     .map((word) => word.surface))];
 };
@@ -71,7 +72,10 @@ const updatePool = Effect.fnUntraced(function* <E>(sessionsDir: string, events: 
       if (readings === undefined) return { usage, finished };
       const secondPass = yield* usageFrom(mergedCandidateReadings(before, readings));
       const nextUsage = secondPass ?? usage;
-      const noted = noteModelReadings(finishPoolSession(before, nextUsage), nextUsage.session, unchecked, readings);
+      // 既存語は今回の候補も含めて判定し、新規語には登録後に候補を付ける。
+      const withCandidates = noteModelReadings(before, nextUsage.session, unchecked, readings);
+      const existing = new Set(before.words.map((word) => word.surface));
+      const noted = noteModelReadings(finishPoolSession(withCandidates, nextUsage), nextUsage.session, unchecked.filter((surface) => !existing.has(surface)), readings);
       return { usage: nextUsage, finished: appendProvisionalScreenWords(noted, nextUsage, readings) };
     });
     const improved = yield* improveReadings();

@@ -201,6 +201,15 @@ describe("finishPoolSession（終了）", () => {
 describe("finishPoolSession の自動改善（Issue #2271）", () => {
   const speech = (romaji: string): SessionWordEvidence => ({ exactReadings: [romaji] });
 
+  it("古いログを再適用しても新しい証拠の回数と最終セッションを戻さない", () => {
+    const usage = (session: number) => usageOf(session, word("三輪", { spoken: true, evidence: {
+      screen: true, exactReadings: ["miwa"], speechReadings: ["miwa"], missed: { reading: true }, replacements: { total: 3, common: 2 },
+    } }));
+    const pool = finishPoolSession(finishPoolSession(emptyPool, usage(1)), usage(2));
+    expect(finishPoolSession(pool, usage(1))).toEqual(pool);
+    expect(formatPoolTable(pool)).toContain("共通語の置換 4");
+  });
+
   it("正しい表記が発言に出た読みが 1 セッションだけでは読みを変えず、証拠のセッション数だけを残す。同じ終了を2回適用しても数え直さない", () => {
     const usage = usageOf(2, word("三輪", { spoken: true, romaji: "sanrin", evidence: speech("miwa") }));
     const once = finishPoolSession({ sessions: 1, words: [{ surface: "三輪", romaji: "sanrin", source: "spoken", lastSpoken: 1 }] }, usage);
@@ -395,6 +404,15 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     return { raw: tokens.map(([surface]) => surface).join(""), words };
   };
   const byName = (words: ReadonlyArray<{ surface: string; evidence?: SessionWordEvidence }>) => Object.fromEntries(words.map((w) => [w.surface, w]));
+
+  it.effect("空の表記は読みの検索対象にしない", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "", romaji: null, source: "screen" }),
+      remark("r1", "三輪", utterance(["三輪", "miwa"])),
+    ]);
+    expect(usage?.words).toEqual([]);
+  }));
 
   it.effect("vocab-pool の行のセッション番号と、vocab の行の語ごとの「話された／足した」を返す。話されたかは直した後の発言（remark.text）で決める", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([

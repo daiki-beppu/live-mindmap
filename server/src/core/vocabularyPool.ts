@@ -102,7 +102,7 @@ const resolvePoolRomaji = (before: PoolWord | undefined, now: WordUsage | undefi
   now?.user === true && now.romaji !== null ? now.romaji : (before?.romaji ?? now?.romaji ?? null);
 
 const incrementSessionCount = (count: number | undefined, lastSession: number | undefined, session: number): readonly [number, number] =>
-  lastSession === session ? [count ?? 0, lastSession] : [(count ?? 0) + 1, session];
+  lastSession !== undefined && lastSession >= session ? [count ?? 0, lastSession] : [(count ?? 0) + 1, session];
 
 const mergeExactReadings = (
   before: ReadonlyArray<ReadingEvidence> | undefined,
@@ -114,7 +114,7 @@ const mergeExactReadings = (
   const merged = new Map((before ?? []).map((entry) => [entry.romaji, entry] as const));
   for (const romaji of observed) {
     const current = merged.get(romaji);
-    if (current?.lastSession === session) continue;
+    if ((current?.lastSession ?? -1) >= session) continue;
     merged.set(romaji, {
       romaji,
       sessions: (current?.sessions ?? 0) + 1,
@@ -134,7 +134,7 @@ const mergeReadingCandidates = (
   const merged = new Map((before ?? []).map((entry) => [entry.romaji, { ...entry }] as const));
   for (const romaji of observed) {
     const current = merged.get(romaji) ?? { romaji };
-    if (current.lastSpeechSession !== session) {
+    if ((current.lastSpeechSession ?? -1) < session) {
       merged.set(romaji, {
         ...current,
         speechSessions: (current.speechSessions ?? 0) + 1,
@@ -148,28 +148,22 @@ const mergeReadingCandidates = (
 type MutablePoolWordEvidence = { -readonly [K in keyof PoolWordEvidence]?: PoolWordEvidence[K] };
 
 const mergeMissedEvidence = (merged: MutablePoolWordEvidence, missed: NonNullable<SessionWordEvidence["missed"]>, session: number): void => {
-  const first = merged.lastMissedSession !== session;
-  if (first) {
-    if (missed.reading === true) merged.missedReadingSessions = (merged.missedReadingSessions ?? 0) + 1;
-    if (missed.matching === true) merged.missedMatchingSessions = (merged.missedMatchingSessions ?? 0) + 1;
-    if (missed.common === true) merged.missedCommonSessions = (merged.missedCommonSessions ?? 0) + 1;
-  }
-  merged.lastMissedSession = merged.lastMissedSession ?? session;
-  if (first) merged.lastMissedSession = session;
+  if ((merged.lastMissedSession ?? -1) >= session) return;
+  if (missed.reading === true) merged.missedReadingSessions = (merged.missedReadingSessions ?? 0) + 1;
+  if (missed.matching === true) merged.missedMatchingSessions = (merged.missedMatchingSessions ?? 0) + 1;
+  if (missed.common === true) merged.missedCommonSessions = (merged.missedCommonSessions ?? 0) + 1;
+  merged.lastMissedSession = session;
 };
 
 const mergeReplacementEvidence = (merged: MutablePoolWordEvidence, replacements: NonNullable<SessionWordEvidence["replacements"]>, session: number): void => {
-  const first = merged.lastReplacementSession !== session;
-  if (first) {
-    merged.replacementSessions = (merged.replacementSessions ?? 0) + 1;
-    merged.replacementTotal = (merged.replacementTotal ?? 0) + replacements.total;
-    if (replacements.common > 0) {
-      merged.commonReplacementSessions = (merged.commonReplacementSessions ?? 0) + 1;
-      merged.commonReplacementTotal = (merged.commonReplacementTotal ?? 0) + replacements.common;
-    }
+  if ((merged.lastReplacementSession ?? -1) >= session) return;
+  merged.replacementSessions = (merged.replacementSessions ?? 0) + 1;
+  merged.replacementTotal = (merged.replacementTotal ?? 0) + replacements.total;
+  if (replacements.common > 0) {
+    merged.commonReplacementSessions = (merged.commonReplacementSessions ?? 0) + 1;
+    merged.commonReplacementTotal = (merged.commonReplacementTotal ?? 0) + replacements.common;
   }
-  merged.lastReplacementSession = merged.lastReplacementSession ?? session;
-  if (first) merged.lastReplacementSession = session;
+  merged.lastReplacementSession = session;
 };
 
 const mergeReadingEvidence = (merged: MutablePoolWordEvidence, before: PoolWordEvidence | undefined, now: SessionWordEvidence, session: number, ignoreThroughSession: number | undefined): void => {
@@ -335,7 +329,7 @@ export function noteModelReadings(pool: VocabularyPool, session: number, checked
       if (romaji !== undefined && (word.romaji === null || matchKey(romaji) !== matchKey(word.romaji))) {
         const candidates = new Map((evidence.readingCandidates ?? []).map((entry) => [entry.romaji, { ...entry }] as const));
         const current = candidates.get(romaji) ?? { romaji };
-        if (current.lastModelSession !== session) {
+        if ((current.lastModelSession ?? -1) < session) {
           candidates.set(romaji, {
             ...current,
             modelSessions: (current.modelSessions ?? 0) + 1,
@@ -391,7 +385,7 @@ const evidenceSummary = (word: PoolWord): string => {
       evidence.missedCommonSessions === undefined ? undefined : `共通語 ${evidence.missedCommonSessions}`,
     ].filter((part) => part !== undefined);
     if (missed.length > 0) parts.push(`効かない: ${missed.join("・")}`);
-    if ((evidence.commonReplacementSessions ?? 0) > 0) parts.push(`共通語の置換 ${evidence.commonReplacementSessions}`);
+    if ((evidence.commonReplacementTotal ?? 0) > 0) parts.push(`共通語の置換 ${evidence.commonReplacementTotal}`);
   }
   return parts.length === 0 ? "-" : parts.join(" / ");
 };
@@ -630,6 +624,7 @@ const analyzeVocabularyEvidence = (
 
 const rememberVocabWords = (vocab: Map<string, VocabState>, words: ReadonlyArray<typeof VocabEvent.Type.words[number]>, index: number): void => {
   for (const w of words) {
+    if (w.surface === "") continue;
     const known = vocab.get(w.surface);
     const romaji = w.source === "user" && w.romaji !== null ? w.romaji : (known?.romaji ?? w.romaji);
     vocab.set(w.surface, {

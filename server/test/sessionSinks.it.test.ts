@@ -994,6 +994,19 @@ describe("SessionSinks（実物 Layer）: 過去のセッションの語彙を�
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("以前に利用者が登録した語は、持ち越して話されても読みをモデルへ問い合わせない", () => {
+    const { layer } = layerWith();
+    return Effect.gen(function* () {
+      const sessionsDir = yield* withTmpSessionsDir();
+      writeFileSync(vocabularyPoolPath(sessionsDir), JSON.stringify({ sessions: 1, words: [
+        { surface: "港南店", romaji: "kounanten", source: "user", lastSpoken: 0 },
+      ] }));
+      const dir = yield* runSession(sessionsDir, ({ sink }) => sink.final({ track: "相手", start: 2, end: 4, text: correct.text, words: correct.words }));
+      expect(readPool(sessionsDir).words[0].lastSpoken).toBe(2);
+      expect(logEvents(dir).filter((e) => e.type === "model-call" && e.call === "katakana")).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("正しい表記の語ごとの読みが 2 セッションそろうと、次回に持ち越す読みを自動で直す（Issue #2271）", () => {
     const miwa = utterance(["三輪田", "miwata"], ["さん", "san"]);
     const readings = fakeReadings({ 三輪田: "sanrinta", ミワタ: "miwata" });
@@ -1022,6 +1035,20 @@ describe("SessionSinks（実物 Layer）: 過去のセッションの語彙を�
         yield* awaitVocabLines(dir, 1);
       }));
       expect(vocabLines(third)[0]!.words).toContainEqual({ surface: "三輪田", romaji: "miwata", source: "carried" });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("2 回目で初めてモデル候補が得られたらその終了時に読みを更新する", () => {
+    const { layer } = layerWith(fakeReadings({ ミワタ: "miwata" }), makeRecordingUpdater({ 三輪田: "ミワタ" }).updaterLayer);
+    return Effect.gen(function* () {
+      const sessionsDir = yield* withTmpSessionsDir();
+      writeFileSync(vocabularyPoolPath(sessionsDir), JSON.stringify({ sessions: 1, words: [{
+        surface: "三輪田", romaji: "sanrinta", source: "spoken", lastSpoken: 1,
+        evidence: { exactReadings: [{ romaji: "miwata", sessions: 1, lastSession: 1 }] },
+      }] }));
+      const said = utterance(["三輪田", "miwata"]);
+      yield* runSession(sessionsDir, ({ sink }) => sink.final({ track: "相手", start: 2, end: 4, text: said.text, words: said.words }));
+      expect(readPool(sessionsDir).words[0]).toMatchObject({ romaji: "miwata", autoRead: true });
     }).pipe(Effect.provide(layer));
   });
 
