@@ -369,7 +369,9 @@ const responseOutcome = Effect.fnUntraced(function* (
     return yield* new DevinOutputInvalid({ message: `${label}のストリーム出力が不正: ${line.reason}`, issue: line.reason });
   }
   if (line.type === "notification") {
-    yield* onNotification(line.params);
+    if (line.method === "session/update" && isObject(line.params) && line.params.sessionId === proc.sessionId) {
+      yield* onNotification(line.params);
+    }
     return Option.none();
   }
   if (line.type === "request") {
@@ -463,15 +465,16 @@ const acquireProcess = Effect.fnUntraced(function* (
     const sessionIdRequest = yield* sendRequest(starting, "session/new", { cwd: proc.prepared.directory, mcpServers: [] });
     const sessionResult = yield* awaitResponse(starting, sessionIdRequest, "Devin セッションの開始", INIT_TIMEOUT);
     const session = yield* decodeRpcResult(NewSessionResult, sessionResult, "Devin セッションの開始");
-    const modeId = yield* sendRequest(starting, "session/set_mode", { sessionId: session.sessionId, modeId: "ask" });
-    yield* awaitResponse(starting, modeId, "Devin の Ask モードへの切り替え", INIT_TIMEOUT);
-    return session.sessionId;
+    const opened = { ...starting, sessionId: session.sessionId };
+    yield* Scope.addFinalizer(proc.scope, deleteSessionBestEffort(opened));
+    const modeId = yield* sendRequest(opened, "session/set_mode", { sessionId: session.sessionId, modeId: "ask" });
+    yield* awaitResponse(opened, modeId, "Devin の Ask モードへの切り替え", INIT_TIMEOUT);
+    return opened;
   }).pipe(Effect.mapError((error) => new UpdaterUnavailable({ message: error.message })));
 
-  const sessionId = yield* startup.pipe(Effect.tapError(() => Scope.close(proc.scope, Exit.void)));
-  const opened = { ...starting, sessionId };
-  yield* Scope.addFinalizer(proc.scope, deleteSessionBestEffort(opened));
-  return opened;
+  return yield* startup.pipe(Effect.onExit((exit) =>
+    Exit.isSuccess(exit) ? Effect.void : Scope.close(proc.scope, Exit.void),
+  ));
 });
 
 const textFromNotification = (params: unknown): string | undefined => {
@@ -501,7 +504,10 @@ const promptOnce = Effect.fnUntraced(function* (
   );
   const result = yield* decodeRpcResult(PromptResult, raw, label);
   if (result.stopReason !== "end_turn") {
-    return yield* new DevinResultFailed({ message: `${label}が完了しませんでした: ${result.stopReason}` });
+    const reason = ["max_tokens", "max_turn_requests", "refusal", "cancelled"].includes(result.stopReason)
+      ? result.stopReason
+      : "不明な終了理由";
+    return yield* new DevinResultFailed({ message: `${label}が完了しませんでした: ${reason}` });
   }
   return { text: chunks.join(""), stopReason: result.stopReason };
 });

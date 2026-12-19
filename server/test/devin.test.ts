@@ -43,6 +43,7 @@ type FakeProc = {
 type AcpScript = {
   readonly kind: "acp";
   readonly sessionId?: string;
+  readonly rejectMode?: boolean;
   readonly onPrompt?: (content: string, turnIndex: number, proc: FakeProc, id: number) => Effect.Effect<void>;
 };
 
@@ -117,6 +118,10 @@ const respondAcpMessage = Effect.fnUntraced(function* (
   }
   if (parsed.method === "session/new") {
     yield* proc.emit(responseLine(parsed.id!, { sessionId: script.sessionId ?? `session-${proc.index}` }));
+    return;
+  }
+  if (parsed.method === "session/set_mode" && script.rejectMode) {
+    yield* proc.emit(errorLine(parsed.id!, "mode unavailable"));
     return;
   }
   if (parsed.method === "session/set_mode" || parsed.method === "session/delete") {
@@ -271,6 +276,28 @@ describe("Devin CLI ルート", () => {
     expect(unauthenticated.spawned).toHaveLength(1);
   }));
 
+  it.effect("Ask モードへの切り替えに失敗しても作成済みセッションを削除する", () => Effect.gen(function* () {
+    const fake = scriptedSpawner([okModels, { kind: "acp", rejectMode: true, sessionId: "created" }]);
+    const result = yield* Effect.result(prepareDevin(defaultModel).pipe(Effect.provide(fake.layer)));
+    expect(Result.isFailure(result)).toBe(true);
+    expect(fake.spawned[1]!.messages.at(-1)).toMatchObject({
+      method: "session/delete", params: { sessionId: "created" },
+    });
+    expect(fake.spawned[1]!.closed).toBe(true);
+  }));
+
+  it.effect("未知の stopReason に混ざった発言本文をエラーに出さない", () => Effect.gen(function* () {
+    const fake = scriptedSpawner([okModels, {
+      kind: "acp",
+      onPrompt: (_, _turn, proc, id) => proc.emit(responseLine(id, { stopReason: "private-text" })),
+    }]);
+    const layer = yield* prepareDevin(defaultModel).pipe(Effect.provide(fake.layer));
+    const updater = Context.get(yield* Layer.build(layer), DiffUpdater);
+    const result = yield* Effect.result(updater.update(diffInput(emptyMap("定例"), [remark("r1", "private-text")])));
+    expect(Result.isFailure(result)).toBe(true);
+    if (Result.isFailure(result)) expect(result.failure.message).not.toContain("private-text");
+  }));
+
   it.effect("差分更新は ACP session/prompt を送り、agent_message_chunk だけを JSON として読む", () => Effect.gen(function* () {
     const fake = scriptedSpawner([okModels, {
       kind: "acp",
@@ -278,6 +305,8 @@ describe("Devin CLI ルート", () => {
         const text = turn === 1
           ? JSON.stringify({ ops: [{ op: "add", ref: "a1", parent: "root", kind: "議題", text: "採用計画", evidence: ["r1"] }] })
           : JSON.stringify({ ops: [{ op: "noop", reason: "相づち" }] });
+        yield* proc.emit(chunkLine("other-session", "unrelated"));
+        yield* proc.emit(chunkLine(`session-${proc.index}`, "unrelated").replace("session/update", "custom/update"));
         yield* proc.emit(chunkLine(`session-${proc.index}`, text));
         yield* proc.emit(responseLine(id, { stopReason: "end_turn" }));
       }),
