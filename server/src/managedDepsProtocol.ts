@@ -19,7 +19,7 @@ export const CheckReport = Schema.Struct({
   warnings: Schema.Array(Schema.String),
 });
 export const CheckFor = Schema.Literals(["start", "resume", "play", "recorded"]);
-export const ModelRoute = Schema.Literals(["claude", "openai-compatible", "chatgpt", "apple", "antigravity"]);
+export const ModelRoute = Schema.Literals(["claude", "openai-compatible", "chatgpt", "apple", "antigravity", "devin"]);
 export const StartupRefusal = Schema.TaggedStruct("StartupDepsMissing", {
   items: Schema.Array(Item).check(Schema.isMinLength(1)),
 });

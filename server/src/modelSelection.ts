@@ -20,7 +20,11 @@ const AntigravityDefinition = Schema.Struct({
   model: Schema.NonEmptyString,
   effort: Schema.optionalKey(AntigravityEffort),
 });
-const ModelDefinition = Schema.Union([ClaudeDefinition, CompatibleDefinition, ChatGPTDefinition, AntigravityDefinition]);
+const DevinDefinition = Schema.Struct({
+  route: Schema.Literal("devin"),
+  model: Schema.NonEmptyString,
+});
+const ModelDefinition = Schema.Union([ClaudeDefinition, CompatibleDefinition, ChatGPTDefinition, AntigravityDefinition, DevinDefinition]);
 const ModelConfig = Schema.Struct({
   default: Schema.optionalKey(Schema.NonEmptyString),
   models: Schema.optionalKey(Schema.Record(Schema.NonEmptyString, ModelDefinition)),
@@ -30,7 +34,7 @@ const ModelConfig = Schema.Struct({
   summary: Schema.optionalKey(SummaryConfig),
 });
 
-export type ExecutableModel = ((typeof ClaudeDefinition.Type | typeof CompatibleDefinition.Type | typeof ChatGPTDefinition.Type | typeof AntigravityDefinition.Type) & { readonly name: string; readonly local: false })
+export type ExecutableModel = ((typeof ClaudeDefinition.Type | typeof CompatibleDefinition.Type | typeof ChatGPTDefinition.Type | typeof AntigravityDefinition.Type | typeof DevinDefinition.Type) & { readonly name: string; readonly local: false })
   | { readonly name: "apple"; readonly route: "apple"; readonly local: true };
 
 type AssertRoutesAligned =
@@ -48,6 +52,7 @@ export const supportsImages = (model: ExecutableModel | undefined): boolean => {
     case "apple":
     case "antigravity":
     case "chatgpt":
+    case "devin":
       return false;
     case "claude":
     case "openai-compatible":
@@ -152,6 +157,7 @@ export const TransferredModel = Schema.Union([
   Schema.Struct({ name: Schema.NonEmptyString, ...CompatibleDefinition.fields, local: Schema.Boolean }),
   Schema.Struct({ name: Schema.NonEmptyString, ...ChatGPTDefinition.fields, local: Schema.Boolean }),
   Schema.Struct({ name: Schema.NonEmptyString, ...AntigravityDefinition.fields, local: Schema.Boolean }),
+  Schema.Struct({ name: Schema.NonEmptyString, ...DevinDefinition.fields, local: Schema.Boolean }),
   Schema.Struct({ name: Schema.Literal("apple"), route: Schema.Literal("apple"), local: Schema.Boolean }),
 ]);
 export const acceptTransferredModel = (model: typeof TransferredModel.Type): Refusal | { readonly ok: true; readonly model: ExecutableModel } => {

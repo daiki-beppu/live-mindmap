@@ -9,6 +9,7 @@ import { HAIKU, routedUpdater, SONNET } from "./routedDiffUpdater.ts";
 import { makeSystemOne } from "./systemOne.ts";
 import { localExtractUpdaterLayer } from "./localRemarkExtract.ts";
 import { prepareAntigravity } from "./antigravity.ts";
+import { prepareDevin } from "./devin.ts";
 import { prepareChatgpt } from "./chatgptResponses.ts";
 import { prepareCompatible } from "./openaiCompatible.ts";
 import { appleRefusal } from "./modelSelection.ts";
@@ -43,6 +44,7 @@ export const claudeUpdaterLayer = (model: Extract<ExecutableModel, { route: "cla
 export const prepareUpdaterLayer = Effect.fnUntraced(function* (model: ExecutableModel) {
   if (model.route === "claude") return yield* prepareClaude(model);
   if (model.route === "antigravity") return yield* prepareAntigravity(model);
+  if (model.route === "devin") return yield* prepareDevin(model);
   if (model.route === "apple") {
     const state = yield* (yield* AppleIntelligence).availability;
     const refusal = appleRefusal(state);

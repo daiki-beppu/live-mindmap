@@ -1,22 +1,17 @@
 import { tmpdir } from "node:os";
 import {
   Context,
-  Deferred,
   Duration,
   Effect,
   Exit,
-  Fiber,
   Layer,
   Option,
-  Predicate,
   Queue,
   Ref,
   Result,
   Schema,
   Scope,
-  Stream,
   type Cause,
-  type PlatformError,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
@@ -27,10 +22,6 @@ import {
   MeetingSummaryVisual,
   PlainDiffOperations,
   ReframeResult,
-  STDERR_TAIL_LINES,
-  tailLines,
-  type DiffInput,
-  type DiffResult,
   type DiffUsage,
   type KatakanaAnswer,
   type MeetingMap,
@@ -39,14 +30,13 @@ import {
   type ReframeInput,
   type SessionUsage,
 } from "./core/index.ts";
-import { buildPrompt, CRITERIA_OUTPUT_SCHEMA, diffSystemFor, OUTPUT_SCHEMA } from "./claudePrompt.ts";
-import { REFRAME_JSON_SCHEMA, REFRAME_SYSTEM, reframePrompt } from "./reframePrompt.ts";
-import { normalizeMeetingSummaryOutput, SUMMARY_JSON_SCHEMA, SUMMARY_SYSTEM, summaryPrompt } from "./summaryPrompt.ts";
-import { SUMMARY_VISUAL_JSON_SCHEMA, SUMMARY_VISUAL_SYSTEM, summaryVisualPrompt } from "./summaryVisualPrompt.ts";
-import { QUERY_RENEW_CALLS } from "./queryRenew.ts";
-import { KATAKANA_JSON_SCHEMA, KATAKANA_SYSTEM, KatakanaOutput, katakanaPrompt, toAnswers } from "./katakanaPrompt.ts";
+import { normalizeMeetingSummaryOutput } from "./summaryPrompt.ts";
+import { KatakanaOutput, toAnswers } from "./katakanaPrompt.ts";
+import { buildKatakanaTurnPrompt, buildReframeTurnPrompt, buildSummaryTurnPrompt, buildSummaryVisualTurnPrompt, extractJsonText } from "./structuredTextPrompt.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { UpdaterUnavailable } from "./updaterUnavailable.ts";
+import { cliQuotaPause, isCliQuotaOrRateLimit, spawnLineProcess, waitExitInfo, type ExitInfo, type LineProcess } from "./lineChildProcess.ts";
+import { persistentCliLayerEffect } from "./persistentCliUpdate.ts";
 
 export const AntigravityBinary = Context.Reference("live-mindmap/AntigravityBinary", {
   defaultValue: (): string => "agy",
@@ -109,21 +99,13 @@ type ParsedLine =
   | { readonly event: "other" }
   | { readonly event: "malformed"; readonly reason: string };
 
-type ExitInfo = { readonly code: number | null; readonly reason: string };
-
 type CumulativeUsage = {
   readonly input: number;
   readonly cacheRead: number;
   readonly output: number;
 };
 
-type OpenProcess = {
-  readonly scope: Scope.Closeable;
-  readonly input: Queue.Queue<string, Cause.Done>;
-  readonly events: Queue.Queue<ParsedLine, Cause.Done>;
-  readonly stderrTail: Effect.Effect<readonly string[]>;
-  readonly exitInfo: Effect.Effect<ExitInfo>;
-  readonly isExited: Effect.Effect<boolean>;
+type OpenProcess = LineProcess<ParsedLine> & {
   readonly resolvedModel: string;
   readonly hasCriteria?: boolean;
   readonly usage?: SessionUsage;
@@ -165,47 +147,6 @@ const buildAgyArgs = (model: AntigravityModel): readonly string[] => [
 
 const encodeUserTurn = (content: string): string =>
   JSON.stringify({ event: "user", message: { content } }) + "\n";
-
-const extractJsonText = (raw: string): string => {
-  const trimmed = raw.trim();
-  const fenced = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n?```$/i.exec(trimmed);
-  return fenced?.[1]?.trim() ?? trimmed;
-};
-
-const isQuotaOrRateLimit = (text: string): boolean =>
-  /\b429\b|rate.?limit|quota|resource.?exhausted|usage.?limit|too many requests/i.test(text);
-
-const jsonRules = (schema: Record<string, unknown>): string => [
-  "# 実行ルールと出力形式",
-  "- ツールは一切使わないでください。ファイルやコマンドには触れず、与えられたテキストだけから応答してください。",
-  "- 応答は下の JSON Schema に完全に一致する有効な JSON オブジェクト 1 つだけを返してください。前置き・説明・マークダウンのコードブロックは付けないでください。",
-  "```json",
-  JSON.stringify(schema),
-  "```",
-].join("\n");
-
-const buildDiffTurnPrompt = (input: DiffInput, previous: MeetingMap | undefined): string => {
-  if (previous === undefined) {
-    const schema = input.criteria?.length ? CRITERIA_OUTPUT_SCHEMA : OUTPUT_SCHEMA;
-    return [diffSystemFor("stateful", input.usage ?? "meeting"), jsonRules(schema), buildPrompt(input, undefined)].join("\n\n");
-  }
-  return [
-    buildPrompt(input, previous),
-    "ツールは使わず、前の指示の JSON Schema に従う有効な JSON オブジェクト 1 つだけを返してください。",
-  ].join("\n\n");
-};
-
-const buildKatakanaTurnPrompt = (words: ReadonlyArray<string>): string =>
-  [KATAKANA_SYSTEM, jsonRules(KATAKANA_JSON_SCHEMA), katakanaPrompt(words)].join("\n\n");
-
-const buildReframeTurnPrompt = (input: ReframeInput): string =>
-  [REFRAME_SYSTEM, jsonRules(REFRAME_JSON_SCHEMA), reframePrompt(input)].join("\n\n");
-
-const buildSummaryTurnPrompt = (input: MeetingSummaryInput): string =>
-  [SUMMARY_SYSTEM, jsonRules(SUMMARY_JSON_SCHEMA), summaryPrompt(input)].join("\n\n");
-
-const buildSummaryVisualTurnPrompt = (input: MeetingSummaryVisualInput): string =>
-  [SUMMARY_VISUAL_SYSTEM, jsonRules(SUMMARY_VISUAL_JSON_SCHEMA), summaryVisualPrompt(input)].join("\n\n");
 
 // agy stream-json の result.usage は同一会話の累計値であり、output_tokens に thinking_tokens が含まれる。
 const computeUsageDelta = (
@@ -260,24 +201,11 @@ const classifyTurnFailure = (
   label: string,
 ): DiffUpdatePaused | AntigravityResultFailed => {
   const combined = [errorText, ...stderrTail].join("\n");
-  if (isQuotaOrRateLimit(combined)) {
+  if (isCliQuotaOrRateLimit(combined)) {
     return new DiffUpdatePaused({ reason: "Antigravity の利用上限", message: "Antigravity の利用上限" });
   }
   return new AntigravityResultFailed({ message: `${label}に失敗: ${errorText || stderrTail.at(-1) || "不明なエラー"}` });
 };
-
-const SIGNAL_PATTERN = /receipt of signal: '([^']+)'/;
-const exitInfoOfFailure = (error: PlatformError.PlatformError): ExitInfo => {
-  const text = Predicate.isError(error.cause) ? error.cause.message : "";
-  const signal = SIGNAL_PATTERN.exec(text)?.[1];
-  return { code: null, reason: signal === undefined ? error.message : `シグナル ${signal}` };
-};
-
-const waitExitInfo = (exitInfo: Effect.Effect<ExitInfo>): Effect.Effect<ExitInfo> =>
-  exitInfo.pipe(
-    Effect.timeoutOption(EXIT_WAIT_TIMEOUT),
-    Effect.map(Option.getOrElse((): ExitInfo => ({ code: null, reason: "stdout 終了" }))),
-  );
 
 const awaitInit = Effect.fnUntraced(function* (
   events: Queue.Queue<ParsedLine, Cause.Done>,
@@ -314,84 +242,26 @@ const acquireProcess = Effect.fnUntraced(function* (
   model: AntigravityModel,
   parentScope: Scope.Scope,
 ): Effect.fn.Return<OpenProcess, UpdaterUnavailable> {
-  const scope = yield* Scope.fork(parentScope, "sequential");
-  const failAndClose = (error: UpdaterUnavailable) =>
-    Scope.close(scope, Exit.void).pipe(Effect.andThen(Effect.fail(error)));
-
-  const input = yield* Queue.unbounded<string, Cause.Done>();
-  const events = yield* Queue.unbounded<ParsedLine, Cause.Done>();
-  const exited = yield* Deferred.make<ExitInfo>();
-  const stderrChunks: Uint8Array[] = [];
-
-  const handle = yield* spawner.spawn(
-    ChildProcess.make(binary, buildAgyArgs(model), {
+  const proc = yield* spawnLineProcess({
+    spawner,
+    parentScope,
+    prepare: () => Effect.void,
+    command: () => ChildProcess.make(binary, buildAgyArgs(model), {
       cwd: tmpdir(),
       stdin: "pipe",
       forceKillAfter: 5_000,
     }),
-  ).pipe(
-    Scope.provide(scope),
-    Effect.catch((error) => {
-      const message = error.reason._tag === "NotFound"
-        ? `Antigravity CLI (${binary}) が見つかりません。PATH を確認してからやり直してください`
-        : `Antigravity CLI を起動できません: ${error.message}`;
-      return failAndClose(new UpdaterUnavailable({ message }));
-    }),
-  );
+    parseLine: parseStdoutLine,
+    label: "Antigravity CLI",
+    notFoundMessage: `Antigravity CLI (${binary}) が見つかりません。PATH を確認してからやり直してください`,
+  });
 
-  yield* Scope.addFinalizer(scope, Queue.end(input).pipe(Effect.asVoid));
-
-  yield* Effect.forkIn(
-    Stream.fromQueue(input).pipe(
-      Stream.encodeText,
-      Stream.run(handle.stdin),
-      Effect.ignore({ log: "Debug", message: "Antigravity の標準入力を書き込めない" }),
-    ),
-    scope,
-  );
-
-  const stderrFiber = yield* Effect.forkIn(
-    handle.stderr.pipe(
-      Stream.runForEach((chunk) => Effect.sync(() => { stderrChunks.push(chunk); })),
-      Effect.ignore({ log: "Debug", message: "Antigravity の標準エラーを読み切れない" }),
-    ),
-    scope,
-  );
-  const stderrTail = Effect.sync(() => tailLines(Buffer.concat(stderrChunks).toString(), STDERR_TAIL_LINES));
-
-  yield* Effect.forkIn(
-    handle.exitCode.pipe(
-      Effect.map((code): ExitInfo => ({ code, reason: `終了コード ${code}` })),
-      Effect.catch((error) => Effect.succeed(exitInfoOfFailure(error))),
-      Effect.tap(() => Fiber.join(stderrFiber)),
-      Effect.flatMap((info) => Deferred.succeed(exited, info)),
-    ),
-    scope,
-  );
-
-  yield* Effect.forkIn(
-    handle.stdout.pipe(
-      Stream.decodeText,
-      Stream.splitLines,
-      Stream.filter((line) => line.trim().length > 0),
-      Stream.runForEach((line) => Queue.offer(events, parseStdoutLine(line)).pipe(Effect.asVoid)),
-      Effect.ignore({ log: "Debug", message: "Antigravity の標準出力を読み切れない" }),
-      Effect.ensuring(Queue.end(events)),
-    ),
-    scope,
-  );
-
-  const init = yield* awaitInit(events, stderrTail, Deferred.await(exited)).pipe(
-    Effect.catch((error) => failAndClose(error)),
+  const init = yield* awaitInit(proc.events, proc.stderrTail, proc.exitInfo).pipe(
+    Effect.tapError(() => Scope.close(proc.scope, Exit.void)),
   );
 
   return {
-    scope,
-    input,
-    events,
-    stderrTail,
-    exitInfo: Deferred.await(exited),
-    isExited: Deferred.isDone(exited),
+    ...proc,
     resolvedModel: init.init.model ?? model.model,
     calls: 0,
     prevUsage: ZERO_USAGE,
@@ -408,10 +278,8 @@ const awaitTurnResult = Effect.fnUntraced(function* (
       if (Result.isFailure(taken)) {
         const exit = yield* waitExitInfo(proc.exitInfo);
         const stderr = yield* proc.stderrTail;
-        const combined = [exit.reason, ...stderr].join("\n");
-        if (isQuotaOrRateLimit(combined)) {
-          return yield* new DiffUpdatePaused({ reason: "Antigravity の利用上限", message: "Antigravity の利用上限" });
-        }
+        const quota = cliQuotaPause([exit.reason, ...stderr].join("\n"), "Antigravity の利用上限");
+        if (quota !== undefined) return yield* quota;
         return yield* new AntigravityQueryFailed({
           message: `${label}の結果を受け取る前に Antigravity CLI が終了しました (${exit.reason})`,
           cause: stderr.join("\n") || exit.reason,
@@ -444,79 +312,21 @@ export const prepareAntigravity: (
 > = Effect.fnUntraced(function* (model) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const binary = yield* AntigravityBinary;
-  const sessionScope = yield* Scope.Scope;
-
-  const prewarmed = yield* acquireProcess(spawner, binary, model, sessionScope);
-  const handoff = yield* Ref.make(Option.some(prewarmed));
-
-  return Layer.effect(
-    DiffUpdater,
-    Effect.gen(function* () {
-      const layerScope = yield* Scope.Scope;
-      const closed = yield* Ref.make(false);
-      const current = yield* Ref.make(Option.none<OpenProcess>());
-      yield* Effect.uninterruptible(Effect.gen(function* () {
-        const initial = yield* Ref.getAndSet(handoff, Option.none());
-        yield* Ref.set(current, initial);
-        yield* Effect.addFinalizer(() =>
-          Ref.set(closed, true).pipe(
-            Effect.andThen(Ref.getAndSet(current, Option.none())),
-            Effect.flatMap(Option.match({
-              onNone: () => Effect.void,
-              onSome: (o) => Scope.close(o.scope, Exit.void),
-            })),
-          ),
-        );
-      }));
-
-      const replaceIfSame = (target: Scope.Closeable, next: (prev: OpenProcess) => Option.Option<OpenProcess>) =>
-        Ref.update(current, (state) => (Option.isSome(state) && state.value.scope === target ? next(state.value) : state));
-
-      const closeAndClear = (proc: OpenProcess) =>
-        replaceIfSame(proc.scope, () => Option.none()).pipe(
-          Effect.andThen(Scope.close(proc.scope, Exit.void)),
-        );
-
-      const shouldRenew = Effect.fnUntraced(function* (proc: OpenProcess, hasCriteria: boolean, usage: SessionUsage) {
-        if (proc.calls >= QUERY_RENEW_CALLS) return true;
-        if (proc.sent !== undefined && (proc.hasCriteria !== hasCriteria || proc.usage !== usage)) return true;
-        return yield* proc.isExited;
-      });
-
-      const ensureProcess = Effect.fnUntraced(function* (hasCriteria: boolean, usage: SessionUsage) {
-        const existing = yield* Ref.get(current);
-        if (Option.isSome(existing)) {
-          if (!(yield* shouldRenew(existing.value, hasCriteria, usage))) return existing.value;
-          yield* closeAndClear(existing.value);
-        }
-        const opened = yield* acquireProcess(spawner, binary, model, layerScope).pipe(
-          Effect.mapError((error) => new AntigravityQueryFailed({ message: error.message, cause: error })),
-        );
-        yield* Ref.set(current, Option.some(opened));
-        return opened;
-      });
-
-      const update = Effect.fn("DiffUpdater.update")(function* (input: DiffInput): Effect.fn.Return<DiffResult, AntigravityQueryFailed | AntigravityResultFailed | AntigravityOutputInvalid | DiffUpdatePaused> {
-        if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
-        const hasCriteria = Boolean(input.criteria?.length);
-        const sessionUsage = input.usage ?? "meeting";
-        const proc = yield* ensureProcess(hasCriteria, sessionUsage);
-        return yield* Effect.gen(function* () {
-          const prompt = buildDiffTurnPrompt(input, proc.sent);
-          yield* replaceIfSame(proc.scope, (prev) => Option.some({ ...prev, calls: prev.calls + 1, hasCriteria, usage: sessionUsage, sent: input.map }));
-          const offered = yield* Queue.offer(proc.input, encodeUserTurn(prompt));
-          if (!offered) {
-            return yield* new AntigravityQueryFailed({ message: "Antigravity の標準入力が閉じています", cause: "stdin closed" });
-          }
-          const result = yield* awaitTurnResult(proc, "差分更新");
-          const decoded = yield* decodeResultPayload(hasCriteria ? DiffOperations : PlainDiffOperations, result, "差分更新");
-          const { usage, next } = computeUsageDelta(result.usage, proc.prevUsage, proc.resolvedModel);
-          yield* replaceIfSame(proc.scope, (prev) => Option.some({ ...prev, prevUsage: next }));
-          return { ...decoded, ...(usage === undefined ? {} : { usage }) };
-        }).pipe(
-          Effect.onError(() => closeAndClear(proc)),
-        );
-      });
+  return yield* persistentCliLayerEffect({
+    acquire: (scope) => acquireProcess(spawner, binary, model, scope),
+    acquireError: (error) => new AntigravityQueryFailed({ message: error.message, cause: error }),
+    run: ({ proc, input, prompt, updateProcess }) => Effect.gen(function* () {
+      const offered = yield* Queue.offer(proc.input, encodeUserTurn(prompt));
+      if (!offered) {
+        return yield* new AntigravityQueryFailed({ message: "Antigravity の標準入力が閉じています", cause: "stdin closed" });
+      }
+      const result = yield* awaitTurnResult(proc, "差分更新");
+      const decoded = yield* decodeResultPayload(Boolean(input.criteria?.length) ? DiffOperations : PlainDiffOperations, result, "差分更新");
+      const { usage, next } = computeUsageDelta(result.usage, proc.prevUsage, proc.resolvedModel);
+      yield* updateProcess((prev) => ({ ...prev, prevUsage: next }));
+      return { ...decoded, ...(usage === undefined ? {} : { usage }) };
+    }),
+    service: ({ update, closed }) => Effect.gen(function* () {
 
       const askOnce = Effect.fn("antigravity.askOnce")(function* <A>(
         prompt: string,
@@ -571,5 +381,5 @@ export const prepareAntigravity: (
 
       return DiffUpdater.of({ update, katakana, reframe, summarize, summarizeVisual });
     }),
-  );
+  });
 });
