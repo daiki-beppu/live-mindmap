@@ -367,6 +367,16 @@ describe("会議中の update: 観点でまとめ直す", () => {
     expect(repeated.model).toBe(running);
   });
 
+  it("対面会議では M と R を無効にし、次の通常会議では戻す", () => {
+    const room = run([frameMessage({ type: "session-mode", local: false, room: true, session: "room" }), snapshotMessage(FIRST)]).model;
+    const voice = MeetingMessage.StartedReframeVoice({ at: 10 });
+    expect(names(update(room, keyMessage("M")))).toEqual([]);
+    expect(update(room, voice)).toEqual({ model: room });
+    const next = update(room, frameMessage({ type: "session-mode", local: false, session: "next" })).model;
+    expect(names(update(next, keyMessage("M")))).toEqual(["RequestSelfPause"]);
+    expect(names(update(next, voice))).toEqual(["RequestReframeVoice"]);
+  });
+
   it("音声キーの押下・解放で server への Command を出し、重複した押下では出さない", () => {
     const shown = run([snapshotMessage(FIRST)]).model;
     const started = update(shown, MeetingMessage.StartedReframeVoice({ at: 10 }));

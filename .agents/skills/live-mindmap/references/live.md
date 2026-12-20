@@ -18,6 +18,12 @@ If `solo` fails because microphone permission is missing, report the reason and 
 
 When the user frames solo work as preparation for a later meeting, do not turn its conclusions into `--criteria`. After stopping, use the agenda handoff in `references/output.md` if they ask to carry the result forward.
 
+## Room sessions (no web-meeting app)
+
+When the user wants to record an in-person meeting or another meeting that does not use a web-meeting app, run `live-mindmap room` instead of `start` or `solo`. It transcribes the room audio reaching the Mac's microphone as one 相手 track and diarizes everyone audible, including the user; there is no separate 自分 track. Never treat this as a solo wall-thinking session.
+
+If `room` fails because microphone permission is missing, report the reason and ask the user to grant permission to the terminal. Monitor, stop, and resume it with `status`, `stop`, and `resume`, as for `start`.
+
 ## Monitoring a meeting
 
 Run `live-mindmap status` after starting a browser meeting and whenever checking session health:

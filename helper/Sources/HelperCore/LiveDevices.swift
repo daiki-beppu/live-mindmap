@@ -49,9 +49,18 @@ public struct LiveMeeting {
     }
 }
 
+public struct LiveRoom {
+    public let makeDiarizer: () -> (any SpeakerDiarizer)?
+
+    public init(makeDiarizer: @escaping () -> (any SpeakerDiarizer)?) {
+        self.makeDiarizer = makeDiarizer
+    }
+}
+
 public enum LiveSource {
     case meeting(LiveMeeting)
     case solo
+    case room(LiveRoom)
 }
 
 public struct LiveDevices {

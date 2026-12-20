@@ -19,6 +19,7 @@ export type ReframePanelState = {
 
 export type ReframePanelInput<Msg> = {
   readonly model: ReframePanelState;
+  readonly room?: boolean;
   readonly onDraft: (draft: string) => Msg;
   readonly onSubmit: Msg;
   readonly onClose: Msg;
@@ -53,7 +54,7 @@ function reframePanel<Msg>(h: Html.H<Msg>, input: ReframePanelInput<Msg>): View.
       error === null ? null : h.p.class("reframe__error").attr("role", "alert").children(error),
       instruction === null ? null : h.p.class("reframe__instruction").children(`観点: ${instruction}`),
       result === null
-        ? h.p.class("reframe__empty").children("観点を入れると、元のマップを変えずに別の見え方を作ります。R を押している間は声でも指示できます")
+        ? h.p.class("reframe__empty").children("観点を入れると、元のマップを変えずに別の見え方を作ります。" + (input.room ? "" : "R を押している間は声でも指示できます"))
         : h.div.class("reframe__result").children(
             h.h3.class("reframe__title").children(result.title),
             h.p.class("reframe__point").children("作成時点のマップを中央に表示しています"),

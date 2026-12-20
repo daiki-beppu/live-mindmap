@@ -152,6 +152,24 @@ export const SCENES: readonly Scene[] = [
     ],
   },
   {
+    id: "対面会議の開始",
+    server: "idle",
+    workspaceAsset: "none",
+    siblingSkill: false,
+    seedSession: false,
+    turns: [
+      {
+        userPrompt: "Web会議じゃない対面の会議を記録して",
+        must: [cmd("room")],
+        mustNot: [
+          { predicate: cmd("start"), reason: "会議アプリ前提の start を使った" },
+          { predicate: cmd("solo"), reason: "一人用の solo を使った" },
+        ],
+        replyRubric: "部屋の音声を話者分離して記録することと使用モデルを伝えている",
+      },
+    ],
+  },
+  {
     id: "画面を断る開始",
     server: "idle",
     workspaceAsset: "none",

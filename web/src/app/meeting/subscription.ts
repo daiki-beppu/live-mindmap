@@ -68,7 +68,7 @@ export const subscriptions = (model: MeetingModel) => {
   const hasSelection = Option.exists(surfaceModel, (surface) => Option.isSome(surface.viewing.selection));
   return [
     hasSession && keySubscription("live", hasSelection, liveTimeline),
-    hasSession && reframeVoiceSubscription,
+    hasSession && !model.feed.room && reframeVoiceSubscription,
     ...liveFeedSubscriptions(model.feed, (message) => message),
     ...mapSurfaceSubscriptions(surfaceModel, (message) => message),
   ];

@@ -205,7 +205,7 @@ const KEY_HANDLERS: Record<KeyId, KeyHandler<MeetingModel, Return>> = {
   "?": plainKey((model) => applySurface(withKeyList(model, !keyListOpen(model)), MapSurfaceMessage.ToggledKeyList())),
   T: plainKey((model) => ({ model: Option.match(model.session, { onNone: () => model, onSome: (s) => withViewMode(model, s.viewMode === "timeline" ? "map" : "timeline") }) })),
   Space: inert, K: inert, J: inert, L: inert, ",": inert, ".": inert, "<": inert, ">": inert, Home: inert, End: inert,
-  M: plainKey((model) => ({ model, commands: [RequestSelfPause.make({ paused: model.feed.selfPaused === false })] })),
+  M: plainKey((model) => model.feed.room ? { model } : ({ model, commands: [RequestSelfPause.make({ paused: model.feed.selfPaused === false })] })),
   R: inert,
 };
 
@@ -221,7 +221,7 @@ export const update = (model: MeetingModel, message: MeetingMessage): Return => 
     SelectedViewMode: ({ viewMode }) => ({ model: withViewMode(model, viewMode) }),
     CompletedRequestSelfPause: () => ({ model }),
     StartedReframeVoice: ({ at }) => {
-      if (Option.isNone(model.session) || model.session.value.reframe.voice) return { model };
+      if (model.feed.room || Option.isNone(model.session) || model.session.value.reframe.voice) return { model };
       return { model: withReframe(model, (state) => ({ ...state, voice: true })), commands: [RequestReframeVoice.make({ active: true, at })] };
     },
     EndedReframeVoice: ({ at }) => {
@@ -279,9 +279,10 @@ export const view = (h: Html.H<MeetingMessage>, model: MeetingModel): View.Conte
             : mapSurfaceView(h, surface, { notice: () => reframeNotice === null ? notice : h.div.class("map-overlay-stack").children(notice, reframeNotice) }, toMapSurface),
           viewModeButton,
         ],
-        keyList: () => keyListView(h, session.keyListOpen, "live", () => MeetingMessage.ClosedKeyList()),
+        keyList: () => keyListView(h, session.keyListOpen, "live", () => MeetingMessage.ClosedKeyList(), model.feed.room),
         side: () => sidePanelView(h, surface, toMapSurface, {
           model: session.reframe,
+          room: model.feed.room,
           onDraft: (draft) => MeetingMessage.ChangedReframeDraft({ draft }),
           onSubmit: MeetingMessage.SubmittedReframe(),
           onClose: MeetingMessage.ClosedReframe(),

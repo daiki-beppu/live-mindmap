@@ -26,6 +26,7 @@ import {
   IntakeNotStopped,
   NoSession,
   NotForRecordedSession,
+  NotForRoomSession,
   ReframeFailed,
   ReframeUnsupported,
   RestartGaveUp,
@@ -45,11 +46,18 @@ import type { WriteExportsOptions } from "./sessionFiles.ts";
 const criteriaNotice = (criteria: readonly string[] | undefined, local: boolean): string[] => local && criteria?.length ? ["ローカルモードでは判断軸を表示・保存しますが、ノードへの関係づけは行いません"] : [];
 
 type SessionStartCommon = { title: string | undefined; audio: boolean; vocab: ReadonlyArray<string>; criteria?: readonly string[]; agenda?: import("./core/index.ts").Agenda; carryover?: import("./core/index.ts").Carryover; plan: import("./updatePlan.ts").UpdatePlan };
-export type SessionStart = SessionStartCommon & ({ readonly solo?: false; app: string; screen: boolean } | { readonly solo: true });
+export type SessionStart = SessionStartCommon & ({ readonly solo?: false; app: string; screen: boolean } | { readonly solo: true } | { readonly room: true });
 
-const launchTarget = (input: SessionStart) => input.solo === true
-  ? { solo: true, screen: false } as const
-  : { solo: false, app: input.app, screen: input.screen } as const;
+type LaunchTarget =
+  | { readonly kind: "meeting"; readonly app: string; readonly screen: boolean }
+  | { readonly kind: "solo"; readonly screen: false }
+  | { readonly kind: "room"; readonly screen: false };
+
+const launchTarget = (input: SessionStart): LaunchTarget => {
+  if ("room" in input) return { kind: "room", screen: false };
+  if (input.solo === true) return { kind: "solo", screen: false };
+  return { kind: "meeting", app: input.app, screen: input.screen };
+};
 
 export type RecordedStart = { file: string; selfFile?: string; title: string | undefined; vocab: ReadonlyArray<string>; criteria?: readonly string[]; agenda?: import("./core/index.ts").Agenda; realtime: boolean } & ({ noMap: true; plan?: never } | { noMap?: false; plan: import("./updatePlan.ts").UpdatePlan });
 
@@ -72,6 +80,7 @@ type Live = {
   dir: string;
   audio: boolean;
   screen: boolean;
+  room: boolean;
   noticeShown: Ref.Ref<boolean>;
   meetingTabNotice: Effect.Success<ReturnType<typeof makeMeetingTabNotice>>;
   sink: LiveSink;
@@ -342,7 +351,7 @@ export class Sessions extends Context.Service<Sessions, {
             if (opened.beforePublish !== undefined) yield* opened.beforePublish;
             yield* Ref.set(state, opened.active);
             if (opened.afterPublish !== undefined) yield* opened.afterPublish;
-            yield* send({ type: "session-mode", local: opened.local, session: opened.sessionId });
+            yield* send({ type: "session-mode", local: opened.local, session: opened.sessionId, ...(opened.active.kind === "live" && opened.active.live.room ? { room: true } : {}) });
             return opened.result;
           })).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
         }).pipe(Effect.onExit((exit) => Exit.isFailure(exit) ? Ref.set(state, { kind: "idle", installations: 0 }) : Effect.void));
@@ -375,20 +384,23 @@ export class Sessions extends Context.Service<Sessions, {
               origin: yield* Ref.get(origin),
               selfPause: yield* Ref.get(selfPauseState),
             };
-            return target.solo
-              ? { kind: "solo", ...recording }
-              : { kind: "run", app: target.app, screen: target.screen, ...recording };
+            switch (target.kind) {
+              case "solo": return { kind: "solo", ...recording };
+              case "room": return { kind: "room", audio: recording.audio, origin: recording.origin };
+              case "meeting": return { kind: "run", app: target.app, screen: target.screen, ...recording };
+            }
           }),
         }).pipe(Effect.provideService(Helpers, helpers));
-        const sink = yield* sinks.open({ dir, title: input.title, vocab: input.vocab, criteria: input.criteria, usage: target.solo ? "solo" : "meeting", agenda: input.agenda, carryover: input.carryover, model, updaterLayer, send }).pipe(Scope.provide(scope));
+        const sink = yield* sinks.open({ dir, title: input.title, vocab: input.vocab, criteria: input.criteria, usage: target.kind === "solo" ? "solo" : "meeting", agenda: input.agenda, carryover: input.carryover, model, updaterLayer, send }).pipe(Scope.provide(scope));
         if (!target.screen) yield* sink.screenOff({ start: 0, reason: "指定" });
         const live: Live = {
           model,
           dir,
           audio: input.audio,
           screen: target.screen,
+          room: target.kind === "room",
           noticeShown: yield* Ref.make(false),
-          meetingTabNotice: yield* makeMeetingTabNotice({ enabled: !target.solo && target.screen && isScreenBrowser(target.app), notify: note }).pipe(Scope.provide(scope)),
+          meetingTabNotice: yield* makeMeetingTabNotice({ enabled: target.kind === "meeting" && target.screen && isScreenBrowser(target.app), notify: note }).pipe(Scope.provide(scope)),
           sink,
           send,
           scope,
@@ -680,11 +692,13 @@ export class Sessions extends Context.Service<Sessions, {
 
       const setSelfPause = Effect.fn("sessions.setSelfPause")(function* (paused: boolean): Effect.fn.Return<void, SessionFailure> {
         const live = yield* current("live");
+        if (live.room) return yield* new NotForRoomSession();
         yield* live.controller.send({ type: "self-pause", paused });
       });
 
       const setReframeVoice = Effect.fn("sessions.setReframeVoice")(function* ({ active, at }: { readonly active: boolean; readonly at: number }): Effect.fn.Return<void, SessionFailure> {
         const live = yield* current("live");
+        if (live.room) return yield* new NotForRoomSession();
         const accepted = yield* Ref.modify(live.reframeVoiceAt, (current): [boolean, number] => at <= current ? [false, current] : [true, at]);
         if (accepted) yield* live.controller.send({ type: "reframe-voice", active });
       });

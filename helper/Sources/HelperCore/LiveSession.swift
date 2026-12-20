@@ -166,7 +166,7 @@ private extension LiveSource {
     var selfPauseTarget: SelfPauseTarget {
         switch self {
         case .meeting(let meeting): return .app(meeting.app)
-        case .solo: return .solo
+        case .solo, .room(_): return .solo
         }
     }
 }
@@ -190,23 +190,29 @@ private final class LiveCapture {
     var isStopped: Bool { lock.withLock { stopped } }
 
     func partner() -> RunAudio.Partner {
-        guard case .meeting(let meeting) = devices.source else { return .solo }
-        let devices = devices
-        let settings = settings
-        let tap = meeting.tap
-        let silentJudgement = TapSilentJudgement(
-            sleep: { try await devices.clock.sleep(for: $0) },
-            hasReceivedFrames: { tap.hasReceivedFrames },
-            currentLine: { tap.currentLine() },
-            emit: { settings.log(.tapDevices($0)) },
-            now: { devices.clock.now() },
-            emitEvent: emitEvent
-        )
-        return .meeting(RunAudio.Meeting(
-            start: { try self.startTap(tap, silentJudgement: silentJudgement, origin: $0) },
-            stop: { self.stopTapIfStarted() },
-            makeDiarizer: meeting.makeDiarizer
-        ))
+        switch devices.source {
+        case .solo:
+            return .solo
+        case .room(let room):
+            return .room(RunAudio.Room(makeDiarizer: room.makeDiarizer))
+        case .meeting(let meeting):
+            let devices = devices
+            let settings = settings
+            let tap = meeting.tap
+            let silentJudgement = TapSilentJudgement(
+                sleep: { try await devices.clock.sleep(for: $0) },
+                hasReceivedFrames: { tap.hasReceivedFrames },
+                currentLine: { tap.currentLine() },
+                emit: { settings.log(.tapDevices($0)) },
+                now: { devices.clock.now() },
+                emitEvent: emitEvent
+            )
+            return .meeting(RunAudio.Meeting(
+                start: { try self.startTap(tap, silentJudgement: silentJudgement, origin: $0) },
+                stop: { self.stopTapIfStarted() },
+                makeDiarizer: meeting.makeDiarizer
+            ))
+        }
     }
 
     func startMicrophone() throws -> AsyncThrowingStream<CapturedAudio, Error> {
