@@ -197,7 +197,7 @@ private final class StartViewModel {
         warnings = []
         let body = requestBody()
         do {
-            let started = try await withStartTimeout { [client, body] in try await client.startMeeting(body) }
+            let started = try await client.startMeeting(body)
             try Task.checkCancellation()
             startedDir = started.dir
             warnings = started.warnings ?? []
