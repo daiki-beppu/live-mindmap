@@ -118,6 +118,13 @@ describe("/session/start の本文の decode（solo: app なしのマイクだ�
     expect(decodeStart({ solo: true, title: "壁打ち", audio: false, vocab: ["語"] })).toMatchObject({ solo: true, title: "壁打ち", audio: false, vocab: ["語"] });
   });
 
+  it("room: true と app なしの本文は対面会議として decode でき、false や真偽値でない値は失敗する", () => {
+    expect(decodeStart({ room: true })).toMatchObject({ room: true, audio: true, vocab: [] });
+    expect("app" in decodeStart({ room: true })).toBe(false);
+    expect(() => decodeStart({ room: false })).toThrow();
+    expect(() => decodeStart({ room: "true" })).toThrow();
+  });
+
   it("solo の本文は screen を持たない（共有画面を取らないので、指定しても decode 結果に残さない）", () => {
     expect("screen" in decodeStart({ solo: true, screen: true })).toBe(false);
   });

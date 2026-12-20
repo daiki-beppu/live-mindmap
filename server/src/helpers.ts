@@ -50,10 +50,13 @@ export type HelperMessage =
 
 export type HelperCommand = { command: string; args: string[] };
 
-type LiveRecordingOptions = {
+type LiveAudioOptions = {
   readonly origin?: string;
-  readonly selfPause: SelfPauseState;
   readonly audio?: { readonly dir: string; readonly attempt: number };
+};
+
+type LiveRecordingOptions = LiveAudioOptions & {
+  readonly selfPause: SelfPauseState;
 };
 
 export type HelperLaunchOptions =
@@ -65,6 +68,9 @@ export type HelperLaunchOptions =
   | ({
     readonly kind: "solo";
   } & LiveRecordingOptions)
+  | ({
+    readonly kind: "room";
+  } & LiveAudioOptions)
   | {
     readonly kind: "transcribe-file";
     readonly file: string;
@@ -73,15 +79,17 @@ export type HelperLaunchOptions =
     readonly audioDir?: string;
   };
 
-const audioArgs = (audio: LiveRecordingOptions["audio"]): string[] =>
+const audioArgs = (audio: LiveAudioOptions["audio"]): string[] =>
   audio === undefined ? [] : ["--audio-dir", audio.dir, "--audio-index", String(audio.attempt)];
 
-const originAndSelfPauseArgs = ({ origin, selfPause }: LiveRecordingOptions): string[] => [
-  ...(origin === undefined ? [] : ["--origin", origin]),
-  ...(selfPause.manual === INITIAL_SELF_PAUSE_STATE.manual ? [] : ["--self-manual", selfPause.manual]),
-  ...(selfPause.basis === INITIAL_SELF_PAUSE_STATE.basis ? [] : ["--self-basis", selfPause.basis]),
-  ...(selfPause.lastKnown === INITIAL_SELF_PAUSE_STATE.lastKnown ? [] : ["--self-last-known", selfPause.lastKnown]),
-  ...(selfPause.idleFor === INITIAL_SELF_PAUSE_STATE.idleFor ? [] : ["--self-idle-for", String(selfPause.idleFor)]),
+const originArgs = ({ origin }: LiveAudioOptions): string[] => origin === undefined ? [] : ["--origin", origin];
+
+const originAndSelfPauseArgs = (options: LiveRecordingOptions): string[] => [
+  ...originArgs(options),
+  ...(options.selfPause.manual === INITIAL_SELF_PAUSE_STATE.manual ? [] : ["--self-manual", options.selfPause.manual]),
+  ...(options.selfPause.basis === INITIAL_SELF_PAUSE_STATE.basis ? [] : ["--self-basis", options.selfPause.basis]),
+  ...(options.selfPause.lastKnown === INITIAL_SELF_PAUSE_STATE.lastKnown ? [] : ["--self-last-known", options.selfPause.lastKnown]),
+  ...(options.selfPause.idleFor === INITIAL_SELF_PAUSE_STATE.idleFor ? [] : ["--self-idle-for", String(options.selfPause.idleFor)]),
 ];
 
 const runArgs = (options: Extract<HelperLaunchOptions, { kind: "run" }>): string[] => [
@@ -97,10 +105,17 @@ const soloArgs = (options: Extract<HelperLaunchOptions, { kind: "solo" }>): stri
   ...originAndSelfPauseArgs(options),
 ];
 
+const roomArgs = (options: Extract<HelperLaunchOptions, { kind: "room" }>): string[] => [
+  "room",
+  ...audioArgs(options.audio),
+  ...originArgs(options),
+];
+
 const launchArgs = (options: HelperLaunchOptions): string[] => {
   switch (options.kind) {
     case "run": return runArgs(options);
     case "solo": return soloArgs(options);
+    case "room": return roomArgs(options);
     case "transcribe-file": return transcribeArgs(options);
   }
 };

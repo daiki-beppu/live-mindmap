@@ -13,9 +13,14 @@ final class RunAudio {
         let makeDiarizer: () -> SpeakerDiarizer?
     }
 
+    struct Room {
+        let makeDiarizer: () -> SpeakerDiarizer?
+    }
+
     enum Partner {
         case meeting(Meeting)
         case solo
+        case room(Room)
     }
 
     private let requestMicrophonePermission: () async throws -> Void
@@ -65,32 +70,42 @@ final class RunAudio {
     }
 
     func prepare() async throws {
-        guard case .meeting(let meeting) = partner else {
+        switch partner {
+        case .solo:
             try await requestMicrophonePermission()
             let mine = makeTranscriber(.自分)
             try await mine.prepare()
             myTranscriber = mine
-            return
-        }
-        var microphoneAllowed = true
-        do { try await requestMicrophonePermission() }
-        catch MicrophoneError.permissionDenied { microphoneAllowed = false }
-        let their = makeTranscriber(.相手)
-        try await their.prepare()
-        theirTranscriber = their
-        if microphoneAllowed {
-            let mine = makeTranscriber(.自分)
-            try await mine.prepare()
-            myTranscriber = mine
-        }
-        if let candidate = meeting.makeDiarizer() {
-            do {
-                try await candidate.prepare()
-                diarizer = candidate
-            } catch {
-                diarizerFailure = speakerOffReason(for: error)
-                FileHandle.standardError.write(Data("speaker diarization: 使えない（認識は続ける）: \(error)\n".utf8))
+        case .room(let room):
+            try await requestMicrophonePermission()
+            let theirs = makeTranscriber(.相手)
+            try await theirs.prepare()
+            theirTranscriber = theirs
+            await prepareDiarizer(room.makeDiarizer)
+        case .meeting(let meeting):
+            var microphoneAllowed = true
+            do { try await requestMicrophonePermission() }
+            catch MicrophoneError.permissionDenied { microphoneAllowed = false }
+            let their = makeTranscriber(.相手)
+            try await their.prepare()
+            theirTranscriber = their
+            if microphoneAllowed {
+                let mine = makeTranscriber(.自分)
+                try await mine.prepare()
+                myTranscriber = mine
             }
+            await prepareDiarizer(meeting.makeDiarizer)
+        }
+    }
+
+    private func prepareDiarizer(_ makeDiarizer: () -> SpeakerDiarizer?) async {
+        guard let candidate = makeDiarizer() else { return }
+        do {
+            try await candidate.prepare()
+            diarizer = candidate
+        } catch {
+            diarizerFailure = speakerOffReason(for: error)
+            FileHandle.standardError.write(Data("speaker diarization: 使えない（認識は続ける）: \(error)\n".utf8))
         }
     }
 
@@ -98,10 +113,17 @@ final class RunAudio {
         origin: UInt64, marksDuplicates: Bool,
         relay: ([(Track, ResultStream)], Bool) async throws -> Void
     ) async throws {
-        guard case .meeting(let meeting) = partner else {
+        switch partner {
+        case .solo:
             try await runMicrophoneOnly(origin: origin, marksDuplicates: marksDuplicates, relay: relay)
             return
+        case .room:
+            try await runRoom(origin: origin, marksDuplicates: marksDuplicates, relay: relay)
+            return
+        case .meeting:
+            break
         }
+        guard case .meeting(let meeting) = partner else { preconditionFailure("meeting must remain after solo and room") }
         guard let theirTranscriber else { preconditionFailure("prepare must complete before run") }
         var theirAudio = gapFilled(try meeting.start(origin))
         var myAudio: AudioStream?
@@ -154,6 +176,30 @@ final class RunAudio {
             stop()
             throw error
         }
+    }
+
+    private func runRoom(
+        origin: UInt64, marksDuplicates: Bool,
+        relay: ([(Track, ResultStream)], Bool) async throws -> Void
+    ) async throws {
+        guard let theirTranscriber else { preconditionFailure("prepare must complete before run") }
+        var roomAudio = gapFilled(try startMicrophone(origin))
+        if let recording {
+            let recorded = try recording(.相手, roomAudio, origin)
+            recordings.append(recorded.finished)
+            roomAudio = recorded.stream
+        }
+        let diarizerTask = await startDiarizer(on: &roomAudio, origin: origin)
+        do {
+            let tracks: [(Track, ResultStream)] = [(.相手, try await theirTranscriber.transcribe(roomAudio, origin: origin))]
+            try await relay(tracks, marksDuplicates)
+        } catch {
+            stop()
+            diarizerTask?.cancel()
+            await diarizerTask?.value
+            throw error
+        }
+        await diarizerTask?.value
     }
 
     private func startGatedRecording(origin: UInt64) throws -> (input: AudioStream.Continuation, output: AudioStream)? {
@@ -343,8 +389,10 @@ final class RunAudio {
     var hasMyTrack: Bool { myTranscriber != nil }
 
     var isDiarizerAbsent: Bool {
-        guard case .meeting = partner else { return false }
-        return diarizer == nil && diarizerFailure == nil
+        switch partner {
+        case .solo: return false
+        case .meeting(_), .room(_): return diarizer == nil && diarizerFailure == nil
+        }
     }
 
     func requestSelfPause(_ paused: Bool, at hostTime: UInt64) -> Bool {
@@ -360,6 +408,7 @@ final class RunAudio {
     func stop() {
         if case .meeting(let meeting) = partner { meeting.stop() }
         if myTranscriber != nil { stopMicrophone() }
+        if case .room = partner, theirTranscriber != nil { stopMicrophone() }
     }
 
     func finish() async throws {

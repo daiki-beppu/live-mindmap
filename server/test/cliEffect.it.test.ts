@@ -211,6 +211,15 @@ describe("CLI の Effect 境界", () => {
     expect(JSON.parse(server.requests[0]!.body)).toEqual({ solo: true, title: "壁打ち", audio: false, model: defaultClaude });
   }));
 
+  it.effect("room は対面会議の指定を本文へ送る", () => Effect.gen(function* () {
+    const dir = yield* directory;
+    const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });
+    const deps = dependencies(dir, String(server.port));
+    yield* runCli(["room"]).pipe(Effect.provide(deps.layer));
+
+    expect(JSON.parse(server.requests[0]!.body)).toEqual({ room: true, audio: true, model: defaultClaude });
+  }));
+
   it.effect("solo は --app と --no-screen を受け付けない（会議アプリも共有画面もないため）", () => Effect.gen(function* () {
     const dir = yield* directory;
     const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });

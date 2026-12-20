@@ -38,7 +38,7 @@ struct LiveArgumentOptions {
     var carryOver = SelfPauseCarryOver.initial
 }
 
-func parseLiveArgumentOption(_ arguments: [String], at index: Int, into options: inout LiveArgumentOptions) -> Result<Int, RunArgumentsError> {
+func parseLiveArgumentOption(_ arguments: [String], at index: Int, into options: inout LiveArgumentOptions, allowsSelfPause: Bool = true) -> Result<Int, RunArgumentsError> {
     switch arguments[index] {
     case "--port" where index + 1 < arguments.count:
         guard let value = UInt16(arguments[index + 1]) else {
@@ -67,25 +67,25 @@ func parseLiveArgumentOption(_ arguments: [String], at index: Int, into options:
         }
         options.audioIndex = value
         return .success(2)
-    case "--self-manual" where index + 1 < arguments.count:
+    case "--self-manual" where allowsSelfPause && index + 1 < arguments.count:
         guard let value = SelfPauseManual(rawValue: arguments[index + 1]), value != .none else {
             return .failure(RunArgumentsError("--self-manual は pause か take にする"))
         }
         options.carryOver.manual = value
         return .success(2)
-    case "--self-basis" where index + 1 < arguments.count:
+    case "--self-basis" where allowsSelfPause && index + 1 < arguments.count:
         guard let value = InputJudgement(rawValue: arguments[index + 1]), value != .unknown else {
             return .failure(RunArgumentsError("--self-basis は using か idle にする"))
         }
         options.carryOver.basis = value
         return .success(2)
-    case "--self-last-known" where index + 1 < arguments.count:
+    case "--self-last-known" where allowsSelfPause && index + 1 < arguments.count:
         guard let value = InputJudgement(rawValue: arguments[index + 1]), value != .unknown else {
             return .failure(RunArgumentsError("--self-last-known は using か idle にする"))
         }
         options.carryOver.lastKnown = value
         return .success(2)
-    case "--self-idle-for" where index + 1 < arguments.count:
+    case "--self-idle-for" where allowsSelfPause && index + 1 < arguments.count:
         guard let value = Double(arguments[index + 1]), value.isFinite, value >= 0 else {
             return .failure(RunArgumentsError("--self-idle-for は 0 以上の数にする"))
         }
