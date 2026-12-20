@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Layer, Schema, Stream, type Scope } from "effect";
+import { Cause, Effect, Layer, Schema, Stream, type Scope } from "effect";
 import { HttpRouter, HttpServer, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SHARE_OPEN_OUTCOME_HEADER, type EmptyTitle, type RecordedEvent } from "./core/index.ts";
 import type { ReframeFailed, ReframeUnsupported, SessionFailure, SpeakerNameRejected } from "./sessionFailure.ts";
@@ -16,20 +16,12 @@ import { StartupChecks } from "./startupChecks.ts";
 import { Helpers } from "./helpers.ts";
 import { CheckFor, ModelRoute, CheckDepNames } from "./managedDepsProtocol.ts";
 import { ServerRoutes, type SessionRecordedBody, type SessionStartBody } from "./serverProtocol.ts";
-import { matchesModelTransferToken, MODEL_TRANSFER_HEADER } from "./modelTransferToken.ts";
+import { ForbiddenModelTransfer, ModelTransferToken, requireModelTransfer } from "./httpModelTransfer.ts";
 import { SettingsRefused, SettingsSelectionInvalid, SettingsWriteFailed } from "./settings.ts";
 import { ModelRefused } from "./modelConfig.ts";
 import { bodyOf, InvalidBody, jsonOf, optionalBodyOf } from "./httpCodec.ts";
 import { ConfiguredSessionRoutes } from "./httpConfiguredStart.ts";
 import { SettingsRoutes } from "./httpSettings.ts";
-
-class ModelTransferToken extends Context.Service<ModelTransferToken, string>()("live-mindmap/http/ModelTransferToken") {}
-
-class ForbiddenModelTransfer extends Schema.TaggedError<ForbiddenModelTransfer>()("ForbiddenModelTransfer", {}) {
-  override get message(): string {
-    return "互換モデルの転送を認可できません\n同じ保存先設定の CLI から start を実行してください";
-  }
-}
 
 const toSessionStart = (body: typeof SessionStartBody["Type"], plan: UpdatePlan): SessionStart => {
   const common = { title: body.title, audio: body.audio, vocab: body.vocab, criteria: body.criteria, agenda: body.agenda, carryover: body.carryover, plan };
@@ -92,11 +84,7 @@ const OriginRestriction = HttpRouter.middleware((httpEffect) =>
 const acceptBodyPlan = Effect.fnUntraced(function* (body: { readonly model?: typeof TransferredModel["Type"]; readonly judge?: JudgeModel }) {
   const result = acceptPlan(body);
   if (!result.ok) return yield* new InvalidBody({ detail: result.lines.join("\n") });
-  if (needsTransferToken(result.plan)) {
-    const token = yield* ModelTransferToken;
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    if (!matchesModelTransferToken(token, request.headers[MODEL_TRANSFER_HEADER])) return yield* new ForbiddenModelTransfer();
-  }
+  if (needsTransferToken(result.plan)) yield* requireModelTransfer();
   return result.plan;
 });
 

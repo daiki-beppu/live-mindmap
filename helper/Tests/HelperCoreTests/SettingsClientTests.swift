@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import HelperCore
+@testable import HelperCore
 
 private let settingsEndpoint = URL(string: "http://127.0.0.1:4319/settings/config")!
 
@@ -57,6 +57,20 @@ private final class RequestRecorder: @unchecked Sendable {
 
 @Suite("設定サーバーのクライアント")
 struct SettingsClientTests {
+
+    @Test("モデル転送の合図はサーバーの保存先から読む")
+    func readModelTransferToken() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sessions = root.appendingPathComponent("sessions").path
+        let transferRoot = sessions + ".model-transfer"
+        try FileManager.default.createDirectory(atPath: transferRoot, withIntermediateDirectories: true)
+        try Data("transfer-test-token\n".utf8).write(to: URL(fileURLWithPath: transferRoot).appendingPathComponent("4319.token"))
+
+        #expect(SettingsClient.readModelTransferToken(port: 4319, environment: ["LIVE_MINDMAP_SESSIONS": sessions]) == "transfer-test-token")
+        #expect(SettingsClient.readModelTransferToken(port: 4320, environment: ["LIVE_MINDMAP_SESSIONS": sessions]) == nil)
+    }
+
     @Test("GET は設定・選択肢・環境変数の表示を読む")
     func readStatus() async throws {
         let client = SettingsClient(endpoint: settingsEndpoint) { _ in
@@ -115,7 +129,7 @@ struct SettingsClientTests {
     @Test("カスタム定義の追加・削除を POST 本体に入れる")
     func saveDefinitions() async throws {
         let recorder = RequestRecorder()
-        let client = SettingsClient(endpoint: settingsEndpoint) { request in
+        let client = SettingsClient(endpoint: settingsEndpoint, modelTransferToken: "transfer-test-token") { request in
             recorder.append(request)
             return (settingsJSON(), response(200))
         }
@@ -127,6 +141,7 @@ struct SettingsClientTests {
         let posted = try JSONDecoder().decode(SettingsSaveBody.self, from: bodyData)
         #expect(posted.models == models)
         #expect(posted.judges == judges)
+        #expect(recorder.all().first?.value(forHTTPHeaderField: "x-live-mindmap-model-token") == "transfer-test-token")
         let raw = try #require(String(data: bodyData, encoding: .utf8))
         #expect(raw.contains("MY_RUNTIME_KEY"))
         #expect(!raw.contains("secret"))
@@ -135,7 +150,7 @@ struct SettingsClientTests {
     @Test("開始前の確認と会議開始は名前解決の経路へ POST する")
     func startMeeting() async throws {
         let recorder = RequestRecorder()
-        let client = SettingsClient(endpoint: settingsEndpoint) { request in
+        let client = SettingsClient(endpoint: settingsEndpoint, modelTransferToken: "transfer-test-token") { request in
             recorder.append(request)
             if request.url?.absoluteString.hasSuffix("/check") == true {
                 return (Data(#"{"valid":true}"#.utf8), response(200))
@@ -154,6 +169,8 @@ struct SettingsClientTests {
             "http://127.0.0.1:4319/session/start-configured/check",
             "http://127.0.0.1:4319/session/start-configured",
         ])
+        #expect(requests[0].value(forHTTPHeaderField: "x-live-mindmap-model-token") == nil)
+        #expect(requests[1].value(forHTTPHeaderField: "x-live-mindmap-model-token") == "transfer-test-token")
         let posted = try JSONDecoder().decode(ConfiguredMeetingStart.self, from: try #require(requests.last?.httpBody))
         #expect(posted == start)
     }

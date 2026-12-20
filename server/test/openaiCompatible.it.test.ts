@@ -246,7 +246,7 @@ describe("互換モデルの実行配線（C01・invRefusedIsInert）", () => {
       for (const received of [undefined, "", mismatched]) {
         const denied = yield* post("missing-model", { ...(origin ? { origin } : {}), ...(received === undefined ? {} : { [MODEL_TRANSFER_HEADER]: received }) });
         expect(denied.status).toBe(403);
-        expect(yield* Effect.tryPromise(() => denied.json())).toEqual({ error: "互換モデルの転送を認可できません\n同じ保存先設定の CLI から start を実行してください" });
+        expect(yield* Effect.tryPromise(() => denied.json())).toEqual({ error: "この操作を認可できません\nサーバーと同じ保存先設定で起動した CLI・ネイティブ画面から実行してください" });
         expect(keyReads).toHaveLength(readsBefore);
         expect(http.requests).toHaveLength(requestsBefore);
         expect(launches).toEqual([]);

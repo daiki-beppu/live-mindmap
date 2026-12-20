@@ -12,6 +12,7 @@ import { fakeExportServices } from "./fixtures/exportServices.ts";
 import { readyManagedDeps } from "./fixtures/readyManagedDeps.ts";
 import { updaterLayer } from "./fixtures/sessionLayers.ts";
 import { startedServer } from "./fixtures/startedServer.ts";
+import { MODEL_TRANSFER_HEADER, modelTransferTokenPath } from "../src/modelTransferToken.ts";
 import { helperChecks } from "./fixtures/helperCheck.ts";
 
 const layerFor = (configPath: string, env: Readonly<Record<string, string>> = {}) =>
@@ -400,6 +401,8 @@ describe("設定ファイルの読み書き", () => {
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: join(dir, "home"), LIVE_MINDMAP_CONFIG: configPath }))),
     );
     const url = `http://127.0.0.1:${server.port}/settings/config`;
+    const token = yield* Effect.tryPromise(() => readFile(modelTransferTokenPath(join(dir, "sessions"), server.port), "utf8"));
+    const writeHeaders = { "content-type": "application/json", [MODEL_TRANSFER_HEADER]: token };
 
     const initial = yield* Effect.tryPromise(async () => {
       const response = await fetch(url);
@@ -408,8 +411,11 @@ describe("設定ファイルの読み書き", () => {
     expect(initial.status).toBe(200);
     expect(initial.body).toMatchObject({ path: configPath, exists: false, valid: true, default: "claude", judge: "jev" });
 
+    const unauthenticated = yield* Effect.tryPromise(() => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ default: "apple", judge: "off" }) }));
+    expect(unauthenticated.status).toBe(403);
+
     const saved = yield* Effect.tryPromise(async () => {
-      const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ default: "apple", judge: "off" }) });
+      const response = await fetch(url, { method: "POST", headers: writeHeaders, body: JSON.stringify({ default: "apple", judge: "off" }) });
       return { status: response.status, body: await response.json() };
     });
     expect(saved.status).toBe(200);
@@ -442,10 +448,12 @@ describe("設定ファイルの読み書き", () => {
         return { events: Stream.fromQueue(queue) as Stream.Stream<string>, stop, exit: Deferred.await(exited), stderrTail: Effect.succeed([]), send: () => Effect.void };
       }),
     }));
-    const server = yield* startedServer({ port: 0, sessionsDir: join(dir, "sessions") }, { ...serverLayers(), helpers }).pipe(
+    const sessionsDir = join(dir, "sessions");
+    const server = yield* startedServer({ port: 0, sessionsDir }, { ...serverLayers(), helpers }).pipe(
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: join(dir, "home"), LIVE_MINDMAP_CONFIG: configPath }))),
     );
     const url = `http://127.0.0.1:${server.port}/session/start-configured`;
+    const token = yield* Effect.tryPromise(() => readFile(modelTransferTokenPath(sessionsDir, server.port), "utf8"));
 
     const badCombination = yield* Effect.tryPromise(() => fetch(url, {
       method: "POST", headers: { "content-type": "application/json" },
@@ -491,8 +499,15 @@ describe("設定ファイルの読み書き", () => {
     expect((yield* Effect.tryPromise(() => badAgenda.json())).error).toContain("1 行目は `目的:");
     expect(launches).toEqual([]);
 
-    const started = yield* Effect.tryPromise(() => fetch(url, {
+    const unauthenticated = yield* Effect.tryPromise(() => fetch(url, {
       method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "週次" }),
+    }));
+    expect(unauthenticated.status).toBe(403);
+    expect(launches).toEqual([]);
+
+    const started = yield* Effect.tryPromise(() => fetch(url, {
+      method: "POST", headers: { "content-type": "application/json", [MODEL_TRANSFER_HEADER]: token },
       body: JSON.stringify({ title: "週次", agenda: "目的: 進行を決める\n1. 現状 (5分)\n  論点: 何が遅れているか" }),
     }));
     expect(started.status).toBe(200);

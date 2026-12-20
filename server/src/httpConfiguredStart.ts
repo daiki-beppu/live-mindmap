@@ -7,7 +7,8 @@ import { loadModelConfig, ModelRefused, reject } from "./modelConfig.ts";
 import { ServerRoutes } from "./serverProtocol.ts";
 import { Sessions } from "./sessions.ts";
 import { startDefaultsFrom } from "./startConfig.ts";
-import { resolvePlanNamesFrom } from "./updatePlan.ts";
+import { needsTransferToken, resolvePlanNamesFrom } from "./updatePlan.ts";
+import { requireModelTransfer } from "./httpModelTransfer.ts";
 
 const lineList = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
 const optionalLines = (text: string | undefined) => text === undefined ? [] : lineList(text);
@@ -55,6 +56,7 @@ const configuredStartInput = Effect.fnUntraced(function* () {
 export const ConfiguredSessionRoutes = HttpRouter.addAll([
   HttpRouter.route(ServerRoutes.sessionConfiguredStart.method, ServerRoutes.sessionConfiguredStart.path, Effect.gen(function* () {
     const input = yield* configuredStartInput();
+    if (needsTransferToken(input.plan)) yield* requireModelTransfer();
     const sessions = yield* Sessions;
     return yield* jsonOf(ServerRoutes.sessionConfiguredStart.response)(yield* sessions.start(input));
   })),
