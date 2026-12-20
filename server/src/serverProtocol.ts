@@ -32,6 +32,18 @@ export const SessionStartBody = Schema.Union([
   Schema.Struct({ ...SessionStartCommon, solo: Schema.Literal(true) }),
 ]);
 
+export const ConfiguredSessionStartBody = Schema.Struct({
+  app: Schema.optionalKey(Schema.NonEmptyString),
+  title: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.NonEmptyString),
+  judge: Schema.optionalKey(Schema.NonEmptyString),
+  vocab: Schema.optionalKey(Schema.String),
+  criteria: Schema.optionalKey(Schema.String),
+  agenda: Schema.optionalKey(Schema.String),
+  audio: Schema.optionalKey(Schema.Boolean),
+  screen: Schema.optionalKey(Schema.Boolean),
+});
+
 export const SessionRecordedBody = Schema.Struct({
   file: Schema.NonEmptyString,
   noMap: Schema.optionalKey(Schema.Boolean),
@@ -66,6 +78,7 @@ export const SessionStopBody = Schema.Struct({
 export const ReframeVoiceBody = Schema.Struct({ active: Schema.Boolean, at: Schema.Finite });
 
 const StartedSession = Schema.Struct({ dir: Schema.String, ...StartupWarnings.fields });
+const ConfiguredStartCheck = Schema.Struct({ valid: Schema.Literal(true) });
 const StoppedSession = Schema.Struct({ paths: Schema.Array(Schema.String), ocrSummary: OcrSummary, kind: Schema.Literals(["live", "recorded"]), ...StartupWarnings.fields });
 const ServerIdentity = Schema.Struct({ pid: Schema.Int.check(Schema.isGreaterThan(0)) });
 const ServerStopResult = Schema.Union([
@@ -83,6 +96,8 @@ export type ServerRoute = {
 export const ServerRoutes = {
   apps: { method: "GET", path: "/apps", response: Schema.Unknown },
   sessionStart: { method: "POST", path: "/session/start", body: SessionStartBody, response: StartedSession },
+  sessionConfiguredStart: { method: "POST", path: "/session/start-configured", body: ConfiguredSessionStartBody, response: StartedSession },
+  sessionConfiguredStartCheck: { method: "POST", path: "/session/start-configured/check", body: ConfiguredSessionStartBody, response: ConfiguredStartCheck },
   sessionRecorded: { method: "POST", path: "/session/recorded", body: SessionRecordedBody, response: RecordedEvent },
   sessionStop: { method: "POST", path: "/session/stop", body: SessionStopBody, response: StoppedSession },
   sessionStatus: { method: "GET", path: "/session/status", response: IntakeStatusReport },

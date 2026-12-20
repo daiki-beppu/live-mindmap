@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { NodeFileSystem } from "@effect/platform-node";
-import { ConfigProvider, Effect, FileSystem, Layer, Result, Stream } from "effect";
-import { Helpers } from "../src/helpers.ts";
+import { Cause, ConfigProvider, Deferred, Effect, FileSystem, Layer, Queue, Result, Stream } from "effect";
+import { Helpers, type HelperExitInfo, type HelperLaunchOptions } from "../src/helpers.ts";
 import { SessionSinks } from "../src/sessionSinks.ts";
 import { readSettings, saveSettings } from "../src/settings.ts";
 import { StartupChecks } from "../src/startupChecks.ts";
@@ -12,6 +12,7 @@ import { fakeExportServices } from "./fixtures/exportServices.ts";
 import { readyManagedDeps } from "./fixtures/readyManagedDeps.ts";
 import { updaterLayer } from "./fixtures/sessionLayers.ts";
 import { startedServer } from "./fixtures/startedServer.ts";
+import { helperChecks } from "./fixtures/helperCheck.ts";
 
 const layerFor = (configPath: string, env: Readonly<Record<string, string>> = {}) =>
   Layer.mergeAll(
@@ -197,6 +198,86 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "careful", models, judge: "off", judges });
   })));
 
+  it.live("カスタムモデルの定義を追加・変更・削除し、extraBody は同じ経路の変更で保持する", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const layer = layerFor(configPath);
+
+    const added = yield* saveSettings({ models: { upsert: [{ name: "my-runtime", route: "openai-compatible", model: "qwen", url: "http://127.0.0.1:11434/v1", apiKeyEnv: "MY_RUNTIME_KEY", images: false, maxTokens: 900 }] } }).pipe(Effect.provide(layer));
+    expect(added.modelDefinitions).toContainEqual({ name: "my-runtime", route: "openai-compatible", builtIn: false, editable: true, local: false, model: "qwen", url: "http://127.0.0.1:11434/v1", apiKeyEnv: "MY_RUNTIME_KEY", images: false, maxTokens: 900 });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      models: { "my-runtime": { route: "openai-compatible", model: "qwen", url: "http://127.0.0.1:11434/v1", apiKeyEnv: "MY_RUNTIME_KEY", images: false, maxTokens: 900 } },
+    });
+
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ models: { "my-runtime": { route: "openai-compatible", model: "qwen", url: "http://127.0.0.1:11434/v1", extraBody: { seed: 17 } } } })));
+    yield* saveSettings({ models: { upsert: [{ name: "my-runtime", route: "openai-compatible", model: "qwen2", url: "http://127.0.0.1:11434/v1" }] } }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      models: { "my-runtime": { route: "openai-compatible", model: "qwen2", url: "http://127.0.0.1:11434/v1", extraBody: { seed: 17 } } },
+    });
+
+    const removed = yield* saveSettings({ models: { remove: ["my-runtime"] } }).pipe(Effect.provide(layer));
+    expect(removed.modelDefinitions.map((definition) => definition.name)).toEqual(["claude", "apple"]);
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
+  })));
+
+  it.live("組み込みモデルと不正なモデル定義の保存は元のファイルを残して断る", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const original = JSON.stringify({ models: { custom: { route: "chatgpt", model: "gpt-test" } } });
+    yield* Effect.tryPromise(() => writeFile(configPath, original));
+    const layer = layerFor(configPath);
+
+    for (const body of [
+      { models: { remove: ["apple"] } },
+      { models: { upsert: [{ name: "claude", route: "claude", model: "claude-haiku-5-5" }] } },
+      { models: { upsert: [{ name: "broken", route: "openai-compatible", model: "qwen" }] } },
+      { models: { upsert: [{ name: "broken", route: "devin", model: "swe", images: false }] } },
+    ] as const) {
+      const saved = yield* Effect.result(saveSettings(body).pipe(Effect.provide(layer)));
+      expect(Result.isFailure(saved)).toBe(true);
+      if (Result.isFailure(saved)) expect(saved.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
+    }
+    expect(yield* Effect.tryPromise(() => readFile(configPath, "utf8"))).toBe(original);
+  })));
+
+  it.live("カスタム判定の定義を追加・変更・削除し、組み込みは守る", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const layer = layerFor(configPath);
+
+    const added = yield* saveSettings({ judges: { upsert: [{ name: "my-judge", apiKeyEnv: "MY_JUDGE_KEY", url: "https://judge.example.com/v1/systemone", timeoutMs: 1500 }] } }).pipe(Effect.provide(layer));
+    expect(added.judgeDefinitions).toContainEqual({ name: "my-judge", route: "system-one", builtIn: false, editable: true, apiKeyEnv: "MY_JUDGE_KEY", url: "https://judge.example.com/v1/systemone", timeoutMs: 1500 });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      judges: { "my-judge": { route: "system-one", apiKeyEnv: "MY_JUDGE_KEY", url: "https://judge.example.com/v1/systemone", timeoutMs: 1500 } },
+    });
+
+    yield* saveSettings({ judges: { upsert: [{ name: "my-judge", apiKeyEnv: "OTHER_JUDGE_KEY", model: "judge-v2" }] } }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      judges: { "my-judge": { route: "system-one", apiKeyEnv: "OTHER_JUDGE_KEY", model: "judge-v2" } },
+    });
+
+    const protectedSave = yield* Effect.result(saveSettings({ judges: { remove: ["jev"] } }).pipe(Effect.provide(layer)));
+    expect(Result.isFailure(protectedSave)).toBe(true);
+    if (Result.isFailure(protectedSave)) expect(protectedSave.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
+
+    yield* saveSettings({ judges: { remove: ["my-judge"] } }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
+  })));
+
+  it.live("選択中のカスタム定義の削除は保存後の設定が壊れるため断る", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const original = JSON.stringify({ default: "fast", models: { fast: { route: "claude", model: "claude-haiku-5-5" } }, judge: "slow", judges: { slow: { route: "system-one", apiKeyEnv: "SLOW_KEY" } } });
+    yield* Effect.tryPromise(() => writeFile(configPath, original));
+    const layer = layerFor(configPath);
+
+    for (const body of [
+      { models: { remove: ["fast"] } },
+      { judges: { remove: ["slow"] } },
+    ] as const) {
+      const saved = yield* Effect.result(saveSettings(body).pipe(Effect.provide(layer)));
+      expect(Result.isFailure(saved)).toBe(true);
+      if (Result.isFailure(saved)) expect(saved.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
+    }
+    expect(yield* Effect.tryPromise(() => readFile(configPath, "utf8"))).toBe(original);
+  })));
+
   it.live("local という名前のカスタムモデルは default への保存を断る", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     const original = { models: { local: { route: "chatgpt", model: "gpt-test" } } };
@@ -336,5 +417,83 @@ describe("設定ファイルの読み書き", () => {
 
     const forbidden = yield* Effect.tryPromise(() => fetch(url, { headers: { origin: "https://evil.example" } }));
     expect(forbidden.status).toBe(403);
+  })));
+
+  it.live("HTTP の名前解決開始は設定と今回の本文を使い、組めない選択と議題は開始前に断る", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
+      default: "remote",
+      models: { remote: { route: "openai-compatible", model: "synthetic", url: "http://127.0.0.1:1/v1" } },
+      judge: "off",
+      start: { app: "us.zoom.xos", vocab: "港南店\nZendesk", criteria: "運用負荷\n品質", audio: false, screen: false },
+    })));
+    const launches: HelperLaunchOptions[] = [];
+    const helpers = Layer.succeed(Helpers, Helpers.of({
+      ...helperChecks(),
+      apps: Effect.succeed([]),
+      launch: (args) => Effect.gen(function* () {
+        launches.push(args);
+        const queue = yield* Queue.make<string, Cause.Done>();
+        Queue.offerUnsafe(queue, JSON.stringify({ type: "speaker-off", start: 0, reason: "モデルなし" }));
+        const exited = yield* Deferred.make<HelperExitInfo>();
+        const stop = Effect.asVoid(Effect.andThen(Queue.end(queue), Deferred.succeed(exited, { code: null, signal: "SIGTERM" })));
+        yield* Effect.addFinalizer(() => stop);
+        return { events: Stream.fromQueue(queue) as Stream.Stream<string>, stop, exit: Deferred.await(exited), stderrTail: Effect.succeed([]), send: () => Effect.void };
+      }),
+    }));
+    const server = yield* startedServer({ port: 0, sessionsDir: join(dir, "sessions") }, { ...serverLayers(), helpers }).pipe(
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: join(dir, "home"), LIVE_MINDMAP_CONFIG: configPath }))),
+    );
+    const url = `http://127.0.0.1:${server.port}/session/start-configured`;
+
+    const badCombination = yield* Effect.tryPromise(() => fetch(url, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ app: "us.zoom.xos", model: "apple", judge: "clef" }),
+    }));
+    expect(badCombination.status).toBe(400);
+    expect((yield* Effect.tryPromise(() => badCombination.json())).error).toContain("ローカルモードでは判定のモデル clef を選べません");
+    expect(launches).toEqual([]);
+
+    const badCheck = yield* Effect.tryPromise(() => fetch(`${url}/check`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ app: "us.zoom.xos", model: "apple", judge: "clef" }),
+    }));
+    expect(badCheck.status).toBe(400);
+    expect((yield* Effect.tryPromise(() => badCheck.json())).error).toContain("ローカルモードでは判定のモデル clef を選べません");
+
+    const validCheck = yield* Effect.tryPromise(() => fetch(`${url}/check`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    }));
+    expect(validCheck.status).toBe(200);
+    expect(yield* Effect.tryPromise(() => validCheck.json())).toEqual({ valid: true });
+    expect(launches).toEqual([]);
+
+    const badAgenda = yield* Effect.tryPromise(() => fetch(url, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agenda: "議題だけ" }),
+    }));
+    expect(badAgenda.status).toBe(400);
+    expect((yield* Effect.tryPromise(() => badAgenda.json())).error).toContain("1 行目は `目的:");
+    expect(launches).toEqual([]);
+
+    const started = yield* Effect.tryPromise(() => fetch(url, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "週次", agenda: "目的: 進行を決める\n1. 現状 (5分)\n  論点: 何が遅れているか" }),
+    }));
+    expect(started.status).toBe(200);
+    const body = yield* Effect.tryPromise(() => started.json());
+    expect(body.dir).toContain(join(dir, "sessions"));
+    expect(launches).toHaveLength(1);
+    expect(launches[0]).toMatchObject({ kind: "run", app: "us.zoom.xos", screen: false });
+    const rows = (yield* Effect.tryPromise(() => readFile(join(body.dir, "log.jsonl"), "utf8"))).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    expect(rows.find((row) => row.type === "start")).toMatchObject({
+      criteria: ["運用負荷", "品質"],
+      agenda: { purpose: "進行を決める", items: [{ text: "現状", plannedMinutes: 5, points: ["何が遅れているか"] }] },
+    });
+
+    const stopped = yield* Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/session/stop`, { method: "POST" }));
+    expect(stopped.status).toBe(200);
+    yield* server.close;
   })));
 });

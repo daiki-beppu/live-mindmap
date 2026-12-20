@@ -21,6 +21,14 @@ private func settingsJSON(defaultName: String = "claude", judge: String = "jev")
       "judges": [
         { "name": "jev", "timeoutMs": 1000 },
         { "name": "off" }
+      ],
+      "modelDefinitions": [
+        { "name": "claude", "route": "claude", "builtIn": true, "editable": false, "local": false, "model": "claude-sonnet-5-5" },
+        { "name": "apple", "route": "apple", "builtIn": true, "editable": false, "local": true }
+      ],
+      "judgeDefinitions": [
+        { "name": "jev", "route": "system-one", "builtIn": true, "editable": false, "apiKeyEnv": "TYPESAFE_AI_API_KEY", "timeoutMs": 1000 },
+        { "name": "off", "builtIn": true, "editable": false }
       ]
     }
     """.utf8)
@@ -102,6 +110,52 @@ struct SettingsClientTests {
         #expect(!raw.contains("\"default\""))
         #expect(!raw.contains("\"judge\""))
         #expect(raw.contains("\"audio\":false"))
+    }
+
+    @Test("カスタム定義の追加・削除を POST 本体に入れる")
+    func saveDefinitions() async throws {
+        let recorder = RequestRecorder()
+        let client = SettingsClient(endpoint: settingsEndpoint) { request in
+            recorder.append(request)
+            return (settingsJSON(), response(200))
+        }
+        let models = SettingsModelsPatch(upsert: [SettingsModelDefinitionPatch(name: "my-runtime", route: "openai-compatible", model: "qwen", url: "http://127.0.0.1:11434/v1", apiKeyEnv: "MY_RUNTIME_KEY", images: false, maxTokens: 900)])
+        let judges = SettingsJudgesPatch(remove: ["old-judge"])
+        _ = try await client.save(defaultName: nil, judge: nil, start: nil, models: models, judges: judges)
+
+        let bodyData = try #require(recorder.all().first?.httpBody)
+        let posted = try JSONDecoder().decode(SettingsSaveBody.self, from: bodyData)
+        #expect(posted.models == models)
+        #expect(posted.judges == judges)
+        let raw = try #require(String(data: bodyData, encoding: .utf8))
+        #expect(raw.contains("MY_RUNTIME_KEY"))
+        #expect(!raw.contains("secret"))
+    }
+
+    @Test("開始前の確認と会議開始は名前解決の経路へ POST する")
+    func startMeeting() async throws {
+        let recorder = RequestRecorder()
+        let client = SettingsClient(endpoint: settingsEndpoint) { request in
+            recorder.append(request)
+            if request.url?.absoluteString.hasSuffix("/check") == true {
+                return (Data(#"{"valid":true}"#.utf8), response(200))
+            }
+            return (Data(#"{"dir":"/tmp/session","warnings":["警告"]}"#.utf8), response(200))
+        }
+        let start = ConfiguredMeetingStart(app: "us.zoom.xos", title: "週次", model: "claude", judge: "off", vocab: "港南店", criteria: "品質", agenda: "目的: 決める\n1. 現状", audio: false, screen: false)
+        let check = try await client.checkMeeting(start)
+        #expect(check.valid)
+        let started = try await client.startMeeting(start)
+        #expect(started.dir == "/tmp/session")
+        #expect(started.warnings == ["警告"])
+
+        let requests = recorder.all()
+        #expect(requests.map { $0.url!.absoluteString } == [
+            "http://127.0.0.1:4319/session/start-configured/check",
+            "http://127.0.0.1:4319/session/start-configured",
+        ])
+        let posted = try JSONDecoder().decode(ConfiguredMeetingStart.self, from: try #require(requests.last?.httpBody))
+        #expect(posted == start)
     }
 
     @Test("サーバーの error 本文を利用者へ返す")

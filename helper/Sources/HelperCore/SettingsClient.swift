@@ -26,6 +26,67 @@ public struct SettingsJudgeChoice: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+public struct SettingsModelDefinition: Codable, Equatable, Sendable, Identifiable {
+    public let name: String
+    public let route: String
+    public let builtIn: Bool
+    public let editable: Bool
+    public let local: Bool
+    public let model: String?
+    public let url: String?
+    public let apiKeyEnv: String?
+    public let effort: String?
+    public let images: Bool?
+    public let maxTokens: Int?
+
+    public var id: String { name }
+
+    public init(
+        name: String, route: String, builtIn: Bool, editable: Bool, local: Bool,
+        model: String? = nil, url: String? = nil, apiKeyEnv: String? = nil,
+        effort: String? = nil, images: Bool? = nil, maxTokens: Int? = nil
+    ) {
+        self.name = name
+        self.route = route
+        self.builtIn = builtIn
+        self.editable = editable
+        self.local = local
+        self.model = model
+        self.url = url
+        self.apiKeyEnv = apiKeyEnv
+        self.effort = effort
+        self.images = images
+        self.maxTokens = maxTokens
+    }
+}
+
+public struct SettingsJudgeDefinition: Codable, Equatable, Sendable, Identifiable {
+    public let name: String
+    public let route: String?
+    public let builtIn: Bool
+    public let editable: Bool
+    public let apiKeyEnv: String?
+    public let model: String?
+    public let url: String?
+    public let timeoutMs: Int?
+
+    public var id: String { name }
+
+    public init(
+        name: String, route: String? = nil, builtIn: Bool, editable: Bool,
+        apiKeyEnv: String? = nil, model: String? = nil, url: String? = nil, timeoutMs: Int? = nil
+    ) {
+        self.name = name
+        self.route = route
+        self.builtIn = builtIn
+        self.editable = editable
+        self.apiKeyEnv = apiKeyEnv
+        self.model = model
+        self.url = url
+        self.timeoutMs = timeoutMs
+    }
+}
+
 public struct SettingsStart: Codable, Equatable, Sendable {
     public let app: String?
     public let vocab: String?
@@ -76,6 +137,67 @@ public struct SettingsStartPatch: Codable, Equatable, Sendable {
     }
 }
 
+public struct SettingsModelDefinitionPatch: Codable, Equatable, Sendable {
+    public let name: String
+    public let route: String
+    public let model: String?
+    public let url: String?
+    public let apiKeyEnv: String?
+    public let effort: String?
+    public let images: Bool?
+    public let maxTokens: Int?
+
+    public init(
+        name: String, route: String, model: String? = nil, url: String? = nil,
+        apiKeyEnv: String? = nil, effort: String? = nil, images: Bool? = nil, maxTokens: Int? = nil
+    ) {
+        self.name = name
+        self.route = route
+        self.model = model
+        self.url = url
+        self.apiKeyEnv = apiKeyEnv
+        self.effort = effort
+        self.images = images
+        self.maxTokens = maxTokens
+    }
+}
+
+public struct SettingsModelsPatch: Codable, Equatable, Sendable {
+    public let upsert: [SettingsModelDefinitionPatch]?
+    public let remove: [String]?
+
+    public init(upsert: [SettingsModelDefinitionPatch]? = nil, remove: [String]? = nil) {
+        self.upsert = upsert
+        self.remove = remove
+    }
+}
+
+public struct SettingsJudgeDefinitionPatch: Codable, Equatable, Sendable {
+    public let name: String
+    public let apiKeyEnv: String
+    public let model: String?
+    public let url: String?
+    public let timeoutMs: Int?
+
+    public init(name: String, apiKeyEnv: String, model: String? = nil, url: String? = nil, timeoutMs: Int? = nil) {
+        self.name = name
+        self.apiKeyEnv = apiKeyEnv
+        self.model = model
+        self.url = url
+        self.timeoutMs = timeoutMs
+    }
+}
+
+public struct SettingsJudgesPatch: Codable, Equatable, Sendable {
+    public let upsert: [SettingsJudgeDefinitionPatch]?
+    public let remove: [String]?
+
+    public init(upsert: [SettingsJudgeDefinitionPatch]? = nil, remove: [String]? = nil) {
+        self.upsert = upsert
+        self.remove = remove
+    }
+}
+
 public struct SettingsStatus: Codable, Equatable, Sendable {
     public let path: String
     public let exists: Bool
@@ -88,11 +210,14 @@ public struct SettingsStatus: Codable, Equatable, Sendable {
     public let envJudge: String?
     public let models: [SettingsModelChoice]
     public let judges: [SettingsJudgeChoice]
+    public let modelDefinitions: [SettingsModelDefinition]
+    public let judgeDefinitions: [SettingsJudgeDefinition]
 
     public init(
         path: String, exists: Bool, valid: Bool, error: String?, defaultName: String,
         judge: String, start: SettingsStart, envModel: String?, envJudge: String?,
-        models: [SettingsModelChoice], judges: [SettingsJudgeChoice]
+        models: [SettingsModelChoice], judges: [SettingsJudgeChoice],
+        modelDefinitions: [SettingsModelDefinition], judgeDefinitions: [SettingsJudgeDefinition]
     ) {
         self.path = path
         self.exists = exists
@@ -105,6 +230,8 @@ public struct SettingsStatus: Codable, Equatable, Sendable {
         self.envJudge = envJudge
         self.models = models
         self.judges = judges
+        self.modelDefinitions = modelDefinitions
+        self.judgeDefinitions = judgeDefinitions
     }
 }
 
@@ -112,11 +239,61 @@ public struct SettingsSaveBody: Codable, Equatable, Sendable {
     public let `default`: String?
     public let judge: String?
     public let start: SettingsStartPatch?
+    public let models: SettingsModelsPatch?
+    public let judges: SettingsJudgesPatch?
 
-    public init(defaultName: String? = nil, judge: String? = nil, start: SettingsStartPatch? = nil) {
+    public init(
+        defaultName: String? = nil, judge: String? = nil, start: SettingsStartPatch? = nil,
+        models: SettingsModelsPatch? = nil, judges: SettingsJudgesPatch? = nil
+    ) {
         self.`default` = defaultName
         self.judge = judge
         self.start = start
+        self.models = models
+        self.judges = judges
+    }
+}
+
+public struct ConfiguredMeetingStart: Codable, Equatable, Sendable {
+    public let app: String?
+    public let title: String?
+    public let model: String?
+    public let judge: String?
+    public let vocab: String?
+    public let criteria: String?
+    public let agenda: String?
+    public let audio: Bool?
+    public let screen: Bool?
+
+    public init(
+        app: String? = nil, title: String? = nil, model: String? = nil, judge: String? = nil,
+        vocab: String? = nil, criteria: String? = nil, agenda: String? = nil,
+        audio: Bool? = nil, screen: Bool? = nil
+    ) {
+        self.app = app
+        self.title = title
+        self.model = model
+        self.judge = judge
+        self.vocab = vocab
+        self.criteria = criteria
+        self.agenda = agenda
+        self.audio = audio
+        self.screen = screen
+    }
+}
+
+public struct StartCheck: Codable, Equatable, Sendable {
+    public let valid: Bool
+    public init(valid: Bool) { self.valid = valid }
+}
+
+public struct StartedMeeting: Codable, Equatable, Sendable {
+    public let dir: String
+    public let warnings: [String]?
+
+    public init(dir: String, warnings: [String]? = nil) {
+        self.dir = dir
+        self.warnings = warnings
     }
 }
 
@@ -129,10 +306,13 @@ public struct SettingsClient: Sendable {
     public typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
 
     private let endpoint: URL
+    private let startEndpoint: URL
     private let transport: Transport
 
-    public init(endpoint: URL, transport: @escaping Transport) {
+    public init(endpoint: URL, startEndpoint: URL? = nil, transport: @escaping Transport) {
         self.endpoint = endpoint
+        let root = endpoint.deletingLastPathComponent().deletingLastPathComponent()
+        self.startEndpoint = startEndpoint ?? root.appendingPathComponent("session/start-configured")
         self.transport = transport
     }
 
@@ -148,11 +328,34 @@ public struct SettingsClient: Sendable {
     }
 
     public func status() async throws -> SettingsStatus {
-        try await send(method: "GET", body: nil)
+        try await send(method: "GET", body: nil as SettingsSaveBody?)
     }
 
-    public func save(defaultName: String?, judge: String?, start: SettingsStartPatch?) async throws -> SettingsStatus {
-        try await send(method: "POST", body: SettingsSaveBody(defaultName: defaultName, judge: judge, start: start))
+    public func save(
+        defaultName: String?, judge: String?, start: SettingsStartPatch?,
+        models: SettingsModelsPatch? = nil, judges: SettingsJudgesPatch? = nil
+    ) async throws -> SettingsStatus {
+        try await send(method: "POST", body: SettingsSaveBody(defaultName: defaultName, judge: judge, start: start, models: models, judges: judges))
+    }
+
+    public func checkMeeting(_ start: ConfiguredMeetingStart) async throws -> StartCheck {
+        try await sendMeeting(start, to: startEndpoint.appendingPathComponent("check"), decodeFailure: "開始前の確認の応答を読めません")
+    }
+
+    public func startMeeting(_ start: ConfiguredMeetingStart) async throws -> StartedMeeting {
+        try await sendMeeting(start, to: startEndpoint, decodeFailure: "会議の開始に失敗しました")
+    }
+
+    private func sendMeeting<Response: Decodable>(_ start: ConfiguredMeetingStart, to url: URL, decodeFailure: String) async throws -> Response {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        do {
+            request.httpBody = try JSONEncoder().encode(start)
+        } catch {
+            throw SettingsClientError("開始する設定を JSON にできません")
+        }
+        return try await perform(request, decodeFailure: decodeFailure)
     }
 
     private func send(method: String, body: SettingsSaveBody?) async throws -> SettingsStatus {
@@ -166,7 +369,10 @@ public struct SettingsClient: Sendable {
                 throw SettingsClientError("保存する設定を JSON にできません")
             }
         }
+        return try await perform(request, decodeFailure: "設定サーバーの応答を読めません")
+    }
 
+    private func perform<Response: Decodable>(_ request: URLRequest, decodeFailure: String) async throws -> Response {
         let data: Data
         let response: HTTPURLResponse
         do {
@@ -184,9 +390,9 @@ public struct SettingsClient: Sendable {
             throw SettingsClientError("設定サーバーがエラーを返しました（HTTP \(response.statusCode)）")
         }
         do {
-            return try JSONDecoder().decode(SettingsStatus.self, from: data)
+            return try JSONDecoder().decode(Response.self, from: data)
         } catch {
-            throw SettingsClientError("設定サーバーの応答を読めません")
+            throw SettingsClientError(decodeFailure)
         }
     }
 }

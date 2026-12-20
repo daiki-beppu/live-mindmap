@@ -1,0 +1,711 @@
+import AppKit
+import HelperCore
+import Observation
+import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor
+@Observable
+private final class StartViewModel {
+    private(set) var status: SettingsStatus?
+    private(set) var isLoading = false
+    private(set) var validating = false
+    private(set) var starting = false
+    private(set) var validationError: String?
+    private(set) var errorMessage: String?
+    private(set) var noticeMessage: String?
+    private(set) var startedDir: String?
+    private(set) var warnings: [String] = []
+    var selectedApp = ""
+    var selectedTitle = ""
+    var selectedModel = "claude"
+    var selectedJudge = "jev"
+    var selectedVocab = ""
+    var selectedCriteria = ""
+    var selectedAgenda = ""
+    var selectedAudio = true
+    var selectedScreen = true
+
+    private let client: SettingsClient
+    private var started = false
+    private var loaded = false
+    private var loadTask: Task<Void, Never>?
+    private var validateTask: Task<Void, Never>?
+    private var startTask: Task<Void, Never>?
+    private var validationGeneration = 0
+    private var initialModel = "claude"
+    private var initialJudge = "jev"
+
+    init(client: SettingsClient) {
+        self.client = client
+    }
+
+    func start() {
+        guard !started else { return }
+        started = true
+        reload()
+    }
+
+    func reload() {
+        guard startTask == nil else { return }
+        loadTask?.cancel()
+        validateTask?.cancel()
+        loadTask = Task { await load() }
+    }
+
+    func cancelRequests() {
+        loadTask?.cancel()
+        validateTask?.cancel()
+        startTask?.cancel()
+    }
+
+    func chooseApplication() {
+        let panel = NSOpenPanel()
+        panel.prompt = "選ぶ"
+        panel.message = "会議に使うアプリケーションを選んでください"
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let bundle = Bundle(url: url), let identifier = bundle.bundleIdentifier else {
+            errorMessage = "アプリの bundle id を読めません: \(url.path)"
+            return
+        }
+        errorMessage = nil
+        selectedApp = identifier
+        fieldChanged()
+    }
+
+    var canStart: Bool {
+        loaded && status?.valid == true && !starting && !validating && validationError == nil
+            && !selectedApp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func fieldChanged() {
+        guard loaded, startTask == nil else { return }
+        validationGeneration += 1
+        let generation = validationGeneration
+        validating = true
+        validateTask?.cancel()
+        validateTask = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else {
+                if generation == validationGeneration { validating = false }
+                return
+            }
+            await validate(generation: generation)
+        }
+    }
+
+    func startTapped() {
+        guard canStart, startTask == nil else { return }
+        startTask = Task {
+            await startMeeting()
+            startTask = nil
+        }
+    }
+
+    private func requestBody() -> ConfiguredMeetingStart {
+        let title = selectedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ConfiguredMeetingStart(
+            app: selectedApp.trimmingCharacters(in: .whitespacesAndNewlines),
+            title: title.isEmpty ? nil : title,
+            model: selectedModel == initialModel ? nil : selectedModel,
+            judge: selectedJudge == initialJudge ? nil : selectedJudge,
+            vocab: selectedVocab,
+            criteria: selectedCriteria,
+            agenda: selectedAgenda,
+            audio: selectedAudio,
+            screen: selectedScreen
+        )
+    }
+
+    private func apply(_ status: SettingsStatus) {
+        self.status = status
+        selectedApp = status.start.app ?? ""
+        selectedModel = status.envModel ?? status.`default`
+        selectedJudge = status.envJudge ?? status.judge
+        initialModel = selectedModel
+        initialJudge = selectedJudge
+        selectedVocab = status.start.vocab ?? ""
+        selectedCriteria = status.start.criteria ?? ""
+        selectedAudio = status.start.audio
+        selectedScreen = status.start.screen
+        loaded = true
+    }
+
+    private func load() async {
+        guard !Task.isCancelled else { return }
+        isLoading = true
+        loaded = false
+        defer {
+            if !Task.isCancelled {
+                isLoading = false
+                loadTask = nil
+            }
+        }
+        errorMessage = nil
+        noticeMessage = nil
+        validationError = nil
+        do {
+            let loadedStatus = try await withStartTimeout { [client] in try await client.status() }
+            try Task.checkCancellation()
+            apply(loadedStatus)
+            fieldChanged()
+        } catch is CancellationError {
+        } catch let error as SettingsClientError {
+            guard !Task.isCancelled else { return }
+            status = nil
+            errorMessage = error.message
+        } catch {
+            guard !Task.isCancelled else { return }
+            status = nil
+            errorMessage = "設定を読めません\n\(error.localizedDescription)"
+        }
+    }
+
+    private func validate(generation: Int) async {
+        guard generation == validationGeneration else { return }
+        validating = true
+        defer {
+            if generation == validationGeneration { validating = false }
+        }
+        let body = requestBody()
+        do {
+            _ = try await withStartTimeout { [client, body] in try await client.checkMeeting(body) }
+            try Task.checkCancellation()
+            guard generation == validationGeneration else { return }
+            validationError = nil
+        } catch is CancellationError {
+        } catch let error as SettingsClientError {
+            guard !Task.isCancelled, generation == validationGeneration else { return }
+            validationError = error.message
+        } catch {
+            guard !Task.isCancelled, generation == validationGeneration else { return }
+            validationError = "開始前の確認ができません\n\(error.localizedDescription)"
+        }
+    }
+
+    private func startMeeting() async {
+        starting = true
+        defer { starting = false }
+        errorMessage = nil
+        noticeMessage = nil
+        startedDir = nil
+        warnings = []
+        let body = requestBody()
+        do {
+            let started = try await withStartTimeout { [client, body] in try await client.startMeeting(body) }
+            try Task.checkCancellation()
+            startedDir = started.dir
+            warnings = started.warnings ?? []
+            noticeMessage = "会議を始めました"
+        } catch is CancellationError {
+        } catch let error as SettingsClientError {
+            errorMessage = error.message
+        } catch {
+            errorMessage = "会議を開始できません\n\(error.localizedDescription)"
+        }
+    }
+}
+
+private func withStartTimeout<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask(operation: operation)
+        group.addTask {
+            try await Task.sleep(for: .seconds(8))
+            throw SettingsClientError("設定サーバーとの通信が時間切れです")
+        }
+        defer { group.cancelAll() }
+        guard let result = try await group.next() else { throw CancellationError() }
+        return result
+    }
+}
+
+private struct NativeStartView: View {
+    @Bindable var model: StartViewModel
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.regularMaterial)
+                .ignoresSafeArea()
+            Color(nsColor: .systemGray).opacity(0.16)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                header
+                    .padding(.horizontal, 24)
+                    .padding(.top, 16)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if let errorMessage = model.errorMessage {
+                            message(errorMessage, color: .red, systemImage: "exclamationmark.triangle.fill")
+                        }
+                        if let validationError = model.validationError {
+                            message(validationError, color: .orange, systemImage: "exclamationmark.triangle.fill")
+                        }
+                        if let noticeMessage = model.noticeMessage {
+                            message(noticeMessage, color: .green, systemImage: "checkmark.circle.fill")
+                        }
+                        if !model.warnings.isEmpty {
+                            message(model.warnings.joined(separator: "\n"), color: .orange, systemImage: "exclamationmark.triangle")
+                        }
+                        if let startedDir = model.startedDir {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("セッションのフォルダ")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(startedDir)
+                                    .font(.callout)
+                                    .textSelection(.enabled)
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+
+                        if model.isLoading && model.status == nil {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("設定を読んでいます…")
+                            }
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 40)
+                        } else if let status = model.status {
+                            startContent(status)
+                        } else {
+                            HStack {
+                                Spacer()
+                                Button("もう一度読む") { model.reload() }
+                                    .buttonStyle(.bordered)
+                                Spacer()
+                            }
+                            .padding(.vertical, 32)
+                        }
+                    }
+                    .padding(EdgeInsets(top: 18, leading: 24, bottom: 24, trailing: 24))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollContentBackground(.hidden)
+
+                footer
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { model.start() }
+        .onChange(of: model.selectedApp) { _, _ in model.fieldChanged() }
+        .onChange(of: model.selectedTitle) { _, _ in model.fieldChanged() }
+        .onChange(of: model.selectedModel) { _, _ in model.fieldChanged() }
+        .onChange(of: model.selectedJudge) { _, _ in model.fieldChanged() }
+        .onChange(of: model.selectedVocab) { _, _ in model.fieldChanged() }
+        .onChange(of: model.selectedCriteria) { _, _ in model.fieldChanged() }
+        .onChange(of: model.selectedAgenda) { _, _ in model.fieldChanged() }
+        .onChange(of: model.selectedAudio) { _, _ in model.fieldChanged() }
+        .onChange(of: model.selectedScreen) { _, _ in model.fieldChanged() }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("会議を始める")
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+                Text("この画面の変更は今回だけ。永続の既定は設定画面で変える")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName: "play.circle")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+                .frame(width: 38, height: 38)
+                .background(.ultraThinMaterial, in: Circle())
+        }
+    }
+
+    private var footer: some View {
+        VStack(spacing: 0) {
+            Divider()
+                .opacity(0.35)
+            HStack(spacing: 10) {
+                if model.validating {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("確認しています…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(model.starting ? "開始しています…" : "会議を開始") { model.startTapped() }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(!model.canStart)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(.thinMaterial)
+        }
+    }
+
+    @ViewBuilder
+    private func startContent(_ status: SettingsStatus) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            meetingCard(status)
+            modelCard(status)
+            agendaCard(status)
+
+            if !status.valid {
+                message(status.error ?? "設定ファイルが不正です", color: .red, systemImage: "exclamationmark.triangle.fill")
+            }
+        }
+    }
+
+    private func meetingCard(_ status: SettingsStatus) -> some View {
+        card {
+            VStack(alignment: .leading, spacing: 0) {
+                controlRow(title: "会議アプリ", detail: "取り込むアプリの bundle id") {
+                    HStack(spacing: 8) {
+                        TextField("us.zoom.xos", text: $model.selectedApp)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 180)
+                            .disabled(model.starting || !status.valid)
+                            .accessibilityLabel("会議アプリの bundle id")
+                        Button("選ぶ…") { model.chooseApplication() }
+                            .disabled(model.starting || !status.valid)
+                    }
+                }
+
+                rowDivider()
+
+                controlRow(title: "題名", detail: "空なら開始時刻") {
+                    TextField("週次レビュー", text: $model.selectedTitle)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 246)
+                        .disabled(model.starting || !status.valid)
+                        .accessibilityLabel("会議の題名")
+                }
+
+                rowDivider()
+
+                textAreaRow(
+                    title: "語彙",
+                    detail: "1 行 1 語。今回だけに使う",
+                    placeholder: "港南店\nZendesk\tゼンデスク",
+                    text: $model.selectedVocab,
+                    accessibility: "今回の語彙",
+                    disabled: model.starting || !status.valid
+                )
+
+                rowDivider()
+
+                textAreaRow(
+                    title: "判断軸",
+                    detail: "1 行 1 軸。今回だけに使う",
+                    placeholder: "運用負荷\n品質",
+                    text: $model.selectedCriteria,
+                    accessibility: "今回の判断軸",
+                    disabled: model.starting || !status.valid
+                )
+
+                rowDivider()
+
+                toggleRow(
+                    title: "録音を残す",
+                    detail: "相手.m4a・自分.m4a をセッションに残す",
+                    isOn: $model.selectedAudio,
+                    accessibility: "録音を残す",
+                    disabled: model.starting || !status.valid
+                )
+
+                rowDivider()
+
+                toggleRow(
+                    title: "共有画面を使う",
+                    detail: "画面の変化をマップの入力に入れる",
+                    isOn: $model.selectedScreen,
+                    accessibility: "共有画面を使う",
+                    disabled: model.starting || !status.valid
+                )
+            }
+        }
+    }
+
+    private func modelCard(_ status: SettingsStatus) -> some View {
+        card {
+            VStack(alignment: .leading, spacing: 0) {
+                pickerRow(title: "差分更新のモデル", detail: "CLI と同じ名前解決をサーバーが行う") {
+                    Picker("", selection: $model.selectedModel) {
+                        ForEach(status.models) { choice in
+                            Text(modelLabel(choice)).tag(choice.name)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .accessibilityLabel("差分更新のモデル")
+                    .frame(width: 190)
+                    .disabled(model.starting || !status.valid)
+                }
+                if let envModel = status.envModel {
+                    envNote("LIVE_MINDMAP_MODEL=\(envModel) が初期値です。ここで変えると今回だけ上書きします")
+                        .padding(.top, 10)
+                }
+
+                rowDivider()
+
+                pickerRow(title: "判定のモデル", detail: "組み合わせは開始前にサーバーへ確認する") {
+                    Picker("", selection: $model.selectedJudge) {
+                        ForEach(status.judges) { choice in
+                            Text(judgeLabel(choice)).tag(choice.name)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .accessibilityLabel("判定のモデル")
+                    .frame(width: 190)
+                    .disabled(model.starting || !status.valid)
+                }
+                if let envJudge = status.envJudge {
+                    envNote("LIVE_MINDMAP_JUDGE=\(envJudge) が初期値です。ここで変えると今回だけ上書きします")
+                        .padding(.top, 10)
+                }
+            }
+        }
+    }
+
+    private func agendaCard(_ status: SettingsStatus) -> some View {
+        card {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("議題")
+                        .font(.headline)
+                    Text("1 行目は `目的: …`。2 行目から 1 行 1 議題、末尾に (15分)。`論点: …` は直前の議題の子")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $model.selectedAgenda)
+                        .scrollContentBackground(.hidden)
+                        .font(.body)
+                        .padding(4)
+                        .frame(height: 112)
+                        .disabled(model.starting || !status.valid)
+                        .accessibilityLabel("議題")
+                    if model.selectedAgenda.isEmpty {
+                        Text("目的: 導入方針を決める\n1. 現状確認 (5分)\n  - 論点: 何を確認するか\n2. 導入案の比較")
+                            .font(.body)
+                            .foregroundStyle(.tertiary)
+                            .padding(.top, 12)
+                            .padding(.leading, 9)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                )
+            }
+        }
+    }
+
+    private func controlRow<Content: View>(title: String, detail: String, @ViewBuilder control: () -> Content) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            rowLabel(title: title, detail: detail)
+            Spacer()
+            control()
+        }
+    }
+
+    private func pickerRow<Content: View>(title: String, detail: String, @ViewBuilder picker: () -> Content) -> some View {
+        controlRow(title: title, detail: detail, control: picker)
+    }
+
+    private func textAreaRow(
+        title: String,
+        detail: String,
+        placeholder: String,
+        text: Binding<String>,
+        accessibility: String,
+        disabled: Bool
+    ) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            rowLabel(title: title, detail: detail)
+                .padding(.top, 5)
+            Spacer()
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: text)
+                    .scrollContentBackground(.hidden)
+                    .font(.body)
+                    .padding(4)
+                    .frame(width: 246, height: 76)
+                    .disabled(disabled)
+                    .accessibilityLabel(accessibility)
+                if text.wrappedValue.isEmpty {
+                    Text(placeholder)
+                        .font(.body)
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 12)
+                        .padding(.leading, 9)
+                        .allowsHitTesting(false)
+                }
+            }
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+            )
+        }
+    }
+
+    private func toggleRow(title: String, detail: String, isOn: Binding<Bool>, accessibility: String, disabled: Bool) -> some View {
+        controlRow(title: title, detail: detail) {
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .disabled(disabled)
+                .accessibilityLabel(accessibility)
+        }
+    }
+
+    private func rowLabel(title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.headline)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(width: 190, alignment: .leading)
+    }
+
+    private func rowDivider() -> some View {
+        Divider()
+            .padding(.vertical, 12)
+    }
+
+    private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.thinMaterial)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .controlBackgroundColor).opacity(0.46))
+                }
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(0.05), radius: 8, y: 2)
+    }
+
+    private func envNote(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "terminal")
+            Text(text)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color.primary.opacity(0.06), in: Capsule())
+    }
+
+    private func modelLabel(_ choice: SettingsModelChoice) -> String {
+        choice.local ? "\(choice.name)（ローカル）" : "\(choice.name)（\(choice.route)）"
+    }
+
+    private func judgeLabel(_ choice: SettingsJudgeChoice) -> String {
+        choice.name == "off" ? "off（判定なし）" : choice.name
+    }
+
+    private func message(_ text: String, color: Color, systemImage: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: systemImage)
+                .foregroundStyle(color)
+            Text(text)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(color.opacity(0.16), lineWidth: 1)
+        )
+    }
+}
+
+private final class StartApplicationDelegate: NSObject, NSApplicationDelegate {
+    var model: StartViewModel?
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model?.cancelRequests()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+@MainActor
+private func startMenu() -> NSMenu {
+    let menu = NSMenu()
+    let app = NSMenu()
+    let appItem = NSMenuItem()
+    menu.addItem(appItem)
+    appItem.submenu = app
+    app.addItem(withTitle: "会議開始を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+    let edit = NSMenu(title: "編集")
+    let editItem = NSMenuItem()
+    menu.addItem(editItem)
+    editItem.submenu = edit
+    edit.addItem(withTitle: "取り消す", action: Selector(("undo:")), keyEquivalent: "z")
+    edit.addItem(withTitle: "やり直す", action: Selector(("redo:")), keyEquivalent: "Z")
+    edit.addItem(.separator())
+    edit.addItem(withTitle: "カット", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    edit.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    edit.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    edit.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    return menu
+}
+
+@MainActor
+func runStartUI(client: SettingsClient) {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.regular)
+    let delegate = StartApplicationDelegate()
+    application.delegate = delegate
+    application.mainMenu = startMenu()
+
+    let model = StartViewModel(client: client)
+    delegate.model = model
+    let hosting = NSHostingController(rootView: NativeStartView(model: model))
+    let window = NSWindow(contentViewController: hosting)
+    window.title = "live-mindmap 会議開始"
+    window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+    window.titlebarAppearsTransparent = true
+    window.titleVisibility = .hidden
+    window.titlebarSeparatorStyle = .none
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.isMovableByWindowBackground = true
+    window.setContentSize(NSSize(width: 720, height: 760))
+    window.contentMinSize = NSSize(width: 640, height: 620)
+    window.center()
+    window.makeKeyAndOrderFront(nil)
+    application.activate()
+
+    withExtendedLifetime((delegate, window, hosting)) {
+        application.run()
+    }
+}

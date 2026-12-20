@@ -1,4 +1,3 @@
-import { NodeFileSystem } from "@effect/platform-node";
 import { Cause, Context, Effect, Layer, Schema, Stream, type Scope } from "effect";
 import { HttpRouter, HttpServer, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SHARE_OPEN_OUTCOME_HEADER, type EmptyTitle, type RecordedEvent } from "./core/index.ts";
@@ -18,7 +17,11 @@ import { Helpers } from "./helpers.ts";
 import { CheckFor, ModelRoute, CheckDepNames } from "./managedDepsProtocol.ts";
 import { ServerRoutes, type SessionRecordedBody, type SessionStartBody } from "./serverProtocol.ts";
 import { matchesModelTransferToken, MODEL_TRANSFER_HEADER } from "./modelTransferToken.ts";
-import { readSettings, saveSettings, SettingsRefused, SettingsSelectionInvalid, SettingsWriteFailed } from "./settings.ts";
+import { SettingsRefused, SettingsSelectionInvalid, SettingsWriteFailed } from "./settings.ts";
+import { ModelRefused } from "./modelConfig.ts";
+import { bodyOf, InvalidBody, jsonOf, optionalBodyOf } from "./httpCodec.ts";
+import { ConfiguredSessionRoutes } from "./httpConfiguredStart.ts";
+import { SettingsRoutes } from "./httpSettings.ts";
 
 class ModelTransferToken extends Context.Service<ModelTransferToken, string>()("live-mindmap/http/ModelTransferToken") {}
 
@@ -33,20 +36,13 @@ const toSessionStart = (body: typeof SessionStartBody["Type"], plan: UpdatePlan)
   return "solo" in body ? { ...common, solo: true } : { ...common, app: body.app, screen: body.screen };
 };
 
-class InvalidBody extends Schema.TaggedError<InvalidBody>()("InvalidBody", {
-  detail: Schema.String,
-}) {
-  override get message(): string {
-    return this.detail;
-  }
-}
-
-type HandledFailure = SessionFailure | SpeakerNameRejected | ReframeUnsupported | ReframeFailed | EmptyTitle | ShareOpenFailed | ShareRefusedLocalMode | ShareScopeEmpty | CloudflaredMissing | ForbiddenModelTransfer | InvalidBody | SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed | BaseFailure;
+type HandledFailure = SessionFailure | SpeakerNameRejected | ReframeUnsupported | ReframeFailed | EmptyTitle | ShareOpenFailed | ShareRefusedLocalMode | ShareScopeEmpty | CloudflaredMissing | ForbiddenModelTransfer | InvalidBody | SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed | ModelRefused | BaseFailure;
 
 const STATUS: StatusTable<HandledFailure> = {
   ...BASE_STATUS,
   InvalidBody: 400,
   SettingsSelectionInvalid: 400,
+  ModelRefused: 400,
   SettingsRefused: 409,
   SettingsWriteFailed: 500,
   SpeakerNameRejected: 400,
@@ -103,21 +99,6 @@ const acceptBodyPlan = Effect.fnUntraced(function* (body: { readonly model?: typ
   }
   return result.plan;
 });
-
-const bodyOf = <A, RD>(schema: Schema.ConstraintDecoder<A, RD>, options?: Parameters<typeof HttpServerRequest.schemaBodyJson>[1]) =>
-  HttpServerRequest.schemaBodyJson(schema, options).pipe(Effect.mapError((failure) => new InvalidBody({ detail: failure.message })));
-
-const optionalBodyOf = Effect.fnUntraced(function* <A, RD>(schema: Schema.ConstraintDecoder<A, RD>) {
-  const request = yield* HttpServerRequest.HttpServerRequest;
-  const text = yield* request.text;
-  const raw: unknown = text.trim() === "" ? {} : yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(text);
-  return yield* Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(raw);
-}, Effect.mapError((failure: { readonly message: string }) => new InvalidBody({ detail: failure.message })));
-
-const jsonOf = <A>(schema: Schema.ConstraintCodec<A, unknown, unknown, never>) => {
-  const encode = HttpServerResponse.schemaJson(schema);
-  return (body: A, options?: Parameters<typeof encode>[1]) => encode(body, options).pipe(Effect.orDie);
-};
 
 const acceptedBody = Effect.fnUntraced(function* <A extends { readonly model?: typeof TransferredModel["Type"]; readonly judge?: JudgeModel }, R>(
   decode: Effect.Effect<A, InvalidBody, R>,
@@ -227,18 +208,6 @@ const SessionRoutes = HttpRouter.addAll([
   })),
 ]);
 
-const SettingsRoutes = HttpRouter.addAll([
-  HttpRouter.route(ServerRoutes.settings.method, ServerRoutes.settings.path, Effect.gen(function* () {
-    const settings = yield* readSettings().pipe(Effect.provide(NodeFileSystem.layer));
-    return yield* jsonOf(ServerRoutes.settings.response)(settings);
-  })),
-  HttpRouter.route(ServerRoutes.settingsSave.method, ServerRoutes.settingsSave.path, Effect.gen(function* () {
-    const body = yield* bodyOf(ServerRoutes.settingsSave.body, { onExcessProperty: "error" });
-    const settings = yield* saveSettings(body).pipe(Effect.provide(NodeFileSystem.layer));
-    return yield* jsonOf(ServerRoutes.settingsSave.response)(settings);
-  })),
-]);
-
 const serverIdentityRoutes = (shutdown: Effect.Effect<void>) => HttpRouter.addAll([
   HttpRouter.route(ServerRoutes.server.method, ServerRoutes.server.path, Effect.suspend(() => jsonOf(ServerRoutes.server.response)({ pid: process.pid }))),
   HttpRouter.route(ServerRoutes.serverStop.method, ServerRoutes.serverStop.path, Effect.gen(function* () {
@@ -323,6 +292,6 @@ export const serveFeed: Effect.Effect<void, never, HttpServer.HttpServer | Viewe
 );
 
 export const serveSessions = (token: string, shutdown: Effect.Effect<void>): Effect.Effect<void, never, HttpServer.HttpServer | Sessions | ViewingShare | StartupChecks | Helpers | ManagedDeps | InstallDeps | Viewers | Scope.Scope> => Effect.flatMap(
-  HttpRouter.toHttpEffect(Layer.mergeAll(SessionRoutes, serverIdentityRoutes(shutdown), DepRoutes, SettingsRoutes, FeedRoutes, UnsupportedRoute, OriginRestriction)),
+  HttpRouter.toHttpEffect(Layer.mergeAll(SessionRoutes, ConfiguredSessionRoutes, serverIdentityRoutes(shutdown), DepRoutes, SettingsRoutes, FeedRoutes, UnsupportedRoute, OriginRestriction)),
   (handler) => HttpServer.serveEffect(respond(handler)),
 ).pipe(Effect.provideService(ModelTransferToken, token));

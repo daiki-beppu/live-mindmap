@@ -3,12 +3,18 @@ import { configDiagnostic, schemaDiagnostic } from "./modelSelection.ts";
 import { StartConfig } from "./startConfig.ts";
 import { SummaryConfig } from "./summaryConfig.ts";
 
-const JudgeDefinition = Schema.Struct({
-  route: Schema.optionalKey(Schema.Literal("system-one")),
-  apiKeyEnv: Schema.optionalKey(Schema.NonEmptyString),
+export const JudgeDefinitionTailFields = {
   model: Schema.optionalKey(Schema.NonEmptyString),
   url: Schema.optionalKey(Schema.NonEmptyString),
   timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+};
+export const JudgeDefinitionFields = {
+  apiKeyEnv: Schema.optionalKey(Schema.NonEmptyString),
+  ...JudgeDefinitionTailFields,
+};
+const JudgeDefinition = Schema.Struct({
+  route: Schema.optionalKey(Schema.Literal("system-one")),
+  ...JudgeDefinitionFields,
 });
 const JudgeConfig = Schema.Struct({
   judge: Schema.optionalKey(Schema.NonEmptyString),

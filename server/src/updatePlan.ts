@@ -2,7 +2,7 @@ import { Config, Effect, Option } from "effect";
 import { prepareRoutedLayer, prepareUpdaterLayer } from "./diffUpdater.ts";
 import { judgeCandidate, judgeEnvs, missingKeyNotice, type JudgeFlags, type JudgeModel } from "./judgeSelection.ts";
 import { loadModelConfig, reject, resolveModelFrom, type LoadedModelConfig } from "./modelConfig.ts";
-import { acceptTransferredModel, defaultClaude, type ExecutableModel, type ModelFlags, type TransferredModel } from "./modelSelection.ts";
+import { acceptTransferredModel, defaultClaude, modelCandidate, type ExecutableModel, type ModelFlags, type TransferredModel } from "./modelSelection.ts";
 
 export type UpdatePlan =
   | { readonly kind: "single"; readonly model: ExecutableModel }
@@ -24,14 +24,28 @@ const namedByUser = (flags: ModelFlags, envModel: string | undefined, config: un
   flags.model !== undefined || envModel !== undefined
   || (typeof config === "object" && config !== null && "default" in config && config.default !== undefined);
 
+type PlanResolution = { readonly ok: true; readonly plan: UpdatePlan } | { readonly ok: false; readonly lines: readonly string[] };
+
+const planForModel = (loaded: LoadedModelConfig, flags: ModelFlags & JudgeFlags, model: ExecutableModel): PlanResolution => {
+  const candidate = judgeCandidate({ flags, envJudge: loaded.envJudge, config: loaded.config, configPath: loaded.configPath, local: model.local });
+  if (!candidate.ok) return candidate;
+  if (candidate.judge === undefined || namedByUser(flags, loaded.envModel, loaded.config) || !isBuiltInClaude(model)) {
+    return { ok: true, plan: single(model) };
+  }
+  return { ok: true, plan: routed(candidate.judge) };
+};
+
+// HTTP から名前で解決する経路では、apple の実行可否は開始準備に任せ、ここでは名前・優先順位・判定との組み合わせだけを確かめる。
+export const resolvePlanNamesFrom = (loaded: LoadedModelConfig, flags: ModelFlags & JudgeFlags): PlanResolution => {
+  const candidate = modelCandidate({ ...loaded, flags });
+  return candidate.ok ? planForModel(loaded, flags, candidate.model) : candidate;
+};
+
 export const resolvePlanFrom = Effect.fn("resolvePlanFrom")(function* (loaded: LoadedModelConfig, flags: ModelFlags & JudgeFlags) {
   const model = yield* resolveModelFrom(loaded, flags);
-  const candidate = judgeCandidate({ flags, envJudge: loaded.envJudge, config: loaded.config, configPath: loaded.configPath, local: model.local });
-  if (!candidate.ok) return yield* reject(candidate.lines);
-  if (candidate.judge === undefined || namedByUser(flags, loaded.envModel, loaded.config) || !isBuiltInClaude(model)) {
-    return single(model);
-  }
-  return routed(candidate.judge);
+  const resolved = planForModel(loaded, flags, model);
+  if (!resolved.ok) return yield* reject(resolved.lines);
+  return resolved.plan;
 });
 
 export const resolvePlan = Effect.fn("resolvePlan")(function* (flags: ModelFlags & JudgeFlags) {

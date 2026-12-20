@@ -57,6 +57,30 @@ private final class SettingsViewModel {
         }
     }
 
+    func saveModelDefinition(_ definition: SettingsModelDefinitionPatch) {
+        saveDefinitions(models: SettingsModelsPatch(upsert: [definition]))
+    }
+
+    func deleteModelDefinition(_ name: String) {
+        saveDefinitions(models: SettingsModelsPatch(remove: [name]))
+    }
+
+    func saveJudgeDefinition(_ definition: SettingsJudgeDefinitionPatch) {
+        saveDefinitions(judges: SettingsJudgesPatch(upsert: [definition]))
+    }
+
+    func deleteJudgeDefinition(_ name: String) {
+        saveDefinitions(judges: SettingsJudgesPatch(remove: [name]))
+    }
+
+    private func saveDefinitions(models: SettingsModelsPatch? = nil, judges: SettingsJudgesPatch? = nil) {
+        guard loadTask == nil, saveTask == nil else { return }
+        saveTask = Task {
+            await self.saveDefinitionPatch(models: models, judges: judges)
+            self.saveTask = nil
+        }
+    }
+
     func chooseApplication() {
         let panel = NSOpenPanel()
         panel.prompt = "選ぶ"
@@ -132,6 +156,35 @@ private final class SettingsViewModel {
         }
     }
 
+    private func saveDefinitionPatch(models: SettingsModelsPatch?, judges: SettingsJudgesPatch?) async {
+        guard !Task.isCancelled, status?.valid == true, !saving else { return }
+        saving = true
+        defer { saving = false }
+        errorMessage = nil
+        noticeMessage = nil
+        do {
+            let saved = try await withSettingsTimeout { [client] in
+                try await client.save(defaultName: nil, judge: nil, start: nil, models: models, judges: judges)
+            }
+            try Task.checkCancellation()
+            let selection = (selectedDefault, selectedJudge, selectedApp, selectedVocab, selectedCriteria, selectedAudio, selectedScreen)
+            apply(saved)
+            selectedDefault = selection.0
+            selectedJudge = selection.1
+            selectedApp = selection.2
+            selectedVocab = selection.3
+            selectedCriteria = selection.4
+            selectedAudio = selection.5
+            selectedScreen = selection.6
+            noticeMessage = "定義を保存しました"
+        } catch is CancellationError {
+        } catch let error as SettingsClientError {
+            errorMessage = error.message
+        } catch {
+            errorMessage = "定義を保存できません\n\(error.localizedDescription)"
+        }
+    }
+
     private func save() async {
         guard !Task.isCancelled, let status, status.valid, !saving, hasChanges else { return }
         saving = true
@@ -172,8 +225,333 @@ private func withSettingsTimeout<T: Sendable>(_ operation: @escaping @Sendable (
     }
 }
 
+private struct ModelDefinitionDraft: Identifiable, Equatable {
+    var originalName: String?
+    var name = ""
+    var route = "claude"
+    var model = ""
+    var url = ""
+    var apiKeyEnv = ""
+    var effort = ""
+    var imagesMode = 0
+    var maxTokens = ""
+    var error: String?
+
+    var id: String { originalName ?? "new-model" }
+    var isNew: Bool { originalName == nil }
+
+    init(definition: SettingsModelDefinition? = nil) {
+        originalName = definition?.name
+        name = definition?.name ?? ""
+        route = definition?.route ?? "claude"
+        model = definition?.model ?? ""
+        url = definition?.url ?? ""
+        apiKeyEnv = definition?.apiKeyEnv ?? ""
+        effort = definition?.effort ?? ""
+        if let images = definition?.images { imagesMode = images ? 1 : 2 }
+        maxTokens = definition?.maxTokens.map(String.init) ?? ""
+    }
+
+    func validationError(existingNames: Set<String>) -> String? {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedName.isEmpty { return "名前を入力してください" }
+        if isNew && existingNames.contains(trimmedName) { return "同じ名前のモデルがあります" }
+        if ["claude", "apple", "local"].contains(trimmedName) { return "組み込みの名前は使えません" }
+        if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "モデル名を入力してください" }
+        if route == "openai-compatible" && url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "URL を入力してください" }
+        if !maxTokens.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard let value = Int(maxTokens.trimmingCharacters(in: .whitespacesAndNewlines)), value > 0 else { return "maxTokens は 1 以上の整数にしてください" }
+        }
+        return nil
+    }
+
+    func patch() -> SettingsModelDefinitionPatch {
+        let nonempty = { (text: String) -> String? in
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : value
+        }
+        let images: Bool? = imagesMode == 1 ? true : imagesMode == 2 ? false : nil
+        let acceptsImages = route == "claude" || route == "openai-compatible" || route == "chatgpt"
+        return SettingsModelDefinitionPatch(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            route: route,
+            model: nonempty(model),
+            url: route == "openai-compatible" ? nonempty(url) : nil,
+            apiKeyEnv: route == "openai-compatible" ? nonempty(apiKeyEnv) : nil,
+            effort: route == "antigravity" ? nonempty(effort) : nil,
+            images: acceptsImages ? images : nil,
+            maxTokens: acceptsImages ? Int(maxTokens.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
+        )
+    }
+}
+
+private struct JudgeDefinitionDraft: Identifiable, Equatable {
+    var originalName: String?
+    var name = ""
+    var apiKeyEnv = ""
+    var model = ""
+    var url = ""
+    var timeoutMs = ""
+    var error: String?
+
+    var id: String { originalName ?? "new-judge" }
+    var isNew: Bool { originalName == nil }
+
+    init(definition: SettingsJudgeDefinition? = nil) {
+        originalName = definition?.name
+        name = definition?.name ?? ""
+        apiKeyEnv = definition?.apiKeyEnv ?? ""
+        model = definition?.model ?? ""
+        url = definition?.url ?? ""
+        timeoutMs = definition?.timeoutMs.map(String.init) ?? ""
+    }
+
+    func validationError(existingNames: Set<String>) -> String? {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedName.isEmpty { return "名前を入力してください" }
+        if isNew && existingNames.contains(trimmedName) { return "同じ名前の判定のモデルがあります" }
+        if ["jev", "clef-flash", "clef", "off"].contains(trimmedName) { return "組み込みの名前は使えません" }
+        if apiKeyEnv.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "apiKeyEnv を入力してください" }
+        if !timeoutMs.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard let value = Int(timeoutMs.trimmingCharacters(in: .whitespacesAndNewlines)), value > 0 else { return "時間切れは 1 以上の整数（ms）にしてください" }
+        }
+        return nil
+    }
+
+    func patch() -> SettingsJudgeDefinitionPatch {
+        let nonempty = { (text: String) -> String? in
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : value
+        }
+        return SettingsJudgeDefinitionPatch(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            apiKeyEnv: apiKeyEnv.trimmingCharacters(in: .whitespacesAndNewlines),
+            model: nonempty(model),
+            url: nonempty(url),
+            timeoutMs: Int(timeoutMs.trimmingCharacters(in: .whitespacesAndNewlines))
+        )
+    }
+}
+
+private struct ModelDefinitionEditor: View {
+    @State var draft: ModelDefinitionDraft
+    let existingNames: Set<String>
+    let saving: Bool
+    let onSave: (SettingsModelDefinitionPatch) -> Void
+    let onDelete: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(draft.isNew ? "モデルを追加" : "モデルを変更")
+                .font(.title2)
+                .fontWeight(.bold)
+            if let error = draft.error {
+                Text(error)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    Text("名前")
+                    TextField("my-model", text: $draft.name)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(!draft.isNew || saving)
+                }
+                GridRow {
+                    Text("経路")
+                    Picker("", selection: $draft.route) {
+                        Text("Claude").tag("claude")
+                        Text("OpenAI 互換").tag("openai-compatible")
+                        Text("ChatGPT").tag("chatgpt")
+                        Text("Antigravity").tag("antigravity")
+                        Text("Devin").tag("devin")
+                    }
+                    .labelsHidden()
+                    .disabled(saving)
+                }
+                GridRow {
+                    Text("モデル")
+                    TextField(modelPlaceholder, text: $draft.model)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(saving)
+                }
+                if draft.route == "openai-compatible" {
+                    GridRow {
+                        Text("URL")
+                        TextField("http://127.0.0.1:11434/v1", text: $draft.url)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(saving)
+                    }
+                    GridRow {
+                        Text("apiKeyEnv")
+                        TextField("MY_RUNTIME_KEY", text: $draft.apiKeyEnv)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(saving)
+                    }
+                }
+                if draft.route == "antigravity" {
+                    GridRow {
+                        Text("effort")
+                        Picker("", selection: $draft.effort) {
+                            Text("既定").tag("")
+                            Text("low").tag("low")
+                            Text("medium").tag("medium")
+                            Text("high").tag("high")
+                            Text("xhigh").tag("xhigh")
+                            Text("max").tag("max")
+                        }
+                        .labelsHidden()
+                        .disabled(saving)
+                    }
+                }
+                if draft.route == "claude" || draft.route == "openai-compatible" || draft.route == "chatgpt" {
+                    GridRow {
+                        Text("画像")
+                        Picker("", selection: $draft.imagesMode) {
+                            Text("既定").tag(0)
+                            Text("送る").tag(1)
+                            Text("送らない").tag(2)
+                        }
+                        .labelsHidden()
+                        .disabled(saving)
+                    }
+                    GridRow {
+                        Text("maxTokens")
+                        TextField("600", text: $draft.maxTokens)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(saving)
+                    }
+                }
+            }
+            Text("apiKeyEnv には環境変数の名前だけを入れます。API キーそのものは入れません。extraBody はこの画面では編集せず、同じ経路の変更では保持します。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if !draft.isNew {
+                    Button("削除する", role: .destructive) {
+                        onDelete(draft.name)
+                        dismiss()
+                    }
+                    .disabled(saving)
+                }
+                Spacer()
+                Button("キャンセル", role: .cancel) { dismiss() }
+                    .disabled(saving)
+                Button("保存する") {
+                    if let message = draft.validationError(existingNames: existingNames) {
+                        draft.error = message
+                    } else {
+                        onSave(draft.patch())
+                        dismiss()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(saving)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+    }
+
+    private var modelPlaceholder: String {
+        switch draft.route {
+        case "claude": return "claude-haiku-5-5"
+        case "openai-compatible": return "your-installed-model"
+        case "chatgpt": return "gpt-6-luna"
+        case "antigravity": return "gemini-4-neon-medium"
+        default: return "swe"
+        }
+    }
+}
+
+private struct JudgeDefinitionEditor: View {
+    @State var draft: JudgeDefinitionDraft
+    let existingNames: Set<String>
+    let saving: Bool
+    let onSave: (SettingsJudgeDefinitionPatch) -> Void
+    let onDelete: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(draft.isNew ? "判定のモデルを追加" : "判定のモデルを変更")
+                .font(.title2)
+                .fontWeight(.bold)
+            if let error = draft.error {
+                Text(error)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    Text("名前")
+                    TextField("my-judge", text: $draft.name)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(!draft.isNew || saving)
+                }
+                GridRow {
+                    Text("apiKeyEnv")
+                    TextField("MY_JUDGE_API_KEY", text: $draft.apiKeyEnv)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(saving)
+                }
+                GridRow {
+                    Text("model")
+                    TextField("省略可", text: $draft.model)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(saving)
+                }
+                GridRow {
+                    Text("url")
+                    TextField("https://judge.example.com/v1/systemone", text: $draft.url)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(saving)
+                }
+                GridRow {
+                    Text("時間切れ")
+                    TextField("1000", text: $draft.timeoutMs)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(saving)
+                }
+            }
+            Text("経路は system-one です。apiKeyEnv には環境変数の名前だけを入れ、API キーそのものは入れません。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if !draft.isNew {
+                    Button("削除する", role: .destructive) {
+                        onDelete(draft.name)
+                        dismiss()
+                    }
+                    .disabled(saving)
+                }
+                Spacer()
+                Button("キャンセル", role: .cancel) { dismiss() }
+                    .disabled(saving)
+                Button("保存する") {
+                    if let message = draft.validationError(existingNames: existingNames) {
+                        draft.error = message
+                    } else {
+                        onSave(draft.patch())
+                        dismiss()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(saving)
+            }
+        }
+        .padding(20)
+        .frame(width: 500)
+    }
+}
+
 private struct NativeSettingsView: View {
     @Bindable var model: SettingsViewModel
+    @State private var modelDraft: ModelDefinitionDraft?
+    @State private var judgeDraft: JudgeDefinitionDraft?
 
     var body: some View {
         ZStack {
@@ -226,6 +604,24 @@ private struct NativeSettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { model.start() }
+        .sheet(item: $modelDraft) { draft in
+            ModelDefinitionEditor(
+                draft: draft,
+                existingNames: Set(model.status?.modelDefinitions.map(\.name) ?? []),
+                saving: model.saving,
+                onSave: { definition in model.saveModelDefinition(definition) },
+                onDelete: { name in model.deleteModelDefinition(name) }
+            )
+        }
+        .sheet(item: $judgeDraft) { draft in
+            JudgeDefinitionEditor(
+                draft: draft,
+                existingNames: Set(model.status?.judgeDefinitions.map(\.name) ?? []),
+                saving: model.saving,
+                onSave: { definition in model.saveJudgeDefinition(definition) },
+                onDelete: { name in model.deleteJudgeDefinition(name) }
+            )
+        }
     }
 
     private var header: some View {
@@ -274,6 +670,7 @@ private struct NativeSettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             meetingCard(status)
             modelCard(status)
+            definitionsCard(status)
 
             if !status.valid {
                 message(status.error ?? "設定ファイルが不正です", color: .red, systemImage: "exclamationmark.triangle.fill")
@@ -381,6 +778,119 @@ private struct NativeSettingsView: View {
                 }
             }
         }
+    }
+
+    private func definitionsCard(_ status: SettingsStatus) -> some View {
+        card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("カスタムの差分更新モデル")
+                            .font(.headline)
+                        Text("追加・変更・削除はすぐ設定ファイルへ保存する")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("追加") { modelDraft = ModelDefinitionDraft() }
+                        .disabled(model.saving || !status.valid)
+                }
+
+                if status.modelDefinitions.filter({ !$0.builtIn }).isEmpty {
+                    Text("カスタム定義はまだありません")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(status.modelDefinitions.filter { !$0.builtIn }) { definition in
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(definition.name)
+                                    .font(.body.weight(.medium))
+                                Text(modelDefinitionSummary(definition))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                            Spacer()
+                            if definition.editable {
+                                Button("変更") { modelDraft = ModelDefinitionDraft(definition: definition) }
+                                    .disabled(model.saving || !status.valid)
+                            } else {
+                                Text("手動の上書き")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("カスタムの判定モデル")
+                            .font(.headline)
+                        Text("apiKeyEnv は環境変数の名前だけ。API キーは扱わない")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("追加") { judgeDraft = JudgeDefinitionDraft() }
+                        .disabled(model.saving || !status.valid)
+                }
+
+                if status.judgeDefinitions.filter({ !$0.builtIn }).isEmpty {
+                    Text("カスタム定義はまだありません")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(status.judgeDefinitions.filter { !$0.builtIn }) { definition in
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(definition.name)
+                                    .font(.body.weight(.medium))
+                                Text(judgeDefinitionSummary(definition))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                            Spacer()
+                            if definition.editable {
+                                Button("変更") { judgeDraft = JudgeDefinitionDraft(definition: definition) }
+                                    .disabled(model.saving || !status.valid)
+                            } else {
+                                Text("手動の上書き")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
+                Text("組み込みの claude・apple・jev・clef-flash・clef・off は、この画面から変更・削除できません。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func modelDefinitionSummary(_ definition: SettingsModelDefinition) -> String {
+        var parts = [definition.route]
+        if let model = definition.model { parts.append(model) }
+        if let url = definition.url { parts.append(url) }
+        if let apiKeyEnv = definition.apiKeyEnv { parts.append("apiKeyEnv: \(apiKeyEnv)") }
+        return parts.joined(separator: " / ")
+    }
+
+    private func judgeDefinitionSummary(_ definition: SettingsJudgeDefinition) -> String {
+        var parts: [String] = []
+        if let model = definition.model { parts.append(model) }
+        if let url = definition.url { parts.append(url) }
+        if let apiKeyEnv = definition.apiKeyEnv { parts.append("apiKeyEnv: \(apiKeyEnv)") }
+        if let timeoutMs = definition.timeoutMs { parts.append("\(timeoutMs)ms") }
+        return parts.isEmpty ? "system-one" : parts.joined(separator: " / ")
     }
 
     private func controlRow<Content: View>(title: String, detail: String, @ViewBuilder control: () -> Content) -> some View {
