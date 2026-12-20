@@ -36,6 +36,7 @@ describe("初期値", () => {
       discussionNotice: Option.none(),
       diffUpdate: Option.none(),
       local: false,
+      room: false,
       session: Option.none(),
       selfPaused: false,
       speakerNames: {},
@@ -201,7 +202,7 @@ describe("つないだときの値（server が、つないだら保持してい
       received({ type: "screen-notice", text: NOTICE }),
       received({ type: "tap-notice", text: TAP_NOTICE }),
       received({ type: "diff-update", state: { status: "paused", reason: "ChatGPT の利用上限" } }),
-      received({ type: "session-mode", local: true }),
+      received({ type: "session-mode", local: true, room: true }),
       model((m) => {
         expect(m).toEqual({
           snapshot: Option.some(snapshot),
@@ -212,6 +213,7 @@ describe("つないだときの値（server が、つないだら保持してい
           discussionNotice: Option.none(),
           diffUpdate: Option.some({ status: "paused", reason: "ChatGPT の利用上限" }),
           local: true,
+          room: true,
           session: Option.none(),
           selfPaused: false,
           speakerNames: {},

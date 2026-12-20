@@ -3299,6 +3299,15 @@ describe("app なしのライブセッション（solo・room）", () => {
     yield* sessions.stop;
   }));
 
+  it.effect("room は自分だけの休止と音声指示を拒否し、ヘルパーに送らない", () => Effect.gen(function* () {
+    const { helpers, sessions } = yield* boot([{}]);
+    yield* sessions.start(roomStart());
+    expect(yield* Effect.flip(sessions.setSelfPause(true))).toMatchObject({ _tag: "NotForRoomSession" });
+    expect(yield* Effect.flip(sessions.setReframeVoice({ active: true, at: 10 }))).toMatchObject({ _tag: "NotForRoomSession" });
+    expect(helpers.sentInstructions).toEqual([]);
+    yield* sessions.stop;
+  }));
+
   it.effect("room セッションは room としてヘルパーを起動し、通常の会議としてマップを組む", () => Effect.gen(function* () {
     const { helpers, fake, sessions } = yield* boot([{}]);
     yield* sessions.start(roomStart());

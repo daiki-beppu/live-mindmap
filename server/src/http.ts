@@ -61,6 +61,7 @@ const STATUS: StatusTable<HandledFailure> = {
   ServerStopping: 409,
   IntakeNotStopped: 409,
   NotForRecordedSession: 409,
+  NotForRoomSession: 409,
   Aborted: 503,
   RestartGaveUp: 503,
   HelperExited: 500,

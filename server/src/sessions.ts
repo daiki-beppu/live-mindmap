@@ -26,6 +26,7 @@ import {
   IntakeNotStopped,
   NoSession,
   NotForRecordedSession,
+  NotForRoomSession,
   ReframeFailed,
   ReframeUnsupported,
   RestartGaveUp,
@@ -79,6 +80,7 @@ type Live = {
   dir: string;
   audio: boolean;
   screen: boolean;
+  room: boolean;
   noticeShown: Ref.Ref<boolean>;
   meetingTabNotice: Effect.Success<ReturnType<typeof makeMeetingTabNotice>>;
   sink: LiveSink;
@@ -349,7 +351,7 @@ export class Sessions extends Context.Service<Sessions, {
             if (opened.beforePublish !== undefined) yield* opened.beforePublish;
             yield* Ref.set(state, opened.active);
             if (opened.afterPublish !== undefined) yield* opened.afterPublish;
-            yield* send({ type: "session-mode", local: opened.local, session: opened.sessionId });
+            yield* send({ type: "session-mode", local: opened.local, session: opened.sessionId, ...(opened.active.kind === "live" && opened.active.live.room ? { room: true } : {}) });
             return opened.result;
           })).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
         }).pipe(Effect.onExit((exit) => Exit.isFailure(exit) ? Ref.set(state, { kind: "idle", installations: 0 }) : Effect.void));
@@ -396,6 +398,7 @@ export class Sessions extends Context.Service<Sessions, {
           dir,
           audio: input.audio,
           screen: target.screen,
+          room: target.kind === "room",
           noticeShown: yield* Ref.make(false),
           meetingTabNotice: yield* makeMeetingTabNotice({ enabled: target.kind === "meeting" && target.screen && isScreenBrowser(target.app), notify: note }).pipe(Scope.provide(scope)),
           sink,
@@ -689,11 +692,13 @@ export class Sessions extends Context.Service<Sessions, {
 
       const setSelfPause = Effect.fn("sessions.setSelfPause")(function* (paused: boolean): Effect.fn.Return<void, SessionFailure> {
         const live = yield* current("live");
+        if (live.room) return yield* new NotForRoomSession();
         yield* live.controller.send({ type: "self-pause", paused });
       });
 
       const setReframeVoice = Effect.fn("sessions.setReframeVoice")(function* ({ active, at }: { readonly active: boolean; readonly at: number }): Effect.fn.Return<void, SessionFailure> {
         const live = yield* current("live");
+        if (live.room) return yield* new NotForRoomSession();
         const accepted = yield* Ref.modify(live.reframeVoiceAt, (current): [boolean, number] => at <= current ? [false, current] : [true, at]);
         if (accepted) yield* live.controller.send({ type: "reframe-voice", active });
       });

@@ -35,6 +35,12 @@ export class IntakeNotStopped extends Schema.TaggedError<IntakeNotStopped>()("In
   }
 }
 
+export class NotForRoomSession extends Schema.TaggedError<NotForRoomSession>()("NotForRoomSession", {}) {
+  override get message(): string {
+    return "対面会議では自分だけの休止や音声による観点指示は使えません";
+  }
+}
+
 export class NotForRecordedSession extends Schema.TaggedError<NotForRecordedSession>()("NotForRecordedSession", {}) {
   override get message(): string {
     return "録画からのセッションでは使えません";
@@ -87,4 +93,4 @@ export class HelperExited extends Schema.TaggedError<HelperExited>()("HelperExit
   }
 }
 
-export type SessionFailure = SessionBusy | SessionTransition | NoSession | ServerStopping | IntakeNotStopped | NotForRecordedSession | Aborted | RestartGaveUp | HelperExited | UpdaterUnavailable | StartupDepsMissing | ManagedDepsFailed | ExportFilesFailed | SessionWriteFailed;
+export type SessionFailure = SessionBusy | SessionTransition | NoSession | ServerStopping | IntakeNotStopped | NotForRecordedSession | NotForRoomSession | Aborted | RestartGaveUp | HelperExited | UpdaterUnavailable | StartupDepsMissing | ManagedDepsFailed | ExportFilesFailed | SessionWriteFailed;

@@ -11,6 +11,7 @@ export const keyListView = <Message>(
   open: boolean,
   screen: Screen,
   onClose: () => Message,
+  room = false,
 ): View.Content<Message, Html.Host> =>
   Popover(h, {
     key: KEY_LIST_ID,
@@ -24,7 +25,7 @@ export const keyListView = <Message>(
               h.div.class("ui-positioner").children(
                 parts.popup(
                   h.div.class("key-list").children(
-                    keyListRows(screen).map((row) =>
+                    keyListRows(screen).filter((row) => !room || !row.bindings.some(({ key }) => key === "M" || key === "R")).map((row) =>
                       h.p.key(row.keys).class("key-list__row").children(h.span.class("key-list__keys").children(row.keys), ` ${row.action}`),
                     ),
                   ),
