@@ -255,6 +255,7 @@ private struct ModelDefinitionDraft: Identifiable, Equatable {
     func validationError(existingNames: Set<String>) -> String? {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedName.isEmpty { return "名前を入力してください" }
+        if name != trimmedName { return "名前の前後に空白は入れられません" }
         if isNew && existingNames.contains(trimmedName) { return "同じ名前のモデルがあります" }
         if ["claude", "apple", "local"].contains(trimmedName) { return "組み込みの名前は使えません" }
         if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "モデル名を入力してください" }
@@ -309,6 +310,7 @@ private struct JudgeDefinitionDraft: Identifiable, Equatable {
     func validationError(existingNames: Set<String>) -> String? {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedName.isEmpty { return "名前を入力してください" }
+        if name != trimmedName { return "名前の前後に空白は入れられません" }
         if isNew && existingNames.contains(trimmedName) { return "同じ名前の判定のモデルがあります" }
         if ["jev", "clef-flash", "clef", "off"].contains(trimmedName) { return "組み込みの名前は使えません" }
         if apiKeyEnv.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "apiKeyEnv を入力してください" }

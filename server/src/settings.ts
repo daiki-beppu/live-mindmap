@@ -186,6 +186,7 @@ type NamedPatch<D extends { readonly name: string }> = {
 
 const invalidPatchNames = <D extends { readonly name: string }>(patch: NamedPatch<D>, protectedNames: ReadonlySet<string>, label: string): string | undefined => {
   const names = [...(patch.upsert ?? []).map((definition) => definition.name), ...(patch.remove ?? [])];
+  if (names.some((name) => name !== name.trim())) return `${label}名の前後に空白は入れられません`;
   const repeated = duplicateName(names);
   if (repeated !== undefined) return `${label} ${repeated} を同じ保存で重ねて変更できません`;
   if (names.some((name) => protectedNames.has(name))) {

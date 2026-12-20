@@ -229,6 +229,7 @@ describe("設定ファイルの読み書き", () => {
       { models: { remove: ["apple"] } },
       { models: { upsert: [{ name: "claude", route: "claude", model: "claude-haiku-5-5" }] } },
       { models: { upsert: [{ name: "broken", route: "openai-compatible", model: "qwen" }] } },
+      { models: { upsert: [{ name: " broken", route: "chatgpt", model: "gpt-test" }] } },
       { models: { upsert: [{ name: "broken", route: "devin", model: "swe", images: false }] } },
     ] as const) {
       const saved = yield* Effect.result(saveSettings(body).pipe(Effect.provide(layer)));
