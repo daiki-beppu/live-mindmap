@@ -272,7 +272,6 @@ private struct ModelDefinitionDraft: Identifiable, Equatable {
             return value.isEmpty ? nil : value
         }
         let images: Bool? = imagesMode == 1 ? true : imagesMode == 2 ? false : nil
-        let acceptsImages = route == "claude" || route == "openai-compatible" || route == "chatgpt"
         return SettingsModelDefinitionPatch(
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             route: route,
@@ -280,8 +279,8 @@ private struct ModelDefinitionDraft: Identifiable, Equatable {
             url: route == "openai-compatible" ? nonempty(url) : nil,
             apiKeyEnv: route == "openai-compatible" ? nonempty(apiKeyEnv) : nil,
             effort: route == "antigravity" ? nonempty(effort) : nil,
-            images: acceptsImages ? images : nil,
-            maxTokens: acceptsImages ? Int(maxTokens.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
+            images: route == "claude" ? images : nil,
+            maxTokens: route == "openai-compatible" ? Int(maxTokens.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
         )
     }
 }
@@ -407,7 +406,7 @@ private struct ModelDefinitionEditor: View {
                         .disabled(saving)
                     }
                 }
-                if draft.route == "claude" || draft.route == "openai-compatible" || draft.route == "chatgpt" {
+                if draft.route == "claude" {
                     GridRow {
                         Text("画像")
                         Picker("", selection: $draft.imagesMode) {
@@ -418,6 +417,8 @@ private struct ModelDefinitionEditor: View {
                         .labelsHidden()
                         .disabled(saving)
                     }
+                }
+                if draft.route == "openai-compatible" {
                     GridRow {
                         Text("maxTokens")
                         TextField("600", text: $draft.maxTokens)

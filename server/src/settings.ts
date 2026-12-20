@@ -242,6 +242,17 @@ const invalidDefinitionsPatch = (body: SettingsSaveBody): SettingsSelectionInval
 
 const optional = <A>(value: A | undefined, key: string) => value === undefined ? {} : { [key]: value };
 
+type ModelPatchDefinition = NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number];
+
+const hiddenModelFields = (existing: Record<string, unknown>, definition: ModelPatchDefinition): Record<string, unknown> => {
+  if (existing.route !== definition.route) return {};
+  return {
+    ...(definition.images === undefined && definition.route !== "claude" && typeof existing.images === "boolean" ? { images: existing.images } : {}),
+    ...(definition.maxTokens === undefined && definition.route !== "openai-compatible" && typeof existing.maxTokens === "number" ? { maxTokens: existing.maxTokens } : {}),
+    ...(Predicate.isObject(existing.extraBody) ? { extraBody: existing.extraBody } : {}),
+  };
+};
+
 const applyModelsPatch = (target: Record<string, unknown>, patch: SettingsSaveBody["models"]) => {
   if (patch === undefined) return;
   const definitions: Record<string, unknown> = { ...sectionOf(target, "models") };
@@ -256,7 +267,8 @@ const applyModelsPatch = (target: Record<string, unknown>, patch: SettingsSaveBo
       ...optional(definition.effort, "effort"),
       ...optional(definition.images, "images"),
       ...optional(definition.maxTokens, "maxTokens"),
-      ...(existing.route === definition.route && Predicate.isObject(existing.extraBody) ? { extraBody: existing.extraBody } : {}),
+      // 画面で編集できない項目は、同じ経路の変更では消さない。直接 API に値が来たときはその値を優先する。
+      ...hiddenModelFields(existing, definition),
     };
   }
   if (Object.keys(definitions).length > 0) target.models = definitions;

@@ -208,10 +208,10 @@ describe("設定ファイルの読み書き", () => {
       models: { "my-runtime": { route: "openai-compatible", model: "qwen", url: "http://127.0.0.1:11434/v1", apiKeyEnv: "MY_RUNTIME_KEY", images: false, maxTokens: 900 } },
     });
 
-    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ models: { "my-runtime": { route: "openai-compatible", model: "qwen", url: "http://127.0.0.1:11434/v1", extraBody: { seed: 17 } } } })));
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ models: { "my-runtime": { route: "openai-compatible", model: "qwen", url: "http://127.0.0.1:11434/v1", images: true, extraBody: { seed: 17 } } } })));
     yield* saveSettings({ models: { upsert: [{ name: "my-runtime", route: "openai-compatible", model: "qwen2", url: "http://127.0.0.1:11434/v1" }] } }).pipe(Effect.provide(layer));
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
-      models: { "my-runtime": { route: "openai-compatible", model: "qwen2", url: "http://127.0.0.1:11434/v1", extraBody: { seed: 17 } } },
+      models: { "my-runtime": { route: "openai-compatible", model: "qwen2", url: "http://127.0.0.1:11434/v1", images: true, extraBody: { seed: 17 } } },
     });
 
     const removed = yield* saveSettings({ models: { remove: ["my-runtime"] } }).pipe(Effect.provide(layer));
