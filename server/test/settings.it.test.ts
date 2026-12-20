@@ -461,6 +461,19 @@ describe("設定ファイルの読み書き", () => {
     expect(badCheck.status).toBe(400);
     expect((yield* Effect.tryPromise(() => badCheck.json())).error).toContain("ローカルモードでは判定のモデル clef を選べません");
 
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ default: "apple", start: { app: "us.zoom.xos" } })));
+    const appleDefaultCheck = yield* Effect.tryPromise(() => fetch(`${url}/check`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    }));
+    expect(appleDefaultCheck.status).toBe(200);
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
+      default: "remote",
+      models: { remote: { route: "openai-compatible", model: "synthetic", url: "http://127.0.0.1:1/v1" } },
+      judge: "off",
+      start: { app: "us.zoom.xos", vocab: "港南店\nZendesk", criteria: "運用負荷\n品質", audio: false, screen: false },
+    })));
+
     const validCheck = yield* Effect.tryPromise(() => fetch(`${url}/check`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({}),

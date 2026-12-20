@@ -302,6 +302,8 @@ public struct SettingsClientError: Error, Equatable {
     public init(_ message: String) { self.message = message }
 }
 
+private struct SettingsServerErrorBody: Decodable { let error: String }
+
 public struct SettingsClient: Sendable {
     public typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
 
@@ -312,7 +314,7 @@ public struct SettingsClient: Sendable {
     public init(endpoint: URL, startEndpoint: URL? = nil, transport: @escaping Transport) {
         self.endpoint = endpoint
         let root = endpoint.deletingLastPathComponent().deletingLastPathComponent()
-        self.startEndpoint = startEndpoint ?? root.appendingPathComponent("session/start-configured")
+        self.startEndpoint = startEndpoint ?? root.appendingPathComponent("session").appendingPathComponent("start-configured")
         self.transport = transport
     }
 
@@ -382,9 +384,8 @@ public struct SettingsClient: Sendable {
             throw SettingsClientError("設定サーバーに接続できません: \(endpoint.absoluteString)\n\(error.localizedDescription)")
         }
 
-        struct ErrorBody: Decodable { let error: String }
         guard response.statusCode == 200 else {
-            if let serverError = try? JSONDecoder().decode(ErrorBody.self, from: data) {
+            if let serverError = try? JSONDecoder().decode(SettingsServerErrorBody.self, from: data) {
                 throw SettingsClientError(serverError.error)
             }
             throw SettingsClientError("設定サーバーがエラーを返しました（HTTP \(response.statusCode)）")
