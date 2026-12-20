@@ -2,7 +2,7 @@ import { Cause, Effect, Layer, Schema, Stream, type Scope } from "effect";
 import { HttpRouter, HttpServer, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SHARE_OPEN_OUTCOME_HEADER, type EmptyTitle, type RecordedEvent } from "./core/index.ts";
 import type { ReframeFailed, ReframeUnsupported, SessionFailure, SpeakerNameRejected } from "./sessionFailure.ts";
-import { Sessions, type RecordedStart, type SessionStart } from "./sessions.ts";
+import { Sessions, SessionsDir, type RecordedStart, type SessionStart } from "./sessions.ts";
 import { Viewers } from "./viewers.ts";
 import type { CloudflaredMissing } from "./tunnel.ts";
 import { ViewingShare, ShareOpenFailed, ShareRefusedLocalMode, ShareScopeEmpty } from "./viewingShare.ts";
@@ -279,7 +279,7 @@ export const serveFeed: Effect.Effect<void, never, HttpServer.HttpServer | Viewe
   (handler) => HttpServer.serveEffect(respond(handler)),
 );
 
-export const serveSessions = (token: string, shutdown: Effect.Effect<void>): Effect.Effect<void, never, HttpServer.HttpServer | Sessions | ViewingShare | StartupChecks | Helpers | ManagedDeps | InstallDeps | Viewers | Scope.Scope> => Effect.flatMap(
+export const serveSessions = (token: string, shutdown: Effect.Effect<void>): Effect.Effect<void, never, HttpServer.HttpServer | Sessions | SessionsDir | ViewingShare | StartupChecks | Helpers | ManagedDeps | InstallDeps | Viewers | Scope.Scope> => Effect.flatMap(
   HttpRouter.toHttpEffect(Layer.mergeAll(SessionRoutes, ConfiguredSessionRoutes, serverIdentityRoutes(shutdown), DepRoutes, SettingsRoutes, FeedRoutes, UnsupportedRoute, OriginRestriction)),
   (handler) => HttpServer.serveEffect(respond(handler)),
 ).pipe(Effect.provideService(ModelTransferToken, token));

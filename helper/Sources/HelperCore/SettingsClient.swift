@@ -212,12 +212,14 @@ public struct SettingsStatus: Codable, Equatable, Sendable {
     public let judges: [SettingsJudgeChoice]
     public let modelDefinitions: [SettingsModelDefinition]
     public let judgeDefinitions: [SettingsJudgeDefinition]
+    public let modelTransferTokenPath: String?
 
     public init(
         path: String, exists: Bool, valid: Bool, error: String?, defaultName: String,
         judge: String, start: SettingsStart, envModel: String?, envJudge: String?,
         models: [SettingsModelChoice], judges: [SettingsJudgeChoice],
-        modelDefinitions: [SettingsModelDefinition], judgeDefinitions: [SettingsJudgeDefinition]
+        modelDefinitions: [SettingsModelDefinition], judgeDefinitions: [SettingsJudgeDefinition],
+        modelTransferTokenPath: String? = nil
     ) {
         self.path = path
         self.exists = exists
@@ -232,6 +234,7 @@ public struct SettingsStatus: Codable, Equatable, Sendable {
         self.judges = judges
         self.modelDefinitions = modelDefinitions
         self.judgeDefinitions = judgeDefinitions
+        self.modelTransferTokenPath = modelTransferTokenPath
     }
 }
 
@@ -310,24 +313,15 @@ public struct SettingsClient: Sendable {
     private let endpoint: URL
     private let startEndpoint: URL
     private let transport: Transport
-    private let modelTransferToken: String?
 
-    public init(endpoint: URL, startEndpoint: URL? = nil, modelTransferToken: String? = nil, transport: @escaping Transport) {
+    public init(endpoint: URL, startEndpoint: URL? = nil, transport: @escaping Transport) {
         self.endpoint = endpoint
         let root = endpoint.deletingLastPathComponent().deletingLastPathComponent()
         self.startEndpoint = startEndpoint ?? root.appendingPathComponent("session").appendingPathComponent("start-configured")
         self.transport = transport
-        self.modelTransferToken = modelTransferToken
     }
 
-    static func readModelTransferToken(port: UInt16, environment: [String: String]) -> String? {
-        let configured = environment["LIVE_MINDMAP_SESSIONS"] ?? (NSHomeDirectory() as NSString).appendingPathComponent(".live-mindmap/sessions")
-        let absolute = configured.hasPrefix("/")
-            ? configured
-            : (FileManager.default.currentDirectoryPath as NSString).appendingPathComponent(configured)
-        let sessions = (absolute as NSString).standardizingPath
-        let transferRoot = sessions == "/" ? "/.model-transfer" : sessions + ".model-transfer"
-        let path = (transferRoot as NSString).appendingPathComponent("\(port).token")
+    static func readModelTransferToken(atPath path: String) -> String? {
         guard let data = FileManager.default.contents(atPath: path), let text = String(data: data, encoding: .utf8) else { return nil }
         let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return token.isEmpty ? nil : token
@@ -335,8 +329,7 @@ public struct SettingsClient: Sendable {
 
     public static func live(port: UInt16) -> SettingsClient {
         let endpoint = URL(string: "http://127.0.0.1:\(port)/settings/config")!
-        let token = readModelTransferToken(port: port, environment: ProcessInfo.processInfo.environment)
-        return SettingsClient(endpoint: endpoint, modelTransferToken: token) { request in
+        return SettingsClient(endpoint: endpoint) { request in
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 throw SettingsClientError("設定サーバーの応答を読めません")
@@ -351,20 +344,21 @@ public struct SettingsClient: Sendable {
 
     public func save(
         defaultName: String?, judge: String?, start: SettingsStartPatch?,
-        models: SettingsModelsPatch? = nil, judges: SettingsJudgesPatch? = nil
+        models: SettingsModelsPatch? = nil, judges: SettingsJudgesPatch? = nil,
+        modelTransferTokenPath: String? = nil
     ) async throws -> SettingsStatus {
-        try await send(method: "POST", body: SettingsSaveBody(defaultName: defaultName, judge: judge, start: start, models: models, judges: judges))
+        try await send(method: "POST", body: SettingsSaveBody(defaultName: defaultName, judge: judge, start: start, models: models, judges: judges), modelTransferTokenPath: modelTransferTokenPath)
     }
 
     public func checkMeeting(_ start: ConfiguredMeetingStart) async throws -> StartCheck {
-        try await sendMeeting(start, to: startEndpoint.appendingPathComponent("check"), transferToken: false, decodeFailure: "開始前の確認の応答を読めません")
+        try await sendMeeting(start, to: startEndpoint.appendingPathComponent("check"), transferToken: false, modelTransferTokenPath: nil, decodeFailure: "開始前の確認の応答を読めません")
     }
 
-    public func startMeeting(_ start: ConfiguredMeetingStart) async throws -> StartedMeeting {
-        try await sendMeeting(start, to: startEndpoint, transferToken: true, decodeFailure: "会議の開始に失敗しました")
+    public func startMeeting(_ start: ConfiguredMeetingStart, modelTransferTokenPath: String? = nil) async throws -> StartedMeeting {
+        try await sendMeeting(start, to: startEndpoint, transferToken: true, modelTransferTokenPath: modelTransferTokenPath, decodeFailure: "会議の開始に失敗しました")
     }
 
-    private func sendMeeting<Response: Decodable>(_ start: ConfiguredMeetingStart, to url: URL, transferToken: Bool, decodeFailure: String) async throws -> Response {
+    private func sendMeeting<Response: Decodable>(_ start: ConfiguredMeetingStart, to url: URL, transferToken: Bool, modelTransferTokenPath: String?, decodeFailure: String) async throws -> Response {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -373,10 +367,10 @@ public struct SettingsClient: Sendable {
         } catch {
             throw SettingsClientError("開始する設定を JSON にできません")
         }
-        return try await perform(request, decodeFailure: decodeFailure, transferToken: transferToken)
+        return try await perform(request, decodeFailure: decodeFailure, transferToken: transferToken, modelTransferTokenPath: modelTransferTokenPath)
     }
 
-    private func send(method: String, body: SettingsSaveBody?) async throws -> SettingsStatus {
+    private func send(method: String, body: SettingsSaveBody?, modelTransferTokenPath: String? = nil) async throws -> SettingsStatus {
         var request = URLRequest(url: endpoint)
         request.httpMethod = method
         if let body {
@@ -387,13 +381,13 @@ public struct SettingsClient: Sendable {
                 throw SettingsClientError("保存する設定を JSON にできません")
             }
         }
-        return try await perform(request, decodeFailure: "設定サーバーの応答を読めません", transferToken: method == "POST")
+        return try await perform(request, decodeFailure: "設定サーバーの応答を読めません", transferToken: method == "POST", modelTransferTokenPath: modelTransferTokenPath)
     }
 
-    private func perform<Response: Decodable>(_ request: URLRequest, decodeFailure: String, transferToken: Bool) async throws -> Response {
+    private func perform<Response: Decodable>(_ request: URLRequest, decodeFailure: String, transferToken: Bool, modelTransferTokenPath: String?) async throws -> Response {
         var request = request
-        if transferToken, let modelTransferToken {
-            request.setValue(modelTransferToken, forHTTPHeaderField: "x-live-mindmap-model-token")
+        if transferToken, let path = modelTransferTokenPath, let token = SettingsClient.readModelTransferToken(atPath: path) {
+            request.setValue(token, forHTTPHeaderField: "x-live-mindmap-model-token")
         }
         let data: Data
         let response: HTTPURLResponse

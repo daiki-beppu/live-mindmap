@@ -29,7 +29,8 @@ private func settingsJSON(defaultName: String = "claude", judge: String = "jev")
       "judgeDefinitions": [
         { "name": "jev", "route": "system-one", "builtIn": true, "editable": false, "apiKeyEnv": "TYPESAFE_AI_API_KEY", "timeoutMs": 1000 },
         { "name": "off", "builtIn": true, "editable": false }
-      ]
+      ],
+      "modelTransferTokenPath": "/tmp/live-mindmap-test.token"
     }
     """.utf8)
 }
@@ -55,20 +56,24 @@ private final class RequestRecorder: @unchecked Sendable {
     }
 }
 
+private func makeTransferTokenFile(_ token: String) throws -> (root: URL, path: String) {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let path = root.appendingPathComponent("token").path
+    try Data(token.utf8).write(to: URL(fileURLWithPath: path))
+    return (root, path)
+}
+
 @Suite("設定サーバーのクライアント")
 struct SettingsClientTests {
 
-    @Test("モデル転送の合図はサーバーの保存先から読む")
+    @Test("モデル転送の合図はサーバーが示すファイルからその都度読む")
     func readModelTransferToken() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let sessions = root.appendingPathComponent("sessions").path
-        let transferRoot = sessions + ".model-transfer"
-        try FileManager.default.createDirectory(atPath: transferRoot, withIntermediateDirectories: true)
-        try Data("transfer-test-token\n".utf8).write(to: URL(fileURLWithPath: transferRoot).appendingPathComponent("4319.token"))
+        let tokenFile = try makeTransferTokenFile("transfer-test-token\n")
+        defer { try? FileManager.default.removeItem(at: tokenFile.root) }
 
-        #expect(SettingsClient.readModelTransferToken(port: 4319, environment: ["LIVE_MINDMAP_SESSIONS": sessions]) == "transfer-test-token")
-        #expect(SettingsClient.readModelTransferToken(port: 4320, environment: ["LIVE_MINDMAP_SESSIONS": sessions]) == nil)
+        #expect(SettingsClient.readModelTransferToken(atPath: tokenFile.path) == "transfer-test-token")
+        #expect(SettingsClient.readModelTransferToken(atPath: tokenFile.root.appendingPathComponent("missing").path) == nil)
     }
 
     @Test("GET は設定・選択肢・環境変数の表示を読む")
@@ -85,6 +90,7 @@ struct SettingsClientTests {
         #expect(status.envJudge == nil)
         #expect(status.models.map(\.name) == ["claude", "apple"])
         #expect(status.judges.map(\.name) == ["jev", "off"])
+        #expect(status.modelTransferTokenPath == "/tmp/live-mindmap-test.token")
     }
 
     @Test("POST は default・judge・会議開始の既定を JSON で送り、保存後の設定を読む")
@@ -129,13 +135,15 @@ struct SettingsClientTests {
     @Test("カスタム定義の追加・削除を POST 本体に入れる")
     func saveDefinitions() async throws {
         let recorder = RequestRecorder()
-        let client = SettingsClient(endpoint: settingsEndpoint, modelTransferToken: "transfer-test-token") { request in
+        let tokenFile = try makeTransferTokenFile("transfer-test-token")
+        defer { try? FileManager.default.removeItem(at: tokenFile.root) }
+        let client = SettingsClient(endpoint: settingsEndpoint) { request in
             recorder.append(request)
             return (settingsJSON(), response(200))
         }
         let models = SettingsModelsPatch(upsert: [SettingsModelDefinitionPatch(name: "my-runtime", route: "openai-compatible", model: "qwen", url: "http://127.0.0.1:11434/v1", apiKeyEnv: "MY_RUNTIME_KEY", images: false, maxTokens: 900)])
         let judges = SettingsJudgesPatch(remove: ["old-judge"])
-        _ = try await client.save(defaultName: nil, judge: nil, start: nil, models: models, judges: judges)
+        _ = try await client.save(defaultName: nil, judge: nil, start: nil, models: models, judges: judges, modelTransferTokenPath: tokenFile.path)
 
         let bodyData = try #require(recorder.all().first?.httpBody)
         let posted = try JSONDecoder().decode(SettingsSaveBody.self, from: bodyData)
@@ -145,12 +153,18 @@ struct SettingsClientTests {
         let raw = try #require(String(data: bodyData, encoding: .utf8))
         #expect(raw.contains("MY_RUNTIME_KEY"))
         #expect(!raw.contains("secret"))
+
+        try Data("replacement-transfer-token".utf8).write(to: URL(fileURLWithPath: tokenFile.path))
+        _ = try await client.save(defaultName: nil, judge: nil, start: nil, models: models, judges: judges, modelTransferTokenPath: tokenFile.path)
+        #expect(recorder.all().last?.value(forHTTPHeaderField: "x-live-mindmap-model-token") == "replacement-transfer-token")
     }
 
     @Test("開始前の確認と会議開始は名前解決の経路へ POST する")
     func startMeeting() async throws {
         let recorder = RequestRecorder()
-        let client = SettingsClient(endpoint: settingsEndpoint, modelTransferToken: "transfer-test-token") { request in
+        let tokenFile = try makeTransferTokenFile("transfer-test-token")
+        defer { try? FileManager.default.removeItem(at: tokenFile.root) }
+        let client = SettingsClient(endpoint: settingsEndpoint) { request in
             recorder.append(request)
             if request.url?.absoluteString.hasSuffix("/check") == true {
                 return (Data(#"{"valid":true}"#.utf8), response(200))
@@ -160,7 +174,7 @@ struct SettingsClientTests {
         let start = ConfiguredMeetingStart(app: "us.zoom.xos", title: "週次", model: "claude", judge: "off", vocab: "港南店", criteria: "品質", agenda: "目的: 決める\n1. 現状", audio: false, screen: false)
         let check = try await client.checkMeeting(start)
         #expect(check.valid)
-        let started = try await client.startMeeting(start)
+        let started = try await client.startMeeting(start, modelTransferTokenPath: tokenFile.path)
         #expect(started.dir == "/tmp/session")
         #expect(started.warnings == ["警告"])
 

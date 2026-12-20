@@ -197,7 +197,7 @@ private final class StartViewModel {
         warnings = []
         let body = requestBody()
         do {
-            let started = try await client.startMeeting(body)
+            let started = try await client.startMeeting(body, modelTransferTokenPath: status?.modelTransferTokenPath)
             try Task.checkCancellation()
             startedDir = started.dir
             warnings = started.warnings ?? []

@@ -162,9 +162,10 @@ private final class SettingsViewModel {
         defer { saving = false }
         errorMessage = nil
         noticeMessage = nil
+        let tokenPath = status?.modelTransferTokenPath
         do {
             let saved = try await withSettingsTimeout { [client] in
-                try await client.save(defaultName: nil, judge: nil, start: nil, models: models, judges: judges)
+                try await client.save(defaultName: nil, judge: nil, start: nil, models: models, judges: judges, modelTransferTokenPath: tokenPath)
             }
             try Task.checkCancellation()
             let selection = (selectedDefault, selectedJudge, selectedApp, selectedVocab, selectedCriteria, selectedAudio, selectedScreen)
@@ -195,9 +196,10 @@ private final class SettingsViewModel {
         let defaultName = modelChanged ? selectedDefault : nil
         let judge = modelChanged ? selectedJudge : nil
         let patch = startPatch()
+        let tokenPath = status.modelTransferTokenPath
         do {
             let saved = try await withSettingsTimeout { [client] in
-                try await client.save(defaultName: defaultName, judge: judge, start: patch)
+                try await client.save(defaultName: defaultName, judge: judge, start: patch, modelTransferTokenPath: tokenPath)
             }
             try Task.checkCancellation()
             apply(saved)

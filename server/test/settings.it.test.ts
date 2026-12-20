@@ -1,6 +1,6 @@
 import { chmod, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { NodeFileSystem } from "@effect/platform-node";
 import { Cause, ConfigProvider, Deferred, Effect, FileSystem, Layer, Queue, Result, Stream } from "effect";
@@ -397,11 +397,13 @@ describe("設定ファイルの読み書き", () => {
 
   it.live("HTTP の設定口は LIVE_MINDMAP_CONFIG を読み書きし、外部 Origin を断る", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
-    const server = yield* startedServer({ port: 0, sessionsDir: join(dir, "sessions") }, serverLayers()).pipe(
+    const absoluteSessionsDir = join(dir, "sessions");
+    const server = yield* startedServer({ port: 0, sessionsDir: relative(process.cwd(), absoluteSessionsDir) }, serverLayers()).pipe(
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: join(dir, "home"), LIVE_MINDMAP_CONFIG: configPath }))),
     );
     const url = `http://127.0.0.1:${server.port}/settings/config`;
-    const token = yield* Effect.tryPromise(() => readFile(modelTransferTokenPath(join(dir, "sessions"), server.port), "utf8"));
+    const expectedTokenPath = modelTransferTokenPath(absoluteSessionsDir, server.port);
+    const token = yield* Effect.tryPromise(() => readFile(expectedTokenPath, "utf8"));
     const writeHeaders = { "content-type": "application/json", [MODEL_TRANSFER_HEADER]: token };
 
     const initial = yield* Effect.tryPromise(async () => {
@@ -409,7 +411,7 @@ describe("設定ファイルの読み書き", () => {
       return { status: response.status, body: await response.json() };
     });
     expect(initial.status).toBe(200);
-    expect(initial.body).toMatchObject({ path: configPath, exists: false, valid: true, default: "claude", judge: "jev" });
+    expect(initial.body).toMatchObject({ path: configPath, exists: false, valid: true, default: "claude", judge: "jev", modelTransferTokenPath: expectedTokenPath });
 
     const unauthenticated = yield* Effect.tryPromise(() => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ default: "apple", judge: "off" }) }));
     expect(unauthenticated.status).toBe(403);
@@ -419,7 +421,7 @@ describe("設定ファイルの読み書き", () => {
       return { status: response.status, body: await response.json() };
     });
     expect(saved.status).toBe(200);
-    expect(saved.body).toMatchObject({ exists: true, valid: true, default: "apple", judge: "off" });
+    expect(saved.body).toMatchObject({ exists: true, valid: true, default: "apple", judge: "off", modelTransferTokenPath: expectedTokenPath });
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "apple", judge: "off" });
 
     const forbidden = yield* Effect.tryPromise(() => fetch(url, { headers: { origin: "https://evil.example" } }));

@@ -104,6 +104,7 @@ export const SettingsStatus = Schema.Struct({
   judges: Schema.Array(SettingsJudgeChoice),
   modelDefinitions: Schema.Array(SettingsModelDefinition),
   judgeDefinitions: Schema.Array(SettingsJudgeDefinition),
+  modelTransferTokenPath: Schema.optionalKey(Schema.String),
 });
 export const SettingsSaveBody = Schema.Struct({
   default: Schema.optionalKey(Schema.NonEmptyString),
