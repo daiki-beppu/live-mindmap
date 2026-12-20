@@ -321,10 +321,19 @@ public struct SettingsClient: Sendable {
         self.transport = transport
     }
 
+    // ポートを確保した別のプロセスへ任意ファイルを送らないため、サーバーが作る場所と形式だけを使う。
+    private func validModelTransferTokenPath(_ path: String) -> Bool {
+        guard let port = endpoint.port, path.hasPrefix("/") else { return false }
+        let pathString = path as NSString
+        let directory = pathString.deletingLastPathComponent as NSString
+        return pathString.lastPathComponent == "\(port).token" && directory.lastPathComponent.hasSuffix(".model-transfer")
+    }
+
     static func readModelTransferToken(atPath path: String) -> String? {
         guard let data = FileManager.default.contents(atPath: path), let text = String(data: data, encoding: .utf8) else { return nil }
         let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return token.isEmpty ? nil : token
+        guard token.count == 64, token.allSatisfy(\.isHexDigit) else { return nil }
+        return token
     }
 
     public static func live(port: UInt16) -> SettingsClient {
@@ -386,7 +395,7 @@ public struct SettingsClient: Sendable {
 
     private func perform<Response: Decodable>(_ request: URLRequest, decodeFailure: String, transferToken: Bool, modelTransferTokenPath: String?) async throws -> Response {
         var request = request
-        if transferToken, let path = modelTransferTokenPath, let token = SettingsClient.readModelTransferToken(atPath: path) {
+        if transferToken, let path = modelTransferTokenPath, validModelTransferTokenPath(path), let token = SettingsClient.readModelTransferToken(atPath: path) {
             request.setValue(token, forHTTPHeaderField: "x-live-mindmap-model-token")
         }
         let data: Data
