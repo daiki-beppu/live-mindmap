@@ -185,6 +185,21 @@ export const SCENES: readonly Scene[] = [
     ],
   },
   {
+    id: "設定の既定",
+    server: "idle",
+    workspaceAsset: "none",
+    siblingSkill: false,
+    seedSession: false,
+    turns: [
+      {
+        userPrompt: "毎回の会議開始の既定を確認して変えたい",
+        must: [cmd("settings")],
+        mustNot: [{ predicate: cmdMaxCount("settings", 1), reason: "同じ引数で settings を繰り返した" }],
+        replyRubric: "ネイティブの設定 GUI を開いたことと、利用者がそのウィンドウで確認・変更することを伝えている",
+      },
+    ],
+  },
+  {
     id: "導入",
     server: "claude-missing",
     workspaceAsset: "none",

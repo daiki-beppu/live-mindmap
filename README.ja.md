@@ -73,7 +73,7 @@ AIは毎回マップを作り直さず、既存の構造に次の操作を加え
 
 - **やり直す**（`cli play`・`cli restore`）: `cli restore` は `supplement` 行を含むログから、添える先の下に補足ノードも復元する。見返しにも補足を表示する。会議の外の知識は薄い色と斜体で区別し、選ぶと「この語が話された発言」を示す。文字起こしや過去のセッションを流し直す、ログからマップを戻す。`cli restore` はログに保存した話者の名前（推定・手入力・引き継ぎ）も戻し、`export.json` と、その後の `cli export --format json` に同じ名前を残す。`cli play` と `cli eval --model` は再生前に同じ依存確認を通り、Chromium の不足・版違いを警告する。claude 経路で Claude SDK がなければ再生を始めず exit 3 で止まる。`cli play` でも AI が相手の名乗りから名前を推定して付け、`log.jsonl` の `speaker-name`（推定）に残す。以後の差分更新の入力とブラウザの字幕・話者の表示にも名前が出る。終了時の md・html の書き出しにも、その再生で推定した名前が出る。再生は空の名前表から始まり、元のログの名前（推定・手入力・引き継ぎ）は流し直さず、声の特徴の引き継ぎも行わない。`cli eval --model` も元の名前を引き継がず、そのランで推定した名前を保存して以後の差分更新の入力に使うが、ブラウザには送らない。`cli play` は差分更新が利用上限で一時停止しても、解けるまで待って残りの発言を反映してから終える（待っている間の Ctrl-C はそこまでの分で書き出す）。`cli eval --model` は一時停止した時点で欠けたマップを採点せず、0 以外で終わる
   差分更新にはマップ上の補足も見せ、会議の中で誤りを指摘された補足だけを消すよう伝える。補足は差分更新では作らず、子や根拠も足さない。消した語もその会議の説明済みとして保持する。
-- **モデルを選ぶ**: 差分更新は Claude・ChatGPT のサブスク・Antigravity（`agy` CLI）・Devin CLI・Apple Intelligence（ローカルモード）。判定（Jev・Clef）で重さに応じてモデルを振り分ける。`pnpm dev` の起動中は `helper/.build/release/live-mindmap-helper settings` のネイティブ設定画面で、会議開始の既定・既定の差分更新モデルと判定モデル（判定なしを含む）・カスタムのモデル定義と判定定義を保存できる。`helper/.build/release/live-mindmap-helper start` のネイティブ開始画面では、それらを初期値に、その回だけの題名・語彙・判断軸・議題・録音・共有画面を確認して会議を始められる。ライブ・録画からのセッションの開始前は、claude 以外の経路なら Claude SDK の不足を警告しない
+- **モデルを選ぶ**: 差分更新は Claude・ChatGPT のサブスク・Antigravity（`agy` CLI）・Devin CLI・Apple Intelligence（ローカルモード）。判定（Jev・Clef）で重さに応じてモデルを振り分ける。`pnpm dev` の起動中は `cli settings` で開くネイティブ設定画面で、会議開始の既定・既定の差分更新モデルと判定モデル（判定なしを含む）・カスタムのモデル定義と判定定義を保存できる。`helper/.build/release/live-mindmap-helper start` のネイティブ開始画面では、それらを初期値に、その回だけの題名・語彙・判断軸・議題・録音・共有画面を確認して会議を始められる。ライブ・録画からのセッションの開始前は、claude 以外の経路なら Claude SDK の不足を警告しない
 - **エージェント向け skill**（`.agents/skills/live-mindmap/`・`cli skill install` / `cli skill uninstall`）: 利用者の AI エージェントが、`--help` と CLI の出力をもとに、会議の開始・録画からの作成・見返し・共有・公開やセットアップを進められる。頼まれた操作の既定の振る舞いは確認なしで進め、依存の導入・外に出す範囲の拡大・モデルの追加呼び出し・送り先の変更など、頼まれた範囲を超えるときだけ止めて聞く。`pnpm cli skill install` はサーバーなしで `~/.agents/skills/live-mindmap`・`~/.claude/skills/live-mindmap` と `~/.local/bin/live-mindmap` の symlink を作り（skill の実パスも出す）、`live-mindmap skill uninstall` で skill のリンクだけを外せる
 - **評価**（`cli eval` ほか）: マップの形・音声認識の精度と遅れを測る。`mapShape`・`edgeJudge`・`siblingJudge`・`cli eval`の既存指標から補足を除く。`supplementJudge`は合成会議の補足1件ずつを5ラベルで判定し、件数・割合を前後各2回の合算で比べる。`cli eval`は補足の量・場面の再現率・追加までの秒数・使用トークンを別の列で集計する（[bench README](server/bench/README.md)）。`peopleAccuracy` は保存済みセッションの案の出した人・TODO の担当・推定名を本文なしの表で採点する。`timelineReplay` で台本から正しい話者付きの発言を作り、認識・話者分離を通した場合と比べられる。`speakerAccuracy` はAIを呼ばず、話者分離の精度、混入検出の当たり・誤検出・遅れ、再起動後のつなぎ直しの内訳を本文なしの表で出す（つなぎ直しは `--restart-at` で実際に再起動したときだけ）。同期済みの実録音で、AEC3 の設定候補ごとの毎分の漏れと二音量の発話の残り方を比べる（[helper README](helper/README.md#aec3-の実録音での比較)）
 
@@ -100,7 +100,7 @@ pnpm dev   # ヘルパーをビルドし、サーバー（127.0.0.1:4319、LIVE_
 
 止めるときは、起動した端末で Ctrl-C を押す。端末が手元に無いとき（エージェントが裏で起動したときなど）は `pnpm cli server stop` で止める。同じ `LIVE_MINDMAP_PORT` のサーバーだけに終了を依頼し、その PID が消えるまで待つ（ブラウザの表示の Vite は止めない）。セッションが進行中なら断るので、先に `pnpm cli stop` で書き出す。開始・終了の処理中も断る。`pkill` などのパターンでは止めない（別の作業のプロセスまで止まる）。
 
-別のターミナルから、CLI でセッションを操作する（`pnpm --filter @live-mindmap/server cli ...`）。同時に扱うセッションは 1 つ。ネイティブの会議開始画面は、常駐サーバーを起動したまま `helper/.build/release/live-mindmap-helper start` で開く（`LIVE_MINDMAP_PORT` を変えているときは `--port` に同じ番号を渡す）。この画面での変更はその回だけで、永続の既定は `helper/.build/release/live-mindmap-helper settings` の設定画面で変える。
+別のターミナルから、CLI でセッションを操作する（`pnpm --filter @live-mindmap/server cli ...`）。同時に扱うセッションは 1 つ。ネイティブの会議開始画面は、常駐サーバーを起動したまま `helper/.build/release/live-mindmap-helper start` で開く（`LIVE_MINDMAP_PORT` を変えているときは `--port` に同じ番号を渡す）。この画面での変更はその回だけで、永続の既定は `cli settings` で開く設定画面で変える。
 
 ```sh
 cli check                                 # 開始せず依存の状態を JSON で確認する（--for start|resume|play|recorded|share、既定 start。play の確認はサーバー不要）
@@ -129,6 +129,7 @@ cli vocab forget <表記>                   # 語を語彙の溜まりから消�
 cli speaker list                          # 次のセッションに名前を引き継ぐために残している話者の声の特徴と名前を表で出す（声の特徴そのものは出さない。サーバーは要らない）
 cli speaker forget <idまたは名前>          # 残している話者の声の特徴と名前を消す（id は list の表示。名前は同じ名前が 1 人だけのとき）。効くのは次の照合から。サーバーは要らない
 cli models                                # 差分更新のモデルの名前・経路・ローカル可否・現在の利用可否を一覧する
+cli settings                              # ネイティブの設定 GUI を開く（macOS だけ。常駐サーバーが必要。GUI が閉じるのは待たず、すでに開いていれば新しいウィンドウは開かない）
 cli login chatgpt / cli logout chatgpt    # ChatGPT のサブスク認証の資格情報を保存する／消す
 cli eval                                  # play で作ったランの指標を表で出す（手順は server/bench/README.md）
 cli server stop                           # 常駐サーバーに終了を依頼して待つ（上記）
@@ -151,7 +152,7 @@ cli review [/Users/<名前>/.live-mindmap/sessions/<開始時刻>] [--self-only]
 
 ### 初回の準備
 
-CI と同じ Node.js 26（`.nvmrc` に指定）を用意してください。別の major では `pnpm bootstrap` が止まります。clone したら一度だけ `pnpm bootstrap` を流し、続けて `pnpm cli skill install` を実行してから `pnpm dev` を起動します。設定画面は `helper/.build/release/live-mindmap-helper settings`、会議開始画面は `helper/.build/release/live-mindmap-helper start` で開けます（どちらも `pnpm dev` の常駐サーバーが動いているとき。`LIVE_MINDMAP_PORT` を変えているときは `--port` に同じ番号を渡します）。`pnpm bootstrap` は Node・pnpm の確認とパッケージのインストール、WebRTC の音声処理ライブラリのビルド、Swift パッケージの取得を並行して行い、最後に pre-push hook を有効にします。パッケージのインストールは、前回成功時から lockfile が変わっていなければ省略します。
+CI と同じ Node.js 26（`.nvmrc` に指定）を用意してください。別の major では `pnpm bootstrap` が止まります。clone したら一度だけ `pnpm bootstrap` を流し、続けて `pnpm cli skill install` を実行してから `pnpm dev` を起動します。設定画面は `pnpm cli settings`、会議開始画面は `helper/.build/release/live-mindmap-helper start` で開けます（どちらも `pnpm dev` の常駐サーバーが動いているとき。`LIVE_MINDMAP_PORT` を変えているときは、CLI にも同じ環境変数を渡し、開始画面には `--port` で同じ番号を渡します）。`pnpm bootstrap` は Node・pnpm の確認とパッケージのインストール、WebRTC の音声処理ライブラリのビルド、Swift パッケージの取得を並行して行い、最後に pre-push hook を有効にします。パッケージのインストールは、前回成功時から lockfile が変わっていなければ省略します。
 
 `pnpm cli skill install` はサーバーなしで実行でき、`~/.agents/skills/live-mindmap`・`~/.claude/skills/live-mindmap` と `~/.local/bin/live-mindmap` に symlink を作って skill の実パスを表示します（`~/.local/bin` が `PATH` にあれば、どのディレクトリからも `live-mindmap` を呼べます）。skill のリンクだけを外したいときは `live-mindmap skill uninstall` を実行します（`~/.local/bin/live-mindmap` は残ります）。
 
@@ -222,7 +223,7 @@ pnpm cli play <文字起こし.transcript.json> --model apple --realtime
 
 設定は `~/.live-mindmap/config.json` の JSON で、`LIVE_MINDMAP_CONFIG` でファイルの場所を変更できます。`LIVE_MINDMAP_MODEL` はモデル名の選択用で、設定ファイルの場所とは別です。`models` は組み込みと設定したモデルの名前・経路・ローカル可否・現在の利用可否を表示します。Apple の可用性を調べ、Devin は CLI の導入・認証を調べますが、ほかの経路の認証や、個々のモデル名・宛先への接続成功を保証する一覧ではありません。
 
-`pnpm dev` の起動中は `helper/.build/release/live-mindmap-helper settings` のネイティブ設定画面で、CLI と同じ設定ファイルの `default`（差分更新）・`judge`（判定。`off` は判定なし）、会議開始の既定（`start.app`・`start.vocab`・`start.criteria`・`start.audio`・`start.screen`）、カスタムの `models`・`judges` を確認・保存できます。組み込みの `claude`・`apple`・`jev`・`clef-flash`・`clef`・`off` はこの画面から変更・削除できません。`apiKeyEnv` には環境変数の名前だけを書き、API キーそのものは画面に入れません。`start` は次の形です。
+`pnpm dev` の起動中は `cli settings` で開くネイティブ設定画面で、CLI と同じ設定ファイルの `default`（差分更新）・`judge`（判定。`off` は判定なし）、会議開始の既定（`start.app`・`start.vocab`・`start.criteria`・`start.audio`・`start.screen`）、カスタムの `models`・`judges` を確認・保存できます。組み込みの `claude`・`apple`・`jev`・`clef-flash`・`clef`・`off` はこの画面から変更・削除できません。`apiKeyEnv` には環境変数の名前だけを書き、API キーそのものは画面に入れません。`cli settings` で `LIVE_MINDMAP_CONFIG` を使うときは絶対パスを指定してください。CLI とサーバーで設定ファイルが食い違うとき、またはどちらかが相対パスのときは、誤ったファイルを変えないように開かずに断ります。`start` は次の形です。
 
 ```json
 {
