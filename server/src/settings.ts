@@ -42,7 +42,8 @@ const stringField = (source: RawObject, key: string) => typeof source[key] === "
 const booleanField = (source: RawObject, key: string) => typeof source[key] === "boolean" ? { [key]: source[key] } : {};
 const numberField = (source: RawObject, key: string) => typeof source[key] === "number" ? { [key]: source[key] } : {};
 
-const protectedModelNames = new Set(["claude", "apple", "local"]);
+const protectedModelNames = new Set(["claude", "apple", "local", "chatgpt", "antigravity", "devin"]);
+const builtInModelNames = new Set(["claude", "apple", "chatgpt", "antigravity", "devin"]);
 const protectedJudgeNames = new Set(["jev", "clef-flash", "clef", "off"]);
 
 const modelDefinitionsOf = (config: unknown, models: readonly ModelCatalogEntry[]): SettingsStatus["modelDefinitions"] => {
@@ -53,7 +54,7 @@ const modelDefinitionsOf = (config: unknown, models: readonly ModelCatalogEntry[
     return {
       name: model.name,
       route: model.route,
-      builtIn: model.name === "apple" || (model.name === "claude" && !overridden),
+      builtIn: builtInModelNames.has(model.name) && (model.name === "apple" || !overridden),
       editable: overridden && !protectedModelNames.has(model.name),
       local: model.local,
       ...stringField(source, "model"),

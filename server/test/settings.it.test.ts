@@ -216,7 +216,7 @@ describe("設定ファイルの読み書き", () => {
     });
 
     const removed = yield* saveSettings({ models: { remove: ["my-runtime"] } }).pipe(Effect.provide(layer));
-    expect(removed.modelDefinitions.map((definition) => definition.name)).toEqual(["claude", "apple"]);
+    expect(removed.modelDefinitions.map((definition) => definition.name)).toEqual(["claude", "apple", "chatgpt", "antigravity", "devin"]);
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
 
@@ -512,6 +512,34 @@ describe("設定ファイルの読み書き", () => {
     expect(validCheck.status).toBe(200);
     expect(yield* Effect.tryPromise(() => validCheck.json())).toEqual({ valid: true });
     expect(launches).toEqual([]);
+
+    const badEffort = yield* Effect.tryPromise(() => fetch(`${url}/check`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ effort: "low" }),
+    }));
+    expect(badEffort.status).toBe(400);
+    expect((yield* Effect.tryPromise(() => badEffort.json())).error).toContain("effort は Antigravity");
+
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
+      default: "remote",
+      models: {
+        remote: { route: "openai-compatible", model: "synthetic", url: "http://127.0.0.1:1/v1" },
+        agy: { route: "antigravity", model: "gemini-4-neon-medium", effort: "low" },
+      },
+      judge: "off",
+      start: { app: "us.zoom.xos" },
+    })));
+    const effortCheck = yield* Effect.tryPromise(() => fetch(`${url}/check`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "agy", effort: "high" }),
+    }));
+    expect(effortCheck.status).toBe(200);
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
+      default: "remote",
+      models: { remote: { route: "openai-compatible", model: "synthetic", url: "http://127.0.0.1:1/v1" } },
+      judge: "off",
+      start: { app: "us.zoom.xos", vocab: "港南店\nZendesk", criteria: "運用負荷\n品質", audio: false, screen: false },
+    })));
 
     const badAgenda = yield* Effect.tryPromise(() => fetch(url, {
       method: "POST", headers: { "content-type": "application/json" },

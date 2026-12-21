@@ -671,16 +671,19 @@ describe("CLI", () => {
       const rows = deps.stdout.join("").trim().split("\n");
       expect(rows[0]!.trim().split(/\s+/)).toEqual(["名前", "経路", "ローカル", "使えるか"]);
       const entries = Object.fromEntries(rows.slice(1).map((line) => {
-        const match = /^(\S+)\s+(Claude|子プロセス|OpenAI 互換|ChatGPT)\s+(\S+)\s+(.+)$/.exec(line.trim());
+        const match = /^(\S+)\s+(Claude|子プロセス|OpenAI 互換|ChatGPT|Antigravity|Devin)\s+(\S+)\s+(.+)$/.exec(line.trim());
         expect(match).not.toBeNull();
         return [match![1], match!.slice(2)];
       }));
-      expect(Object.keys(entries).sort()).toEqual(["apple", "claude", "fast", "ollama", "subscription"]);
+      expect(Object.keys(entries).sort()).toEqual(["antigravity", "apple", "chatgpt", "claude", "devin", "fast", "ollama", "subscription"]);
       expect(entries.claude).toEqual(["Claude", "-", expect.stringContaining("はい")]);
       expect(entries.fast).toEqual(["Claude", "-", expect.stringContaining("はい")]);
       expect(entries.apple).toEqual(["子プロセス", "はい", expect.stringMatching(/いいえ.*準備中/)]);
       expect(entries.ollama).toEqual(["OpenAI 互換", "-", expect.stringContaining("はい")]);
       expect(entries.subscription).toEqual(["ChatGPT", "-", expect.stringContaining("はい")]);
+      expect(entries.chatgpt?.[0]).toBe("ChatGPT");
+      expect(entries.antigravity?.[0]).toBe("Antigravity");
+      expect(entries.devin?.[0]).toBe("Devin");
       expect(external.openClaudeUpdater).not.toHaveBeenCalled();
       expect(external.openListener).not.toHaveBeenCalled();
       expect(existsSync(sessions)).toBe(false);

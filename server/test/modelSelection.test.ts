@@ -42,7 +42,7 @@ describe("モデル選択（Issue #663）", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error("有効なモデル定義が拒否されました");
     expect(result.models.filter((model) => model.local).map((model) => model.name)).toEqual(["apple"]);
-    expect(result.models.filter((model) => model.reason === undefined).map((model) => model.name).sort()).toEqual(["apple", "careful", "claude", "fast", "ollama", "subscription"]);
+    expect(result.models.filter((model) => model.reason === undefined).map((model) => model.name).sort()).toEqual(["antigravity", "apple", "careful", "chatgpt", "claude", "devin", "fast", "ollama", "subscription"]);
     expect(listModels({ config: { models: { apple: models.fast } }, configPath, macState: {} }).ok).toBe(false);
   });
 
@@ -245,12 +245,24 @@ describe("モデル選択（Issue #663）", () => {
     });
   });
 
-  it.each(["missing", "chatgpt"])("unknownModelDiagnostic: %s は候補と設定パスを含む 2 行", (name) => {
-    const lines = refused(select({ model: name }, undefined, { models }));
-    expect(lines[0]).toContain(name);
+  it("unknownModelDiagnostic: missing は候補と設定パスを含む 2 行", () => {
+    const lines = refused(select({ model: "missing" }, undefined, { models }));
+    expect(lines[0]).toContain("missing");
     expect(lines[0]).toContain("設定にありません");
-    for (const candidate of ["claude", "apple", ...Object.keys(models)]) expect(lines[1]).toContain(candidate);
+    for (const candidate of ["claude", "apple", "chatgpt", "antigravity", "devin", ...Object.keys(models)]) expect(lines[1]).toContain(candidate);
     expect(lines[1]).toContain(configPath);
+  });
+
+  it.each([
+    { name: "chatgpt", route: "chatgpt", model: "gpt-6-luna" },
+    { name: "antigravity", route: "antigravity", model: "gemini-4-neon-medium" },
+    { name: "devin", route: "devin", model: "swe" },
+  ])("組み込みの $name は設定なしで正式名を選べる", ({ name, route, model }) => {
+    expect(select({ model: name }, undefined, {})).toEqual({
+      ok: true,
+      model: { name, route, model, local: false },
+      local: false,
+    });
   });
 
   it.each([

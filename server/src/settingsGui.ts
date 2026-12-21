@@ -72,7 +72,7 @@ export const settingsGuiPids = (psOutput: string, helperPath: string, port: numb
     const rest = commandLine.slice(helperPath.length);
     if (!rest.startsWith(" ")) return [];
     const args = rest.trim().split(/\s+/);
-    if (args[0] !== "settings") return [];
+    if (args[0] !== "settings" && args[0] !== "start") return [];
     const portIndex = args.lastIndexOf("--port");
     if (portIndex === -1) return [];
     return Number(args[portIndex + 1]) === port ? [Number(matched[1])] : [];

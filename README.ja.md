@@ -73,7 +73,7 @@ AIは毎回マップを作り直さず、既存の構造に次の操作を加え
 
 - **やり直す**（`cli play`・`cli restore`）: `cli restore` は `supplement` 行を含むログから、添える先の下に補足ノードも復元する。見返しにも補足を表示する。会議の外の知識は薄い色と斜体で区別し、選ぶと「この語が話された発言」を示す。文字起こしや過去のセッションを流し直す、ログからマップを戻す。`cli restore` はログに保存した話者の名前（推定・手入力・引き継ぎ）も戻し、`export.json` と、その後の `cli export --format json` に同じ名前を残す。`cli play` と `cli eval --model` は再生前に同じ依存確認を通り、Chromium の不足・版違いを警告する。claude 経路で Claude SDK がなければ再生を始めず exit 3 で止まる。`cli play` でも AI が相手の名乗りから名前を推定して付け、`log.jsonl` の `speaker-name`（推定）に残す。以後の差分更新の入力とブラウザの字幕・話者の表示にも名前が出る。終了時の md・html の書き出しにも、その再生で推定した名前が出る。再生は空の名前表から始まり、元のログの名前（推定・手入力・引き継ぎ）は流し直さず、声の特徴の引き継ぎも行わない。`cli eval --model` も元の名前を引き継がず、そのランで推定した名前を保存して以後の差分更新の入力に使うが、ブラウザには送らない。`cli play` は差分更新が利用上限で一時停止しても、解けるまで待って残りの発言を反映してから終える（待っている間の Ctrl-C はそこまでの分で書き出す）。`cli eval --model` は一時停止した時点で欠けたマップを採点せず、0 以外で終わる
   差分更新にはマップ上の補足も見せ、会議の中で誤りを指摘された補足だけを消すよう伝える。補足は差分更新では作らず、子や根拠も足さない。消した語もその会議の説明済みとして保持する。
-- **モデルを選ぶ**: 差分更新は Claude・ChatGPT のサブスク・Antigravity（`agy` CLI）・Devin CLI・Apple Intelligence（ローカルモード）。判定（Jev・Clef）で重さに応じてモデルを振り分ける。`pnpm dev` の起動中は `cli settings` で開くネイティブ設定画面で、会議開始の既定・既定の差分更新モデルと判定モデル（判定なしを含む）・カスタムのモデル定義と判定定義を保存できる。`helper/.build/release/live-mindmap-helper start` のネイティブ開始画面では、それらを初期値に、その回だけの題名・語彙・判断軸・議題・録音・共有画面を確認して会議を始められる。ライブ・録画からのセッションの開始前は、claude 以外の経路なら Claude SDK の不足を警告しない
+- **モデルを選ぶ**: 差分更新は Claude・ChatGPT のサブスク・Antigravity（`agy` CLI）・Devin CLI・Apple Intelligence（ローカルモード）。判定（Jev・Clef）で重さに応じてモデルを振り分ける。`pnpm dev` の起動中は `cli settings` で開くネイティブ画面の設定タブで、会議開始の既定・既定の差分更新モデルと判定モデル（判定なしを含む）・カスタムのモデル定義と判定定義を保存できる。`helper/.build/release/live-mindmap-helper start` は同じネイティブ画面の会議開始タブを開き、それらを初期値に、その回だけの題名・語彙・判断軸・議題・録音・共有画面を確認して会議を始められる。ライブ・録画からのセッションの開始前は、claude 以外の経路なら Claude SDK の不足を警告しない
 - **エージェント向け skill**（`.agents/skills/live-mindmap/`・`cli skill install` / `cli skill uninstall`）: 利用者の AI エージェントが、`--help` と CLI の出力をもとに、会議の開始・録画からの作成・見返し・共有・公開やセットアップを進められる。頼まれた操作の既定の振る舞いは確認なしで進め、依存の導入・外に出す範囲の拡大・モデルの追加呼び出し・送り先の変更など、頼まれた範囲を超えるときだけ止めて聞く。`pnpm cli skill install` はサーバーなしで `~/.agents/skills/live-mindmap`・`~/.claude/skills/live-mindmap` と `~/.local/bin/live-mindmap` の symlink を作り（skill の実パスも出す）、`live-mindmap skill uninstall` で skill のリンクだけを外せる
 - **評価**（`cli eval` ほか）: マップの形・音声認識の精度と遅れを測る。`mapShape`・`edgeJudge`・`siblingJudge`・`cli eval`の既存指標から補足を除く。`supplementJudge`は合成会議の補足1件ずつを5ラベルで判定し、件数・割合を前後各2回の合算で比べる。`cli eval`は補足の量・場面の再現率・追加までの秒数・使用トークンを別の列で集計する（[bench README](server/bench/README.md)）。`peopleAccuracy` は保存済みセッションの案の出した人・TODO の担当・推定名を本文なしの表で採点する。`timelineReplay` で台本から正しい話者付きの発言を作り、認識・話者分離を通した場合と比べられる。`speakerAccuracy` はAIを呼ばず、話者分離の精度、混入検出の当たり・誤検出・遅れ、再起動後のつなぎ直しの内訳を本文なしの表で出す（つなぎ直しは `--restart-at` で実際に再起動したときだけ）。同期済みの実録音で、AEC3 の設定候補ごとの毎分の漏れと二音量の発話の残り方を比べる（[helper README](helper/README.md#aec3-の実録音での比較)）
 
@@ -100,7 +100,7 @@ pnpm dev   # ヘルパーをビルドし、サーバー（127.0.0.1:4319、LIVE_
 
 止めるときは、起動した端末で Ctrl-C を押す。端末が手元に無いとき（エージェントが裏で起動したときなど）は `pnpm cli server stop` で止める。同じ `LIVE_MINDMAP_PORT` のサーバーだけに終了を依頼し、その PID が消えるまで待つ（ブラウザの表示の Vite は止めない）。セッションが進行中なら断るので、先に `pnpm cli stop` で書き出す。開始・終了の処理中も断る。`pkill` などのパターンでは止めない（別の作業のプロセスまで止まる）。
 
-別のターミナルから、CLI でセッションを操作する（`pnpm --filter @live-mindmap/server cli ...`）。同時に扱うセッションは 1 つ。ネイティブの会議開始画面は、常駐サーバーを起動したまま `helper/.build/release/live-mindmap-helper start` で開く（`LIVE_MINDMAP_PORT` を変えているときは `--port` に同じ番号を渡す）。この画面での変更はその回だけで、永続の既定は `cli settings` で開く設定画面で変える。
+別のターミナルから、CLI でセッションを操作する（`pnpm --filter @live-mindmap/server cli ...`）。同時に扱うセッションは 1 つ。ネイティブの会議開始タブは、常駐サーバーを起動したまま `helper/.build/release/live-mindmap-helper start` で開く（`LIVE_MINDMAP_PORT` を変えているときは `--port` に同じ番号を渡す）。`cli settings` と同じウィンドウをタブで切り替える。このタブでの変更はその回だけで、永続の既定は設定タブで変える。
 
 ```sh
 cli check                                 # 開始せず依存の状態を JSON で確認する（--for start|resume|play|recorded|share、既定 start。play の確認はサーバー不要）
@@ -152,7 +152,7 @@ cli review [/Users/<名前>/.live-mindmap/sessions/<開始時刻>] [--self-only]
 
 ### 初回の準備
 
-CI と同じ Node.js 26（`.nvmrc` に指定）を用意してください。別の major では `pnpm bootstrap` が止まります。clone したら一度だけ `pnpm bootstrap` を流し、続けて `pnpm cli skill install` を実行してから `pnpm dev` を起動します。設定画面は `pnpm cli settings`、会議開始画面は `helper/.build/release/live-mindmap-helper start` で開けます（どちらも `pnpm dev` の常駐サーバーが動いているとき。`LIVE_MINDMAP_PORT` を変えているときは、CLI にも同じ環境変数を渡し、開始画面には `--port` で同じ番号を渡します）。`pnpm bootstrap` は Node・pnpm の確認とパッケージのインストール、WebRTC の音声処理ライブラリのビルド、Swift パッケージの取得を並行して行い、最後に pre-push hook を有効にします。パッケージのインストールは、前回成功時から lockfile が変わっていなければ省略します。
+CI と同じ Node.js 26（`.nvmrc` に指定）を用意してください。別の major では `pnpm bootstrap` が止まります。clone したら一度だけ `pnpm bootstrap` を流し、続けて `pnpm cli skill install` を実行してから `pnpm dev` を起動します。ネイティブ画面は設定タブが `pnpm cli settings`、会議開始タブが `helper/.build/release/live-mindmap-helper start` で開けます（どちらも `pnpm dev` の常駐サーバーが動いているとき。`LIVE_MINDMAP_PORT` を変えているときは、CLI にも同じ環境変数を渡し、開始画面には `--port` で同じ番号を渡します）。`pnpm bootstrap` は Node・pnpm の確認とパッケージのインストール、WebRTC の音声処理ライブラリのビルド、Swift パッケージの取得を並行して行い、最後に pre-push hook を有効にします。パッケージのインストールは、前回成功時から lockfile が変わっていなければ省略します。
 
 `pnpm cli skill install` はサーバーなしで実行でき、`~/.agents/skills/live-mindmap`・`~/.claude/skills/live-mindmap` と `~/.local/bin/live-mindmap` に symlink を作って skill の実パスを表示します（`~/.local/bin` が `PATH` にあれば、どのディレクトリからも `live-mindmap` を呼べます）。skill のリンクだけを外したいときは `live-mindmap skill uninstall` を実行します（`~/.local/bin/live-mindmap` は残ります）。
 
@@ -219,11 +219,11 @@ pnpm cli start --app us.zoom.xos --local
 pnpm cli play <文字起こし.transcript.json> --model apple --realtime
 ```
 
-`start` と `play` の通常時の選択順は、`--model <名前>` → 環境変数 `LIVE_MINDMAP_MODEL` → 設定ファイルの `default` → 組み込みの `claude` です。`--local` は `apple` を選び、別モデルの `--model` との併用を拒否します。`--model apple` でもローカルモードになります。組み込みは `claude` と `apple`。それ以外は設定に付けた名前で選びます。
+`start` と `play` の通常時の選択順は、`--model <名前>` → 環境変数 `LIVE_MINDMAP_MODEL` → 設定ファイルの `default` → 組み込みの `claude` です。`--local` は `apple` を選び、別モデルの `--model` との併用を拒否します。`--model apple` でもローカルモードになります。組み込みは `claude`・`apple`・`chatgpt`（`gpt-6-luna`）・`antigravity`（`gemini-4-neon-medium`）・`devin`（`swe`）。ほかのモデル名や effort 固定の定義は、設定に付けた名前で選びます。
 
 設定は `~/.live-mindmap/config.json` の JSON で、`LIVE_MINDMAP_CONFIG` でファイルの場所を変更できます。`LIVE_MINDMAP_MODEL` はモデル名の選択用で、設定ファイルの場所とは別です。`models` は組み込みと設定したモデルの名前・経路・ローカル可否・現在の利用可否を表示します。Apple の可用性を調べ、Devin は CLI の導入・認証を調べますが、ほかの経路の認証や、個々のモデル名・宛先への接続成功を保証する一覧ではありません。
 
-`pnpm dev` の起動中は `cli settings` で開くネイティブ設定画面で、CLI と同じ設定ファイルの `default`（差分更新）・`judge`（判定。`off` は判定なし）、会議開始の既定（`start.app`・`start.vocab`・`start.criteria`・`start.audio`・`start.screen`）、カスタムの `models`・`judges` を確認・保存できます。組み込みの `claude`・`apple`・`jev`・`clef-flash`・`clef`・`off` はこの画面から変更・削除できません。`apiKeyEnv` には環境変数の名前だけを書き、API キーそのものは画面に入れません。`cli settings` で `LIVE_MINDMAP_CONFIG` を使うときは絶対パスを指定してください。CLI とサーバーで設定ファイルが食い違うとき、またはどちらかが相対パスのときは、誤ったファイルを変えないように開かずに断ります。`start` は次の形です。
+`pnpm dev` の起動中は `cli settings` で開くネイティブ画面の設定タブで、CLI と同じ設定ファイルの `default`（差分更新）・`judge`（判定。`off` は判定なし）、会議開始の既定（`start.app`・`start.vocab`・`start.criteria`・`start.audio`・`start.screen`）、カスタムの `models`・`judges` を確認・保存できます。組み込みの `claude`・`apple`・`chatgpt`・`antigravity`・`devin`・`jev`・`clef-flash`・`clef`・`off` はこの画面から変更・削除できません。`apiKeyEnv` には環境変数の名前だけを書き、API キーそのものは画面に入れません。`cli settings` で `LIVE_MINDMAP_CONFIG` を使うときは絶対パスを指定してください。CLI とサーバーで設定ファイルが食い違うとき、またはどちらかが相対パスのときは、誤ったファイルを変えないように開かずに断ります。`start` は次の形です。
 
 ```json
 {
@@ -237,7 +237,7 @@ pnpm cli play <文字起こし.transcript.json> --model apple --realtime
 }
 ```
 
-`app`・`vocab`・`criteria` は書かなければ既定なし、`audio`・`screen` は書かなければ true です。`vocab`・`criteria` はパスではなく本文そのもので、1 行ごとに読み、前後の空白と空行を落とします。`--vocab`・`--criteria` のファイル指定はその回だけ設定より優先します。`start.app` は `start` だけに使い、`solo` では `app`・`screen` を無視します。`LIVE_MINDMAP_CONFIG` で変えた保存先も同じように使い、画面で編集しない設定は消さずに残します。`LIVE_MINDMAP_MODEL`・`LIVE_MINDMAP_JUDGE` で上書きされているときは画面に表示します。`models`・`judges` は設定画面から追加・変更・削除できます。OpenAI 互換の `extraBody` は設定画面では編集せず、同じ経路の変更では既存の値を保持します。`helper/.build/release/live-mindmap-helper start` の開始画面でも同じ設定ファイルを初期値に使いますが、開始画面で変えた値はその回だけで、ファイルには保存しません。議題は `目的:` の行から始まる本文を直接入れられ、CLI の `--agenda <file>` によるファイル指定もその回だけ使えます。開始前にモデル名と判定の組み合わせをサーバーで確かめ、始められないときは理由を画面に出します。開始できると、ブラウザで表示（`http://localhost:5173`）を別ウィンドウで自動で開きます。どの場合でも同じ URL を画面に表示し、「開く」で開き直せます。
+`app`・`vocab`・`criteria` は書かなければ既定なし、`audio`・`screen` は書かなければ true です。`vocab`・`criteria` はパスではなく本文そのもので、1 行ごとに読み、前後の空白と空行を落とします。`--vocab`・`--criteria` のファイル指定はその回だけ設定より優先します。`start.app` は `start` だけに使い、`solo` では `app`・`screen` を無視します。`LIVE_MINDMAP_CONFIG` で変えた保存先も同じように使い、画面で編集しない設定は消さずに残します。`LIVE_MINDMAP_MODEL`・`LIVE_MINDMAP_JUDGE` で上書きされているときは画面に表示します。`models`・`judges` は設定画面から追加・変更・削除できます。OpenAI 互換の `extraBody` は設定画面では編集せず、同じ経路の変更では既存の値を保持します。`helper/.build/release/live-mindmap-helper start` の会議開始タブでも同じ設定ファイルを初期値に使いますが、このタブで変えた値はその回だけで、ファイルには保存しません。議題は `目的:` の行から始まる本文を直接入れられ、CLI の `--agenda <file>` によるファイル指定もその回だけ使えます。開始前にモデル名と判定の組み合わせをサーバーで確かめ、始められないときは理由を画面に出します。Antigravity を選んだときは effort もその回だけ選べます。開始できると、ブラウザで表示（`http://localhost:5173`）を別ウィンドウで自動で開きます。どの場合でも同じ URL を画面に表示し、「開く」で開き直せます。
 
 停止時の要約も同じ設定ファイルで変えられます（ネイティブ設定画面ではまだ編集しません）。`summary.style` は `brief`・`alerts`・`detail`・`off`、`summary.note` にはチームごとの注文を 500 字まで書けます。`summary.direction` には誰が何のために読むか・何を目立たせるか、`summary.criteria` にはできた図の良し悪しを判断する指標を 12 件まで書けます。方向性または指標を書くと、要約図の配置も AI に組ませます（モデル呼び出しは最大 3 回、AI の描画は 90 秒で打ち切り）。その回だけ変える `cli stop --summary`・`cli stop --summary-note`・`cli stop --summary-direction`・`cli stop --summary-criterion` が設定より優先です。
 
@@ -337,38 +337,29 @@ ChatGPT は Sign in with ChatGPT で Plus / Pro のサブスクを使います�
 pnpm cli login chatgpt
 ```
 
-ブラウザで認可すると、資格情報を `~/.live-mindmap/auth/chatgpt.json` に保存します。次は `config.json` の例です。`my-chatgpt` は利用者が付ける名前で、組み込みのモデル名ではありません。
+ブラウザで認可すると、資格情報を `~/.live-mindmap/auth/chatgpt.json` に保存します。組み込みの `chatgpt` は `gpt-6-luna` を使います。既定にするときは `config.json` に次だけを書きます。
 
 ```json
 {
-  "default": "my-chatgpt",
-  "models": {
-    "my-chatgpt": {
-      "route": "chatgpt",
-      "model": "gpt-6-luna",
-      "images": false
-    }
-  }
+  "default": "chatgpt"
 }
 ```
 
 ```sh
-pnpm cli start --app us.zoom.xos --model my-chatgpt
+pnpm cli start --app us.zoom.xos --model chatgpt
 ```
 
-Plus の 5 時間ごとの利用上限は、プランを使う他のアプリと共有されます。上限に当たると、差分更新を一時停止します。残りの枠は ChatGPT の設定で確認してください。この設定例の品質は保証しません。短い合成会議区間での成功は、会議全体の品質や等速再生の遅れを保証するものではありません。経路の選定と実測範囲は [ADR 0019](docs/adr/0019-chatgpt-subscription-direct-responses-api.md) に記録しています。
+別の ChatGPT モデルを使うときだけ、`models` に利用者が付ける名前で `route: "chatgpt"` と `model` を書いてください。
+
+Plus の 5 時間ごとの利用上限は、プランを使う他のアプリと共有されます。上限に当たると、差分更新を一時停止します。残りの枠は ChatGPT の設定で確認してください。この経路の品質は保証しません。短い合成会議区間での成功は、会議全体の品質や等速再生の遅れを保証するものではありません。経路の選定と実測範囲は [ADR 0019](docs/adr/0019-chatgpt-subscription-direct-responses-api.md) に記録しています。
 
 ### Antigravity（`agy` CLI）
 
-PATH 上の `agy` CLI を `stream-json` モードの子プロセスで呼びます。事前に `agy` のログインとモデル名（`agy models`）を確認してください。`effort`（`low` / `medium` / `high` / `xhigh` / `max`）は任意です。
+PATH 上の `agy` CLI を `stream-json` モードの子プロセスで呼びます。事前に `agy` のログインとモデル名（`agy models`）を確認してください。組み込みの `antigravity` は `gemini-4-neon-medium` を使います。`effort`（`low` / `medium` / `high` / `xhigh` / `max`）は任意で、開始画面ではその回だけ選べます。固定するときや別モデルを使うときは、設定に利用者が付ける名前で書きます。
 
 ```json
 {
   "models": {
-    "agy-neon": {
-      "route": "antigravity",
-      "model": "gemini-4-neon-medium"
-    },
     "agy-carbon-low": {
       "route": "antigravity",
       "model": "gemini-4-carbon",
@@ -379,7 +370,8 @@ PATH 上の `agy` CLI を `stream-json` モードの子プロセスで呼びま�
 ```
 
 ```sh
-pnpm cli start --app us.zoom.xos --model agy-neon
+pnpm cli start --app us.zoom.xos --model antigravity
+pnpm cli start --app us.zoom.xos --model agy-carbon-low
 ```
 
 共有画面の画像は AI へ送らず（OCR の文字は語彙補正に使います）、`images`・`maxTokens`・`extraBody` は指定できません。利用上限に当たると差分更新を一時停止します。ローカルモードの対象外です。
@@ -394,22 +386,11 @@ devin auth status
 devin models list
 ```
 
-次は `config.json` の例です。`my-devin` は利用者が付ける名前で、組み込みのモデル名ではありません。`model` には `swe`・`opus`・`gpt` など、`devin models list` で利用できる名前または短縮名を指定します。
-
-```json
-{
-  "models": {
-    "my-devin": {
-      "route": "devin",
-      "model": "swe"
-    }
-  }
-}
-```
+組み込みの `devin` は `swe` を使います。`model` には `swe`・`opus`・`gpt` など、`devin models list` で利用できる名前または短縮名を指定できます。別のモデルを使うときだけ、`models` に利用者が付ける名前で `route: "devin"` と `model` を書いてください。
 
 ```sh
 pnpm cli models
-pnpm cli start --app us.zoom.xos --model my-devin
+pnpm cli start --app us.zoom.xos --model devin
 ```
 
 `pnpm cli models` で CLI 未導入・未認証・接続失敗を確認できます。開始時にも同じ確認をし、使えないときは会議を始める前に対処方法を表示します。`images`・`maxTokens`・`extraBody`・`effort` は指定できません。利用上限に当たると差分更新を一時停止します。ローカルモードの対象外で、`--no-map` では Devin を呼びません。

@@ -74,7 +74,7 @@ describe("settingsGuiPids", () => {
     expect(settingsGuiPids(output, helperPath, 5555)).toEqual([101]);
   });
 
-  it("settings サブコマンドの GUI だけを見つけ、run・start・接頭辞が同じ別ファイルは除外する", () => {
+  it("settings・start サブコマンドの GUI を見つけ、run・接頭辞が同じ別ファイルは除外する", () => {
     const output = [
       `101 ${helperPath} settings --port 4319`,
       `102 ${helperPath} start --port 4319`,
@@ -82,7 +82,7 @@ describe("settingsGuiPids", () => {
       `104 ${helperPath}-other settings`,
       `105 /usr/bin/pgrep helper settings`,
     ].join("\n");
-    expect(settingsGuiPids(output, helperPath, 4319)).toEqual([101]);
+    expect(settingsGuiPids(output, helperPath, 4319)).toEqual([101, 102]);
   });
 
   it("ポートが違う settings は既存画面とみなさず、ポート省略では実際のポートを確かめられないので再利用しない", () => {

@@ -60,6 +60,10 @@ export const supportsImages = (model: ExecutableModel | undefined): boolean => {
   }
 };
 export const defaultClaude: Extract<ExecutableModel, { route: "claude" }> = { name: "claude", route: "claude", model: "claude-sonnet-5-5", local: false };
+export const defaultChatgpt: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt", route: "chatgpt", model: "gpt-6-luna", local: false };
+export const defaultAntigravity: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity", route: "antigravity", model: "gemini-4-neon-medium", local: false };
+export const defaultDevin: Extract<ExecutableModel, { route: "devin" }> = { name: "devin", route: "devin", model: "swe", local: false };
+const defaultToolModels = [defaultChatgpt, defaultAntigravity, defaultDevin] as const;
 type NamedModel = (typeof ModelDefinition.Type & { readonly name: string }) | { readonly name: "apple"; readonly route: "apple" };
 export type ModelFlags = { readonly model?: string; readonly local?: boolean };
 type ModelInput = {
@@ -93,7 +97,9 @@ const catalog = (config: unknown, configPath: string): Catalog | Refusal => {
     ok: true,
     models: [
       ...(Object.hasOwn(definitions, "claude") ? [] : [defaultClaude]),
-      { name: "apple", route: "apple" }, ...configured,
+      { name: "apple", route: "apple" },
+      ...defaultToolModels.filter((model) => !Object.hasOwn(definitions, model.name)),
+      ...configured,
     ],
     defaultName: parsed.success.default ?? "claude",
   };

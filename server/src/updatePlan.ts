@@ -64,6 +64,15 @@ export const acceptPlan = (body: PlanBody): AcceptedPlan => {
   return { ok: true, plan: routed(body.judge) };
 };
 
+export const applyPlanEffort = (plan: UpdatePlan, effort: "low" | "medium" | "high" | "xhigh" | "max" | undefined): PlanResolution => {
+  if (effort === undefined) return { ok: true, plan };
+  if (plan.kind !== "single" || plan.model.route !== "antigravity") {
+    return { ok: false, lines: ["effort は Antigravity の差分更新モデルにだけ指定できます"] };
+  }
+  const model = plan.model;
+  return { ok: true, plan: { kind: "single", model: { ...model, effort } } };
+};
+
 export const needsTransferToken = (plan: UpdatePlan): boolean => {
   if (plan.kind === "routed") return true;
   switch (plan.model.route) {

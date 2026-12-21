@@ -16,8 +16,13 @@ describe("設定画面の状態", () => {
       start: { audio: true, screen: true },
       summary: { style: "detail" },
     });
-    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple"]);
+    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple", "chatgpt", "antigravity", "devin"]);
     expect(status.judges.map((judge) => judge.name)).toEqual(["jev", "clef-flash", "clef", "off"]);
+    expect(status.modelDefinitions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "chatgpt", route: "chatgpt", builtIn: true, editable: false, model: "gpt-6-luna" }),
+      expect.objectContaining({ name: "antigravity", route: "antigravity", builtIn: true, editable: false, model: "gemini-4-neon-medium" }),
+      expect.objectContaining({ name: "devin", route: "devin", builtIn: true, editable: false, model: "swe" }),
+    ]));
   });
 
   it("モデルと判定の定義を選択肢に出し、環境変数の上書きを示す", () => {
@@ -34,7 +39,7 @@ describe("設定画面の状態", () => {
       },
     });
     expect(status).toMatchObject({ valid: true, default: "fast", judge: "slow", envModel: "careful", envJudge: "off" });
-    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple", "fast", "careful"]);
+    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple", "chatgpt", "antigravity", "devin", "fast", "careful"]);
     expect(status.judges).toContainEqual({ name: "slow", timeoutMs: 1500 });
     expect(status.modelDefinitions).toContainEqual({ name: "fast", route: "claude", builtIn: false, editable: true, local: false, model: "claude-haiku-5-5" });
     expect(status.modelDefinitions).toContainEqual({ name: "claude", route: "claude", builtIn: true, editable: false, local: false, model: "claude-sonnet-5-5" });
@@ -68,7 +73,7 @@ describe("設定画面の状態", () => {
   it("default の local 別名は apple として表示する", () => {
     const status = inspectSettings({ ...location, config: { default: "local" }, exists: true });
     expect(status.default).toBe("apple");
-    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple"]);
+    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple", "chatgpt", "antigravity", "devin"]);
   });
 
   it("local という名前のカスタムモデルは default に保存できない選択肢から外す", () => {
@@ -78,7 +83,7 @@ describe("設定画面の状態", () => {
       exists: true,
     });
     expect(status.valid).toBe(true);
-    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple", "fast"]);
+    expect(status.models.map((model) => model.name)).toEqual(["claude", "apple", "chatgpt", "antigravity", "devin", "fast"]);
   });
 
   it("default や judge が選べない名前なら不正として理由を返す", () => {
