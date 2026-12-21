@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { Effect, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { DEFAULT_PORT } from "./config.ts";
 import { HELPER_BUILD_COMMAND, resolveHelperPath } from "./helperPath.ts";
 
 export class SettingsGuiFailed extends Schema.TaggedError<SettingsGuiFailed>()("SettingsGuiFailed", { message: Schema.String }) {}
@@ -35,7 +36,7 @@ const readSettingsGuiProcesses = Effect.fnUntraced(function* (spawner: SettingsG
   );
 });
 
-export const settingsGuiPids = (psOutput: string, helperPath: string): ReadonlyArray<number> =>
+export const settingsGuiPids = (psOutput: string, helperPath: string, port: number): ReadonlyArray<number> =>
   psOutput.split("\n").flatMap((line) => {
     const matched = /^\s*(\d+)\s+(.+)$/.exec(line);
     if (matched === null) return [];
@@ -43,7 +44,11 @@ export const settingsGuiPids = (psOutput: string, helperPath: string): ReadonlyA
     if (!commandLine.startsWith(helperPath)) return [];
     const rest = commandLine.slice(helperPath.length);
     if (!rest.startsWith(" ")) return [];
-    return rest.trim().split(/\s+/)[0] === "settings" ? [Number(matched[1])] : [];
+    const args = rest.trim().split(/\s+/);
+    if (args[0] !== "settings") return [];
+    const portIndex = args.indexOf("--port");
+    const existingPort = portIndex === -1 ? DEFAULT_PORT : Number(args[portIndex + 1]);
+    return existingPort === port ? [Number(matched[1])] : [];
   });
 
 export const makeSettingsGui = ({ platform, env, exists, spawner }: SettingsGuiDeps): {
@@ -63,7 +68,7 @@ export const makeSettingsGui = ({ platform, env, exists, spawner }: SettingsGuiD
     const processes = yield* readSettingsGuiProcesses(spawner).pipe(
       Effect.mapError((error) => failed(`${error.message}\nこのコマンドでは設定 GUI を開いていません。すでに開いているか確かめてから、必要ならもう一度実行してください`)),
     );
-    const existing = settingsGuiPids(processes, prepared.helperPath)[0];
+    const existing = settingsGuiPids(processes, prepared.helperPath, port)[0];
     if (existing !== undefined) return { kind: "alreadyOpen" as const, pid: existing };
     return yield* Effect.scoped(Effect.gen(function* () {
       const handle = yield* spawner.spawn(ChildProcess.make(prepared.helperPath, ["settings", "--port", String(port)], {

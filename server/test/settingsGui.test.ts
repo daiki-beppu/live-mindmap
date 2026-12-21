@@ -56,7 +56,17 @@ describe("settingsGuiPids", () => {
       `104 ${helperPath}-other settings`,
       `105 /usr/bin/pgrep helper settings`,
     ].join("\n");
-    expect(settingsGuiPids(output, helperPath)).toEqual([101]);
+    expect(settingsGuiPids(output, helperPath, 4319)).toEqual([101]);
+  });
+
+  it("ポートが違う settings は既存画面とみなさず、ポート省略は既定ポートとみなす", () => {
+    const output = [
+      `101 ${helperPath} settings --port 4319`,
+      `102 ${helperPath} settings --port 5555`,
+      `103 ${helperPath} settings`,
+    ].join("\n");
+    expect(settingsGuiPids(output, helperPath, 4319)).toEqual([101, 103]);
+    expect(settingsGuiPids(output, helperPath, 5555)).toEqual([102]);
   });
 });
 
