@@ -227,6 +227,13 @@ private func withSettingsTimeout<T: Sendable>(_ operation: @escaping @Sendable (
     }
 }
 
+private func apiKeyEnvError(_ text: String, required: Bool) -> String? {
+    let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if name.isEmpty && !required { return nil }
+    return name.wholeMatch(of: #/[A-Za-z_][A-Za-z0-9_]*/#) == nil
+        ? "apiKeyEnv には環境変数名を入力してください（例: MY_API_KEY）" : nil
+}
+
 private struct ModelDefinitionDraft: Identifiable, Equatable {
     var originalName: String?
     var name = ""
@@ -262,7 +269,8 @@ private struct ModelDefinitionDraft: Identifiable, Equatable {
         if ["claude", "apple", "local"].contains(trimmedName) { return "組み込みの名前は使えません" }
         if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "モデル名を入力してください" }
         if route == "openai-compatible" && url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "URL を入力してください" }
-        if !maxTokens.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if route == "openai-compatible", let error = apiKeyEnvError(apiKeyEnv, required: false) { return error }
+        if route == "openai-compatible" && !maxTokens.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard let value = Int(maxTokens.trimmingCharacters(in: .whitespacesAndNewlines)), value > 0 else { return "maxTokens は 1 以上の整数にしてください" }
         }
         return nil
@@ -314,7 +322,7 @@ private struct JudgeDefinitionDraft: Identifiable, Equatable {
         if name != trimmedName { return "名前の前後に空白は入れられません" }
         if isNew && existingNames.contains(trimmedName) { return "同じ名前の判定のモデルがあります" }
         if ["jev", "clef-flash", "clef", "off"].contains(trimmedName) { return "組み込みの名前は使えません" }
-        if apiKeyEnv.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "apiKeyEnv を入力してください" }
+        if let error = apiKeyEnvError(apiKeyEnv, required: true) { return error }
         if !timeoutMs.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard let value = Int(timeoutMs.trimmingCharacters(in: .whitespacesAndNewlines)), value > 0 else { return "時間切れは 1 以上の整数（ms）にしてください" }
         }

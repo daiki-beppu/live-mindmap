@@ -240,6 +240,26 @@ describe("設定ファイルの読み書き", () => {
     expect(yield* Effect.tryPromise(() => readFile(configPath, "utf8"))).toBe(original);
   })));
 
+  it.live("apiKeyEnv に環境変数名以外を保存せず、エラーにも入力値を含めない", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const layer = layerFor(configPath);
+    yield* Effect.tryPromise(() => writeFile(configPath, "{}"));
+    for (const apiKeyEnv of ["sk-example-key", "KEY=value", "1KEY", "MY KEY"]) {
+      for (const body of [
+        { models: { upsert: [{ name: "custom", route: "openai-compatible", model: "test", url: "https://example.com", apiKeyEnv }] } },
+        { judges: { upsert: [{ name: "custom", apiKeyEnv }] } },
+      ] as const) {
+        const saved = yield* Effect.result(saveSettings(body).pipe(Effect.provide(layer)));
+        expect(Result.isFailure(saved)).toBe(true);
+        if (Result.isFailure(saved)) {
+          expect(saved.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
+          expect(saved.failure.message).not.toContain(apiKeyEnv);
+        }
+      }
+    }
+    expect(yield* Effect.tryPromise(() => readFile(configPath, "utf8"))).toBe("{}");
+  })));
+
   it.live("カスタム判定の定義を追加・変更・削除し、組み込みは守る", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     const layer = layerFor(configPath);

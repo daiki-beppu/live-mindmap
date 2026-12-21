@@ -196,13 +196,14 @@ const invalidPatchNames = <D extends { readonly name: string }>(patch: NamedPatc
   return names.some((name) => name.trim() === "") ? `${label}の名前が空白だけです` : undefined;
 };
 
+const validEnvName = (name: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
 const missingText = (value: string | undefined) => value === undefined || value.trim() === "";
 const blankText = (value: string | undefined) => value !== undefined && value.trim() === "";
 
 const invalidModelDefinition = (definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number]): string | undefined => {
   if (missingText(definition.model)) return `モデル ${definition.name} の model を入力してください`;
   if (definition.route === "openai-compatible" && missingText(definition.url)) return `モデル ${definition.name} の url を入力してください`;
-  if (blankText(definition.apiKeyEnv)) return `モデル ${definition.name} の apiKeyEnv が空白だけです`;
+  if (definition.apiKeyEnv !== undefined && !validEnvName(definition.apiKeyEnv)) return `モデル ${definition.name} の apiKeyEnv には環境変数名を入力してください（例: MY_API_KEY）`;
   if (definition.route !== "openai-compatible" && (definition.url !== undefined || definition.apiKeyEnv !== undefined)) return `モデル ${definition.name} では url・apiKeyEnv は openai-compatible だけに指定できます`;
   if (definition.route !== "antigravity" && definition.effort !== undefined) return `モデル ${definition.name} では effort は antigravity だけに指定できます`;
   if ((definition.route === "antigravity" || definition.route === "devin") && (definition.images !== undefined || definition.maxTokens !== undefined)) {
@@ -225,7 +226,7 @@ const invalidJudgesPatch = (patch: NonNullable<SettingsSaveBody["judges"]>): str
   const nameError = invalidPatchNames(patch, protectedJudgeNames, "判定のモデル");
   if (nameError !== undefined) return nameError;
   for (const definition of patch.upsert ?? []) {
-    if (definition.apiKeyEnv.trim() === "") return `判定のモデル ${definition.name} の apiKeyEnv が空白だけです`;
+    if (!validEnvName(definition.apiKeyEnv)) return `判定のモデル ${definition.name} の apiKeyEnv には環境変数名を入力してください（例: MY_API_KEY）`;
     if (blankText(definition.model)) return `判定のモデル ${definition.name} の model が空白だけです`;
     if (blankText(definition.url)) return `判定のモデル ${definition.name} の url が空白だけです`;
   }
