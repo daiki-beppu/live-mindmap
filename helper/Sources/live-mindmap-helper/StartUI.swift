@@ -29,8 +29,6 @@ private func openLiveMap() {
     let arguments: [String]?
     if chromiumBrowserBundleIDs.contains(bundleID) {
         arguments = ["--new-window", liveMapURL.absoluteString]
-    } else if bundleID == firefoxBrowserBundleID {
-        arguments = ["-new-window", liveMapURL.absoluteString]
     } else {
         arguments = nil
     }
