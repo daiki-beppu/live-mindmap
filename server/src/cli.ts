@@ -25,6 +25,7 @@ import {
   agendaTextFromExport,
   carryoverItemsFromExport,
   formatIntakeStatus,
+  isScreenBrowser,
   formatShareAlreadyOpen,
   formatShareOpened,
   formatShareStatus,
@@ -630,6 +631,7 @@ const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, tar
     ...planBody(plan),
   }, headers });
   yield* writeWarnings(warnings ?? []);
+  if ("app" in targetBody && isScreenBrowser(targetBody.app)) yield* Console.error("マップの表示は、会議のページと別のウィンドウで開いてください");
   return dir;
 });
 
