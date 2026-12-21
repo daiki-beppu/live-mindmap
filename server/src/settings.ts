@@ -44,6 +44,7 @@ const numberField = (source: RawObject, key: string) => typeof source[key] === "
 
 const protectedModelNames = new Set(["claude", "apple", "local", "chatgpt", "antigravity", "devin"]);
 const builtInModelNames = new Set(["claude", "apple", "chatgpt", "antigravity", "devin"]);
+const editableBuiltInOverrideNames = new Set(["chatgpt", "antigravity", "devin"]);
 const protectedJudgeNames = new Set(["jev", "clef-flash", "clef", "off"]);
 
 const modelDefinitionsOf = (config: unknown, models: readonly ModelCatalogEntry[]): SettingsStatus["modelDefinitions"] => {
@@ -55,7 +56,7 @@ const modelDefinitionsOf = (config: unknown, models: readonly ModelCatalogEntry[
       name: model.name,
       route: model.route,
       builtIn: builtInModelNames.has(model.name) && (model.name === "apple" || !overridden),
-      editable: overridden && !protectedModelNames.has(model.name),
+      editable: overridden && (!protectedModelNames.has(model.name) || editableBuiltInOverrideNames.has(model.name)),
       local: model.local,
       ...stringField(source, "model"),
       ...stringField(source, "url"),
@@ -185,13 +186,13 @@ type NamedPatch<D extends { readonly name: string }> = {
   readonly remove?: readonly string[];
 };
 
-const invalidPatchNames = <D extends { readonly name: string }>(patch: NamedPatch<D>, protectedNames: ReadonlySet<string>, label: string): string | undefined => {
+const invalidPatchNames = <D extends { readonly name: string }>(patch: NamedPatch<D>, protectedNames: ReadonlySet<string>, label: string, editableProtectedNames: ReadonlySet<string> = new Set()): string | undefined => {
   const names = [...(patch.upsert ?? []).map((definition) => definition.name), ...(patch.remove ?? [])];
   if (names.some((name) => name !== name.trim())) return `${label}名の前後に空白は入れられません`;
   const repeated = duplicateName(names);
   if (repeated !== undefined) return `${label} ${repeated} を同じ保存で重ねて変更できません`;
-  if (names.some((name) => protectedNames.has(name))) {
-    const name = names.find((entry) => protectedNames.has(entry));
+  if (names.some((name) => protectedNames.has(name) && !editableProtectedNames.has(name))) {
+    const name = names.find((entry) => protectedNames.has(entry) && !editableProtectedNames.has(entry));
     return `組み込みの${label} ${name} は画面から変更・削除できません`;
   }
   return names.some((name) => name.trim() === "") ? `${label}の名前が空白だけです` : undefined;
@@ -213,8 +214,10 @@ const invalidModelDefinition = (definition: NonNullable<NonNullable<SettingsSave
   return undefined;
 };
 
-const invalidModelsPatch = (patch: NonNullable<SettingsSaveBody["models"]>): string | undefined => {
-  const nameError = invalidPatchNames(patch, protectedModelNames, "モデル");
+const invalidModelsPatch = (patch: NonNullable<SettingsSaveBody["models"]>, config: unknown): string | undefined => {
+  const configured = sectionOf(config, "models");
+  const editableProtectedNames = new Set([...editableBuiltInOverrideNames].filter((name) => Object.hasOwn(configured, name)));
+  const nameError = invalidPatchNames(patch, protectedModelNames, "モデル", editableProtectedNames);
   if (nameError !== undefined) return nameError;
   for (const definition of patch.upsert ?? []) {
     const error = invalidModelDefinition(definition);
@@ -234,8 +237,8 @@ const invalidJudgesPatch = (patch: NonNullable<SettingsSaveBody["judges"]>): str
   return undefined;
 };
 
-const invalidDefinitionsPatch = (body: SettingsSaveBody): SettingsSelectionInvalid | undefined => {
-  const modelError = body.models === undefined ? undefined : invalidModelsPatch(body.models);
+const invalidDefinitionsPatch = (body: SettingsSaveBody, config: unknown): SettingsSelectionInvalid | undefined => {
+  const modelError = body.models === undefined ? undefined : invalidModelsPatch(body.models, config);
   if (modelError !== undefined) return new SettingsSelectionInvalid({ message: modelError });
   const judgeError = body.judges === undefined ? undefined : invalidJudgesPatch(body.judges);
   if (judgeError !== undefined) return new SettingsSelectionInvalid({ message: judgeError });
@@ -324,7 +327,7 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
     );
     const current = inspectSettings({ ...location, config: loaded.config, exists: true });
     if (!current.valid) return yield* new SettingsRefused({ message: current.error ?? "設定ファイルが不正です" });
-    const invalid = invalidSelection(current, body) ?? invalidDefinitionsPatch(body);
+    const invalid = invalidSelection(current, body) ?? invalidDefinitionsPatch(body, loaded.config);
     if (invalid !== undefined) return yield* invalid;
     const next = mergedConfig(loaded.config, body);
     const merged = inspectSettings({ ...location, config: next, exists: true });

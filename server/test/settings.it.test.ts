@@ -220,6 +220,23 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
 
+  it.live("組み込みへ昇格した名前の既存カスタムモデルは変更・削除でき、新規作成は断る", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ models: { chatgpt: { route: "chatgpt", model: "gpt-custom" } } })));
+    const layer = layerFor(configPath);
+
+    const changed = yield* saveSettings({ models: { upsert: [{ name: "chatgpt", route: "chatgpt", model: "gpt-custom-2" }] } }).pipe(Effect.provide(layer));
+    expect(changed.modelDefinitions).toContainEqual(expect.objectContaining({ name: "chatgpt", builtIn: false, editable: true, model: "gpt-custom-2" }));
+
+    const removed = yield* saveSettings({ models: { remove: ["chatgpt"] } }).pipe(Effect.provide(layer));
+    expect(removed.modelDefinitions).toContainEqual(expect.objectContaining({ name: "chatgpt", builtIn: true, editable: false, model: "gpt-6-luna" }));
+
+    const created = yield* Effect.result(saveSettings({ models: { upsert: [{ name: "chatgpt", route: "chatgpt", model: "gpt-custom-3" }] } }).pipe(Effect.provide(layer)));
+    expect(Result.isFailure(created)).toBe(true);
+    if (Result.isFailure(created)) expect(created.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
+  })));
+
   it.live("組み込みモデルと不正なモデル定義の保存は元のファイルを残して断る", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     const original = JSON.stringify({ models: { custom: { route: "chatgpt", model: "gpt-test" } } });
@@ -229,6 +246,7 @@ describe("設定ファイルの読み書き", () => {
     for (const body of [
       { models: { remove: ["apple"] } },
       { models: { upsert: [{ name: "claude", route: "claude", model: "claude-haiku-5-5" }] } },
+      { models: { upsert: [{ name: "chatgpt", route: "chatgpt", model: "gpt-new" }] } },
       { models: { upsert: [{ name: "broken", route: "openai-compatible", model: "qwen" }] } },
       { models: { upsert: [{ name: " broken", route: "chatgpt", model: "gpt-test" }] } },
       { models: { upsert: [{ name: "broken", route: "devin", model: "swe", images: false }] } },

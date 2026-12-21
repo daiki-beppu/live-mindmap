@@ -70,6 +70,18 @@ describe("設定画面の状態", () => {
     expect(status.start).toEqual({ audio: true, screen: true });
   });
 
+  it("組み込みへ昇格した名前の既存カスタム定義は手動の上書きとして編集できる", () => {
+    const status = inspectSettings({
+      ...location,
+      config: { models: { chatgpt: { route: "chatgpt", model: "gpt-custom" }, antigravity: { route: "antigravity", model: "gemini-custom", effort: "low" } } },
+      exists: true,
+    });
+    expect(status.modelDefinitions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "chatgpt", builtIn: false, editable: true, model: "gpt-custom" }),
+      expect.objectContaining({ name: "antigravity", builtIn: false, editable: true, model: "gemini-custom", effort: "low" }),
+    ]));
+  });
+
   it("default の local 別名は apple として表示する", () => {
     const status = inspectSettings({ ...location, config: { default: "local" }, exists: true });
     expect(status.default).toBe("apple");

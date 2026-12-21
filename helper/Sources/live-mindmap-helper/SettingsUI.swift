@@ -277,7 +277,7 @@ private struct ModelDefinitionDraft: Identifiable, Equatable {
         if trimmedName.isEmpty { return "名前を入力してください" }
         if name != trimmedName { return "名前の前後に空白は入れられません" }
         if isNew && existingNames.contains(trimmedName) { return "同じ名前のモデルがあります" }
-        if ["claude", "apple", "local", "chatgpt", "antigravity", "devin"].contains(trimmedName) { return "組み込みの名前は使えません" }
+        if isNew && ["claude", "apple", "local", "chatgpt", "antigravity", "devin"].contains(trimmedName) { return "組み込みの名前は使えません" }
         if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "モデル名を入力してください" }
         if route == "openai-compatible" && url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "URL を入力してください" }
         if route == "openai-compatible", let error = apiKeyEnvError(apiKeyEnv, required: false) { return error }
