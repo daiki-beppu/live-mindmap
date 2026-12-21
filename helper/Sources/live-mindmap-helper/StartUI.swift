@@ -85,6 +85,8 @@ final class StartViewModel {
     private var baselineCriteria = ""
     private var baselineAudio = true
     private var baselineScreen = true
+    private var modelExplicitlySelected = false
+    private var judgeExplicitlySelected = false
 
     init(client: SettingsClient) {
         self.client = client
@@ -163,6 +165,16 @@ final class StartViewModel {
         }
     }
 
+    func selectModel(_ name: String) {
+        modelExplicitlySelected = true
+        selectedModel = name
+    }
+
+    func selectJudge(_ name: String) {
+        judgeExplicitlySelected = true
+        selectedJudge = name
+    }
+
     private func requestBody() -> ConfiguredMeetingStart {
         let title = selectedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let route = status?.models.first(where: { $0.name == selectedModel })?.route
@@ -170,8 +182,8 @@ final class StartViewModel {
         return ConfiguredMeetingStart(
             app: selectedApp.trimmingCharacters(in: .whitespacesAndNewlines),
             title: title.isEmpty ? nil : title,
-            model: selectedModel == baselineModel ? nil : selectedModel,
-            judge: selectedJudge == baselineJudge ? nil : selectedJudge,
+            model: modelExplicitlySelected ? selectedModel : nil,
+            judge: judgeExplicitlySelected ? selectedJudge : nil,
             effort: effort,
             vocab: selectedVocab,
             criteria: selectedCriteria,
@@ -204,6 +216,10 @@ final class StartViewModel {
         baselineCriteria = status.start.criteria ?? ""
         baselineAudio = status.start.audio
         baselineScreen = status.start.screen
+        if !preserveChanges {
+            modelExplicitlySelected = false
+            judgeExplicitlySelected = false
+        }
         if selectedModel != previousModel { selectedEffort = "" }
         loaded = true
     }
@@ -530,7 +546,7 @@ struct NativeStartView: View {
         card {
             VStack(alignment: .leading, spacing: 0) {
                 pickerRow(title: "差分更新のモデル", detail: "CLI と同じ名前解決をサーバーが行う") {
-                    Picker("", selection: $model.selectedModel) {
+                    Picker("", selection: Binding(get: { model.selectedModel }, set: { model.selectModel($0) })) {
                         ForEach(status.models) { choice in
                             Text(modelLabel(choice)).tag(choice.name)
                         }
@@ -569,7 +585,7 @@ struct NativeStartView: View {
                 rowDivider()
 
                 pickerRow(title: "判定のモデル", detail: "組み合わせは開始前にサーバーへ確認する") {
-                    Picker("", selection: $model.selectedJudge) {
+                    Picker("", selection: Binding(get: { model.selectedJudge }, set: { model.selectJudge($0) })) {
                         ForEach(status.judges) { choice in
                             Text(judgeLabel(choice)).tag(choice.name)
                         }
