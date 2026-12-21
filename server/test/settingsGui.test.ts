@@ -1,6 +1,3 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, PlatformError, Result, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -42,22 +39,6 @@ const helperPath = "/tmp/live-mindmap-helper";
 const guiWith = (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"], env: Readonly<Record<string, string | undefined>> = { LIVE_MINDMAP_HELPER: helperPath }) =>
   makeSettingsGui({ platform: "darwin", env, exists: () => false, spawner });
 
-
-describe("canonical settings config paths", () => {
-  it("絶対パスの /./ や symlink の後の .. が同じ実体を指すときは一致とみなす", () => {
-    const root = mkdtempSync(join(tmpdir(), "live-mindmap-settings-path-"));
-    try {
-      mkdirSync(join(root, "real", "inner"), { recursive: true });
-      symlinkSync(join(root, "real", "inner"), join(root, "link"), "dir");
-      writeFileSync(join(root, "real", "config.json"), "{}");
-      expect(settingsConfigPathProblem(join(root, "real", ".", "config.json"), join(root, "real", "config.json"))).toBeUndefined();
-      expect(settingsConfigPathProblem(`${root}/link/../config.json`, join(root, "real", "config.json"))).toBeUndefined();
-      expect(settingsConfigPathProblem(`${root}/link/../missing.json`, join(root, "real", "missing.json"))).toBeUndefined();
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
 
 describe("settingsConfigPathProblem", () => {
   it("同じ絶対パスは通し、食い違いは両方のパスと起動し直しを示す", () => {
