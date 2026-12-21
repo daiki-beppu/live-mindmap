@@ -7,13 +7,13 @@ import { plainArgs } from "./fixtures/fakeSpawner.ts";
 
 const encode = (s: string) => new TextEncoder().encode(s);
 
-const handle = (stdout: string, code: number, pid: number, unrefs: number[]) =>
+const handle = (stdout: string, code: number, pid: number, unrefs: number[], running = false) =>
   Effect.succeed(
     ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(pid),
-      exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
-      exitStatus: Effect.succeed({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(code) }),
-      isRunning: Effect.succeed(false), kill: () => Effect.void,
+      exitCode: running ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+      exitStatus: running ? Effect.never : Effect.succeed({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(code) }),
+      isRunning: Effect.succeed(running), kill: () => Effect.void,
       stdin: Sink.drain, stdout: stdout === "" ? Stream.empty : Stream.succeed(encode(stdout)),
       stderr: Stream.empty, all: Stream.empty,
       getInputFd: () => Sink.drain, getOutputFd: () => Stream.empty,
@@ -117,7 +117,7 @@ describe("makeSettingsGui.prepare", () => {
 describe("makeSettingsGui.open", () => {
   it.effect("既存の GUI がなければ helper に settings とポートを渡し、unref して開いた pid を返す", () => Effect.gen(function* () {
     const ps = `200 ${helperPath} run --app us.zoom.xos\n`;
-    const fake = scriptSpawner((command, unrefs) => command.command === "ps" ? handle(ps, 0, 10, unrefs) : handle("", 0, 4321, unrefs));
+    const fake = scriptSpawner((command, unrefs) => command.command === "ps" ? handle(ps, 0, 10, unrefs) : handle("", 0, 4321, unrefs, true));
     const gui = guiWith(fake.spawner);
     const outcome = yield* gui.open({ helperPath }, 44321);
     expect(outcome).toEqual({ kind: "opened", pid: 4321 });
@@ -134,6 +134,19 @@ describe("makeSettingsGui.open", () => {
     const gui = guiWith(fake.spawner);
     expect(yield* gui.open({ helperPath }, 4319)).toEqual({ kind: "alreadyOpen", pid: 777 });
     expect(fake.commands).toEqual([["ps", "-axo", "pid=,args="]]);
+  }));
+
+  it.effect("helper が起動直後に終わるときは開いたことにせず終了コードを診断する", () => Effect.gen(function* () {
+    const fake = scriptSpawner((command, unrefs) => command.command === "ps" ? handle("", 0, 10, unrefs) : handle("", 2, 4322, unrefs));
+    const gui = guiWith(fake.spawner);
+    const result = yield* Effect.result(gui.open({ helperPath }, 4319));
+    expect(Result.isFailure(result)).toBe(true);
+    if (Result.isFailure(result)) {
+      expect(result.failure.message).toContain("起動直後に終わりました");
+      expect(result.failure.message).toContain("終了コード 2");
+      expect(result.failure.message).toContain(HELPER_BUILD_COMMAND);
+    }
+    expect(fake.unrefs).toEqual([]);
   }));
 
   it.effect("helper の起動に失敗すると、ビルドし直しと LIVE_MINDMAP_HELPER の確認を促す", () => Effect.gen(function* () {

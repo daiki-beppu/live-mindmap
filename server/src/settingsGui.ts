@@ -46,6 +46,7 @@ type SettingsGuiDeps = {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly exists: (path: string) => boolean;
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+  readonly startupGrace?: Effect.Effect<void>;
 };
 
 const failed = (message: string) => new SettingsGuiFailed({ message });
@@ -76,7 +77,7 @@ export const settingsGuiPids = (psOutput: string, helperPath: string, port: numb
     return Number(args[portIndex + 1]) === port ? [Number(matched[1])] : [];
   });
 
-export const makeSettingsGui = ({ platform, env, exists, spawner }: SettingsGuiDeps): {
+export const makeSettingsGui = ({ platform, env, exists, spawner, startupGrace = Effect.void }: SettingsGuiDeps): {
   readonly prepare: Effect.Effect<SettingsGuiPreparation, SettingsGuiFailed>;
   readonly open: (prepared: SettingsGuiPreparation, port: number) => Effect.Effect<SettingsGuiOpenOutcome, SettingsGuiFailed>;
 } => {
@@ -101,10 +102,18 @@ export const makeSettingsGui = ({ platform, env, exists, spawner }: SettingsGuiD
         stdout: "ignore",
         stderr: "ignore",
       }));
+      const startup = yield* Effect.raceFirst(
+        Effect.map(handle.exitStatus, (status) => ({ kind: "exited" as const, status })),
+        Effect.as(startupGrace, { kind: "running" as const }),
+      );
+      if (startup.kind === "exited") {
+        const detail = startup.status._tag === "Exited" ? `終了コード ${startup.status.code}` : `シグナル ${startup.status.signal}`;
+        return yield* failed(`設定 GUI のプロセスが起動直後に終わりました（${detail}）\nヘルパーをビルドし直すか、LIVE_MINDMAP_HELPER の指定を確かめてください（ビルド: ${HELPER_BUILD_COMMAND}）`);
+      }
       yield* Effect.asVoid(handle.unref);
       return { kind: "opened" as const, pid: Number(handle.pid) };
     })).pipe(
-      Effect.mapError((error) => failed(
+      Effect.mapError((error) => Schema.is(SettingsGuiFailed)(error) ? error : failed(
         `設定 GUI を起動できませんでした: ${error.message}\n`
           + `ヘルパーをビルドし直すか、LIVE_MINDMAP_HELPER の指定を確かめてください（ビルド: ${HELPER_BUILD_COMMAND}）`,
       )),
@@ -115,4 +124,4 @@ export const makeSettingsGui = ({ platform, env, exists, spawner }: SettingsGuiD
 };
 
 export const makeLiveSettingsGui = (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
-  makeSettingsGui({ platform: process.platform, env: process.env, exists: existsSync, spawner });
+  makeSettingsGui({ platform: process.platform, env: process.env, exists: existsSync, spawner, startupGrace: Effect.sleep("500 millis") });
