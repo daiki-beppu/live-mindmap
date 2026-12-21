@@ -203,12 +203,16 @@ final class StartViewModel {
         if !preserveChanges || selectedCriteria == baselineCriteria { selectedCriteria = status.start.criteria ?? "" }
         if !preserveChanges || selectedAudio == baselineAudio { selectedAudio = status.start.audio }
         if !preserveChanges || selectedScreen == baselineScreen { selectedScreen = status.start.screen }
-        if !preserveChanges || selectedModel == baselineModel || !status.models.contains(where: { $0.name == selectedModel }) {
+        let selectedModelMissing = !status.models.contains(where: { $0.name == selectedModel })
+        if !preserveChanges || selectedModel == baselineModel || selectedModelMissing {
             selectedModel = nextModel
         }
-        if !preserveChanges || selectedJudge == baselineJudge || !status.judges.contains(where: { $0.name == selectedJudge }) {
+        if selectedModelMissing { modelExplicitlySelected = false }
+        let selectedJudgeMissing = !status.judges.contains(where: { $0.name == selectedJudge })
+        if !preserveChanges || selectedJudge == baselineJudge || selectedJudgeMissing {
             selectedJudge = nextJudge
         }
+        if selectedJudgeMissing { judgeExplicitlySelected = false }
         baselineApp = status.start.app ?? ""
         baselineModel = nextModel
         baselineJudge = nextJudge
