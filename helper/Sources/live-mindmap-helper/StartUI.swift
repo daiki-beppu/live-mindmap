@@ -57,7 +57,7 @@ private final class StartViewModel {
     private(set) var validationError: String?
     private(set) var errorMessage: String?
     private(set) var noticeMessage: String?
-    private(set) var startedDir: String?
+    private(set) var didStartMeeting = false
     private(set) var warnings: [String] = []
     var selectedApp = ""
     var selectedTitle = ""
@@ -236,13 +236,13 @@ private final class StartViewModel {
         defer { starting = false }
         errorMessage = nil
         noticeMessage = nil
-        startedDir = nil
+        didStartMeeting = false
         warnings = []
         let body = requestBody()
         do {
             let started = try await client.startMeeting(body, modelTransferTokenPath: status?.modelTransferTokenPath)
             try Task.checkCancellation()
-            startedDir = started.dir
+            didStartMeeting = true
             warnings = started.warnings ?? []
             openLiveMap()
             noticeMessage = "会議を始めました"
@@ -297,34 +297,20 @@ private struct NativeStartView: View {
                         if !model.warnings.isEmpty {
                             message(model.warnings.joined(separator: "\n"), color: .orange, systemImage: "exclamationmark.triangle")
                         }
-                        if let startedDir = model.startedDir {
-                            VStack(alignment: .leading, spacing: 10) {
+                        if model.didStartMeeting {
+                            HStack(alignment: .center, spacing: 10) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("セッションのフォルダ")
+                                    Text("ブラウザで見る URL")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                    Text(startedDir)
+                                    Text(liveMapURL.absoluteString)
                                         .font(.callout)
                                         .textSelection(.enabled)
                                 }
-
-                                Divider()
-                                    .opacity(0.3)
-
-                                HStack(alignment: .center, spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("ブラウザで見る URL")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                        Text(liveMapURL.absoluteString)
-                                            .font(.callout)
-                                            .textSelection(.enabled)
-                                    }
-                                    Spacer()
-                                    Button("開く") { openLiveMap() }
-                                        .buttonStyle(.bordered)
-                                        .accessibilityLabel("ブラウザでマップを開く")
-                                }
+                                Spacer()
+                                Button("開く") { openLiveMap() }
+                                    .buttonStyle(.bordered)
+                                    .accessibilityLabel("ブラウザでマップを開く")
                             }
                             .padding(10)
                             .frame(maxWidth: .infinity, alignment: .leading)
