@@ -1361,7 +1361,7 @@ const settingsCommand = Command.make(
     yield* write(`${formatSettingsGuiOutcome(outcome)}\n`);
   }),
 ).pipe(Command.withDescription(
-  "ネイティブの設定 GUI を開く（macOS だけ）。常駐サーバー（pnpm dev）が必要。GUI が閉じるのは待たない。すでに開いていれば新しいウィンドウは開かず成功する",
+  "ネイティブの設定 GUI を開く（macOS だけ）。常駐サーバー（pnpm dev）が必要。LIVE_MINDMAP_CONFIG を使うときは絶対パスが必要。GUI が閉じるのは待たない。すでに開いていれば新しいウィンドウは開かず成功する",
 ));
 
 const serverStop = Command.make(
