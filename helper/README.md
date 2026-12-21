@@ -2,7 +2,7 @@
 
 会議の音声を文字起こしして発言をサーバーへ流す Swift のヘルパー（ADR 0002）。#33 で作る。この段階ではサーバーとはつながない。
 
-前提: macOS 26 以降。ビルドの前に、WebRTC AEC3 のライブラリを `scripts/build-webrtc-apm.sh` で用意する（下の「エコーキャンセル」）。初回は ja-JP の音声認識モデルを `AssetInventory` で取得する。システム音声の取得とマイクの使用は、起動したターミナルの権限で動く。初回の `run` でマイクの許可を求められる。
+前提: macOS 26 以降。ビルドの前に、WebRTC AEC3 のライブラリを `scripts/build-webrtc-apm.sh` で用意する（下の「エコーキャンセル」）。初回は ja-JP の音声認識モデルを `AssetInventory` で取得する。システム音声の取得とマイクの使用は、起動したターミナルの権限で動く。初回の `run`・`solo`・`room` でマイクの許可を求められる。
 
 ## 構成
 
@@ -16,7 +16,7 @@
 
 ## 使い方
 
-`run` と `transcribe-file` の `--close-deadline-ms <ms>` は必須で、WebSocket の close の返事を待つ上限を0以上の整数のミリ秒で指定する。サーバーは停止上限から算出した値を渡す。手動起動では、下の実機確認例のように `--close-deadline-ms 3000` を指定する。
+`run`・`solo`・`room`・`transcribe-file` の `--close-deadline-ms <ms>` は必須で、WebSocket の close の返事を待つ上限を0以上の整数のミリ秒で指定する。サーバーは停止上限から算出した値を渡す。手動起動では、下の実機確認例のように `--close-deadline-ms 3000` を指定する。
 
 ```sh
 cd helper
@@ -24,6 +24,7 @@ swift run live-mindmap-helper list                         # 音を出してい�
 swift run live-mindmap-helper check                        # モデル・マイク・画面収録の状態を JSON で出す
 swift run live-mindmap-helper run --app <bundle id> --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--no-screen] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <秒>]   # 既定のポートは 8765
 swift run live-mindmap-helper solo --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <秒>]   # 会議アプリを指定せず、自分のマイクだけを文字にする。--app と --no-screen は受け付けない。相手のタップ・話者分離・エコーキャンセルは作らず、マイクが拒否されたら失敗する
+swift run live-mindmap-helper room --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>]   # 会議アプリを指定せず、マイクに届く部屋の音声を 相手 トラックとして文字にし、話者分離する。自分のトラック・自分の休止・エコーキャンセルは作らず、マイクが拒否されたら失敗する
 swift run live-mindmap-helper transcribe-file --file <path> --close-deadline-ms <ms> [--self-file <path>] [--port <n>] [--audio-dir <dir>] [--from <秒>] [--self-from <秒>]   # 音声（動画）ファイル 1 本を文字にして、相手の partial・remark として流し、映像があれば共有画面の screen も流す（cli recorded が起動する）。--self-file があれば自分用の録音も読み、相手・自分の 2 トラックで流す。--audio-dir を渡すと、待ち受けの前にファイルの音声を <dir>/相手.m4a に書く（--self-file があれば 自分.m4a も）。--from を渡すと、--file（相手）をその音声の時刻（0 以上の有限の秒）から読み、--self-from を渡すと --self-file（自分）をその時刻から読む（--self-from は --self-file があるときだけ。サーバーが落ちたヘルパーを起動し直すとき、トラックごとに最後に作った発言の end を渡す。映像は 2 本の位置の大きい方から読み、結果の時刻はファイルの時刻のまま。起動し直しでは --audio-dir を渡さない）
 swift run live-mindmap-helper creation-date --file <path>  # ファイルに記録された作成日時を {"creationDate":"<ISO8601>"|null} で出す（記録が無い・読めないときは null。終了コード 0）
 swift run live-mindmap-helper mix --session <dir> --out <path> [--track 自分]   # セッションの録音を 0 秒から重ねて 1 本の 32 kbps・24 kHz モノラル m4a にする
@@ -36,6 +37,8 @@ swift run live-mindmap-helper start [--port <n>]               # 設定を初期
 
 `run` は、選んだアプリ（本体と helper のプロセス）だけをタップする。Zoom は `us.zoom.xos`、ブラウザはブラウザ全体になる（Meet のタブだけには絞れない）。合うプロセスがなければ、Mac 全体のタップには切り替えず、エラーで終わる。音声の処理が取得に追いつかず、未消費のバッファが上限（2048 個）を超えたときも、音声を捨てずにエラーで終わる。
 同時にマイクも取り、`自分` のトラックとして、`相手` とは別の SpeechAnalyzer で文字起こしする（2 本が並行して動く）。Apple の音声処理（Voice Processing のエコーキャンセル）は有効にしない（有効にするとプロセスタップが止まる）。スピーカーのときは、下の「エコーキャンセル」で漏れを消す。入力の機器が変わる（`AVAudioEngineConfigurationChange`）と、標準エラーに理由を 1 行出して終了コード 75 で終わる。作り直しはサーバーの起動し直しに任せる。マイクが許可されていないときは、エラーで終わる。Ctrl-C（SIGINT / SIGTERM）で、タップ・マイク・WebSocket を片付けて終わる。
+
+`solo` はマイクの音声を `自分` として文字にする。`room` は同じマイク入力を `相手` として文字にし、同じ音声を話者分離（FluidAudio の Nemotron 3）へも流す。`room` では自分と他の人を入力の時点で分けないので、話者分離の枠に自分も現れ、`speaker`・`speaker-settled`・`speaker-mixed`・`speaker-centroid` は `run` と同じく `相手` のイベントとして流れる。話者分離が使えないときは `speaker-off` を流し、文字起こしと録音は続ける。
 
 `transcribe-file` は、音声ファイル（音声のトラックがあれば動画も）1 本を `相手` として文字にして流す。映像のトラックがあれば、最初の 1 本を共有画面として流す（下記）。音声の取り込みは扱わない。`相手` の音声には話者分離をかける（Issue #1094）: 読み手は 1 つで、同じ音声を STT と話者分離（FluidAudio の Nemotron 3）の両方へ流し、読む速さは遅いほう（話者分離が受け取れる速さ）に抑える。結果の時刻は STT と同じファイルの音声の時刻（`--from` を含む）で、`speaker`・`speaker-settled`・`speaker-mixed`・`speaker-centroid` を流す（`run` と同じイベント）。話者分離が使えないとき（モデルなし・読み込みに失敗・途中で停止）は `speaker-off` を流し、抑えを外して STT の速さで読み続ける。`--self-file` があれば、自分用の録音も読み、ライブと同じ 2 トラック（`相手`・`自分`）で流す: 2 本の読み手を同じ音声の時刻に揃えて読み、`自分` は `DuplicateMarker` に通して重複の印を付ける（保留の 1 秒・8 秒は、読んだ位置の時計で測る）。このときも話者分離は `相手` にだけかけ、`自分` の読み手も `相手` の話者分離の速さで読む。このときの共有画面は、`--file` に映像があればその映像、なければ `--self-file` の映像を使い（どちらにもなければ流さない）、`screen`（start = t）は end > t の `partial`・`remark` より前に流す（音声の読み手は、映像の判定が済んだ時刻を越えて入力を渡さない）。`file-duration` は 2 本の長いほう、`file-audio-tracks` は `--file` の本数。`--audio-dir` があれば、最初にファイルの音声だけ（動画からは映像を除く）を AAC の `相手.m4a`（`--self-file` があれば `自分.m4a` も）として書く（元のファイルはコピーしない。先頭が 0 秒で、結果の時刻と一致する。出力が既にあれば上書きせず終了コード 1）。手順は次のとおり。待ち受けを始め、全体の長さの `file-duration` と音声トラックの本数の `file-audio-tracks` を保持して流す → 最初のクライアントが接続するのを待つ → `partial`・`remark` を流す → 最後のフレームを送り終えるのを待つ → 終了コード 0 で終わる。
 音声は `AVAssetReader` で PCM に読み、SpeechAnalyzer が引いたぶんだけ渡す。間に上限つきの列を置かない（入力の上限 2048 個に当たらない）ので、速さは analyzer に合い、等速より速く進む。

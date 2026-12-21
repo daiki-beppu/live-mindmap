@@ -3276,8 +3276,9 @@ describe("Sessions（偽の Helpers・SessionSinks・TestClock）", () => {
   });
 });
 
-describe("solo セッション（app なし・自分のマイクだけ）", () => {
+describe("app なしのライブセッション（solo・room）", () => {
   const soloStart = (): SessionStart => ({ solo: true, title: undefined, audio: true, vocab: [], plan: { kind: "single", model: defaultClaude } });
+  const roomStart = (): SessionStart => ({ room: true, title: undefined, audio: true, vocab: [], plan: { kind: "single", model: defaultClaude } });
   const boot = Effect.fnUntraced(function* (attempts: AttemptScript[]) {
     const helpers = yield* makeFakeHelpers(attempts);
     const fake = yield* makeFakeSessionSinks();
@@ -3295,6 +3296,27 @@ describe("solo セッション（app なし・自分のマイクだけ）", () =
     helpers.send(0, { type: "remark", track: "自分", start: 0, end: 1, text: "壁打ちの発言" });
     yield* TestClock.adjust(1);
     expect(fake.finals).toMatchObject([{ track: "自分", text: "壁打ちの発言" }]);
+    yield* sessions.stop;
+  }));
+
+  it.effect("room は自分だけの休止と音声指示を拒否し、ヘルパーに送らない", () => Effect.gen(function* () {
+    const { helpers, sessions } = yield* boot([{}]);
+    yield* sessions.start(roomStart());
+    expect(yield* Effect.flip(sessions.setSelfPause(true))).toMatchObject({ _tag: "NotForRoomSession" });
+    expect(yield* Effect.flip(sessions.setReframeVoice({ active: true, at: 10 }))).toMatchObject({ _tag: "NotForRoomSession" });
+    expect(helpers.sentInstructions).toEqual([]);
+    yield* sessions.stop;
+  }));
+
+  it.effect("room セッションは room としてヘルパーを起動し、通常の会議としてマップを組む", () => Effect.gen(function* () {
+    const { helpers, fake, sessions } = yield* boot([{}]);
+    yield* sessions.start(roomStart());
+    expect(helpers.calls[0]).toMatchObject({ kind: "room", audio: { dir: "/tmp/live-mindmap-fake/1", attempt: 1 } });
+    expect(helpers.calls[0]).not.toHaveProperty("selfPause");
+    expect(fake.openArgs[0]?.usage).toBe("meeting");
+    helpers.send(0, { type: "remark", track: "相手", start: 0, end: 1, text: "対面の発言" });
+    yield* TestClock.adjust(1);
+    expect(fake.finals).toMatchObject([{ track: "相手", text: "対面の発言" }]);
     yield* sessions.stop;
   }));
 

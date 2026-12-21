@@ -596,7 +596,8 @@ type LiveStartFlags = {
 
 type LiveStartTarget =
   | { readonly kind: "meeting"; readonly app: Option.Option<string>; readonly noScreen: boolean }
-  | { readonly kind: "solo" };
+  | { readonly kind: "solo" }
+  | { readonly kind: "room" };
 
 const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, target: LiveStartTarget) {
   const location = yield* Effect.orDie(modelConfigLocation);
@@ -607,8 +608,9 @@ const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, tar
   const axes = yield* configuredLines(flags.criteria, defaults.criteria);
   const agenda = yield* readAgendaFile(flags.agenda);
   const carryover = yield* readCarryover(flags.continue);
-  const targetBody: { readonly solo: true } | { readonly app: string; readonly screen: boolean } = yield* Effect.gen(function* () {
+  const targetBody: { readonly solo: true } | { readonly room: true } | { readonly app: string; readonly screen: boolean } = yield* Effect.gen(function* () {
     if (target.kind === "solo") return { solo: true as const };
+    if (target.kind === "room") return { room: true as const };
     const app = Option.getOrUndefined(target.app) ?? defaults.app;
     if (app === undefined) {
       return yield* new CommandFailed({ message: "会議アプリの bundle id がありません\n--app で指定するか、設定ファイルの start.app に書いてください" });
@@ -680,6 +682,30 @@ const solo = Command.make(
 ).pipe(
   Command.withDescription(
     "会議アプリを指定しないで、自分のマイクだけの壁打ちセッションを開始する。サーバーがヘルパーを起動し、セッションのフォルダを出す。同時に 1 つだけ。"
+      + "停止は stop、状態は status、再開は resume",
+  ),
+);
+
+const room = Command.make(
+  "room",
+  {
+    model: modelFlag,
+    judge: judgeFlag,
+    local: localFlag,
+    title: titleFlag,
+    noAudio: noAudioFlag,
+    vocab: liveVocabFlag,
+    criteria: liveCriteriaFlag,
+    agenda: agendaFlag,
+    continue: continueFlag,
+  },
+  Effect.fn("room")(function* (flags) {
+    const dir = yield* requestLiveStart(flags, { kind: "room" });
+    yield* write(`${dir}\n`);
+  }),
+).pipe(
+  Command.withDescription(
+    "会議アプリを指定しないで、部屋の音声を話者分離する対面会議のセッションを開始する。サーバーがヘルパーを起動し、セッションのフォルダを出す。同時に 1 つだけ。"
       + "停止は stop、状態は status、再開は resume",
   ),
 );
@@ -1676,7 +1702,7 @@ const root = Command.make("live-mindmap").pipe(
       + "  会議の文字起こし・ライブのセッションから、議論のマインドマップを組み立てる（ADR 0003）。"
       + "exit code 3 = 開始に要るものが未導入。exit code 4 = 発言の文字・録音を含む公開で、利用者の確認（--confirmed）が無い",
   ),
-  Command.withSubcommands([login, logout, vocab, speakerCommand, play, apps, start, solo, recorded, stop, status, titleCommand, share, resume, exportCommand, restore, review, summaryCommand, publish, evaluate, models, checkCommand, installCommand, updateCommand, serverCommand, skillCommand]),
+  Command.withSubcommands([login, logout, vocab, speakerCommand, play, apps, start, solo, room, recorded, stop, status, titleCommand, share, resume, exportCommand, restore, review, summaryCommand, publish, evaluate, models, checkCommand, installCommand, updateCommand, serverCommand, skillCommand]),
 );
 
 export const runCli = Command.runWith(root, { version: VERSION });

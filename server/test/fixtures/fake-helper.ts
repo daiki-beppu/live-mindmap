@@ -27,9 +27,9 @@ function audioFileNames(index: number | undefined): [string, string] {
   return [`相手${suffix}.m4a`, `自分${suffix}.m4a`];
 }
 
-function closeAudioThen(audioDir: string | undefined, index: number | undefined, finish: () => void): void {
+function closeAudioThen(audioDir: string | undefined, index: number | undefined, finish: () => void, includeSelf = true): void {
   if (!audioDir) return finish();
-  const files = audioFileNames(index).map((name) => join(audioDir, name));
+  const files = audioFileNames(index).slice(0, includeSelf ? 2 : 1).map((name) => join(audioDir, name));
   for (const file of files) writeFileSync(file, "");
   setTimeout(() => {
     for (const file of files) writeFileSync(file, AUDIO_COMPLETE);
@@ -44,7 +44,7 @@ if (command === "check") {
 } else if (command === "mix") {
   record({ type: "mix", argv: [command, ...rest] });
   writeFileSync(rest[rest.indexOf("--out") + 1]!, MIX_OUTPUT);
-} else if (command === "run" || command === "solo") {
+} else if (command === "run" || command === "solo" || command === "room") {
   record({ type: command, argv: [command, ...rest], pid: process.pid });
   for (const line of script.stderrLines ?? []) process.stderr.write(line + "\n");
   if (script.failRun) {
@@ -66,7 +66,7 @@ if (command === "check") {
     record({ type: "signal", signal: "SIGTERM" });
     if (script.ignoreSigterm) return;
     for (const client of wss.clients) client.close();
-    closeAudioThen(audioDir, audioIndex, () => wss.close(() => process.exit(0)));
+    closeAudioThen(audioDir, audioIndex, () => wss.close(() => process.exit(0)), command !== "room");
   });
   wss.on("connection", (client) => {
     record({ type: "connection" });
@@ -91,7 +91,7 @@ if (command === "check") {
         process.kill(process.pid, signal);
         return;
       }
-      closeAudioThen(audioDir, audioIndex, () => process.exit(code ?? 1));
+      closeAudioThen(audioDir, audioIndex, () => process.exit(code ?? 1), command !== "room");
     }, afterMs);
   }
 } else {

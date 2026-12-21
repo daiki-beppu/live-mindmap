@@ -25,6 +25,7 @@ import { SettingsRoutes } from "./httpSettings.ts";
 
 const toSessionStart = (body: typeof SessionStartBody["Type"], plan: UpdatePlan): SessionStart => {
   const common = { title: body.title, audio: body.audio, vocab: body.vocab, criteria: body.criteria, agenda: body.agenda, carryover: body.carryover, plan };
+  if ("room" in body) return { ...common, room: true };
   return "solo" in body ? { ...common, solo: true } : { ...common, app: body.app, screen: body.screen };
 };
 
@@ -48,6 +49,7 @@ const STATUS: StatusTable<HandledFailure> = {
   ServerStopping: 409,
   IntakeNotStopped: 409,
   NotForRecordedSession: 409,
+  NotForRoomSession: 409,
   Aborted: 503,
   RestartGaveUp: 503,
   HelperExited: 500,

@@ -16,6 +16,7 @@ usage:
   live-mindmap-helper list
   live-mindmap-helper run --app <bundle id> --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--no-screen] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <seconds>]
   live-mindmap-helper solo --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <seconds>]
+  live-mindmap-helper room --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>]
   live-mindmap-helper transcribe-file --file <path> --close-deadline-ms <ms> [--self-file <path>] [--port <n>] [--audio-dir <dir>] [--from <秒>] [--self-from <秒>]
   live-mindmap-helper creation-date --file <path>
   live-mindmap-helper mix --session <dir> --out <path> [--track 自分]
@@ -135,9 +136,9 @@ private func run(app bundleID: String, port: UInt16, closeDeadline: Duration, au
     try await serve(devices: devices, settings: settings, description: "app: \(bundleID), \(targets.count) processes, output: \(outputRoute)")
 }
 
-private func solo(port: UInt16, closeDeadline: Duration, audioDir: String?, origin explicitOrigin: UInt64?, audioIndex: Int, selfPauseCarryOver: SelfPauseCarryOver) async throws {
+private func microphoneSession(source: LiveSource, port: UInt16, closeDeadline: Duration, audioDir: String?, origin explicitOrigin: UInt64?, audioIndex: Int, selfPauseCarryOver: SelfPauseCarryOver, description: String) async throws {
     let devices = LiveDevices(
-        source: .solo,
+        source: source,
         microphone: SystemMicrophone(),
         makeTranscriber: { _ in SilenceFilteringTranscriber(wrapping: SpeechAnalyzerTranscriber()) },
         inputUsage: SystemInputUsage(), clock: SystemClock()
@@ -149,7 +150,22 @@ private func solo(port: UInt16, closeDeadline: Duration, audioDir: String?, orig
         controlToken: liveControlToken(),
         log: { printLiveDiagnostic($0, output: "なし") }
     )
-    try await serve(devices: devices, settings: settings, description: "solo: 自分のマイクだけ")
+    try await serve(devices: devices, settings: settings, description: description)
+}
+
+private func solo(port: UInt16, closeDeadline: Duration, audioDir: String?, origin explicitOrigin: UInt64?, audioIndex: Int, selfPauseCarryOver: SelfPauseCarryOver) async throws {
+    try await microphoneSession(
+        source: .solo, port: port, closeDeadline: closeDeadline, audioDir: audioDir, origin: explicitOrigin,
+        audioIndex: audioIndex, selfPauseCarryOver: selfPauseCarryOver, description: "solo: 自分のマイクだけ"
+    )
+}
+
+private func room(port: UInt16, closeDeadline: Duration, audioDir: String?, origin explicitOrigin: UInt64?, audioIndex: Int) async throws {
+    try await microphoneSession(
+        source: .room(LiveRoom(makeDiarizer: { Nemotron3SpeakerDiarizer() })), port: port, closeDeadline: closeDeadline,
+        audioDir: audioDir, origin: explicitOrigin, audioIndex: audioIndex, selfPauseCarryOver: .initial,
+        description: "room: 部屋のマイク音声"
+    )
 }
 
 private func transcribeFile(file: String, selfFile: String?, port: UInt16, closeDeadline: Duration, audioDir: String?, from: Double?, selfFrom: Double?) async throws {
@@ -255,6 +271,15 @@ private func main() async -> Int32 {
             case .success(let args):
                 guard requireControlToken() else { return 2 }
                 try await solo(port: args.port, closeDeadline: args.closeDeadline, audioDir: args.audioDir, origin: args.origin, audioIndex: args.audioIndex, selfPauseCarryOver: args.selfPauseCarryOver)
+            }
+        case "room":
+            switch parseRoomArguments(Array(arguments.dropFirst())) {
+            case .failure(let error):
+                printError("\(error.message)\n\(usage)")
+                return 2
+            case .success(let args):
+                guard requireControlToken() else { return 2 }
+                try await room(port: args.port, closeDeadline: args.closeDeadline, audioDir: args.audioDir, origin: args.origin, audioIndex: args.audioIndex)
             }
         case "transcribe-file":
             switch parseTranscribeFileArguments(Array(arguments.dropFirst())) {

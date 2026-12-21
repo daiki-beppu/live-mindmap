@@ -30,6 +30,7 @@ const SessionStartCommon = {
 export const SessionStartBody = Schema.Union([
   Schema.Struct({ ...SessionStartCommon, app: Schema.NonEmptyString, screen: TrueByDefault }),
   Schema.Struct({ ...SessionStartCommon, solo: Schema.Literal(true) }),
+  Schema.Struct({ ...SessionStartCommon, room: Schema.Literal(true) }),
 ]);
 
 export const ConfiguredSessionStartBody = Schema.Struct({

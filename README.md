@@ -25,14 +25,15 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 
 - **Share meeting criteria** (`start --criteria <file>`, `recorded --criteria <file>`) and relate proposals, questions and decisions to them.
 
-- **Prepare the meeting purpose and agenda** (`start --agenda <file>`, `solo --agenda <file>`, `recorded --agenda <file>`). The initial map lists them before speech, digression checks use the purpose from the first update, and a timed agenda item reports when it runs 10 minutes over.
+- **Prepare the meeting purpose and agenda** (`start --agenda <file>`, `solo --agenda <file>`, `room --agenda <file>`, `recorded --agenda <file>`). The initial map lists them before speech, digression checks use the purpose from the first update, and a timed agenda item reports when it runs 10 minutes over.
 
-- **Carry unresolved points and incomplete TODOs forward** (`start --continue <previous session>`, `solo --continue <previous session>`). A carry-over branch is visible before the first remark, completion stays in the current session's record, and resolved items are not carried again.
+- **Carry unresolved points and incomplete TODOs forward** (`start --continue <previous session>`, `solo --continue <previous session>`, `room --continue <previous session>`). A carry-over branch is visible before the first remark, completion stays in the current session's record, and resolved items are not carried again.
 
 - **Spot digressions.** The AI marks topics unrelated to the meeting's purpose and clears the mark when their relevance becomes clear; live and review maps use dashed, slightly faded borders.
 
 - **Map a meeting live** (`cli start`). Switch the live view between the map and a timeline of updates and evidence.
 - **Think alone with your own voice** (`cli solo`). Start a session without a meeting app. It transcribes only your microphone and does not capture a shared screen. It does not start without microphone permission.
+- **Record meetings without a web-meeting app** (`cli room`). Capture the room audio reaching the Mac's microphone as one 相手 track, diarize speakers, and build the normal meeting map; your own voice is one of the diarized speakers rather than a separate track.
 - **Carry a solo agenda into the next meeting** (`cli export --format agenda`, then `start --agenda <file>`). Export agenda items and open questions as initial nodes rather than criteria.
 - **Rename a running session** (`cli title`). The map root, open views and the files written by `cli stop` use the new title.
 - **Tell speakers apart.** Your microphone is a separate track with echo cancellation; others are split into 相手 A–D on the Mac.
