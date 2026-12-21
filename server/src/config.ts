@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Config } from "effect";
 
-export const DEFAULT_PORT = 4319;
+const DEFAULT_PORT = 4319;
 
 export const depsDirConfig = Config.String("LIVE_MINDMAP_DEPS").pipe(
   Config.withDefault(join(homedir(), ".live-mindmap", "deps")),

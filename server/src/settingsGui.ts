@@ -2,7 +2,6 @@ import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Effect, Predicate, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { DEFAULT_PORT } from "./config.ts";
 import { HELPER_BUILD_COMMAND, resolveHelperPath } from "./helperPath.ts";
 
 export class SettingsGuiFailed extends Schema.TaggedError<SettingsGuiFailed>()("SettingsGuiFailed", { message: Schema.String }) {}
@@ -73,8 +72,8 @@ export const settingsGuiPids = (psOutput: string, helperPath: string, port: numb
     const args = rest.trim().split(/\s+/);
     if (args[0] !== "settings") return [];
     const portIndex = args.indexOf("--port");
-    const existingPort = portIndex === -1 ? DEFAULT_PORT : Number(args[portIndex + 1]);
-    return existingPort === port ? [Number(matched[1])] : [];
+    if (portIndex === -1) return [];
+    return Number(args[portIndex + 1]) === port ? [Number(matched[1])] : [];
   });
 
 export const makeSettingsGui = ({ platform, env, exists, spawner }: SettingsGuiDeps): {

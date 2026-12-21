@@ -79,13 +79,13 @@ describe("settingsGuiPids", () => {
     expect(settingsGuiPids(output, helperPath, 4319)).toEqual([101]);
   });
 
-  it("ポートが違う settings は既存画面とみなさず、ポート省略は既定ポートとみなす", () => {
+  it("ポートが違う settings は既存画面とみなさず、ポート省略では実際のポートを確かめられないので再利用しない", () => {
     const output = [
       `101 ${helperPath} settings --port 4319`,
       `102 ${helperPath} settings --port 5555`,
       `103 ${helperPath} settings`,
     ].join("\n");
-    expect(settingsGuiPids(output, helperPath, 4319)).toEqual([101, 103]);
+    expect(settingsGuiPids(output, helperPath, 4319)).toEqual([101]);
     expect(settingsGuiPids(output, helperPath, 5555)).toEqual([102]);
   });
 });
