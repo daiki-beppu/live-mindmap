@@ -53,7 +53,8 @@ const failed = (message: string) => new SettingsGuiFailed({ message });
 
 const readSettingsGuiProcesses = Effect.fnUntraced(function* (spawner: SettingsGuiDeps["spawner"]) {
   return yield* Effect.scoped(Effect.gen(function* () {
-    const handle = yield* spawner.spawn(ChildProcess.make("ps", ["-axo", "pid=,args="], { stdin: "ignore", stderr: "ignore" }));
+    // macOS の ps で自分のプロセスだけを対象にし、長いパスでも末尾の --port まで取得する。
+    const handle = yield* spawner.spawn(ChildProcess.make("ps", ["-xwwo", "pid=,args="], { stdin: "ignore", stderr: "ignore" }));
     const [stdout, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode], { concurrency: "unbounded" });
     if (code !== 0) return yield* failed(`ps が終了コード ${code} で終わりました`);
     return stdout;
@@ -72,7 +73,7 @@ export const settingsGuiPids = (psOutput: string, helperPath: string, port: numb
     if (!rest.startsWith(" ")) return [];
     const args = rest.trim().split(/\s+/);
     if (args[0] !== "settings") return [];
-    const portIndex = args.indexOf("--port");
+    const portIndex = args.lastIndexOf("--port");
     if (portIndex === -1) return [];
     return Number(args[portIndex + 1]) === port ? [Number(matched[1])] : [];
   });

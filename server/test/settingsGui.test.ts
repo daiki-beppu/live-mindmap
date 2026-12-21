@@ -68,6 +68,12 @@ describe("formatSettingsGuiOutcome", () => {
 });
 
 describe("settingsGuiPids", () => {
+  it("helper と同じく最後に指定された --port だけで判定する", () => {
+    const output = `101 ${helperPath} settings --port 4319 --port 5555`;
+    expect(settingsGuiPids(output, helperPath, 4319)).toEqual([]);
+    expect(settingsGuiPids(output, helperPath, 5555)).toEqual([101]);
+  });
+
   it("settings サブコマンドの GUI だけを見つけ、run・start・接頭辞が同じ別ファイルは除外する", () => {
     const output = [
       `101 ${helperPath} settings --port 4319`,
@@ -122,7 +128,7 @@ describe("makeSettingsGui.open", () => {
     const outcome = yield* gui.open({ helperPath }, 44321);
     expect(outcome).toEqual({ kind: "opened", pid: 4321 });
     expect(fake.commands).toEqual([
-      ["ps", "-axo", "pid=,args="],
+      ["ps", "-xwwo", "pid=,args="],
       [helperPath, "settings", "--port", "44321"],
     ]);
     expect(fake.unrefs).toEqual([4321]);
@@ -133,7 +139,7 @@ describe("makeSettingsGui.open", () => {
     const fake = scriptSpawner((command, unrefs) => handle(ps, 0, 10, unrefs));
     const gui = guiWith(fake.spawner);
     expect(yield* gui.open({ helperPath }, 4319)).toEqual({ kind: "alreadyOpen", pid: 777 });
-    expect(fake.commands).toEqual([["ps", "-axo", "pid=,args="]]);
+    expect(fake.commands).toEqual([["ps", "-xwwo", "pid=,args="]]);
   }));
 
   it.effect("helper が起動直後に終わるときは開いたことにせず終了コードを診断する", () => Effect.gen(function* () {
@@ -172,7 +178,7 @@ describe("makeSettingsGui.open", () => {
       expect(result.failure.message).toContain("ps が終了コード 1 で終わりました");
       expect(result.failure.message).toContain("このコマンドでは設定 GUI を開いていません");
     }
-    expect(fake.commands).toEqual([["ps", "-axo", "pid=,args="]]);
+    expect(fake.commands).toEqual([["ps", "-xwwo", "pid=,args="]]);
   }));
 
   it.effect("実行中の GUI を確認できなければ、起動せず診断する", () => Effect.gen(function* () {
@@ -184,6 +190,6 @@ describe("makeSettingsGui.open", () => {
       expect(result.failure.message).toContain("実行中の設定 GUI を確認できませんでした");
       expect(result.failure.message).toContain("このコマンドでは設定 GUI を開いていません");
     }
-    expect(fake.commands).toEqual([["ps", "-axo", "pid=,args="]]);
+    expect(fake.commands).toEqual([["ps", "-xwwo", "pid=,args="]]);
   }));
 });
