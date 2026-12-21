@@ -363,7 +363,8 @@ export class Sessions extends Context.Service<Sessions, {
       const start = (input: SessionStart) => openSession((scope, send) => Effect.gen(function* () {
         const target = launchTarget(input);
         const { model, updaterLayer, warnings: preparedWarnings } = yield* prepareMap(input.plan, { mode: "start", screen: target.screen }, scope);
-        const warnings = [...preparedWarnings, ...criteriaNotice(input.criteria, model.local)];
+        const browserWindowNotice = !target.solo && isScreenBrowser(target.app) ? ["マップの表示は、会議のページと別のウィンドウで開いてください"] : [];
+        const warnings = [...preparedWarnings, ...criteriaNotice(input.criteria, model.local), ...browserWindowNotice];
         const dir = yield* sinks.createDir(sessionsDir);
         const origin = yield* Ref.make<string | undefined>(undefined);
         const selfPauseState = yield* Ref.make<SelfPauseState>(INITIAL_SELF_PAUSE_STATE);

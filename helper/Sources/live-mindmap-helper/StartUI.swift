@@ -4,6 +4,13 @@ import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
+private let liveMapURL = URL(string: "http://localhost:5173")!
+
+@MainActor
+private func openLiveMap() {
+    NSWorkspace.shared.open(liveMapURL)
+}
+
 @MainActor
 @Observable
 private final class StartViewModel {
@@ -201,6 +208,7 @@ private final class StartViewModel {
             try Task.checkCancellation()
             startedDir = started.dir
             warnings = started.warnings ?? []
+            openLiveMap()
             noticeMessage = "会議を始めました"
         } catch is CancellationError {
         } catch let error as SettingsClientError {
@@ -254,13 +262,33 @@ private struct NativeStartView: View {
                             message(model.warnings.joined(separator: "\n"), color: .orange, systemImage: "exclamationmark.triangle")
                         }
                         if let startedDir = model.startedDir {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("セッションのフォルダ")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Text(startedDir)
-                                    .font(.callout)
-                                    .textSelection(.enabled)
+                            VStack(alignment: .leading, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("セッションのフォルダ")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text(startedDir)
+                                        .font(.callout)
+                                        .textSelection(.enabled)
+                                }
+
+                                Divider()
+                                    .opacity(0.3)
+
+                                HStack(alignment: .center, spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("ブラウザで見る URL")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        Text(liveMapURL.absoluteString)
+                                            .font(.callout)
+                                            .textSelection(.enabled)
+                                    }
+                                    Spacer()
+                                    Button("開く") { openLiveMap() }
+                                        .buttonStyle(.bordered)
+                                        .accessibilityLabel("ブラウザでマップを開く")
+                                }
                             }
                             .padding(10)
                             .frame(maxWidth: .infinity, alignment: .leading)
