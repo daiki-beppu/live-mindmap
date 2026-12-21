@@ -123,7 +123,7 @@ import { ServerRoutes, SessionStopBody, type ServerRoute } from "./serverProtoco
 import { StartupChecks } from "./startupChecks.ts";
 import { exitCodeTeardown, reportEntryFailure } from "./entryFailure.ts";
 import { StartupDepsMissing } from "./startupDepsMissing.ts";
-import { formatSettingsGuiOutcome, makeLiveSettingsGui, SettingsGuiFailed } from "./settingsGui.ts";
+import { formatSettingsGuiOutcome, makeLiveSettingsGui, settingsConfigPathProblem, SettingsGuiFailed } from "./settingsGui.ts";
 import { planServerStop, readServerPid, removeServerPid, ServerProcess } from "./serverProcess.ts";
 import { formatSkillInstall, formatSkillUninstall, installSkill, SkillLinkError, uninstallSkill } from "./skillLinks.ts";
 
@@ -1355,11 +1355,8 @@ const settingsCommand = Command.make(
       }),
     );
     const location = yield* Effect.orDie(modelConfigLocation);
-    if (status.path !== location.configPath) {
-      return yield* new CommandFailed({
-        message: `CLI とサーバーで設定ファイルが違います（CLI: ${location.configPath}、サーバー: ${status.path}）。サーバーを同じ LIVE_MINDMAP_CONFIG で起動し直してください`,
-      });
-    }
+    const configProblem = settingsConfigPathProblem(location.configPath, status.path);
+    if (configProblem !== undefined) return yield* new CommandFailed({ message: configProblem });
     const outcome = yield* gui.open(prepared, port);
     yield* write(`${formatSettingsGuiOutcome(outcome)}\n`);
   }),

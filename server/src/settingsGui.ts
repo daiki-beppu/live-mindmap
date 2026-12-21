@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { Effect, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { DEFAULT_PORT } from "./config.ts";
@@ -10,6 +11,16 @@ export type SettingsGuiPreparation = { readonly helperPath: string };
 export type SettingsGuiOpenOutcome =
   | { readonly kind: "opened"; readonly pid: number }
   | { readonly kind: "alreadyOpen"; readonly pid: number };
+
+export const settingsConfigPathProblem = (cliPath: string, serverPath: string): string | undefined => {
+  if (!isAbsolute(cliPath) || !isAbsolute(serverPath)) {
+    return `LIVE_MINDMAP_CONFIG は絶対パスで指定してください（CLI: ${cliPath}、サーバー: ${serverPath}）。CLI とサーバーに同じ絶対パスを指定し、サーバーを起動し直してください`;
+  }
+  if (cliPath !== serverPath) {
+    return `CLI とサーバーで設定ファイルが違います（CLI: ${cliPath}、サーバー: ${serverPath}）。サーバーを同じ LIVE_MINDMAP_CONFIG で起動し直してください`;
+  }
+  return undefined;
+};
 
 export const formatSettingsGuiOutcome = (outcome: SettingsGuiOpenOutcome): string =>
   outcome.kind === "alreadyOpen"

@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { Config, Effect, FileSystem, Option, Schema } from "effect";
 import { configDiagnostic, listModels, modelCandidate, selectModel, type ModelFlags } from "./modelSelection.ts";
 import { fileReason } from "./truthFile.ts";
@@ -11,7 +11,7 @@ export const reject = (lines: readonly string[]) => new ModelRefused({ message: 
 export const modelConfigLocation = Effect.gen(function* () {
   const override = yield* Config.option(Config.String("LIVE_MINDMAP_CONFIG"));
   const home = yield* Config.String("HOME").pipe(Config.withDefault(homedir()));
-  const configPath = resolve(Option.getOrElse(override, () => join(home, ".live-mindmap", "config.json")));
+  const configPath = Option.getOrElse(override, () => join(home, ".live-mindmap", "config.json"));
   const envModel = Option.getOrUndefined(yield* Config.option(Config.String("LIVE_MINDMAP_MODEL")));
   const envJudge = Option.getOrUndefined(yield* Config.option(Config.String("LIVE_MINDMAP_JUDGE")));
   return { configPath, envModel, envJudge };

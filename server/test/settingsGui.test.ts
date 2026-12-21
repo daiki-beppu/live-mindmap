@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, PlatformError, Result, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { HELPER_BUILD_COMMAND } from "../src/helperPath.ts";
-import { formatSettingsGuiOutcome, makeSettingsGui, settingsGuiPids } from "../src/settingsGui.ts";
+import { formatSettingsGuiOutcome, makeSettingsGui, settingsConfigPathProblem, settingsGuiPids } from "../src/settingsGui.ts";
 import { plainArgs } from "./fixtures/fakeSpawner.ts";
 
 const encode = (s: string) => new TextEncoder().encode(s);
@@ -39,6 +39,26 @@ const helperPath = "/tmp/live-mindmap-helper";
 const guiWith = (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"], env: Readonly<Record<string, string | undefined>> = { LIVE_MINDMAP_HELPER: helperPath }) =>
   makeSettingsGui({ platform: "darwin", env, exists: () => false, spawner });
 
+
+describe("settingsConfigPathProblem", () => {
+  it("同じ絶対パスは通し、食い違いは両方のパスと起動し直しを示す", () => {
+    expect(settingsConfigPathProblem("/tmp/a/config.json", "/tmp/a/config.json")).toBeUndefined();
+    const mismatch = settingsConfigPathProblem("/tmp/a/config.json", "/tmp/b/config.json");
+    expect(mismatch).toContain("/tmp/a/config.json");
+    expect(mismatch).toContain("/tmp/b/config.json");
+    expect(mismatch).toContain("起動し直してください");
+  });
+
+  it("どちらかが相対パスなら symlink や cwd と解釈が変わらないよう絶対パスを要求する", () => {
+    for (const problem of [
+      settingsConfigPathProblem("config.json", "/tmp/server/config.json"),
+      settingsConfigPathProblem("/tmp/cli/config.json", "config.json"),
+    ]) {
+      expect(problem).toContain("絶対パスで指定してください");
+      expect(problem).toContain("同じ絶対パス");
+    }
+  });
+});
 
 describe("formatSettingsGuiOutcome", () => {
   it("開いた報告は GUI が閉じるのを待たないこと、二重起動時は新しいウィンドウを開かなかったことを示す", () => {

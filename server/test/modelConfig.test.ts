@@ -1,18 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
-import { resolve } from "node:path";
 import { ConfigProvider, Effect, FileSystem, Layer } from "effect";
-import { configuredModels, modelConfigLocation, resolveModelCandidate } from "../src/modelConfig.ts";
+import { configuredModels, resolveModelCandidate } from "../src/modelConfig.ts";
 import { availableApple, unusedApple } from "./fixtures/appleIntelligence.ts";
 import { fakeSpawner } from "./fixtures/fakeSpawner.ts";
-
-describe("modelConfigLocation", () => {
-  it.effect("相対の LIVE_MINDMAP_CONFIG は実行ディレクトリ基準の絶対パスへ解決する", () => Effect.gen(function* () {
-    const location = yield* modelConfigLocation.pipe(
-      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: "/synthetic", LIVE_MINDMAP_CONFIG: "relative-config.json" }))),
-    );
-    expect(location.configPath).toBe(resolve("relative-config.json"));
-  }));
-});
 
 describe("check のモデル候補解決", () => {
   it.effect.each([
