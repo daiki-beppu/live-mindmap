@@ -208,7 +208,8 @@ private final class StartViewModel {
             try Task.checkCancellation()
             startedDir = started.dir
             warnings = started.warnings ?? []
-            openLiveMap()
+            let hidesMeetingTab = selectedScreen && screenBrowserBundleIDs.contains(body.app ?? "")
+            if !hidesMeetingTab { openLiveMap() }
             noticeMessage = "会議を始めました"
         } catch is CancellationError {
         } catch let error as SettingsClientError {
