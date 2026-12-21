@@ -5,12 +5,48 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private let liveMapURL = URL(string: "http://localhost:5173")!
+private let safariBrowserBundleID = "com.apple.Safari"
+private let firefoxBrowserBundleID = "org.mozilla.firefox"
+private let chromiumBrowserBundleIDs = Set(screenBrowserBundleIDs).subtracting([
+    safariBrowserBundleID,
+    firefoxBrowserBundleID,
+])
 
 @MainActor
-private func openLiveMap() {
+private func openLiveMapInNewApplicationInstance() {
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.createsNewApplicationInstance = true
     NSWorkspace.shared.open(liveMapURL, configuration: configuration) { _, _ in }
+}
+
+@MainActor
+private func openLiveMap() {
+    guard let application = NSWorkspace.shared.urlForApplication(toOpen: liveMapURL),
+          let bundleID = Bundle(url: application)?.bundleIdentifier else {
+        openLiveMapInNewApplicationInstance()
+        return
+    }
+    let arguments: [String]?
+    if chromiumBrowserBundleIDs.contains(bundleID) {
+        arguments = ["--new-window", liveMapURL.absoluteString]
+    } else if bundleID == firefoxBrowserBundleID {
+        arguments = ["-new-window", liveMapURL.absoluteString]
+    } else {
+        arguments = nil
+    }
+    guard let arguments else {
+        openLiveMapInNewApplicationInstance()
+        return
+    }
+    // NSWorkspace だけでは既存ウィンドウの新規タブに開くブラウザがあるため、明示的な new-window 引数を渡す。
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    process.arguments = ["-na", application.path, "--args"] + arguments
+    do {
+        try process.run()
+    } catch {
+        openLiveMapInNewApplicationInstance()
+    }
 }
 
 @MainActor
