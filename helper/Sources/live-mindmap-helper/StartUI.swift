@@ -8,7 +8,9 @@ private let liveMapURL = URL(string: "http://localhost:5173")!
 
 @MainActor
 private func openLiveMap() {
-    NSWorkspace.shared.open(liveMapURL)
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.createsNewApplicationInstance = true
+    NSWorkspace.shared.open(liveMapURL, configuration: configuration) { _, _ in }
 }
 
 @MainActor
@@ -208,8 +210,7 @@ private final class StartViewModel {
             try Task.checkCancellation()
             startedDir = started.dir
             warnings = started.warnings ?? []
-            let hidesMeetingTab = selectedScreen && screenBrowserBundleIDs.contains(body.app ?? "")
-            if !hidesMeetingTab { openLiveMap() }
+            openLiveMap()
             noticeMessage = "会議を始めました"
         } catch is CancellationError {
         } catch let error as SettingsClientError {
