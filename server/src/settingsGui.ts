@@ -1,6 +1,6 @@
-import { existsSync } from "node:fs";
-import { isAbsolute } from "node:path";
-import { Effect, Schema, Stream } from "effect";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { Effect, Predicate, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { DEFAULT_PORT } from "./config.ts";
 import { HELPER_BUILD_COMMAND, resolveHelperPath } from "./helperPath.ts";
@@ -12,11 +12,26 @@ export type SettingsGuiOpenOutcome =
   | { readonly kind: "opened"; readonly pid: number }
   | { readonly kind: "alreadyOpen"; readonly pid: number };
 
+const codeIs = (error: unknown, code: string): boolean => Predicate.hasProperty(error, "code") && error.code === code;
+
+export const canonicalizeSettingsConfigPath = (path: string): string => {
+  try {
+    return realpathSync(path);
+  } catch (error) {
+    if (!codeIs(error, "ENOENT")) throw error;
+    const parent = dirname(path);
+    if (parent === path) return path;
+    return join(canonicalizeSettingsConfigPath(parent), basename(path));
+  }
+};
+
 export const settingsConfigPathProblem = (cliPath: string, serverPath: string): string | undefined => {
   if (!isAbsolute(cliPath) || !isAbsolute(serverPath)) {
     return `LIVE_MINDMAP_CONFIG は絶対パスで指定してください（CLI: ${cliPath}、サーバー: ${serverPath}）。CLI とサーバーに同じ絶対パスを指定し、サーバーを起動し直してください`;
   }
-  if (cliPath !== serverPath) {
+  const canonicalCliPath = canonicalizeSettingsConfigPath(cliPath);
+  const canonicalServerPath = canonicalizeSettingsConfigPath(serverPath);
+  if (canonicalCliPath !== canonicalServerPath) {
     return `CLI とサーバーで設定ファイルが違います（CLI: ${cliPath}、サーバー: ${serverPath}）。サーバーを同じ LIVE_MINDMAP_CONFIG で起動し直してください`;
   }
   return undefined;

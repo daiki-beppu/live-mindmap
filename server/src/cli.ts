@@ -1355,7 +1355,13 @@ const settingsCommand = Command.make(
       }),
     );
     const location = yield* Effect.orDie(modelConfigLocation);
-    const configProblem = settingsConfigPathProblem(location.configPath, status.path);
+    const configProblem = yield* Effect.try({
+      try: () => settingsConfigPathProblem(location.configPath, status.path),
+      catch: (error) => new CommandFailed({
+        message: `設定ファイルの場所を確かめられませんでした: ${describe(error)}
+LIVE_MINDMAP_CONFIG の指定とファイルの権限を確かめてください`,
+      }),
+    });
     if (configProblem !== undefined) return yield* new CommandFailed({ message: configProblem });
     const outcome = yield* gui.open(prepared, port);
     yield* write(`${formatSettingsGuiOutcome(outcome)}\n`);
