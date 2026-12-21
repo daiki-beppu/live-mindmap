@@ -115,6 +115,9 @@ func runMainUI(client: SettingsClient, initialTab: NativeMainTab) {
 
     let startModel = StartViewModel(client: client)
     let settingsModel = SettingsViewModel(client: client)
+    settingsModel.onSaved = { status in
+        startModel.settingsSaved(status)
+    }
     delegate.cancelRequests = {
         startModel.cancelRequests()
         settingsModel.cancelRequests()

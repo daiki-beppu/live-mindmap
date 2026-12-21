@@ -21,6 +21,8 @@ final class SettingsViewModel {
     var selectedScreen = true
     private(set) var availableMeetingApps: [MeetingApp] = []
 
+    var onSaved: (@MainActor (SettingsStatus) -> Void)?
+
     private let client: SettingsClient
     private var started = false
     private var loadTask: Task<Void, Never>?
@@ -177,6 +179,7 @@ final class SettingsViewModel {
             try Task.checkCancellation()
             let selection = (selectedDefault, selectedJudge, selectedApp, selectedVocab, selectedCriteria, selectedAudio, selectedScreen)
             apply(saved)
+            onSaved?(saved)
             selectedDefault = selection.0
             selectedJudge = selection.1
             selectedApp = selection.2
@@ -210,6 +213,7 @@ final class SettingsViewModel {
             }
             try Task.checkCancellation()
             apply(saved)
+            onSaved?(saved)
             noticeMessage = "保存しました"
         } catch is CancellationError {
         } catch let error as SettingsClientError {

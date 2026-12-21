@@ -78,8 +78,13 @@ final class StartViewModel {
     private var validateTask: Task<Void, Never>?
     private var startTask: Task<Void, Never>?
     private var validationGeneration = 0
-    private var initialModel = "claude"
-    private var initialJudge = "jev"
+    private var baselineApp = ""
+    private var baselineModel = "claude"
+    private var baselineJudge = "jev"
+    private var baselineVocab = ""
+    private var baselineCriteria = ""
+    private var baselineAudio = true
+    private var baselineScreen = true
 
     init(client: SettingsClient) {
         self.client = client
@@ -165,8 +170,8 @@ final class StartViewModel {
         return ConfiguredMeetingStart(
             app: selectedApp.trimmingCharacters(in: .whitespacesAndNewlines),
             title: title.isEmpty ? nil : title,
-            model: selectedModel == initialModel ? nil : selectedModel,
-            judge: selectedJudge == initialJudge ? nil : selectedJudge,
+            model: selectedModel == baselineModel ? nil : selectedModel,
+            judge: selectedJudge == baselineJudge ? nil : selectedJudge,
             effort: effort,
             vocab: selectedVocab,
             criteria: selectedCriteria,
@@ -176,18 +181,37 @@ final class StartViewModel {
         )
     }
 
-    private func apply(_ status: SettingsStatus) {
+    private func apply(_ status: SettingsStatus, preserveChanges: Bool = false) {
+        let previousModel = selectedModel
+        let nextModel = status.envModel ?? status.`default`
+        let nextJudge = status.envJudge ?? status.judge
         self.status = status
-        selectedApp = status.start.app ?? ""
-        selectedModel = status.envModel ?? status.`default`
-        selectedJudge = status.envJudge ?? status.judge
-        initialModel = selectedModel
-        initialJudge = selectedJudge
-        selectedVocab = status.start.vocab ?? ""
-        selectedCriteria = status.start.criteria ?? ""
-        selectedAudio = status.start.audio
-        selectedScreen = status.start.screen
+        if !preserveChanges || selectedApp == baselineApp { selectedApp = status.start.app ?? "" }
+        if !preserveChanges || selectedVocab == baselineVocab { selectedVocab = status.start.vocab ?? "" }
+        if !preserveChanges || selectedCriteria == baselineCriteria { selectedCriteria = status.start.criteria ?? "" }
+        if !preserveChanges || selectedAudio == baselineAudio { selectedAudio = status.start.audio }
+        if !preserveChanges || selectedScreen == baselineScreen { selectedScreen = status.start.screen }
+        if !preserveChanges || selectedModel == baselineModel || !status.models.contains(where: { $0.name == selectedModel }) {
+            selectedModel = nextModel
+        }
+        if !preserveChanges || selectedJudge == baselineJudge || !status.judges.contains(where: { $0.name == selectedJudge }) {
+            selectedJudge = nextJudge
+        }
+        baselineApp = status.start.app ?? ""
+        baselineModel = nextModel
+        baselineJudge = nextJudge
+        baselineVocab = status.start.vocab ?? ""
+        baselineCriteria = status.start.criteria ?? ""
+        baselineAudio = status.start.audio
+        baselineScreen = status.start.screen
+        if selectedModel != previousModel { selectedEffort = "" }
         loaded = true
+    }
+
+    func settingsSaved(_ status: SettingsStatus) {
+        guard startTask == nil else { return }
+        apply(status, preserveChanges: true)
+        if started { fieldChanged() }
     }
 
     private func load() async {
