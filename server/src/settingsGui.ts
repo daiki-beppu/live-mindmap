@@ -1,0 +1,88 @@
+import { existsSync } from "node:fs";
+import { Effect, Schema, Stream } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { HELPER_BUILD_COMMAND, resolveHelperPath } from "./helperPath.ts";
+
+export class SettingsGuiFailed extends Schema.TaggedError<SettingsGuiFailed>()("SettingsGuiFailed", { message: Schema.String }) {}
+
+export type SettingsGuiPreparation = { readonly helperPath: string };
+export type SettingsGuiOpenOutcome =
+  | { readonly kind: "opened"; readonly pid: number }
+  | { readonly kind: "alreadyOpen"; readonly pid: number };
+
+export const formatSettingsGuiOutcome = (outcome: SettingsGuiOpenOutcome): string =>
+  outcome.kind === "alreadyOpen"
+    ? `設定 GUI はすでに開いています（pid ${outcome.pid}）。開いているウィンドウを使ってください。新しいウィンドウは開きませんでした`
+    : `設定 GUI を開きました（pid ${outcome.pid}）。このコマンドは GUI が閉じるのを待たずに終わります`;
+
+type SettingsGuiDeps = {
+  readonly platform: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly exists: (path: string) => boolean;
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+};
+
+const failed = (message: string) => new SettingsGuiFailed({ message });
+
+const readSettingsGuiProcesses = Effect.fnUntraced(function* (spawner: SettingsGuiDeps["spawner"]) {
+  return yield* Effect.scoped(Effect.gen(function* () {
+    const handle = yield* spawner.spawn(ChildProcess.make("ps", ["-axo", "pid=,args="], { stdin: "ignore", stderr: "ignore" }));
+    const [stdout, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode], { concurrency: "unbounded" });
+    if (code !== 0) return yield* failed(`ps が終了コード ${code} で終わりました`);
+    return stdout;
+  })).pipe(
+    Effect.mapError((error) => Schema.is(SettingsGuiFailed)(error) ? error : failed(`実行中の設定 GUI を確認できませんでした: ${error.message}`)),
+  );
+});
+
+export const settingsGuiPids = (psOutput: string, helperPath: string): ReadonlyArray<number> =>
+  psOutput.split("\n").flatMap((line) => {
+    const matched = /^\s*(\d+)\s+(.+)$/.exec(line);
+    if (matched === null) return [];
+    const commandLine = matched[2]!;
+    if (!commandLine.startsWith(helperPath)) return [];
+    const rest = commandLine.slice(helperPath.length);
+    if (!rest.startsWith(" ")) return [];
+    return rest.trim().split(/\s+/)[0] === "settings" ? [Number(matched[1])] : [];
+  });
+
+export const makeSettingsGui = ({ platform, env, exists, spawner }: SettingsGuiDeps): {
+  readonly prepare: Effect.Effect<SettingsGuiPreparation, SettingsGuiFailed>;
+  readonly open: (prepared: SettingsGuiPreparation, port: number) => Effect.Effect<SettingsGuiOpenOutcome, SettingsGuiFailed>;
+} => {
+  const prepare = Effect.gen(function* () {
+    if (platform !== "darwin") {
+      return yield* failed(`設定 GUI は macOS だけで使えます（現在: ${platform}）。Mac 上で live-mindmap settings を実行してください`);
+    }
+    const helper = resolveHelperPath(env, exists);
+    if ("error" in helper) return yield* failed(helper.error);
+    return { helperPath: helper.path };
+  });
+
+  const open = Effect.fnUntraced(function* (prepared: SettingsGuiPreparation, port: number) {
+    const processes = yield* readSettingsGuiProcesses(spawner).pipe(
+      Effect.mapError((error) => failed(`${error.message}\nこのコマンドでは設定 GUI を開いていません。すでに開いているか確かめてから、必要ならもう一度実行してください`)),
+    );
+    const existing = settingsGuiPids(processes, prepared.helperPath)[0];
+    if (existing !== undefined) return { kind: "alreadyOpen" as const, pid: existing };
+    return yield* Effect.scoped(Effect.gen(function* () {
+      const handle = yield* spawner.spawn(ChildProcess.make(prepared.helperPath, ["settings", "--port", String(port)], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      }));
+      yield* Effect.asVoid(handle.unref);
+      return { kind: "opened" as const, pid: Number(handle.pid) };
+    })).pipe(
+      Effect.mapError((error) => failed(
+        `設定 GUI を起動できませんでした: ${error.message}\n`
+          + `ヘルパーをビルドし直すか、LIVE_MINDMAP_HELPER の指定を確かめてください（ビルド: ${HELPER_BUILD_COMMAND}）`,
+      )),
+    );
+  });
+
+  return { prepare, open };
+};
+
+export const makeLiveSettingsGui = (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
+  makeSettingsGui({ platform: process.platform, env: process.env, exists: existsSync, spawner });

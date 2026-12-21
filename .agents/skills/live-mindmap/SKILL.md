@@ -1,6 +1,6 @@
 ---
 name: live-mindmap
-description: "live-mindmap: turn a meeting into a live mind map through the `live-mindmap` CLI. Use when asked to start, check or stop a live meeting, including an in-person or non-web-meeting session; build a map from a recording or a past session; review, export, share or publish a map; list or forget carried speaker voices; or set up or repair live-mindmap."
+description: "live-mindmap: turn a meeting into a live mind map through the `live-mindmap` CLI. Use when asked to start, check or stop a live meeting, including an in-person or non-web-meeting session; build a map from a recording or a past session; review, export, share or publish a map; list or forget carried speaker voices; open the native settings window for persistent defaults; or set up or repair live-mindmap."
 ---
 
 # live-mindmap
@@ -25,9 +25,13 @@ Stop and ask only when an action goes beyond what the user asked for:
 | Tier | Operations |
 |---|---|
 | Proceed on your own | `check` (including `--for share`), `status`, `apps`, `models`, `export`, `vocab list`, `speaker list`, `publish list`, `review`, `resume` from a stopped intake state, starting the server |
-| Proceed when asked (no extra confirmation) | `start`, `solo`, `room`, `title`, `recorded`, `play`, `stop`, `summary`, `restore`, `review --self-only`, `vocab forget`, `speaker forget`, `logout chatgpt`, `share --stop`, `publish withdraw`, `server stop`, default `publish` (`--content map` with passphrase), `skill install`, `skill uninstall` |
+| Proceed when asked (no extra confirmation) | `start`, `solo`, `room`, `title`, `recorded`, `play`, `stop`, `summary`, `restore`, `review --self-only`, `settings`, `vocab forget`, `speaker forget`, `logout chatgpt`, `share --stop`, `publish withdraw`, `server stop`, default `publish` (`--content map` with passphrase), `skill install`, `skill uninstall` |
 | Confirm scope or contents even when asked | `install` and `update` (unless the user named the item), `share` (viewer scope), `publish --content remarks` or `audio`, `--anyone` on `publish` or `share` (unless explicitly requested) |
 | Ask before proposing (agent-initiated) | Re-running `recorded` or `play`, changing `--local`, `--model`, `--judge`, `--no-screen`, or `--no-audio` |
+
+## Persistent settings
+
+When the user wants to inspect or change persistent settings or meeting-start defaults, use `settings`. A successful exit means the launch request completed, not that the user saved any change. Let the user edit in the window; do not edit the JSON behind its back unless they asked for a file edit.
 
 ## Speaker voice carryover
 

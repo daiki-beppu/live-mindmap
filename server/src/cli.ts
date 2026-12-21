@@ -5,6 +5,7 @@ import { AppleIntelligence, appleCommand } from "./appleIntelligence.ts";
 import { Cause, Clock, Console, DateTime, Effect, Exit, Fiber, FileSystem, Layer, Option, PlatformError, Predicate, Result, Schedule, Schema, Stream, type Runtime } from "effect";
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http";
 import { Argument, Command, Flag, Param } from "effect/cli";
+import { ChildProcessSpawner } from "effect/process";
 import { AudioMix } from "./audioMix.ts";
 import { MapCapture } from "./capture.ts";
 import { Playwright } from "./playwright.ts";
@@ -122,6 +123,7 @@ import { ServerRoutes, SessionStopBody, type ServerRoute } from "./serverProtoco
 import { StartupChecks } from "./startupChecks.ts";
 import { exitCodeTeardown, reportEntryFailure } from "./entryFailure.ts";
 import { StartupDepsMissing } from "./startupDepsMissing.ts";
+import { formatSettingsGuiOutcome, makeLiveSettingsGui, SettingsGuiFailed } from "./settingsGui.ts";
 import { planServerStop, readServerPid, removeServerPid, ServerProcess } from "./serverProcess.ts";
 import { formatSkillInstall, formatSkillUninstall, installSkill, SkillLinkError, uninstallSkill } from "./skillLinks.ts";
 
@@ -152,6 +154,7 @@ const CliFailure = Schema.Union([
   UpdaterUnavailable,
   ChatgptUnavailable,
   SkillLinkError,
+  SettingsGuiFailed,
 ]);
 type CliFailure = typeof CliFailure.Type;
 
@@ -181,6 +184,7 @@ const failureLine = (failure: CliFailure): string => {
     case "UpdaterUnavailable":
     case "ChatgptUnavailable":
     case "SkillLinkError":
+    case "SettingsGuiFailed":
       return failure.message;
   }
 };
@@ -1333,6 +1337,36 @@ const SERVER_EXIT_POLL_MS = 100;
 const predatesServerStopRoute = (port: number) =>
   new CommandFailed({ message: `ポート ${port} のサーバーは server stop に対応していない版です。起動した端末で Ctrl-C で止めてください` });
 
+const settingsCommand = Command.make(
+  "settings",
+  {},
+  Effect.fn("settings")(function* () {
+    const gui = makeLiveSettingsGui(yield* ChildProcessSpawner.ChildProcessSpawner);
+    const prepared = yield* gui.prepare;
+    const port = yield* portConfig;
+    const status = yield* requestServer(port, ServerRoutes.settings).pipe(
+      Effect.catchTags({
+        ServerUnreachable: () => Effect.fail(new CommandFailed({
+          message: "設定サーバーにつながりません。pnpm dev で常駐サーバーを起動してから、もう一度 live-mindmap settings を実行してください",
+        })),
+        ServerFailed: (failure) => failure.status === 404
+          ? Effect.fail(new CommandFailed({ message: `ポート ${port} のサーバーは設定 GUI に対応していない版です。pnpm dev を起動し直してください` }))
+          : Effect.fail(failure),
+      }),
+    );
+    const location = yield* Effect.orDie(modelConfigLocation);
+    if (status.path !== location.configPath) {
+      return yield* new CommandFailed({
+        message: `CLI とサーバーで設定ファイルが違います（CLI: ${location.configPath}、サーバー: ${status.path}）。サーバーを同じ LIVE_MINDMAP_CONFIG で起動し直してください`,
+      });
+    }
+    const outcome = yield* gui.open(prepared, port);
+    yield* write(`${formatSettingsGuiOutcome(outcome)}\n`);
+  }),
+).pipe(Command.withDescription(
+  "ネイティブの設定 GUI を開く（macOS だけ）。常駐サーバー（pnpm dev）が必要。GUI が閉じるのは待たない。すでに開いていれば新しいウィンドウは開かず成功する",
+));
+
 const serverStop = Command.make(
   "stop",
   {},
@@ -1704,7 +1738,7 @@ const root = Command.make("live-mindmap").pipe(
       + "  会議の文字起こし・ライブのセッションから、議論のマインドマップを組み立てる（ADR 0003）。"
       + "exit code 3 = 開始に要るものが未導入。exit code 4 = 発言の文字・録音を含む公開で、利用者の確認（--confirmed）が無い",
   ),
-  Command.withSubcommands([login, logout, vocab, speakerCommand, play, apps, start, solo, room, recorded, stop, status, titleCommand, share, resume, exportCommand, restore, review, summaryCommand, publish, evaluate, models, checkCommand, installCommand, updateCommand, serverCommand, skillCommand]),
+  Command.withSubcommands([login, logout, vocab, speakerCommand, play, apps, start, solo, room, recorded, stop, status, titleCommand, share, resume, exportCommand, restore, review, summaryCommand, publish, evaluate, models, checkCommand, installCommand, updateCommand, settingsCommand, serverCommand, skillCommand]),
 );
 
 export const runCli = Command.runWith(root, { version: VERSION });
