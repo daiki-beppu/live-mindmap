@@ -10,6 +10,10 @@
 6. When `--continue` fits, pass the previous session folder (or its name under the sessions directory) rather than manually copying unresolved questions or TODOs into an agenda. If the user wants to review or edit the agenda before the next meeting, use the editable agenda handoff instead. Do not combine `--continue` with an agenda handoff that repeats the same items.
 7. In the start report, name the diff-update model. State whether audio is being recorded only when you know the effective setting from the flags or configured defaults; do not infer it just because `--no-audio` was absent.
 
+## Native start GUI
+
+When the user explicitly asks to open the native meeting-start screen, use the helper's `start` GUI entry in the clone while the resident server is running. Do not drive that GUI just to start a meeting yourself: use `live-mindmap start`, because the GUI is the user's way to review and adjust one run before starting. Persistent choices belong in the settings GUI or config, not in repeated manual GUI edits.
+
 ## Solo sessions (no meeting app)
 
 When the user wants to think something through alone and names no meeting app, run `live-mindmap solo` instead of `start`. It transcribes only the user's microphone and never captures a shared screen. Do not pass `--app`; the CLI rejects it.

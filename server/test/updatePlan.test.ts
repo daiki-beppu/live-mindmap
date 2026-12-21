@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, FileSystem, Layer } from "effect";
 import { defaultClaude, type ExecutableModel } from "../src/modelSelection.ts";
 import type { JudgeModel } from "../src/judgeSelection.ts";
-import { acceptPlan, needsTransferToken, planBody, planModel, resolvePlan, type UpdatePlan } from "../src/updatePlan.ts";
+import { acceptPlan, needsTransferToken, planBody, planModel, resolvePlan, resolvePlanNamesFrom, type UpdatePlan } from "../src/updatePlan.ts";
 import { availableApple } from "./fixtures/appleIntelligence.ts";
 
 const jev: JudgeModel = { name: "jev", route: "system-one", apiKeyEnv: "TYPESAFE_AI_API_KEY", timeoutMs: 1000 };
@@ -92,6 +92,12 @@ describe("resolvePlan: 振り分けるかを 1 回だけ決める", () => {
     expect(yield* plan({ local: true, judge: "off" })).toEqual({ kind: "single", model: apple });
     expect(yield* plan({ local: true }, { LIVE_MINDMAP_JUDGE: "off" })).toEqual({ kind: "single", model: apple });
   }));
+
+  it("resolvePlanNamesFrom は apple の実行可否を見ず、名前と判定の組み合わせだけを解決する", () => {
+    const loaded = { config: {}, configPath: "/synthetic/config.json", envModel: undefined, envJudge: undefined, macState: {} };
+    expect(resolvePlanNamesFrom(loaded, { model: "apple" })).toEqual({ ok: true, plan: { kind: "single", model: apple } });
+    expect(resolvePlanNamesFrom(loaded, { model: "apple", judge: "clef" }).ok).toBe(false);
+  });
 
   it.effect("名指ししたときも判定の誤りは断る（知らない判定・judges の書き誤り）", () => Effect.gen(function* () {
     refused(yield* resolve({ model: "claude", judge: "missing" }));

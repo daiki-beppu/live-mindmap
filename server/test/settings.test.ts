@@ -36,6 +36,10 @@ describe("設定画面の状態", () => {
     expect(status).toMatchObject({ valid: true, default: "fast", judge: "slow", envModel: "careful", envJudge: "off" });
     expect(status.models.map((model) => model.name)).toEqual(["claude", "apple", "fast", "careful"]);
     expect(status.judges).toContainEqual({ name: "slow", timeoutMs: 1500 });
+    expect(status.modelDefinitions).toContainEqual({ name: "fast", route: "claude", builtIn: false, editable: true, local: false, model: "claude-haiku-5-5" });
+    expect(status.modelDefinitions).toContainEqual({ name: "claude", route: "claude", builtIn: true, editable: false, local: false, model: "claude-sonnet-5-5" });
+    expect(status.judgeDefinitions).toContainEqual({ name: "slow", route: "system-one", builtIn: false, editable: true, apiKeyEnv: "SLOW_JUDGE_KEY", timeoutMs: 1500 });
+    expect(status.judgeDefinitions).toContainEqual({ name: "off", builtIn: true, editable: false });
   });
 
   it("会議開始の既定を返し、未指定では音声と共有画面を使う", () => {

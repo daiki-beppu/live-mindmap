@@ -76,11 +76,13 @@ describe("/session/recorded の本文の decode", () => {
 describe("経路の記述", () => {
   const routes = Object.values(ServerRoutes);
 
-  it("21 本の method と path が、今の server の経路と一致する", () => {
+  it("23 本の method と path が、今の server の経路と一致する", () => {
     expect(routes.map(({ method, path }) => `${method} ${path}`).sort()).toEqual(
       [
         "GET /apps",
         "POST /session/start",
+        "POST /session/start-configured",
+        "POST /session/start-configured/check",
         "POST /session/recorded",
         "POST /session/stop",
         "GET /session/status",

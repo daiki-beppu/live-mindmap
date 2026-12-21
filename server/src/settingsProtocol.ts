@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { JudgeDefinitionTailFields } from "./judgeSelection.ts";
 import { ModelRoute } from "./managedDepsProtocol.ts";
 import { SummaryStyleValue } from "./core/summary.ts";
 
@@ -39,6 +40,55 @@ export const SettingsSummaryPatch = Schema.Struct({
   direction: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
   criteria: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMaxLength(180))).check(Schema.isMaxLength(12))),
 });
+
+export const EditableModelRoute = Schema.Literals(["claude", "openai-compatible", "chatgpt", "antigravity", "devin"]);
+export const AntigravityEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"]);
+const ModelDefinitionFields = {
+  model: Schema.optionalKey(Schema.NonEmptyString),
+  url: Schema.optionalKey(Schema.NonEmptyString),
+  apiKeyEnv: Schema.optionalKey(Schema.NonEmptyString),
+  effort: Schema.optionalKey(AntigravityEffort),
+  images: Schema.optionalKey(Schema.Boolean),
+  maxTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+};
+export const SettingsModelDefinition = Schema.Struct({
+  name: Schema.NonEmptyString,
+  route: ModelRoute,
+  builtIn: Schema.Boolean,
+  editable: Schema.Boolean,
+  local: Schema.Boolean,
+  ...ModelDefinitionFields,
+});
+export const SettingsModelDefinitionPatch = Schema.Struct({
+  name: Schema.NonEmptyString,
+  route: EditableModelRoute,
+  ...ModelDefinitionFields,
+});
+export const SettingsModelsPatch = Schema.Struct({
+  upsert: Schema.optionalKey(Schema.Array(SettingsModelDefinitionPatch)),
+  remove: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+});
+
+export const SettingsJudgeDefinition = Schema.Struct({
+  name: Schema.NonEmptyString,
+  route: Schema.optionalKey(Schema.Literal("system-one")),
+  builtIn: Schema.Boolean,
+  editable: Schema.Boolean,
+  apiKeyEnv: Schema.optionalKey(Schema.NonEmptyString),
+  model: Schema.optionalKey(Schema.NonEmptyString),
+  url: Schema.optionalKey(Schema.NonEmptyString),
+  timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+});
+export const SettingsJudgeDefinitionPatch = Schema.Struct({
+  name: Schema.NonEmptyString,
+  apiKeyEnv: Schema.NonEmptyString,
+  ...JudgeDefinitionTailFields,
+});
+export const SettingsJudgesPatch = Schema.Struct({
+  upsert: Schema.optionalKey(Schema.Array(SettingsJudgeDefinitionPatch)),
+  remove: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+});
+
 export const SettingsStatus = Schema.Struct({
   path: Schema.String,
   exists: Schema.Boolean,
@@ -52,12 +102,17 @@ export const SettingsStatus = Schema.Struct({
   envJudge: Schema.optionalKey(Schema.String),
   models: Schema.Array(SettingsModelChoice),
   judges: Schema.Array(SettingsJudgeChoice),
+  modelDefinitions: Schema.Array(SettingsModelDefinition),
+  judgeDefinitions: Schema.Array(SettingsJudgeDefinition),
+  modelTransferTokenPath: Schema.optionalKey(Schema.String),
 });
 export const SettingsSaveBody = Schema.Struct({
   default: Schema.optionalKey(Schema.NonEmptyString),
   judge: Schema.optionalKey(Schema.NonEmptyString),
   start: Schema.optionalKey(SettingsStartPatch),
   summary: Schema.optionalKey(SettingsSummaryPatch),
+  models: Schema.optionalKey(SettingsModelsPatch),
+  judges: Schema.optionalKey(SettingsJudgesPatch),
 });
 
 export type SettingsStatus = typeof SettingsStatus.Type;

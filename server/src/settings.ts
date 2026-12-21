@@ -1,6 +1,6 @@
-import { Effect, FileSystem, Result, Schema } from "effect";
+import { Effect, FileSystem, Predicate, Result, Schema } from "effect";
 import { withFileLock, writeFileAtomically } from "./fileLock.ts";
-import { judgeCandidate, listJudges } from "./judgeSelection.ts";
+import { judgeCandidate, listJudges, type JudgeModel } from "./judgeSelection.ts";
 import { loadModelConfig, modelConfigLocation } from "./modelConfig.ts";
 import { listModels } from "./modelSelection.ts";
 import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
@@ -14,6 +14,8 @@ export class SettingsWriteFailed extends Schema.TaggedError<SettingsWriteFailed>
 
 type Location = { readonly configPath: string; readonly envModel: string | undefined; readonly envJudge: string | undefined };
 type SettingsInput = Location & { readonly config: unknown; readonly exists: boolean };
+type RawObject = Readonly<Record<string, unknown>>;
+type ModelCatalogEntry = Extract<ReturnType<typeof listModels>, { readonly ok: true }>["models"][number];
 
 const envFields = ({ envModel, envJudge }: Location) => ({
   ...(envModel === undefined ? {} : { envModel }),
@@ -27,13 +29,67 @@ const choicesOf = (config: unknown, configPath: string) => {
   if (!judges.ok) return judges;
   return {
     ok: true as const,
+    catalogModels: models.models,
+    catalogJudges: judges.judges,
     models: models.models.filter((model) => model.name !== "local").map(({ name, route, local }) => ({ name, route, local })),
     judges: [...judges.judges.map(({ name, timeoutMs }) => ({ name, timeoutMs })), { name: "off" }],
   };
 };
 
+const asObject = (value: unknown): RawObject => Predicate.isObject(value) ? value as RawObject : {};
+const sectionOf = (config: unknown, key: "models" | "judges"): RawObject => asObject(asObject(config)[key]);
+const stringField = (source: RawObject, key: string) => typeof source[key] === "string" ? { [key]: source[key] } : {};
+const booleanField = (source: RawObject, key: string) => typeof source[key] === "boolean" ? { [key]: source[key] } : {};
+const numberField = (source: RawObject, key: string) => typeof source[key] === "number" ? { [key]: source[key] } : {};
+
+const protectedModelNames = new Set(["claude", "apple", "local"]);
+const protectedJudgeNames = new Set(["jev", "clef-flash", "clef", "off"]);
+
+const modelDefinitionsOf = (config: unknown, models: readonly ModelCatalogEntry[]): SettingsStatus["modelDefinitions"] => {
+  const configured = sectionOf(config, "models");
+  return models.map((model) => {
+    const overridden = Object.hasOwn(configured, model.name);
+    const source = { ...model, ...asObject(configured[model.name]) } as RawObject;
+    return {
+      name: model.name,
+      route: model.route,
+      builtIn: model.name === "apple" || (model.name === "claude" && !overridden),
+      editable: overridden && !protectedModelNames.has(model.name),
+      local: model.local,
+      ...stringField(source, "model"),
+      ...stringField(source, "url"),
+      ...stringField(source, "apiKeyEnv"),
+      ...stringField(source, "effort"),
+      ...booleanField(source, "images"),
+      ...numberField(source, "maxTokens"),
+    };
+  });
+};
+
+const judgeDefinitionsOf = (config: unknown, judges: readonly JudgeModel[]): SettingsStatus["judgeDefinitions"] => {
+  const configured = sectionOf(config, "judges");
+  const rows = judges.map((judge) => {
+    const raw = asObject(configured[judge.name]);
+    const timeoutOnly = Object.hasOwn(configured, judge.name) && raw.route === undefined;
+    const protectedName = protectedJudgeNames.has(judge.name);
+    return {
+      name: judge.name,
+      route: "system-one" as const,
+      builtIn: protectedName && (!Object.hasOwn(configured, judge.name) || timeoutOnly),
+      editable: Object.hasOwn(configured, judge.name) && !protectedName && !timeoutOnly,
+      ...stringField(judge as unknown as RawObject, "apiKeyEnv"),
+      ...stringField(judge as unknown as RawObject, "model"),
+      ...stringField(judge as unknown as RawObject, "url"),
+      timeoutMs: judge.timeoutMs,
+    };
+  });
+  return [...rows, { name: "off", builtIn: true, editable: false }];
+};
+
 const invalidStatus = (input: SettingsInput, error: string): SettingsStatus => {
   const choices = choicesOf({}, input.configPath);
+  const catalogModels = choices.ok ? choices.catalogModels : [];
+  const catalogJudges = choices.ok ? choices.catalogJudges : [];
   return {
     path: input.configPath,
     exists: input.exists,
@@ -46,6 +102,8 @@ const invalidStatus = (input: SettingsInput, error: string): SettingsStatus => {
     ...envFields(input),
     models: choices.ok ? choices.models : [],
     judges: choices.ok ? choices.judges : [{ name: "off" }],
+    modelDefinitions: modelDefinitionsOf({}, catalogModels),
+    judgeDefinitions: judgeDefinitionsOf({}, catalogJudges),
   };
 };
 
@@ -73,6 +131,8 @@ export const inspectSettings = (input: SettingsInput): SettingsStatus => {
     ...envFields(input),
     models: choices.models,
     judges: choices.judges,
+    modelDefinitions: modelDefinitionsOf(input.config, choices.catalogModels),
+    judgeDefinitions: judgeDefinitionsOf(input.config, choices.catalogJudges),
   };
 };
 
@@ -117,12 +177,130 @@ const putSparse = (target: Record<string, unknown>, key: string, sparse: Record<
   else delete target[key];
 };
 
+const duplicateName = (names: readonly string[]) => names.find((name, index) => names.indexOf(name) !== index);
+
+type NamedPatch<D extends { readonly name: string }> = {
+  readonly upsert?: readonly D[];
+  readonly remove?: readonly string[];
+};
+
+const invalidPatchNames = <D extends { readonly name: string }>(patch: NamedPatch<D>, protectedNames: ReadonlySet<string>, label: string): string | undefined => {
+  const names = [...(patch.upsert ?? []).map((definition) => definition.name), ...(patch.remove ?? [])];
+  if (names.some((name) => name !== name.trim())) return `${label}名の前後に空白は入れられません`;
+  const repeated = duplicateName(names);
+  if (repeated !== undefined) return `${label} ${repeated} を同じ保存で重ねて変更できません`;
+  if (names.some((name) => protectedNames.has(name))) {
+    const name = names.find((entry) => protectedNames.has(entry));
+    return `組み込みの${label} ${name} は画面から変更・削除できません`;
+  }
+  return names.some((name) => name.trim() === "") ? `${label}の名前が空白だけです` : undefined;
+};
+
+const validEnvName = (name: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
+const missingText = (value: string | undefined) => value === undefined || value.trim() === "";
+const blankText = (value: string | undefined) => value !== undefined && value.trim() === "";
+
+const invalidModelDefinition = (definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number]): string | undefined => {
+  if (missingText(definition.model)) return `モデル ${definition.name} の model を入力してください`;
+  if (definition.route === "openai-compatible" && missingText(definition.url)) return `モデル ${definition.name} の url を入力してください`;
+  if (definition.apiKeyEnv !== undefined && !validEnvName(definition.apiKeyEnv)) return `モデル ${definition.name} の apiKeyEnv には環境変数名を入力してください（例: MY_API_KEY）`;
+  if (definition.route !== "openai-compatible" && (definition.url !== undefined || definition.apiKeyEnv !== undefined)) return `モデル ${definition.name} では url・apiKeyEnv は openai-compatible だけに指定できます`;
+  if (definition.route !== "antigravity" && definition.effort !== undefined) return `モデル ${definition.name} では effort は antigravity だけに指定できます`;
+  if ((definition.route === "antigravity" || definition.route === "devin") && (definition.images !== undefined || definition.maxTokens !== undefined)) {
+    return `モデル ${definition.name} では images・maxTokens を指定できません`;
+  }
+  return undefined;
+};
+
+const invalidModelsPatch = (patch: NonNullable<SettingsSaveBody["models"]>): string | undefined => {
+  const nameError = invalidPatchNames(patch, protectedModelNames, "モデル");
+  if (nameError !== undefined) return nameError;
+  for (const definition of patch.upsert ?? []) {
+    const error = invalidModelDefinition(definition);
+    if (error !== undefined) return error;
+  }
+  return undefined;
+};
+
+const invalidJudgesPatch = (patch: NonNullable<SettingsSaveBody["judges"]>): string | undefined => {
+  const nameError = invalidPatchNames(patch, protectedJudgeNames, "判定のモデル");
+  if (nameError !== undefined) return nameError;
+  for (const definition of patch.upsert ?? []) {
+    if (!validEnvName(definition.apiKeyEnv)) return `判定のモデル ${definition.name} の apiKeyEnv には環境変数名を入力してください（例: MY_API_KEY）`;
+    if (blankText(definition.model)) return `判定のモデル ${definition.name} の model が空白だけです`;
+    if (blankText(definition.url)) return `判定のモデル ${definition.name} の url が空白だけです`;
+  }
+  return undefined;
+};
+
+const invalidDefinitionsPatch = (body: SettingsSaveBody): SettingsSelectionInvalid | undefined => {
+  const modelError = body.models === undefined ? undefined : invalidModelsPatch(body.models);
+  if (modelError !== undefined) return new SettingsSelectionInvalid({ message: modelError });
+  const judgeError = body.judges === undefined ? undefined : invalidJudgesPatch(body.judges);
+  if (judgeError !== undefined) return new SettingsSelectionInvalid({ message: judgeError });
+  return undefined;
+};
+
+const optional = <A>(value: A | undefined, key: string) => value === undefined ? {} : { [key]: value };
+
+type ModelPatchDefinition = NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number];
+
+const hiddenModelFields = (existing: Record<string, unknown>, definition: ModelPatchDefinition): Record<string, unknown> => {
+  if (existing.route !== definition.route) return {};
+  return {
+    ...(definition.images === undefined && definition.route !== "claude" && typeof existing.images === "boolean" ? { images: existing.images } : {}),
+    ...(definition.maxTokens === undefined && definition.route !== "openai-compatible" && typeof existing.maxTokens === "number" ? { maxTokens: existing.maxTokens } : {}),
+    ...(Predicate.isObject(existing.extraBody) ? { extraBody: existing.extraBody } : {}),
+  };
+};
+
+const applyModelsPatch = (target: Record<string, unknown>, patch: SettingsSaveBody["models"]) => {
+  if (patch === undefined) return;
+  const definitions: Record<string, unknown> = { ...sectionOf(target, "models") };
+  for (const name of patch.remove ?? []) delete definitions[name];
+  for (const definition of patch.upsert ?? []) {
+    const existing = asObject(definitions[definition.name]);
+    definitions[definition.name] = {
+      route: definition.route,
+      ...optional(definition.model, "model"),
+      ...optional(definition.url, "url"),
+      ...optional(definition.apiKeyEnv, "apiKeyEnv"),
+      ...optional(definition.effort, "effort"),
+      ...optional(definition.images, "images"),
+      ...optional(definition.maxTokens, "maxTokens"),
+      // 画面で編集できない項目は、同じ経路の変更では消さない。直接 API に値が来たときはその値を優先する。
+      ...hiddenModelFields(existing, definition),
+    };
+  }
+  if (Object.keys(definitions).length > 0) target.models = definitions;
+  else delete target.models;
+};
+
+const applyJudgesPatch = (target: Record<string, unknown>, patch: SettingsSaveBody["judges"]) => {
+  if (patch === undefined) return;
+  const definitions: Record<string, unknown> = { ...sectionOf(target, "judges") };
+  for (const name of patch.remove ?? []) delete definitions[name];
+  for (const definition of patch.upsert ?? []) {
+    definitions[definition.name] = {
+      route: "system-one",
+      apiKeyEnv: definition.apiKeyEnv,
+      ...optional(definition.model, "model"),
+      ...optional(definition.url, "url"),
+      ...optional(definition.timeoutMs, "timeoutMs"),
+    };
+  }
+  if (Object.keys(definitions).length > 0) target.judges = definitions;
+  else delete target.judges;
+};
+
 const mergedConfig = (config: unknown, body: SettingsSaveBody): Record<string, unknown> => {
   const next: Record<string, unknown> = { ...(config as Record<string, unknown>) };
   putDefaulted(next, "default", body.default, "claude");
   putDefaulted(next, "judge", body.judge, "jev");
   if (body.start !== undefined) putSparse(next, "start", sparseStartConfig(mergeStartPatch(startDefaultsFrom(config), body.start)));
   if (body.summary !== undefined) putSparse(next, "summary", sparseSummaryConfig(mergeSummaryPatch(summaryDefaultsFrom(config), body.summary)));
+  applyModelsPatch(next, body.models);
+  applyJudgesPatch(next, body.judges);
   return next;
 };
 
@@ -145,9 +323,11 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
     );
     const current = inspectSettings({ ...location, config: loaded.config, exists: true });
     if (!current.valid) return yield* new SettingsRefused({ message: current.error ?? "設定ファイルが不正です" });
-    const invalid = invalidSelection(current, body);
+    const invalid = invalidSelection(current, body) ?? invalidDefinitionsPatch(body);
     if (invalid !== undefined) return yield* invalid;
     const next = mergedConfig(loaded.config, body);
+    const merged = inspectSettings({ ...location, config: next, exists: true });
+    if (!merged.valid) return yield* new SettingsSelectionInvalid({ message: merged.error ?? "保存後の設定が不正です" });
     if (body.default === "apple") {
       // 設定ファイル単体で開始できるか、組み込み値の省略後に確認する。
       const choice = judgeCandidate({ config: next, configPath: location.configPath, flags: {}, envJudge: undefined, local: true });
