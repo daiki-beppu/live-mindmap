@@ -993,7 +993,7 @@ struct NativeSettingsView: View {
 
     private func modelLabel(_ choice: SettingsModelChoice, status: SettingsStatus) -> String {
         let route = choice.local ? "ローカル" : choice.route
-        let routeIsRedundant = choice.name == choice.route || choice.name.hasPrefix("\(choice.route)-")
+        let routeIsRedundant = !choice.local && (choice.name == choice.route || choice.name.hasPrefix("\(choice.route)-"))
         guard let model = status.modelDefinitions.first(where: { $0.name == choice.name })?.model else {
             return routeIsRedundant ? choice.name : "\(choice.name)（\(route)）"
         }
