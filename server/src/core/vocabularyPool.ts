@@ -685,37 +685,49 @@ type AlignmentPair = { readonly raw: number; readonly final: number };
 type CorrectionProbe = {
   readonly replacements: ReturnType<typeof correctRemark>["replacements"];
   readonly alignment: readonly AlignmentPair[] | undefined;
+  readonly asciiSurfaces: ReadonlySet<string>;
 };
 type CorrectionProbes = Map<object, CorrectionProbe>;
 
 const ALIGNMENT_CELL_LIMIT = 1_000_000;
 
+const alignmentCostsOf = (raw: string, final: string, width: number): Uint32Array => {
+  const costs = new Uint32Array((raw.length + 1) * width);
+  for (let r = 1; r <= raw.length; r++) costs[r * width] = r;
+  for (let f = 1; f <= final.length; f++) costs[f] = f;
+  for (let r = 1; r <= raw.length; r++) {
+    for (let f = 1; f <= final.length; f++) {
+      const substitution = costs[(r - 1) * width + f - 1]! + (raw[r - 1] === final[f - 1] ? 0 : 1);
+      costs[r * width + f] = Math.min(substitution, costs[(r - 1) * width + f]! + 1, costs[r * width + f - 1]! + 1);
+    }
+  }
+  return costs;
+};
+
+const traceAlignment = (raw: string, final: string, width: number, costs: Uint32Array): AlignmentPair[] => {
+  const pairs: AlignmentPair[] = [];
+  let r = raw.length;
+  let f = final.length;
+  while (r > 0 || f > 0) {
+    const current = costs[r * width + f]!;
+    const substitution = r > 0 && f > 0 && current === costs[(r - 1) * width + f - 1]! + (raw[r - 1] === final[f - 1] ? 0 : 1);
+    if (substitution) {
+      if (raw[r - 1] === final[f - 1]) pairs.push({ raw: r - 1, final: f - 1 });
+      r--;
+      f--;
+    } else if (r > 0 && current === costs[(r - 1) * width + f]! + 1) {
+      r--;
+    } else {
+      f--;
+    }
+  }
+  return pairs.reverse();
+};
+
 const alignmentOf = (raw: string, final: string): AlignmentPair[] | undefined => {
   if (raw.length * final.length > ALIGNMENT_CELL_LIMIT) return undefined;
   const width = final.length + 1;
-  const lengths = new Uint32Array((raw.length + 1) * width);
-  for (let r = raw.length - 1; r >= 0; r--) {
-    for (let f = final.length - 1; f >= 0; f--) {
-      lengths[r * width + f] = raw[r] === final[f]
-        ? lengths[(r + 1) * width + f + 1]! + 1
-        : Math.max(lengths[(r + 1) * width + f]!, lengths[r * width + f + 1]!);
-    }
-  }
-  const pairs: AlignmentPair[] = [];
-  let r = 0;
-  let f = 0;
-  while (r < raw.length && f < final.length) {
-    if (raw[r] === final[f]) {
-      pairs.push({ raw: r, final: f });
-      r++;
-      f++;
-    } else if (lengths[(r + 1) * width + f]! >= lengths[r * width + f + 1]!) {
-      r++;
-    } else {
-      f++;
-    }
-  }
-  return pairs;
+  return traceAlignment(raw, final, width, alignmentCostsOf(raw, final, width));
 };
 
 const correctionProbeOf = (
@@ -734,6 +746,10 @@ const correctionProbeOf = (
   const probe = {
     replacements: correctRemark(vocabulary, event.raw, event.words, commonWords).replacements,
     alignment: alignmentOf(event.raw, event.remark.text),
+    asciiSurfaces: new Set(vocabulary.flatMap((word) => {
+      const surface = normalizeSurface(word.surface);
+      return asciiWordSurface(surface) ? [surface] : [];
+    })),
   };
   probes.set(event, probe);
   return probe;
@@ -752,6 +768,37 @@ const finalIntervalOf = (alignment: readonly AlignmentPair[], rawStart: number, 
   return [start, end];
 };
 
+const asciiLetterOrDigit = (char: string): boolean => /[a-z0-9]/.test(char);
+
+const explainableAsciiRun = (run: string, asciiSurfaces: ReadonlySet<string>): boolean => {
+  if (run === "") return true;
+  const reachable = new Array<boolean>(run.length + 1).fill(false);
+  reachable[0] = true;
+  for (let i = 0; i < run.length; i++) {
+    if (!reachable[i]) continue;
+    for (const surface of asciiSurfaces) {
+      if (run.startsWith(surface, i)) reachable[i + surface.length] = true;
+    }
+  }
+  return reachable[run.length]!;
+};
+
+const occursWithinInterval = (segment: string, normalizedSurface: string, asciiSurfaces: ReadonlySet<string>): boolean => {
+  let from = 0;
+  for (;;) {
+    const index = segment.indexOf(normalizedSurface, from);
+    if (index < 0) return false;
+    let beforeStart = index;
+    while (beforeStart > 0 && asciiLetterOrDigit(segment[beforeStart - 1]!)) beforeStart--;
+    let afterEnd = index + normalizedSurface.length;
+    while (afterEnd < segment.length && asciiLetterOrDigit(segment[afterEnd]!)) afterEnd++;
+    const before = segment.slice(beforeStart, index);
+    const after = segment.slice(index + normalizedSurface.length, afterEnd);
+    if (explainableAsciiRun(before, asciiSurfaces) && explainableAsciiRun(after, asciiSurfaces)) return true;
+    from = index + normalizedSurface.length;
+  }
+};
+
 const correctionProduced = (
   surface: string,
   index: number,
@@ -768,7 +815,7 @@ const correctionProduced = (
     if (!asciiWordSurface(normalized)) return true;
     if (probe.alignment === undefined) return false;
     const [start, end] = finalIntervalOf(probe.alignment, replacement.location, replacement.location + replacement.length, event.remark.text.length);
-    return normalizeSurface(event.remark.text.slice(start, end)).includes(normalized);
+    return occursWithinInterval(normalizeSurface(event.remark.text.slice(start, end)), normalized, probe.asciiSurfaces);
   });
 };
 

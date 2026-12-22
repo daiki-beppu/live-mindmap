@@ -532,6 +532,26 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     expect(byName(usage!.words)["HAI"]).toMatchObject({ spoken: false });
   }));
 
+  it.effect("後続の英字と文字が重なっても、正しく補正された語は話された語に残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "Zoom", romaji: "zūmu", source: "screen" }),
+      remark("r1", "Zoomonline", utterance(["ズーム", "zūmu"], ["online", "online"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("再補正した語が保存本文では別の英字語の一部なら、話された語にしない", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "HAI", romaji: "hai", source: "screen" }),
+      remark("r1", "CHAI", utterance(["ハイ", "hai"])),
+    ]);
+    expect(byName(usage!.words)["HAI"]).toMatchObject({ spoken: false });
+  }));
+
   it.effect("再補正が別の位置で出した英字語と、保存本文の部分一致を混同しない", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([
       start,
