@@ -47,6 +47,11 @@ private func openLiveMap() {
     }
 }
 
+private func effortChoicesFor(_ status: SettingsStatus, modelName: String) -> [String] {
+    status.modelDefinitions.first(where: { $0.name == modelName })?.efforts
+        ?? ["low", "medium", "high", "xhigh", "max"]
+}
+
 @MainActor
 @Observable
 final class StartViewModel {
@@ -225,7 +230,8 @@ final class StartViewModel {
             modelExplicitlySelected = false
             judgeExplicitlySelected = false
         }
-        if selectedModel != previousModel { selectedEffort = "" }
+        let effortStillValid = selectedEffort.isEmpty || effortChoicesFor(status, modelName: selectedModel).contains(selectedEffort)
+        if selectedModel != previousModel || !effortStillValid { selectedEffort = "" }
         loaded = true
     }
 
@@ -609,8 +615,7 @@ struct NativeStartView: View {
 
 
     private func effortChoices(_ status: SettingsStatus) -> [String] {
-        status.modelDefinitions.first(where: { $0.name == model.selectedModel })?.efforts
-            ?? ["low", "medium", "high", "xhigh", "max"]
+        effortChoicesFor(status, modelName: model.selectedModel)
     }
 
     private func effortDetail(_ status: SettingsStatus) -> String {
