@@ -2,7 +2,7 @@ import { Effect, FileSystem, Predicate, Result, Schema } from "effect";
 import { withFileLock, writeFileAtomically } from "./fileLock.ts";
 import { judgeCandidate, listJudges, type JudgeModel } from "./judgeSelection.ts";
 import { loadModelConfig, modelConfigLocation } from "./modelConfig.ts";
-import { antigravityBaseModel, antigravityEfforts, listModels, presetModelNames, type DynamicCatalogModel } from "./modelSelection.ts";
+import { antigravityBaseModel, antigravityEfforts, antigravityEffortValues, listModels, presetModelNames, type AntigravityEffortValue, type DynamicCatalogModel } from "./modelSelection.ts";
 import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
 import { mergeStartPatch, sparseStartConfig, startDefaultsFrom } from "./startConfig.ts";
 import { mergeSummaryPatch, sparseSummaryConfig, summaryDefaultsFrom } from "./summaryConfig.ts";
@@ -204,23 +204,31 @@ const validEnvName = (name: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
 const missingText = (value: string | undefined) => value === undefined || value.trim() === "";
 const blankText = (value: string | undefined) => value !== undefined && value.trim() === "";
 
-const invalidAntigravityEffort = (definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number], dynamicModels: readonly DynamicCatalogModel[]): string | undefined => {
+const persistedAntigravityEfforts = (config: unknown, definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number]): readonly AntigravityEffortValue[] | undefined => {
+  if (definition.model === undefined) return undefined;
+  const existing = asObject(sectionOf(config, "models")[definition.name]);
+  if (existing.route !== definition.route || existing.model !== definition.model || !Array.isArray(existing.efforts)) return undefined;
+  const efforts = existing.efforts.filter((effort): effort is AntigravityEffortValue => typeof effort === "string" && (antigravityEffortValues as readonly string[]).includes(effort));
+  return efforts.length === existing.efforts.length ? efforts : undefined;
+};
+
+const invalidAntigravityEffort = (definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number], config: unknown, dynamicModels: readonly DynamicCatalogModel[]): string | undefined => {
   if (definition.route !== "antigravity" || definition.effort === undefined || definition.model === undefined) return undefined;
   const modelId = definition.model;
   const dynamic = dynamicModels.find((model) => model.route === "antigravity" && antigravityBaseModel(model.model) === antigravityBaseModel(modelId));
-  const efforts = dynamic?.efforts ?? antigravityEfforts(modelId);
+  const efforts = dynamic?.efforts ?? persistedAntigravityEfforts(config, definition) ?? antigravityEfforts(modelId);
   return efforts !== undefined && !efforts.includes(definition.effort)
     ? `モデル ${definition.name} の effort は ${efforts.join("・")} から選んでください`
     : undefined;
 };
 
-const invalidModelDefinition = (definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number], dynamicModels: readonly DynamicCatalogModel[]): string | undefined => {
+const invalidModelDefinition = (definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number], config: unknown, dynamicModels: readonly DynamicCatalogModel[]): string | undefined => {
   if (missingText(definition.model)) return `モデル ${definition.name} の model を入力してください`;
   if (definition.route === "openai-compatible" && missingText(definition.url)) return `モデル ${definition.name} の url を入力してください`;
   if (definition.apiKeyEnv !== undefined && !validEnvName(definition.apiKeyEnv)) return `モデル ${definition.name} の apiKeyEnv には環境変数名を入力してください（例: MY_API_KEY）`;
   if (definition.route !== "openai-compatible" && (definition.url !== undefined || definition.apiKeyEnv !== undefined)) return `モデル ${definition.name} では url・apiKeyEnv は openai-compatible だけに指定できます`;
   if (definition.route !== "antigravity" && definition.effort !== undefined) return `モデル ${definition.name} では effort は antigravity だけに指定できます`;
-  const effortError = invalidAntigravityEffort(definition, dynamicModels);
+  const effortError = invalidAntigravityEffort(definition, config, dynamicModels);
   if (effortError !== undefined) return effortError;
   if ((definition.route === "antigravity" || definition.route === "devin") && (definition.images !== undefined || definition.maxTokens !== undefined)) {
     return `モデル ${definition.name} では images・maxTokens を指定できません`;
@@ -234,7 +242,7 @@ const invalidModelsPatch = (patch: NonNullable<SettingsSaveBody["models"]>, conf
   const nameError = invalidPatchNames(patch, protectedModelNames, "モデル", editableProtectedNames);
   if (nameError !== undefined) return nameError;
   for (const definition of patch.upsert ?? []) {
-    const error = invalidModelDefinition(definition, dynamicModels);
+    const error = invalidModelDefinition(definition, config, dynamicModels);
     if (error !== undefined) return error;
   }
   return undefined;

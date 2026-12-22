@@ -17,7 +17,8 @@ const CompatibleDefinition = Schema.Struct({
   apiKeyEnv: Schema.optionalKey(Schema.NonEmptyString), ...displayOptions, ...options,
 });
 const ChatGPTDefinition = Schema.Struct({ route: Schema.Literal("chatgpt"), model: Schema.NonEmptyString, ...displayOptions, ...options });
-const AntigravityEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"]);
+export const antigravityEffortValues = ["low", "medium", "high", "xhigh", "max"] as const;
+const AntigravityEffort = Schema.Literals([...antigravityEffortValues]);
 const AntigravityDefinition = Schema.Struct({
   route: Schema.Literal("antigravity"),
   model: Schema.NonEmptyString,
@@ -45,7 +46,7 @@ const ModelConfig = Schema.Struct({
   summary: Schema.optionalKey(SummaryConfig),
 });
 
-export type AntigravityEffortValue = "low" | "medium" | "high" | "xhigh" | "max";
+export type AntigravityEffortValue = typeof antigravityEffortValues[number];
 export type ModelCatalogMetadata = {
   readonly label?: string;
   readonly dynamic?: boolean;

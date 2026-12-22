@@ -261,11 +261,17 @@ describe("設定ファイルの読み書き", () => {
       },
     })));
     yield* saveSettings({ models: { upsert: [{ name: "agy-future", route: "antigravity", model: "gemini-9-flash", effort: "high" }] } }).pipe(Effect.provide(layerFor(configPath)));
-    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+    const expected = {
       models: {
         "agy-future": { route: "antigravity", model: "gemini-9-flash", effort: "high", efforts: ["low", "medium", "high"], label: "Gemini 9 Flash" },
       },
-    });
+    };
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual(expected);
+
+    const rejected = yield* Effect.result(saveSettings({ models: { upsert: [{ name: "agy-future", route: "antigravity", model: "gemini-9-flash", effort: "max" }] } }).pipe(Effect.provide(layerFor(configPath))));
+    expect(Result.isFailure(rejected)).toBe(true);
+    if (Result.isFailure(rejected)) expect(rejected.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual(expected);
   })));
 
   it.live("組み込みへ昇格した名前の既存カスタムモデルは変更・削除でき、新規作成は断る", () => withTempDir((dir) => Effect.gen(function* () {
