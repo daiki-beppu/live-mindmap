@@ -265,10 +265,13 @@ type ModelPatchDefinition = NonNullable<NonNullable<SettingsSaveBody["models"]>[
 
 const hiddenModelFields = (existing: Record<string, unknown>, definition: ModelPatchDefinition): Record<string, unknown> => {
   if (existing.route !== definition.route) return {};
+  const sameModel = typeof existing.model === "string" && existing.model === definition.model;
   return {
     ...(definition.images === undefined && definition.route !== "claude" && typeof existing.images === "boolean" ? { images: existing.images } : {}),
     ...(definition.maxTokens === undefined && definition.route !== "openai-compatible" && typeof existing.maxTokens === "number" ? { maxTokens: existing.maxTokens } : {}),
     ...(Predicate.isObject(existing.extraBody) ? { extraBody: existing.extraBody } : {}),
+    ...(sameModel && typeof existing.label === "string" ? { label: existing.label } : {}),
+    ...(sameModel && Array.isArray(existing.efforts) ? { efforts: existing.efforts } : {}),
   };
 };
 

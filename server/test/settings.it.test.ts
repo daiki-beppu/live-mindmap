@@ -250,6 +250,21 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
 
+  it.live("保存済みの実行時モデルを編集しても同じモデルの表示名と effort 候補は残す", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
+      models: {
+        "agy-future": { route: "antigravity", model: "gemini-9-flash", effort: "medium", efforts: ["low", "medium", "high"], label: "Gemini 9 Flash" },
+      },
+    })));
+    yield* saveSettings({ models: { upsert: [{ name: "agy-future", route: "antigravity", model: "gemini-9-flash", effort: "high" }] } }).pipe(Effect.provide(layerFor(configPath)));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      models: {
+        "agy-future": { route: "antigravity", model: "gemini-9-flash", effort: "high", efforts: ["low", "medium", "high"], label: "Gemini 9 Flash" },
+      },
+    });
+  })));
+
   it.live("組み込みへ昇格した名前の既存カスタムモデルは変更・削除でき、新規作成は断る", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ models: { chatgpt: { route: "chatgpt", model: "gpt-custom" } } })));

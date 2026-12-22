@@ -147,7 +147,14 @@ const mergeDynamicModel = <M extends Extract<ExecutableModel, { readonly route: 
 
 const mergeDynamicConfigured = <M extends DynamicCatalogModel>(model: M, dynamic: DynamicCatalogModel | undefined): M => {
   if (dynamic === undefined) return model;
-  const merged = { ...dynamic, ...model, name: model.name, dynamic: true } as M;
+  const merged = {
+    ...dynamic,
+    ...model,
+    ...(dynamic.label === undefined ? {} : { label: dynamic.label }),
+    ...(dynamic.efforts === undefined ? {} : { efforts: dynamic.efforts }),
+    name: model.name,
+    dynamic: true,
+  } as M;
   if (model.route === "antigravity" && model.effort === undefined && antigravityModelEffort(model.model) !== undefined) {
     const withoutInheritedEffort = { ...merged } as M & { effort?: AntigravityEffortValue };
     delete withoutInheritedEffort.effort;

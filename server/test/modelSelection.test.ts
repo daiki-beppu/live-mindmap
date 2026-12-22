@@ -96,7 +96,7 @@ describe("モデル選択（Issue #663）", () => {
       dynamic: true,
     }];
     const config = { models: {
-      "antigravity-gemini-9-flash": { route: "antigravity", model: "gemini-9-flash", effort: "medium" },
+      "antigravity-gemini-9-flash": { route: "antigravity", model: "gemini-9-flash", effort: "medium", efforts: ["low", "medium"], label: "保存時の表示" },
       "antigravity-gemini-9-flash-high": { route: "antigravity", model: "gemini-9-flash-high" },
     } };
     for (const [name, effort] of [["antigravity-gemini-9-flash", "medium"], ["antigravity-gemini-9-flash-high", undefined]] as const) {
