@@ -103,7 +103,9 @@ const defaultToolModels = [
 ] as const;
 export const presetModelNames: ReadonlySet<string> = new Set([...defaultClaudeModels, ...defaultToolModels].map((model) => model.name));
 
-export const antigravityBaseModel = (model: string): string => model.replace(/-(?:low|medium|high|xhigh|max)$/, "");
+const antigravityEffortPattern = /-(low|medium|high|xhigh|max)$/;
+export const antigravityModelEffort = (model: string): AntigravityEffortValue | undefined => antigravityEffortPattern.exec(model)?.[1] as AntigravityEffortValue | undefined;
+export const antigravityBaseModel = (model: string): string => model.replace(antigravityEffortPattern, "");
 export const antigravityEfforts = (model: string): readonly AntigravityEffortValue[] | undefined => {
   const base = antigravityBaseModel(model);
   if (["gemini-4-neon", "gemini-helium", "gemini-4-hydrogen"].includes(base)) return ["low", "medium", "high", "xhigh"];
@@ -143,8 +145,16 @@ const catalogIdentity = (model: Exclude<NamedModel, { readonly route: "apple" }>
 const mergeDynamicModel = <M extends Extract<ExecutableModel, { readonly route: "claude" | "openai-compatible" | "chatgpt" | "antigravity" | "devin" }>>(model: M, dynamic: DynamicCatalogModel | undefined): M =>
   dynamic === undefined ? model : { ...model, ...dynamic, name: model.name, local: false } as M;
 
-const mergeDynamicConfigured = <M extends DynamicCatalogModel>(model: M, dynamic: DynamicCatalogModel | undefined): M =>
-  dynamic === undefined ? model : { ...dynamic, ...model, name: model.name, dynamic: true } as M;
+const mergeDynamicConfigured = <M extends DynamicCatalogModel>(model: M, dynamic: DynamicCatalogModel | undefined): M => {
+  if (dynamic === undefined) return model;
+  const merged = { ...dynamic, ...model, name: model.name, dynamic: true } as M;
+  if (model.route === "antigravity" && model.effort === undefined && antigravityModelEffort(model.model) !== undefined) {
+    const withoutInheritedEffort = { ...merged } as M & { effort?: AntigravityEffortValue };
+    delete withoutInheritedEffort.effort;
+    return withoutInheritedEffort;
+  }
+  return merged;
+};
 
 const catalog = (config: unknown, configPath: string, dynamicModels: readonly DynamicCatalogModel[] = []): Catalog | Refusal => {
   const parsed = Schema.decodeUnknownResult(ModelConfig, { onExcessProperty: "error" })(config);

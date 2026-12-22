@@ -99,18 +99,38 @@ describe("モデル選択（Issue #663）", () => {
       "antigravity-gemini-9-flash": { route: "antigravity", model: "gemini-9-flash", effort: "medium" },
       "antigravity-gemini-9-flash-high": { route: "antigravity", model: "gemini-9-flash-high" },
     } };
-    for (const [name, effort] of [["antigravity-gemini-9-flash", "medium"], ["antigravity-gemini-9-flash-high", "high"]] as const) {
-      expect(select({ model: name }, undefined, config, dynamicModels)).toMatchObject({
+    for (const [name, effort] of [["antigravity-gemini-9-flash", "medium"], ["antigravity-gemini-9-flash-high", undefined]] as const) {
+      const result = select({ model: name }, undefined, config, dynamicModels);
+      expect(result).toMatchObject({
         ok: true,
         model: {
           name,
-          effort,
           efforts: ["low", "high", "xhigh"],
           label: "Gemini 9 Flash Live",
           dynamic: true,
         },
       });
+      expect(result.ok && result.model.route === "antigravity" ? result.model.effort : undefined).toBe(effort);
     }
+  });
+
+  it("モデル ID に書いた effort は実行時カタログの既定 effort で置き換えない", () => {
+    const dynamicModels = [{
+      name: "antigravity-gemini-9-flash",
+      route: "antigravity" as const,
+      model: "gemini-9-flash",
+      effort: "medium" as const,
+      efforts: ["low", "medium", "high"] as const,
+      label: "Gemini 9 Flash",
+      dynamic: true,
+    }];
+    const config = { models: { pinned: { route: "antigravity", model: "gemini-9-flash-low" } } };
+    expect(select({ model: "pinned" }, undefined, config, dynamicModels)).toMatchObject({
+      ok: true,
+      model: { name: "pinned", model: "gemini-9-flash-low", efforts: ["low", "medium", "high"] },
+    });
+    const result = select({ model: "pinned" }, undefined, config, dynamicModels);
+    expect(result.ok && "effort" in result.model ? result.model.effort : undefined).toBeUndefined();
   });
 
   it("転送した Claude・互換・ChatGPT モデルは実行できるが、他モデルの local・apple 上書きは拒否する", () => {
