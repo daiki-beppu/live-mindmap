@@ -250,7 +250,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
 
   const labelOf = (slot: number): string => slotLabels.get(slot) ?? assignLabel(slot);
 
-  const match = (slot: number, centroid: readonly number[], expired = false): void => {
+  const candidatesFor = (centroid: readonly number[]) => {
     const similar: { label: string; value: number }[] = [];
     let farFromAll = true;
     for (const [label, other] of labelCentroids) {
@@ -260,9 +260,14 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
       if (value >= NEW_LABEL_MAX_SIMILARITY) farFromAll = false;
     }
     const [nearest, second] = similar.toSorted((a, b) => b.value - a.value);
+    const reverted = similar.find(({ label, value }) => value === nearest?.value && revertedLabels.has(label));
+    return { nearest, second, reverted, farFromAll };
+  };
+
+  const match = (slot: number, centroid: readonly number[], expired = false): void => {
+    const { nearest, second, reverted, farFromAll } = candidatesFor(centroid);
     // 僅差でも期限までは次の重心を待つ。期限時に混入済みのラベルが首位（同点を含む）なら復活させない。
     const clear = nearest !== undefined && (second === undefined || nearest.value - second.value >= LINK_MIN_SIMILARITY_MARGIN);
-    const reverted = similar.find(({ label, value }) => value === nearest?.value && revertedLabels.has(label));
     if (reverted !== undefined && (clear || expired)) {
       revertedSlots.add(slot);
       observe?.({ type: "link", slot, result: "reverted", label: reverted.label });
