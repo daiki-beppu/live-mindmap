@@ -2,7 +2,7 @@ import { Config, Effect, Option } from "effect";
 import { prepareRoutedLayer, prepareUpdaterLayer } from "./diffUpdater.ts";
 import { judgeCandidate, judgeEnvs, missingKeyNotice, type JudgeFlags, type JudgeModel } from "./judgeSelection.ts";
 import { loadModelConfig, reject, resolveModelFrom, type LoadedModelConfig } from "./modelConfig.ts";
-import { acceptTransferredModel, antigravityEfforts, defaultClaude, modelCandidate, type ExecutableModel, type ModelFlags, type TransferredModel } from "./modelSelection.ts";
+import { acceptTransferredModel, antigravityEfforts, defaultClaude, modelCandidate, type DynamicCatalogModel, type ExecutableModel, type ModelFlags, type TransferredModel } from "./modelSelection.ts";
 
 export type UpdatePlan =
   | { readonly kind: "single"; readonly model: ExecutableModel }
@@ -36,12 +36,12 @@ const planForModel = (loaded: LoadedModelConfig, flags: ModelFlags & JudgeFlags,
 };
 
 // HTTP から名前で解決する経路では、apple の実行可否は開始準備に任せ、ここでは名前・優先順位・判定との組み合わせだけを確かめる。
-export const resolvePlanNamesFrom = (loaded: LoadedModelConfig, flags: ModelFlags & JudgeFlags): PlanResolution => {
+export const resolvePlanNamesFrom = (loaded: LoadedModelConfig & { readonly dynamicModels?: readonly DynamicCatalogModel[] }, flags: ModelFlags & JudgeFlags): PlanResolution => {
   const candidate = modelCandidate({ ...loaded, flags });
   return candidate.ok ? planForModel(loaded, flags, candidate.model) : candidate;
 };
 
-export const resolvePlanFrom = Effect.fn("resolvePlanFrom")(function* (loaded: LoadedModelConfig, flags: ModelFlags & JudgeFlags) {
+export const resolvePlanFrom = Effect.fn("resolvePlanFrom")(function* (loaded: LoadedModelConfig & { readonly dynamicModels?: readonly DynamicCatalogModel[] }, flags: ModelFlags & JudgeFlags) {
   const model = yield* resolveModelFrom(loaded, flags);
   const resolved = planForModel(loaded, flags, model);
   if (!resolved.ok) return yield* reject(resolved.lines);
@@ -72,7 +72,7 @@ export const applyPlanEffort = (plan: UpdatePlan, effort: "low" | "medium" | "hi
   const model = plan.model;
   const effectiveEffort = effort ?? model.effort;
   if (effectiveEffort === undefined) return { ok: true, plan };
-  const efforts = antigravityEfforts(model.model);
+  const efforts = model.efforts ?? antigravityEfforts(model.model);
   if (efforts !== undefined && !efforts.includes(effectiveEffort)) {
     return { ok: false, lines: [`${model.model} の effort は ${efforts.join("・")} から選んでください`] };
   }

@@ -31,6 +31,36 @@ describe("設定画面の状態", () => {
     ]));
   });
 
+  it("実行時カタログのモデルを組み込み選択肢として足し、表示名と effort を返す", () => {
+    const status = inspectSettings({
+      ...location,
+      config: {},
+      exists: false,
+      dynamicModels: [{
+        name: "antigravity-gemini-9-flash",
+        route: "antigravity",
+        model: "gemini-9-flash",
+        effort: "medium",
+        efforts: ["low", "medium", "high"],
+        label: "Gemini 9 Flash",
+        dynamic: true,
+      }],
+    });
+    expect(status.valid).toBe(true);
+    expect(status.models.map((model) => model.name)).toContain("antigravity-gemini-9-flash");
+    expect(status.modelDefinitions).toContainEqual({
+      name: "antigravity-gemini-9-flash",
+      route: "antigravity",
+      builtIn: true,
+      editable: false,
+      local: false,
+      label: "Gemini 9 Flash",
+      model: "gemini-9-flash",
+      effort: "medium",
+      efforts: ["low", "medium", "high"],
+    });
+  });
+
   it("モデルと判定の定義を選択肢に出し、環境変数の上書きを示す", () => {
     const status = inspectSettings({
       configPath,
@@ -48,7 +78,7 @@ describe("設定画面の状態", () => {
     expect(status.models.map((model) => model.name)).toEqual([...builtInNames, "fast", "careful"]);
     expect(status.judges).toContainEqual({ name: "slow", timeoutMs: 1500 });
     expect(status.modelDefinitions).toContainEqual({ name: "fast", route: "claude", builtIn: false, editable: true, local: false, model: "claude-haiku-5-5" });
-    expect(status.modelDefinitions).toContainEqual({ name: "claude", route: "claude", builtIn: true, editable: false, local: false, model: "claude-sonnet-5-5" });
+    expect(status.modelDefinitions).toContainEqual({ name: "claude", route: "claude", builtIn: true, editable: false, local: false, label: "Claude Sonnet 5.5", model: "claude-sonnet-5-5" });
     expect(status.judgeDefinitions).toContainEqual({ name: "slow", route: "system-one", builtIn: false, editable: true, apiKeyEnv: "SLOW_JUDGE_KEY", timeoutMs: 1500 });
     expect(status.judgeDefinitions).toContainEqual({ name: "off", builtIn: true, editable: false });
   });

@@ -3,27 +3,38 @@ import type { ModelRoute } from "./managedDepsProtocol.ts";
 import { StartConfig } from "./startConfig.ts";
 import { SummaryConfig } from "./summaryConfig.ts";
 
+const displayOptions = {
+  label: Schema.optionalKey(Schema.NonEmptyString),
+};
 const options = {
   images: Schema.optionalKey(Schema.Boolean),
   maxTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   extraBody: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
 };
-const ClaudeDefinition = Schema.Struct({ route: Schema.Literal("claude"), model: Schema.NonEmptyString, ...options });
+const ClaudeDefinition = Schema.Struct({ route: Schema.Literal("claude"), model: Schema.NonEmptyString, ...displayOptions, ...options });
 const CompatibleDefinition = Schema.Struct({
   route: Schema.Literal("openai-compatible"), model: Schema.NonEmptyString, url: Schema.NonEmptyString,
-  apiKeyEnv: Schema.optionalKey(Schema.NonEmptyString), ...options,
+  apiKeyEnv: Schema.optionalKey(Schema.NonEmptyString), ...displayOptions, ...options,
 });
-const ChatGPTDefinition = Schema.Struct({ route: Schema.Literal("chatgpt"), model: Schema.NonEmptyString, ...options });
+const ChatGPTDefinition = Schema.Struct({ route: Schema.Literal("chatgpt"), model: Schema.NonEmptyString, ...displayOptions, ...options });
 const AntigravityEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"]);
 const AntigravityDefinition = Schema.Struct({
   route: Schema.Literal("antigravity"),
   model: Schema.NonEmptyString,
   effort: Schema.optionalKey(AntigravityEffort),
+  efforts: Schema.optionalKey(Schema.Array(AntigravityEffort)),
+  ...displayOptions,
 });
 const DevinDefinition = Schema.Struct({
   route: Schema.Literal("devin"),
   model: Schema.NonEmptyString,
+  ...displayOptions,
 });
+const CatalogMetadataDefinition = {
+  label: Schema.optionalKey(Schema.NonEmptyString),
+  dynamic: Schema.optionalKey(Schema.Boolean),
+  efforts: Schema.optionalKey(Schema.Array(AntigravityEffort)),
+};
 const ModelDefinition = Schema.Union([ClaudeDefinition, CompatibleDefinition, ChatGPTDefinition, AntigravityDefinition, DevinDefinition]);
 const ModelConfig = Schema.Struct({
   default: Schema.optionalKey(Schema.NonEmptyString),
@@ -34,7 +45,13 @@ const ModelConfig = Schema.Struct({
   summary: Schema.optionalKey(SummaryConfig),
 });
 
-export type ExecutableModel = ((typeof ClaudeDefinition.Type | typeof CompatibleDefinition.Type | typeof ChatGPTDefinition.Type | typeof AntigravityDefinition.Type | typeof DevinDefinition.Type) & { readonly name: string; readonly local: false })
+export type AntigravityEffortValue = "low" | "medium" | "high" | "xhigh" | "max";
+export type ModelCatalogMetadata = {
+  readonly label?: string;
+  readonly dynamic?: boolean;
+  readonly efforts?: readonly AntigravityEffortValue[];
+};
+export type ExecutableModel = ((typeof ClaudeDefinition.Type | typeof CompatibleDefinition.Type | typeof ChatGPTDefinition.Type | typeof AntigravityDefinition.Type | typeof DevinDefinition.Type) & { readonly name: string; readonly local: false } & ModelCatalogMetadata)
   | { readonly name: "apple"; readonly route: "apple"; readonly local: true };
 
 type AssertRoutesAligned =
@@ -59,25 +76,25 @@ export const supportsImages = (model: ExecutableModel | undefined): boolean => {
       return model.images !== false;
   }
 };
-export const defaultClaude: Extract<ExecutableModel, { route: "claude" }> = { name: "claude", route: "claude", model: "claude-sonnet-5-5", local: false };
-const claudeSonnet56: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-sonnet-5-6", route: "claude", model: "claude-sonnet-5-6", local: false };
-const claudeOpus56: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-opus-5-6", route: "claude", model: "claude-opus-5-6", local: false };
-const claudeHaiku55: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-haiku-5-5", route: "claude", model: "claude-haiku-5-5", local: false };
-const claudeFable52: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-fable-5-2", route: "claude", model: "claude-fable-5-2", local: false };
-export const defaultChatgpt: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt", route: "chatgpt", model: "gpt-6-luna", local: false };
-const chatgptAstra: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-astra", route: "chatgpt", model: "gpt-6.3-astra", local: false };
-const chatgptAstra62: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-astra-6-2", route: "chatgpt", model: "gpt-6.2-astra", local: false };
-const chatgptSol: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-sol", route: "chatgpt", model: "gpt-6.2-sol", local: false };
-const chatgptTerra: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-terra", route: "chatgpt", model: "gpt-6.1-terra", local: false };
-export const defaultAntigravity: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity", route: "antigravity", model: "gemini-4-neon-medium", local: false };
-const antigravityCarbon: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-carbon", route: "antigravity", model: "gemini-4-carbon-medium", local: false };
-const antigravityHelium: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-helium", route: "antigravity", model: "gemini-helium-high", local: false };
-const antigravityHydrogen: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-hydrogen", route: "antigravity", model: "gemini-4-hydrogen-medium", local: false };
-const antigravityClaudeSonnet: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-claude-sonnet", route: "antigravity", model: "claude-sonnet-5-5-medium", local: false };
-const antigravityClaudeOpus: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-claude-opus", route: "antigravity", model: "claude-opus-5-5-medium", local: false };
-export const defaultDevin: Extract<ExecutableModel, { route: "devin" }> = { name: "devin", route: "devin", model: "swe", local: false };
-const devinOpus: Extract<ExecutableModel, { route: "devin" }> = { name: "devin-opus", route: "devin", model: "opus", local: false };
-const devinGpt: Extract<ExecutableModel, { route: "devin" }> = { name: "devin-gpt", route: "devin", model: "gpt", local: false };
+export const defaultClaude: Extract<ExecutableModel, { route: "claude" }> = { name: "claude", route: "claude", model: "claude-sonnet-5-5", local: false, label: "Claude Sonnet 5.5" };
+const claudeSonnet56: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-sonnet-5-6", route: "claude", model: "claude-sonnet-5-6", local: false, label: "Claude Sonnet 5.6" };
+const claudeOpus56: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-opus-5-6", route: "claude", model: "claude-opus-5-6", local: false, label: "Claude Opus 5.6" };
+const claudeHaiku55: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-haiku-5-5", route: "claude", model: "claude-haiku-5-5", local: false, label: "Claude Haiku 5.5" };
+const claudeFable52: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-fable-5-2", route: "claude", model: "claude-fable-5-2", local: false, label: "Claude Fable 5.2" };
+export const defaultChatgpt: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt", route: "chatgpt", model: "gpt-6-luna", local: false, label: "GPT-6 Luna" };
+const chatgptAstra: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-astra", route: "chatgpt", model: "gpt-6.3-astra", local: false, label: "GPT-6.3 Astra" };
+const chatgptAstra62: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-astra-6-2", route: "chatgpt", model: "gpt-6.2-astra", local: false, label: "GPT-6.2 Astra" };
+const chatgptSol: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-sol", route: "chatgpt", model: "gpt-6.2-sol", local: false, label: "GPT-6.2 Sol" };
+const chatgptTerra: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-terra", route: "chatgpt", model: "gpt-6.1-terra", local: false, label: "GPT-6.1 Terra" };
+export const defaultAntigravity: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity", route: "antigravity", model: "gemini-4-neon-medium", local: false, label: "Gemini 4 Neon" };
+const antigravityCarbon: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-carbon", route: "antigravity", model: "gemini-4-carbon-medium", local: false, label: "Gemini 4 Carbon" };
+const antigravityHelium: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-helium", route: "antigravity", model: "gemini-helium-high", local: false, label: "Gemini Helium" };
+const antigravityHydrogen: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-hydrogen", route: "antigravity", model: "gemini-4-hydrogen-medium", local: false, label: "Gemini 4 Hydrogen" };
+const antigravityClaudeSonnet: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-claude-sonnet", route: "antigravity", model: "claude-sonnet-5-5-medium", local: false, label: "Claude Sonnet 5.5（Antigravity）" };
+const antigravityClaudeOpus: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-claude-opus", route: "antigravity", model: "claude-opus-5-5-medium", local: false, label: "Claude Opus 5.5（Antigravity）" };
+export const defaultDevin: Extract<ExecutableModel, { route: "devin" }> = { name: "devin", route: "devin", model: "swe", local: false, label: "Devin SWE" };
+const devinOpus: Extract<ExecutableModel, { route: "devin" }> = { name: "devin-opus", route: "devin", model: "opus", local: false, label: "Devin Opus" };
+const devinGpt: Extract<ExecutableModel, { route: "devin" }> = { name: "devin-gpt", route: "devin", model: "gpt", local: false, label: "Devin GPT" };
 const defaultClaudeModels = [defaultClaude, claudeSonnet56, claudeOpus56, claudeHaiku55, claudeFable52] as const;
 const defaultToolModels = [
   defaultChatgpt, chatgptAstra, chatgptAstra62, chatgptSol, chatgptTerra,
@@ -86,7 +103,6 @@ const defaultToolModels = [
 ] as const;
 export const presetModelNames: ReadonlySet<string> = new Set([...defaultClaudeModels, ...defaultToolModels].map((model) => model.name));
 
-export type AntigravityEffortValue = "low" | "medium" | "high" | "xhigh" | "max";
 export const antigravityBaseModel = (model: string): string => model.replace(/-(?:low|medium|high|xhigh|max)$/, "");
 export const antigravityEfforts = (model: string): readonly AntigravityEffortValue[] | undefined => {
   const base = antigravityBaseModel(model);
@@ -96,7 +112,8 @@ export const antigravityEfforts = (model: string): readonly AntigravityEffortVal
   if (["claude-sonnet-5-5", "claude-opus-5-5"].includes(base)) return ["low", "medium", "high", "max"];
   return undefined;
 };
-type NamedModel = (typeof ModelDefinition.Type & { readonly name: string }) | { readonly name: "apple"; readonly route: "apple" };
+export type DynamicCatalogModel = typeof ModelDefinition.Type & { readonly name: string } & ModelCatalogMetadata;
+type NamedModel = DynamicCatalogModel | { readonly name: "apple"; readonly route: "apple" };
 export type ModelFlags = { readonly model?: string; readonly local?: boolean };
 type ModelInput = {
   readonly flags: ModelFlags;
@@ -104,6 +121,7 @@ type ModelInput = {
   readonly config: unknown;
   readonly configPath: string;
   readonly macState: Readonly<Record<string, unknown>>;
+  readonly dynamicModels?: readonly DynamicCatalogModel[];
 };
 type Refusal = { readonly ok: false; readonly lines: readonly string[] };
 type Catalog = { readonly ok: true; readonly models: readonly NamedModel[]; readonly defaultName: string };
@@ -119,19 +137,49 @@ export const schemaDiagnostic = (path: string, issue: SchemaIssue.Issue, section
   return configDiagnostic(path, where, keys.at(-1) ?? "JSON", first.message);
 };
 
-const catalog = (config: unknown, configPath: string): Catalog | Refusal => {
+const catalogIdentity = (model: Exclude<NamedModel, { readonly route: "apple" }>): string =>
+  `${model.route}\0${model.route === "antigravity" ? antigravityBaseModel(model.model) : model.model}`;
+
+const mergeDynamicModel = <M extends Extract<ExecutableModel, { readonly route: "claude" | "openai-compatible" | "chatgpt" | "antigravity" | "devin" }>>(model: M, dynamic: DynamicCatalogModel | undefined): M =>
+  dynamic === undefined ? model : { ...model, ...dynamic, name: model.name, local: false } as M;
+
+const mergeDynamicConfigured = <M extends DynamicCatalogModel>(model: M, dynamic: DynamicCatalogModel | undefined): M =>
+  dynamic === undefined ? model : { ...dynamic, ...model, name: model.name, dynamic: true } as M;
+
+const catalog = (config: unknown, configPath: string, dynamicModels: readonly DynamicCatalogModel[] = []): Catalog | Refusal => {
   const parsed = Schema.decodeUnknownResult(ModelConfig, { onExcessProperty: "error" })(config);
   if (Result.isFailure(parsed)) return schemaDiagnostic(configPath, parsed.failure.issue, "models");
   const definitions = parsed.success.models ?? {};
   if (Object.hasOwn(definitions, "apple")) return configDiagnostic(configPath, "models.apple", "apple", "組み込みの apple は上書きできません");
   const configured = Object.entries(definitions).map(([name, definition]) => ({ name, ...definition }));
+  const staticClaude = defaultClaudeModels.filter((model) => !Object.hasOwn(definitions, model.name));
+  const staticTools = defaultToolModels.filter((model) => !Object.hasOwn(definitions, model.name));
+  const dynamicByIdentity = new Map(dynamicModels.map((model) => [catalogIdentity(model), model]));
+  const consumedDynamicIdentities = new Set<string>();
+  const dynamicFor = (identity: string) => {
+    const dynamic = dynamicByIdentity.get(identity);
+    if (dynamic !== undefined) consumedDynamicIdentities.add(identity);
+    return dynamic;
+  };
+  const builtInClaude = staticClaude.map((model) => mergeDynamicModel(model, dynamicFor(catalogIdentity(model))));
+  const builtInTools = staticTools.map((model) => mergeDynamicModel(model, dynamicFor(catalogIdentity(model))));
+  const configuredWithDynamic = configured.map((model) => mergeDynamicConfigured(model, dynamicFor(catalogIdentity(model))));
+  const builtIns = [...builtInClaude, ...builtInTools];
+  const names = new Set([...builtIns.map((model) => model.name), "apple", ...configuredWithDynamic.map((model) => model.name)]);
+  const dynamic: DynamicCatalogModel[] = [];
+  for (const [identity, model] of dynamicByIdentity) {
+    if (consumedDynamicIdentities.has(identity) || names.has(model.name)) continue;
+    names.add(model.name);
+    dynamic.push(model);
+  }
   return {
     ok: true,
     models: [
-      ...defaultClaudeModels.filter((model) => !Object.hasOwn(definitions, model.name)),
+      ...builtInClaude,
       { name: "apple", route: "apple" },
-      ...defaultToolModels.filter((model) => !Object.hasOwn(definitions, model.name)),
-      ...configured,
+      ...builtInTools,
+      ...dynamic,
+      ...configuredWithDynamic,
     ],
     defaultName: parsed.success.default ?? "claude",
   };
@@ -158,8 +206,8 @@ export const appleRefusal = (macState: Readonly<Record<string, unknown>>): reado
 const unavailable = (model: NamedModel, macState: Readonly<Record<string, unknown>>): string | undefined =>
   model.route === "apple" ? appleRefusal(macState)?.[0] : undefined;
 
-export const listModels = (input: Pick<ModelInput, "config" | "configPath" | "macState">) => {
-  const result = catalog(input.config, input.configPath);
+export const listModels = (input: Pick<ModelInput, "config" | "configPath" | "macState" | "dynamicModels">) => {
+  const result = catalog(input.config, input.configPath, input.dynamicModels);
   if (!result.ok) return result;
   return { ok: true as const, models: result.models.map((model) => ({
     ...model, local: model.route === "apple", reason: unavailable(model, input.macState),
@@ -167,7 +215,7 @@ export const listModels = (input: Pick<ModelInput, "config" | "configPath" | "ma
 };
 
 export const modelCandidate = (input: Omit<ModelInput, "macState">): Refusal | { readonly ok: true; readonly model: ExecutableModel; readonly local: boolean } => {
-  const result = catalog(input.config, input.configPath);
+  const result = catalog(input.config, input.configPath, input.dynamicModels);
   if (!result.ok) return result;
   const name = input.flags.model ?? (input.flags.local ? "apple" : input.envModel ?? result.defaultName);
   const chosenName = name === "local" && input.flags.model === undefined && input.envModel === undefined ? "apple" : name;
@@ -191,11 +239,11 @@ export const selectModel = (input: ModelInput): ReturnType<typeof modelCandidate
 };
 
 export const TransferredModel = Schema.Union([
-  Schema.Struct({ name: Schema.NonEmptyString, ...ClaudeDefinition.fields, local: Schema.Boolean }),
-  Schema.Struct({ name: Schema.NonEmptyString, ...CompatibleDefinition.fields, local: Schema.Boolean }),
-  Schema.Struct({ name: Schema.NonEmptyString, ...ChatGPTDefinition.fields, local: Schema.Boolean }),
-  Schema.Struct({ name: Schema.NonEmptyString, ...AntigravityDefinition.fields, local: Schema.Boolean }),
-  Schema.Struct({ name: Schema.NonEmptyString, ...DevinDefinition.fields, local: Schema.Boolean }),
+  Schema.Struct({ name: Schema.NonEmptyString, ...ClaudeDefinition.fields, ...CatalogMetadataDefinition, local: Schema.Boolean }),
+  Schema.Struct({ name: Schema.NonEmptyString, ...CompatibleDefinition.fields, ...CatalogMetadataDefinition, local: Schema.Boolean }),
+  Schema.Struct({ name: Schema.NonEmptyString, ...ChatGPTDefinition.fields, ...CatalogMetadataDefinition, local: Schema.Boolean }),
+  Schema.Struct({ name: Schema.NonEmptyString, ...AntigravityDefinition.fields, ...CatalogMetadataDefinition, local: Schema.Boolean }),
+  Schema.Struct({ name: Schema.NonEmptyString, ...DevinDefinition.fields, ...CatalogMetadataDefinition, local: Schema.Boolean }),
   Schema.Struct({ name: Schema.Literal("apple"), route: Schema.Literal("apple"), local: Schema.Boolean }),
 ]);
 export const acceptTransferredModel = (model: typeof TransferredModel.Type): Refusal | { readonly ok: true; readonly model: ExecutableModel } => {

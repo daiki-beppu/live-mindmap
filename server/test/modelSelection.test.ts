@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptTransferredModel, defaultClaude, listModels, presetModelNames, selectModel, supportsImages } from "../src/modelSelection.ts";
+import { acceptTransferredModel, defaultClaude, listModels, presetModelNames, selectModel, supportsImages, type DynamicCatalogModel } from "../src/modelSelection.ts";
 
 const configPath = "/test/config.json";
 const availableMac = { osVersion: "27.0", availability: { status: "available" } };
@@ -10,8 +10,8 @@ const models = {
   subscription: { route: "chatgpt", model: "gpt-test" },
 };
 
-const select = (flags: { model?: string; local?: boolean }, envModel: string | undefined, config: unknown) =>
-  selectModel({ flags, envModel, config, configPath, macState: {} });
+const select = (flags: { model?: string; local?: boolean }, envModel: string | undefined, config: unknown, dynamicModels?: readonly DynamicCatalogModel[]) =>
+  selectModel({ flags, envModel, config, configPath, macState: {}, dynamicModels });
 
 const refused = (result: ReturnType<typeof selectModel>) => {
   expect(result.ok).toBe(false);
@@ -44,6 +44,73 @@ describe("モデル選択（Issue #663）", () => {
     expect(result.models.filter((model) => model.local).map((model) => model.name)).toEqual(["apple"]);
     expect(result.models.filter((model) => model.reason === undefined).map((model) => model.name).sort()).toEqual(["antigravity", "antigravity-carbon", "antigravity-claude-opus", "antigravity-claude-sonnet", "antigravity-helium", "antigravity-hydrogen", "apple", "careful", "chatgpt", "chatgpt-astra", "chatgpt-astra-6-2", "chatgpt-sol", "chatgpt-terra", "claude", "claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "devin", "devin-gpt", "devin-opus", "fast", "ollama", "subscription"]);
     expect(listModels({ config: { models: { apple: models.fast } }, configPath, macState: {} }).ok).toBe(false);
+  });
+
+  it("実行時カタログは名前解決に使い、静的プリセットと同じモデルは重複させない", () => {
+    const dynamicModels = [
+      { name: "chatgpt-gpt-7-cosmos", route: "chatgpt" as const, model: "gpt-7-cosmos", label: "GPT-7 Cosmos", dynamic: true },
+      { name: "chatgpt-dynamic-luna", route: "chatgpt" as const, model: "gpt-6-luna", label: "duplicate", dynamic: true },
+    ];
+    const listed = listModels({ config: {}, configPath, macState: availableMac, dynamicModels });
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) throw new Error("有効な一覧を取得できません");
+    expect(listed.models.filter((model) => "model" in model && model.model === "gpt-7-cosmos")).toHaveLength(1);
+    expect(listed.models.filter((model) => "model" in model && model.model === "gpt-6-luna")).toHaveLength(1);
+    expect(select({ model: "chatgpt-gpt-7-cosmos" }, undefined, {}, dynamicModels)).toMatchObject({
+      ok: true,
+      model: { name: "chatgpt-gpt-7-cosmos", route: "chatgpt", model: "gpt-7-cosmos", label: "GPT-7 Cosmos" },
+    });
+  });
+
+  it("実行時カタログは同じモデルの静的プリセットを名前を保ったまま新しい定義へ更新する", () => {
+    const dynamicModels = [{
+      name: "antigravity-gemini-4-neon-live",
+      route: "antigravity" as const,
+      model: "gemini-4-neon",
+      effort: "high" as const,
+      efforts: ["low", "high"] as const,
+      label: "Gemini 4 Neon Live",
+      dynamic: true,
+    }];
+    expect(select({ model: "antigravity" }, undefined, {}, dynamicModels)).toMatchObject({
+      ok: true,
+      model: {
+        name: "antigravity",
+        route: "antigravity",
+        model: "gemini-4-neon",
+        effort: "high",
+        efforts: ["low", "high"],
+        label: "Gemini 4 Neon Live",
+      },
+    });
+  });
+
+  it("保存済みの動的モデルも同じ実行モデルのまま新しい effort 情報へ追従する", () => {
+    const dynamicModels = [{
+      name: "antigravity-gemini-9-flash",
+      route: "antigravity" as const,
+      model: "gemini-9-flash",
+      effort: "high" as const,
+      efforts: ["low", "high", "xhigh"] as const,
+      label: "Gemini 9 Flash Live",
+      dynamic: true,
+    }];
+    const config = { models: {
+      "antigravity-gemini-9-flash": { route: "antigravity", model: "gemini-9-flash", effort: "medium" },
+      "antigravity-gemini-9-flash-high": { route: "antigravity", model: "gemini-9-flash-high" },
+    } };
+    for (const [name, effort] of [["antigravity-gemini-9-flash", "medium"], ["antigravity-gemini-9-flash-high", "high"]] as const) {
+      expect(select({ model: name }, undefined, config, dynamicModels)).toMatchObject({
+        ok: true,
+        model: {
+          name,
+          effort,
+          efforts: ["low", "high", "xhigh"],
+          label: "Gemini 9 Flash Live",
+          dynamic: true,
+        },
+      });
+    }
   });
 
   it("転送した Claude・互換・ChatGPT モデルは実行できるが、他モデルの local・apple 上書きは拒否する", () => {
@@ -273,7 +340,7 @@ describe("モデル選択（Issue #663）", () => {
     { name: "devin-opus", route: "devin", model: "opus" },
     { name: "devin-gpt", route: "devin", model: "gpt" },
   ])("組み込みの $name は設定なしで正式名を選べる", ({ name, route, model }) => {
-    expect(select({ model: name }, undefined, {})).toEqual({
+    expect(select({ model: name }, undefined, {})).toMatchObject({
       ok: true,
       model: { name, route, model, local: false },
       local: false,

@@ -14,6 +14,7 @@ import { updaterLayer } from "./fixtures/sessionLayers.ts";
 import { startedServer } from "./fixtures/startedServer.ts";
 import { MODEL_TRANSFER_HEADER, modelTransferTokenPath } from "../src/modelTransferToken.ts";
 import { helperChecks } from "./fixtures/helperCheck.ts";
+import { DynamicModelCatalog } from "../src/modelCatalog.ts";
 
 const layerFor = (configPath: string, env: Readonly<Record<string, string>> = {}) =>
   Layer.mergeAll(
@@ -69,6 +70,29 @@ describe("設定ファイルの読み書き", () => {
 
     yield* saveSettings({ default: "claude", judge: "jev" }).pipe(Effect.provide(layer));
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
+  })));
+
+  it.live("実行時カタログのモデルを既定に保存するときは実行定義も設定ファイルへ残す", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const dynamicModel = {
+      name: "antigravity-gemini-9-flash",
+      route: "antigravity" as const,
+      model: "gemini-9-flash",
+      effort: "medium" as const,
+      efforts: ["low", "medium", "high"] as const,
+      label: "Gemini 9 Flash",
+      dynamic: true,
+    };
+    yield* saveSettings({ default: dynamicModel.name, judge: "off" }, [dynamicModel]).pipe(Effect.provide(layerFor(configPath)));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      default: dynamicModel.name,
+      judge: "off",
+      models: {
+        [dynamicModel.name]: { route: "antigravity", model: "gemini-9-flash", effort: "medium", efforts: ["low", "medium", "high"], label: "Gemini 9 Flash" },
+      },
+    });
+    const offline = yield* readSettings().pipe(Effect.provide(layerFor(configPath)));
+    expect(offline).toMatchObject({ valid: true, default: dynamicModel.name, judge: "off" });
   })));
 
   it.live("会議開始の既定を保存し、組み込み値はファイルに書かない", () => withTempDir((dir) => Effect.gen(function* () {
@@ -375,7 +399,6 @@ describe("設定ファイルの読み書き", () => {
     expect(yield* Effect.tryPromise(() => readFile(configPath, "utf8"))).toBe(original);
   })));
 
-
   it.live("設定ファイルが symlink でもリンクを残してリンク先を更新する", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     const targetPath = join(dir, "target.json");
@@ -465,6 +488,54 @@ describe("設定ファイルの読み書き", () => {
 
     const forbidden = yield* Effect.tryPromise(() => fetch(url, { headers: { origin: "https://evil.example" } }));
     expect(forbidden.status).toBe(403);
+  })));
+
+  it.live("HTTP の設定口と開始前確認は実行時カタログのモデルを使う", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const sessionsDir = join(dir, "sessions");
+    const dynamicModel = {
+      name: "antigravity-gemini-9-flash",
+      route: "antigravity" as const,
+      model: "gemini-9-flash",
+      effort: "medium" as const,
+      efforts: ["low", "medium", "high"] as const,
+      label: "Gemini 9 Flash",
+      dynamic: true,
+    };
+    const modelCatalog = Layer.succeed(DynamicModelCatalog)(DynamicModelCatalog.of({ fetch: Effect.succeed([dynamicModel]) }));
+    const server = yield* startedServer({ port: 0, sessionsDir }, { ...serverLayers(), modelCatalog }).pipe(
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: join(dir, "home"), LIVE_MINDMAP_CONFIG: configPath }))),
+    );
+    const settings = yield* Effect.tryPromise(async () => {
+      const response = await fetch(`http://127.0.0.1:${server.port}/settings/config`);
+      return { status: response.status, body: await response.json() };
+    });
+    expect(settings.status).toBe(200);
+    expect(settings.body.models).toContainEqual(expect.objectContaining({ name: dynamicModel.name, route: "antigravity" }));
+    expect(settings.body.modelDefinitions).toContainEqual(expect.objectContaining({
+      name: dynamicModel.name,
+      label: "Gemini 9 Flash",
+      model: "gemini-9-flash",
+      builtIn: true,
+      editable: false,
+      effort: "medium",
+      efforts: ["low", "medium", "high"],
+    }));
+
+    const checked = yield* Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/session/start-configured/check`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ app: "us.zoom.xos", model: dynamicModel.name, judge: "off", effort: "high" }),
+    }));
+    expect(checked.status).toBe(200);
+
+    const invalidEffort = yield* Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/session/start-configured/check`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ app: "us.zoom.xos", model: dynamicModel.name, judge: "off", effort: "max" }),
+    }));
+    expect(invalidEffort.status).toBe(400);
+    expect((yield* Effect.tryPromise(() => invalidEffort.json())).error).toContain("gemini-9-flash の effort は low・medium・high から選んでください");
   })));
 
   it.live("HTTP の名前解決開始は設定と今回の本文を使い、組めない選択と議題は開始前に断る", () => withTempDir((dir) => Effect.gen(function* () {

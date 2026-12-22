@@ -22,6 +22,7 @@ import { ModelRefused } from "./modelConfig.ts";
 import { bodyOf, InvalidBody, jsonOf, optionalBodyOf } from "./httpCodec.ts";
 import { ConfiguredSessionRoutes } from "./httpConfiguredStart.ts";
 import { SettingsRoutes } from "./httpSettings.ts";
+import type { DynamicModelCatalog } from "./modelCatalog.ts";
 
 const toSessionStart = (body: typeof SessionStartBody["Type"], plan: UpdatePlan): SessionStart => {
   const common = { title: body.title, audio: body.audio, vocab: body.vocab, criteria: body.criteria, agenda: body.agenda, carryover: body.carryover, plan };
@@ -281,7 +282,7 @@ export const serveFeed: Effect.Effect<void, never, HttpServer.HttpServer | Viewe
   (handler) => HttpServer.serveEffect(respond(handler)),
 );
 
-export const serveSessions = (token: string, shutdown: Effect.Effect<void>): Effect.Effect<void, never, HttpServer.HttpServer | Sessions | SessionsDir | ViewingShare | StartupChecks | Helpers | ManagedDeps | InstallDeps | Viewers | Scope.Scope> => Effect.flatMap(
+export const serveSessions = (token: string, shutdown: Effect.Effect<void>): Effect.Effect<void, never, HttpServer.HttpServer | Sessions | SessionsDir | ViewingShare | StartupChecks | Helpers | ManagedDeps | InstallDeps | Viewers | Scope.Scope | DynamicModelCatalog> => Effect.flatMap(
   HttpRouter.toHttpEffect(Layer.mergeAll(SessionRoutes, ConfiguredSessionRoutes, serverIdentityRoutes(shutdown), DepRoutes, SettingsRoutes, FeedRoutes, UnsupportedRoute, OriginRestriction)),
   (handler) => HttpServer.serveEffect(respond(handler)),
 ).pipe(Effect.provideService(ModelTransferToken, token));

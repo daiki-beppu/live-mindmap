@@ -9,6 +9,7 @@ import { Sessions } from "./sessions.ts";
 import { startDefaultsFrom } from "./startConfig.ts";
 import { applyPlanEffort, needsTransferToken, resolvePlanNamesFrom } from "./updatePlan.ts";
 import { requireModelTransfer } from "./httpModelTransfer.ts";
+import { DynamicModelCatalog } from "./modelCatalog.ts";
 
 const lineList = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
 const optionalLines = (text: string | undefined) => text === undefined ? [] : lineList(text);
@@ -30,7 +31,8 @@ const configuredStartInput = Effect.fnUntraced(function* () {
     Effect.mapError((error) => Schema.is(ModelRefused)(error) ? error : new ModelRefused({ message: error.message })),
     Effect.provide(NodeFileSystem.layer),
   );
-  const resolved = resolvePlanNamesFrom(loaded, {
+  const dynamicModels = yield* (yield* DynamicModelCatalog).fetch;
+  const resolved = resolvePlanNamesFrom({ ...loaded, dynamicModels }, {
     ...(body.model === undefined ? {} : { model: body.model }),
     ...(body.judge === undefined ? {} : { judge: body.judge }),
   });
