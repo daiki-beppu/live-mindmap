@@ -677,6 +677,36 @@ const containsSpokenSurface = (text: string, normalizedSurface: string): boolean
   }
 };
 
+type Replacement = ReturnType<typeof correctRemark>["replacements"][number];
+type AsciiContext = { readonly before: boolean; readonly after: boolean };
+
+const asciiLetterOrDigit = (char: string): boolean => /[a-z0-9]/.test(char.normalize("NFKC").toLowerCase());
+
+const asciiContextAt = (text: string, index: number, length: number): AsciiContext => ({
+  before: index > 0 && asciiLetterOrDigit(text[index - 1]!),
+  after: index + length < text.length && asciiLetterOrDigit(text[index + length]!),
+});
+
+const asciiContextsOf = (text: string, normalizedSurface: string): AsciiContext[] => {
+  const contexts: AsciiContext[] = [];
+  let from = 0;
+  for (;;) {
+    const index = text.indexOf(normalizedSurface, from);
+    if (index < 0) return contexts;
+    contexts.push(asciiContextAt(text, index, normalizedSurface.length));
+    from = index + normalizedSurface.length;
+  }
+};
+
+const correctedLocation = (replacements: readonly Replacement[], target: Replacement): number => {
+  let shift = 0;
+  for (const replacement of replacements) {
+    if (replacement === target) return replacement.location + shift;
+    shift += replacement.surface.length - replacement.length;
+  }
+  return target.location + shift;
+};
+
 const correctionProduced = (
   surface: string,
   index: number,
@@ -689,7 +719,14 @@ const correctionProduced = (
     ? []
     : [{ surface: entry.surface, romaji: entry.romaji, source: entry.user ? "user" as const : "screen" as const, ...(entry.autoRead ? { autoRead: true } : {}) }]);
   const normalized = normalizeSurface(surface);
-  return correctRemark(vocabulary, event.raw, event.words, commonWords).replacements.some((replacement) => normalizeSurface(replacement.surface) === normalized);
+  const probe = correctRemark(vocabulary, event.raw, event.words, commonWords);
+  if (!asciiWordSurface(normalized)) return probe.replacements.some((replacement) => normalizeSurface(replacement.surface) === normalized);
+  const observed = asciiContextsOf(normalizeSurface(event.remark.text), normalized);
+  return probe.replacements.some((replacement) => {
+    if (normalizeSurface(replacement.surface) !== normalized) return false;
+    const expected = asciiContextAt(probe.text, correctedLocation(probe.replacements, replacement), replacement.surface.length);
+    return observed.some((context) => context.before === expected.before && context.after === expected.after);
+  });
 };
 
 const spokenInRemark = (
