@@ -253,6 +253,19 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
 
+  it.live("既定に選んだ組み込みモデルの上書きは削除すると組み込みへ戻す", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
+      default: "chatgpt",
+      models: { chatgpt: { route: "chatgpt", model: "gpt-custom" } },
+    })));
+
+    const saved = yield* saveSettings({ models: { remove: ["chatgpt"] } }).pipe(Effect.provide(layerFor(configPath)));
+    expect(saved).toMatchObject({ valid: true, default: "chatgpt" });
+    expect(saved.modelDefinitions.find((definition) => definition.name === "chatgpt")).toMatchObject({ builtIn: true, editable: false, model: "gpt-6-luna" });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "chatgpt" });
+  })));
+
   it.live("保存済みの実行時モデルを編集しても同じモデルの表示名と effort 候補は残す", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
