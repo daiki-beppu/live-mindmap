@@ -1026,6 +1026,30 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     expect(spokenBy(attribution, 0, 30)).toEqual([undefined]);
   });
 
+  it("15 秒後も混入で戻したラベルが最も近ければ、僅差・同点でも新しいラベルを付けない", () => {
+    for (const a of [unit(1, 0.1, 0), A]) {
+      const attribution = firstRun({ a, b: A });
+      attribution.speaker(mixedEvent(1));
+      attribution.restart();
+      attribution.speaker(centroidEvent(0, A));
+      attribution.speaker(settledEvent(20));
+      expect(attribution.previewLabel(0)).toBeUndefined();
+      expect(spokenBy(attribution, 0, 33)).toEqual([undefined]);
+      expect(attribution.labels()).toEqual(["相手 A", "相手 B"]);
+    }
+  });
+
+  it("小数の確定時刻でも 15 秒ちょうどで保留を解く", () => {
+    const attribution = firstRun();
+    attribution.restart();
+    attribution.speaker(centroidEvent(0, MID));
+    attribution.speaker(settledEvent(1.002));
+    attribution.speaker(settledEvent(16.001));
+    expect(attribution.previewLabel(0)).toBeUndefined();
+    attribution.speaker(settledEvent(16.002));
+    expect(attribution.previewLabel(0)).toBe("相手 C");
+  });
+
   it("起動し直し後に話者分離の時刻が戻る録画では、戻った後の時刻で保留を測る", () => {
     const attribution = firstRun();
     attribution.restart();

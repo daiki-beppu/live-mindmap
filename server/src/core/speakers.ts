@@ -250,7 +250,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
 
   const labelOf = (slot: number): string => slotLabels.get(slot) ?? assignLabel(slot);
 
-  const match = (slot: number, centroid: readonly number[]): void => {
+  const match = (slot: number, centroid: readonly number[], expired = false): void => {
     const similar: { label: string; value: number }[] = [];
     let farFromAll = true;
     for (const [label, other] of labelCentroids) {
@@ -260,16 +260,17 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
       if (value >= NEW_LABEL_MAX_SIMILARITY) farFromAll = false;
     }
     const [nearest, second] = similar.toSorted((a, b) => b.value - a.value);
-    if (nearest !== undefined && nearest.value - (second?.value ?? -Infinity) >= LINK_MIN_SIMILARITY_MARGIN) {
-      if (revertedLabels.has(nearest.label)) {
-        revertedSlots.add(slot);
-        observe?.({ type: "link", slot, result: "reverted", label: nearest.label });
-      } else {
-        slotLabels.set(slot, nearest.label);
-        slotStates.set(slot, "linked");
-        observe?.({ type: "link", slot, result: "linked", label: nearest.label });
-      }
-    } else if (nearest === undefined && farFromAll) {
+    // 僅差でも期限までは次の重心を待つ。期限時に混入済みのラベルが首位（同点を含む）なら復活させない。
+    const clear = nearest !== undefined && (second === undefined || nearest.value - second.value >= LINK_MIN_SIMILARITY_MARGIN);
+    const reverted = similar.find(({ label, value }) => value === nearest?.value && revertedLabels.has(label));
+    if (reverted !== undefined && (clear || expired)) {
+      revertedSlots.add(slot);
+      observe?.({ type: "link", slot, result: "reverted", label: reverted.label });
+    } else if (clear) {
+      slotLabels.set(slot, nearest.label);
+      slotStates.set(slot, "linked");
+      observe?.({ type: "link", slot, result: "linked", label: nearest.label });
+    } else if (expired || (nearest === undefined && farFromAll)) {
       slotStates.set(slot, "new");
       observe?.({ type: "link", slot, result: "new" });
     }
@@ -302,14 +303,10 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
         pendingCentroidSince.delete(slot);
         continue;
       }
-      if (since === undefined || since + PENDING_LINK_TIMEOUT_MS > speakerSettledClock) continue;
+      if (since === undefined || since + PENDING_LINK_TIMEOUT_MS > speakerSettledClock + EPSILON * 1000) continue;
       const centroid = slotCentroids.get(slot);
       if (centroid === undefined) continue;
-      match(slot, centroid);
-      if (isPending(slot)) {
-        slotStates.set(slot, "new");
-        observe?.({ type: "link", slot, result: "new" });
-      }
+      match(slot, centroid, true);
       pendingCentroidSince.delete(slot);
     }
   };
