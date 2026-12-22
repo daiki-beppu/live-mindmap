@@ -54,13 +54,38 @@ struct NativeMainView: View {
     }
 
     var body: some View {
-        TabView(selection: $selection) {
-            NativeStartView(model: startModel)
-                .tabItem { Label("会議を始める", systemImage: "play.circle") }
-                .tag(NativeMainTab.start)
-            NativeSettingsView(model: settingsModel)
-                .tabItem { Label("設定", systemImage: "slider.horizontal.3") }
-                .tag(NativeMainTab.settings)
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Picker("", selection: $selection) {
+                    Label("会議を始める", systemImage: "play.circle")
+                        .tag(NativeMainTab.start)
+                    Label("設定", systemImage: "slider.horizontal.3")
+                        .tag(NativeMainTab.settings)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.large)
+                .frame(width: 320)
+                .accessibilityLabel("画面")
+                Spacer()
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+            .background(.regularMaterial)
+
+            ZStack {
+                NativeStartView(model: startModel)
+                    .opacity(selection == .start ? 1 : 0)
+                    .allowsHitTesting(selection == .start)
+                    .accessibilityHidden(selection != .start)
+                NativeSettingsView(model: settingsModel)
+                    .opacity(selection == .settings ? 1 : 0)
+                    .allowsHitTesting(selection == .settings)
+                    .accessibilityHidden(selection != .settings)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
