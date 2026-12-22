@@ -3,6 +3,8 @@ import type { SettledRemark } from "./remarkGate.ts";
 import { cutWords, keepWordsBefore } from "./words.ts";
 
 export const SPEAKER_WAIT_MS = 5000;
+// 重心は最初の 2 秒後と 10 秒ごとに更新される。更新を 1 回受けても迷う枠は新しいラベルに進める。
+export const PENDING_LINK_TIMEOUT_MS = 15_000;
 const MIN_RUN_SECONDS = 0.5;
 const EPSILON = 1e-6;
 
@@ -194,6 +196,8 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
   const labelCentroids = new Map<string, readonly number[]>();
   const revertedLabels = new Set<string>();
   let renumbered = false;
+  let speakerSettledClock = 0;
+  const pendingCentroidSince = new Map<number, number | undefined>();
 
   let segments: Segment[] = [];
   // 確定区間の end からは判定しない（確定区間は枠の番号順に届くため、end の最大値は「揃った」を保証しない）
@@ -210,6 +214,16 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
   };
 
   const isPending = (slot: number) => renumbered && !revertedSlots.has(slot) && !slotStates.has(slot);
+
+  const noteSpeakerSettled = (seconds: number): void => {
+    speakerSettledClock = Math.max(speakerSettledClock, seconds * 1000);
+    if (!renumbered) return;
+    for (const [slot, since] of pendingCentroidSince) {
+      if (since !== undefined) continue;
+      if (isPending(slot)) pendingCentroidSince.set(slot, speakerSettledClock);
+      else pendingCentroidSince.delete(slot);
+    }
+  };
 
   const isUnlabeled = (slot: number) => {
     if (revertedSlots.has(slot) || isPending(slot)) return true;
@@ -264,7 +278,14 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
     if (!(norm(centroid) > 0)) return;
     slotCentroids.set(slot, centroid);
     if (revertedSlots.has(slot)) return;
-    if (isPending(slot)) match(slot, centroid);
+    if (isPending(slot)) {
+      match(slot, centroid);
+      if (isPending(slot)) {
+        if (!pendingCentroidSince.has(slot)) pendingCentroidSince.set(slot, undefined);
+      } else {
+        pendingCentroidSince.delete(slot);
+      }
+    }
     const label = slotLabels.get(slot);
     if (label !== undefined && slotStates.get(slot) !== "linked") {
       labelCentroids.set(label, centroid);
@@ -274,6 +295,24 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
 
   const isSettled = (r: SettledRemark) => settledTo >= r.end - EPSILON;
 
+  const resolveLongPending = (): void => {
+    for (const [slot, since] of pendingCentroidSince) {
+      if (!isPending(slot)) {
+        pendingCentroidSince.delete(slot);
+        continue;
+      }
+      if (since === undefined || since + PENDING_LINK_TIMEOUT_MS > speakerSettledClock) continue;
+      const centroid = slotCentroids.get(slot);
+      if (centroid === undefined) continue;
+      match(slot, centroid);
+      if (isPending(slot)) {
+        slotStates.set(slot, "new");
+        observe?.({ type: "link", slot, result: "new" });
+      }
+      pendingCentroidSince.delete(slot);
+    }
+  };
+
   const emitCuts = (cuts: readonly SpeakerCut[]): SettledRemark[] => {
     if (cuts.length > 1) observe?.({ type: "cut", pieces: cuts.length });
     return cuts.map(({ remark, slot }) => (slot === undefined || isUnlabeled(slot) ? remark : { ...remark, speaker: labelOf(slot) }));
@@ -282,6 +321,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
   const attribute = (r: SettledRemark): SettledRemark[] => emitCuts(splitBySpeaker(r, segments, rules));
 
   const release = (): SettledRemark[] => {
+    resolveLongPending();
     const out: SettledRemark[] = [];
     for (let head = held[0]; head !== undefined; head = held[0]) {
       const timedOut = rules.waitLimit && head.heldAt + SPEAKER_WAIT_MS <= clock;
@@ -336,6 +376,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
         return release();
       }
       if (event.type === "speaker-settled") {
+        noteSpeakerSettled(event.to);
         settledTo = Math.max(settledTo, event.to);
         provisionalShown = provisionalAwaitingSettled;
         provisionalAwaitingSettled = [];
@@ -356,6 +397,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
       slotStates = new Map();
       slotCentroids = new Map();
       revertedSlots = new Set();
+      pendingCentroidSince.clear();
       provisionalShown = [];
       provisionalAwaitingSettled = [];
       seenSlots = [];

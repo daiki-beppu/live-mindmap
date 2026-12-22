@@ -213,6 +213,42 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
     }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
+  it.effect("起動し直し後の保留が続いた枠は新しいラベルに確定し、保存済みの声から名前を引き継ぐ", () => {
+    const { updaterLayer } = recordingAi();
+    return Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-pending-restart-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      );
+      const voicePath = join(root, "speakers.json");
+      writeVoices(voicePath, [{ id: "voice-tanaka", name: "田中", centroid: [1, 0] }]);
+      const voiceConfig = ConfigProvider.fromEnvRecord({ LIVE_MINDMAP_SPEAKER_VOICES: voicePath });
+      const session = yield* openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
+      const unit = (degrees: number) => {
+        const radians = degrees * Math.PI / 180;
+        return [Math.cos(radians), Math.sin(radians)];
+      };
+
+      yield* session.sink.speaker(centroidAt(5, unit(65)));
+      yield* session.say(1, 5, 10);
+      yield* session.sink.speakersRenumbered;
+      yield* session.sink.speaker(centroidAt(0, unit(20)));
+      yield* session.sink.speaker(segment(0, 20, 22));
+      yield* session.sink.speaker(settledAt(22));
+      yield* session.sink.final({ track: "相手", start: 20, end: 22, text: "起動し直しのあとの発言です" });
+      yield* session.sink.final({ track: "自分", start: 27, end: 28, text: "自分の発言です" });
+      yield* session.sink.speaker(segment(0, 35, 37));
+      yield* session.sink.speaker(settledAt(37));
+      yield* session.sink.final({ track: "相手", start: 35, end: 37, text: "保留が解けたあとの発言です" });
+      yield* settleUntil(() => nameLines(session.dir).some((line) => line.source === "引き継ぎ"));
+
+      expect(nameLines(session.dir).map(({ at: _at, ...rest }) => rest)).toEqual([
+        { type: "speaker-name", label: "相手 B", name: "田中", source: "引き継ぎ" },
+      ]);
+      expect(logEvents(session.dir).filter((event) => event.type === "remark").map((event) => event.remark.speaker)).toEqual(["相手 A", undefined, "自分", "相手 B"]);
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
+  });
+
   it.effect("初回の centroid では当たらなくても、後の近い centroid であらためて引き継ぐ", () => {
     const { updaterLayer } = recordingAi();
     return Effect.gen(function* () {

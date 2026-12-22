@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSpeakerAttribution, SPEAKER_WAIT_MS, splitBySpeaker, type SettledRemark, type SpeakerLogEvent, type SpeakerRecord, type WordTime } from "../src/core/index.ts";
+import { createSpeakerAttribution, PENDING_LINK_TIMEOUT_MS, SPEAKER_WAIT_MS, splitBySpeaker, type SettledRemark, type SpeakerLogEvent, type SpeakerRecord, type WordTime } from "../src/core/index.ts";
 
 type Segment = { start: number; end: number; slot: number };
 const seg = (slot: number, start: number, end: number): Segment => ({ slot, start, end });
@@ -966,24 +966,26 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     expect(spokenBy(attribution, 1, 20)).toEqual(["相手 C"]);
   });
 
-  it("0.6 以上 0.9 未満の間の新しい枠は、最も近いラベルがあっても話者なしのまま", () => {
+  it("0.6 以上 0.9 未満の間の新しい枠は、15 秒迷い続けたら新しいラベルにする", () => {
     const attribution = firstRun();
     attribution.restart();
     attribution.speaker(centroidEvent(0, MID));
 
     expect(spokenBy(attribution, 0, 20)).toEqual([]);
     expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
-    expect(spokenBy(attribution, 0, 30)).toEqual([]);
-    expect(attribution.remarks([], 32_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
+    expect(attribution.remarks([], 22_000 + PENDING_LINK_TIMEOUT_MS - 1)).toEqual([]);
+    expect(attribution.previewLabel(0)).toBeUndefined();
+    expect(spokenBy(attribution, 0, 35)).toEqual(["相手 C"]);
   });
 
-  it("2 つ以上のラベルと 0.9 以上で一致する新しい枠は、話者なしのまま", () => {
+  it("2 つ以上のラベルと 0.9 以上で一致する新しい枠も、15 秒迷い続けたら新しいラベルにする", () => {
     const attribution = firstRun({ a: [1, 0, 0], b: [0.8, 0.6, 0] });
     attribution.restart();
     attribution.speaker(centroidEvent(0, unit(1, 0.3, 0)));
 
     expect(spokenBy(attribution, 0, 20)).toEqual([]);
     expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 35)).toEqual(["相手 C"]);
   });
 
   it("迷っていた枠は、次の重心で照らし合わせ直す。時間切れで出た発言は話者なしで、決まった後の発言から付く", () => {
