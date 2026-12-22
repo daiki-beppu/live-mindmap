@@ -700,9 +700,10 @@ const spokenInRemark = (
   entries: ReadonlyArray<VocabState>,
   commonWords: ReadonlySet<string>,
 ): boolean => {
-  if (!containsSpokenSurface(event.remark.text, normalizedSurface)) return false;
-  if (event.raw === undefined) return true;
-  return containsSpokenSurface(event.raw, normalizedSurface) || correctionProduced(surface, index, event, entries, commonWords);
+  if (!normalizeSurface(event.remark.text).includes(normalizedSurface)) return false;
+  if (event.raw === undefined) return containsSpokenSurface(event.remark.text, normalizedSurface);
+  return correctionProduced(surface, index, event, entries, commonWords)
+    || (containsSpokenSurface(event.remark.text, normalizedSurface) && containsSpokenSurface(event.raw, normalizedSurface));
 };
 
 const spokenSurfaces = (vocab: ReadonlyMap<string, VocabState>, remarks: ReadonlyArray<RemarkState>, commonWords: ReadonlySet<string>): ReadonlySet<string> => {

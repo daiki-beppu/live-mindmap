@@ -485,6 +485,16 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: true });
   }));
 
+  it.effect("正しい補正の直後に英数字が続いても、再現できる語は話された語に残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "Zoom", romaji: "zūmu", source: "screen" }),
+      remark("r1", "ZoomAPI", utterance(["ズーム", "zūmu"], ["API", "api"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
   it.effect("英字の語は、別の英単語の一部に出ただけでは話された語にしない", () => Effect.gen(function* () {
     const partial = yield* usageFromLog([
       start,
