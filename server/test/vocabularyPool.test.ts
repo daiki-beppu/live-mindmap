@@ -539,6 +539,19 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: true });
   }));
 
+  it.effect("隣の語の読み修正で再現が変わっても、位置が合う英字の補正語は残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab(
+        { surface: "Zoom", romaji: "zūmu", source: "screen" },
+        { surface: "Note", romaji: "nooto", source: "screen" },
+      ),
+      remark("r1", "ZoomNoteと", utterance(["ズーム", "zūmu"], ["MN", "emenu"], ["と", "to"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
   it.effect("省略記号で正規化後の位置がずれても、位置が合う英字の補正語は残す", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([
       start,

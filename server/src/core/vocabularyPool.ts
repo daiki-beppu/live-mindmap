@@ -681,14 +681,14 @@ const containsSpokenSurface = (text: string, normalizedSurface: string): boolean
   }
 };
 
-type AlignmentPair = { readonly raw: number; readonly final: number };
+type AlignmentPair = { readonly corrected: number; readonly final: number };
 type CorrectionProbe = {
   readonly replacements: ReturnType<typeof correctRemark>["replacements"];
   readonly reproduced: boolean;
   readonly alignment: readonly AlignmentPair[] | undefined;
   readonly asciiSurfaces: ReadonlySet<string>;
   readonly normalizedFinal: string;
-  readonly rawOffsets: readonly number[];
+  readonly correctedSpans: ReadonlyArray<readonly [number, number]>;
 };
 type CorrectionProbes = Map<object, CorrectionProbe>;
 
@@ -714,28 +714,28 @@ const normalizeWithOffsets = (text: string): NormalizedText => {
 
 const ALIGNMENT_CELL_LIMIT = 1_000_000;
 
-const alignmentCostsOf = (raw: string, final: string, width: number): Uint32Array => {
-  const costs = new Uint32Array((raw.length + 1) * width);
-  for (let r = 1; r <= raw.length; r++) costs[r * width] = r;
+const alignmentCostsOf = (corrected: string, final: string, width: number): Uint32Array => {
+  const costs = new Uint32Array((corrected.length + 1) * width);
+  for (let r = 1; r <= corrected.length; r++) costs[r * width] = r;
   for (let f = 1; f <= final.length; f++) costs[f] = f;
-  for (let r = 1; r <= raw.length; r++) {
+  for (let r = 1; r <= corrected.length; r++) {
     for (let f = 1; f <= final.length; f++) {
-      const substitution = costs[(r - 1) * width + f - 1]! + (raw[r - 1] === final[f - 1] ? 0 : 1);
+      const substitution = costs[(r - 1) * width + f - 1]! + (corrected[r - 1] === final[f - 1] ? 0 : 1);
       costs[r * width + f] = Math.min(substitution, costs[(r - 1) * width + f]! + 1, costs[r * width + f - 1]! + 1);
     }
   }
   return costs;
 };
 
-const traceAlignment = (raw: string, final: string, width: number, costs: Uint32Array): AlignmentPair[] => {
+const traceAlignment = (corrected: string, final: string, width: number, costs: Uint32Array): AlignmentPair[] => {
   const pairs: AlignmentPair[] = [];
-  let r = raw.length;
+  let r = corrected.length;
   let f = final.length;
   while (r > 0 || f > 0) {
     const current = costs[r * width + f]!;
-    const substitution = r > 0 && f > 0 && current === costs[(r - 1) * width + f - 1]! + (raw[r - 1] === final[f - 1] ? 0 : 1);
+    const substitution = r > 0 && f > 0 && current === costs[(r - 1) * width + f - 1]! + (corrected[r - 1] === final[f - 1] ? 0 : 1);
     if (substitution) {
-      if (raw[r - 1] === final[f - 1]) pairs.push({ raw: r - 1, final: f - 1 });
+      if (corrected[r - 1] === final[f - 1]) pairs.push({ corrected: r - 1, final: f - 1 });
       r--;
       f--;
     } else if (r > 0 && current === costs[(r - 1) * width + f]! + 1) {
@@ -747,10 +747,10 @@ const traceAlignment = (raw: string, final: string, width: number, costs: Uint32
   return pairs.reverse();
 };
 
-const alignmentOf = (raw: string, final: string): AlignmentPair[] | undefined => {
-  if (raw.length * final.length > ALIGNMENT_CELL_LIMIT) return undefined;
+const alignmentOf = (corrected: string, final: string): AlignmentPair[] | undefined => {
+  if (corrected.length * final.length > ALIGNMENT_CELL_LIMIT) return undefined;
   const width = final.length + 1;
-  return traceAlignment(raw, final, width, alignmentCostsOf(raw, final, width));
+  return traceAlignment(corrected, final, width, alignmentCostsOf(corrected, final, width));
 };
 
 const correctionProbeOf = (
@@ -768,77 +768,44 @@ const correctionProbeOf = (
     : [{ surface: entry.surface, romaji: entry.romaji, source: entry.user ? "user" as const : "screen" as const, ...(entry.autoRead ? { autoRead: true } : {}) }]);
   const correction = correctRemark(vocabulary, event.raw, event.words, commonWords);
   const reproduced = correction.text === event.remark.text;
-  const normalizedRaw = normalizeWithOffsets(event.raw);
+  const normalizedCorrected = normalizeWithOffsets(correction.text);
   const normalizedFinal = normalizeWithOffsets(event.remark.text);
+  let shift = 0;
+  const correctedSpans = correction.replacements.map((replacement) => {
+    const start = normalizedCorrected.offsets[replacement.location + shift]!;
+    const end = normalizedCorrected.offsets[replacement.location + shift + replacement.surface.length]!;
+    shift += replacement.surface.length - replacement.length;
+    return [start, end] as const;
+  });
   const probe = {
     replacements: correction.replacements,
     reproduced,
-    alignment: reproduced ? undefined : alignmentOf(normalizedRaw.text, normalizedFinal.text),
+    alignment: reproduced ? undefined : alignmentOf(normalizedCorrected.text, normalizedFinal.text),
     asciiSurfaces: new Set(vocabulary.flatMap((word) => {
       const surface = normalizeSurface(word.surface);
       return printableAsciiSurface(surface) ? [surface] : [];
     })),
     normalizedFinal: normalizedFinal.text,
-    rawOffsets: normalizedRaw.offsets,
+    correctedSpans,
   };
   probes.set(event, probe);
   return probe;
 };
 
-const insideFinalSpan = (pair: AlignmentPair, start: number, end: number): boolean => pair.final >= start && pair.final < end;
-
-const runHasAnchor = (
-  alignment: readonly AlignmentPair[],
-  run: readonly number[],
-  rawStart: number,
-  rawEnd: number,
-  candidateStart: number,
-  candidateEnd: number,
-): boolean => run.some((index) => {
-  const pair = alignment[index]!;
-  return !insideFinalSpan(pair, candidateStart, candidateEnd) && (pair.raw < rawStart || pair.raw >= rawEnd);
-});
-
-const anchoredInsideCandidate = (
-  alignment: readonly AlignmentPair[],
-  rawStart: number,
-  rawEnd: number,
-  candidateStart: number,
-  candidateEnd: number,
-): ReadonlySet<number> => {
-  const anchored = new Set<number>();
-  let run: number[] = [];
-  const flush = () => {
-    if (runHasAnchor(alignment, run, rawStart, rawEnd, candidateStart, candidateEnd)) {
-      for (const index of run) if (insideFinalSpan(alignment[index]!, candidateStart, candidateEnd)) anchored.add(index);
-    }
-    run = [];
-  };
-  for (let index = 0; index < alignment.length; index++) {
-    const previous = alignment[index - 1];
-    const pair = alignment[index]!;
-    if (previous !== undefined && (pair.raw !== previous.raw + 1 || pair.final !== previous.final + 1)) flush();
-    run.push(index);
-  }
-  flush();
-  return anchored;
-};
-
 const finalIntervalOf = (
   alignment: readonly AlignmentPair[],
-  rawStart: number,
-  rawEnd: number,
+  correctedStart: number,
+  correctedEnd: number,
   finalLength: number,
   ignoredFinalStart: number,
   ignoredFinalEnd: number,
 ): readonly [number, number] => {
-  const anchored = anchoredInsideCandidate(alignment, rawStart, rawEnd, ignoredFinalStart, ignoredFinalEnd);
   let start = 0;
   let end = finalLength;
-  for (const [index, pair] of alignment.entries()) {
-    if (insideFinalSpan(pair, ignoredFinalStart, ignoredFinalEnd) && !anchored.has(index)) continue;
-    if (pair.raw < rawStart) start = pair.final + 1;
-    if (pair.raw >= rawEnd) {
+  for (const pair of alignment) {
+    if (pair.final >= ignoredFinalStart && pair.final < ignoredFinalEnd) continue;
+    if (pair.corrected < correctedStart) start = pair.final + 1;
+    if (pair.corrected >= correctedEnd) {
       end = pair.final;
       break;
     }
@@ -865,14 +832,19 @@ const explainableAsciiRun = (run: string, asciiSurfaces: ReadonlySet<string>): b
 
 const alignedIntervalOf = (
   alignment: readonly AlignmentPair[],
-  rawStart: number,
-  rawEnd: number,
+  correctedStart: number,
+  correctedEnd: number,
   finalLength: number,
   occurrenceStart: number,
   occurrenceEnd: number,
 ): readonly [number, number] | undefined => {
-  const interval = finalIntervalOf(alignment, rawStart, rawEnd, finalLength, occurrenceStart, occurrenceEnd);
-  return occurrenceStart >= interval[0] && occurrenceEnd <= interval[1] ? interval : undefined;
+  const interval = finalIntervalOf(alignment, correctedStart, correctedEnd, finalLength, occurrenceStart, occurrenceEnd);
+  const supported = alignment.some((pair) =>
+    pair.corrected >= correctedStart && pair.corrected < correctedEnd
+    && pair.final >= occurrenceStart && pair.final < occurrenceEnd
+    && pair.final - occurrenceStart === pair.corrected - correctedStart
+  );
+  return supported && occurrenceStart >= interval[0] && occurrenceEnd <= interval[1] ? interval : undefined;
 };
 
 const asciiNeighborsExplainable = (
@@ -896,8 +868,8 @@ const alignedOccurrence = (
   normalizedSurface: string,
   asciiSurfaces: ReadonlySet<string>,
   alignment: readonly AlignmentPair[],
-  rawStart: number,
-  rawEnd: number,
+  correctedStart: number,
+  correctedEnd: number,
 ): boolean => {
   const ascii = asciiWordSurface(normalizedSurface);
   let from = 0;
@@ -905,7 +877,7 @@ const alignedOccurrence = (
     const index = normalizedFinal.indexOf(normalizedSurface, from);
     if (index < 0) return false;
     const occurrenceEnd = index + normalizedSurface.length;
-    const interval = alignedIntervalOf(alignment, rawStart, rawEnd, normalizedFinal.length, index, occurrenceEnd);
+    const interval = alignedIntervalOf(alignment, correctedStart, correctedEnd, normalizedFinal.length, index, occurrenceEnd);
     if (interval !== undefined && (!ascii || asciiNeighborsExplainable(normalizedFinal, interval, index, occurrenceEnd, asciiSurfaces))) return true;
     from = index + 1;
   }
@@ -922,13 +894,12 @@ const correctionProduced = (
   const probe = correctionProbeOf(index, event, entries, commonWords, probes);
   if (probe === undefined) return false;
   const normalized = normalizeSurface(surface);
-  return probe.replacements.some((replacement) => {
+  return probe.replacements.some((replacement, index) => {
     if (normalizeSurface(replacement.surface) !== normalized) return false;
     if (probe.reproduced) return true;
     if (probe.alignment === undefined) return false;
-    const rawStart = probe.rawOffsets[replacement.location]!;
-    const rawEnd = probe.rawOffsets[replacement.location + replacement.length]!;
-    return alignedOccurrence(probe.normalizedFinal, normalized, probe.asciiSurfaces, probe.alignment, rawStart, rawEnd);
+    const [correctedStart, correctedEnd] = probe.correctedSpans[index]!;
+    return alignedOccurrence(probe.normalizedFinal, normalized, probe.asciiSurfaces, probe.alignment, correctedStart, correctedEnd);
   });
 };
 
