@@ -17,8 +17,11 @@ import { createInterface } from "node:readline";
 const args = process.argv.slice(2);
 const modelIndex = args.indexOf("--model");
 const model = modelIndex >= 0 ? args[modelIndex + 1] : "unknown";
+const effortIndex = args.indexOf("--effort");
+const effort = effortIndex >= 0 ? args[effortIndex + 1] : undefined;
+const resolvedModel = effort === undefined ? model : model.replace(/-(?:low|medium|high|xhigh|max)$/, "") + "-" + effort;
 
-process.stdout.write(JSON.stringify({ event: "init", conversation_id: "real-pipe-1", init: { model } }) + "\\n");
+process.stdout.write(JSON.stringify({ event: "init", conversation_id: "real-pipe-1", init: { model: resolvedModel } }) + "\\n");
 
 let turn = 0;
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -138,14 +141,14 @@ describe("Antigravity CLI 実プロセス境界（heavy IT）", () => {
       cacheWrite: 0,
       cacheRead: 200,
       output: 150,
-      model: "gemini-4-neon-medium",
+      model: "gemini-4-neon-low",
     });
     expect(diffs[1]!.usage).toEqual({
       input: 400,
       cacheWrite: 0,
       cacheRead: 100,
       output: 50,
-      model: "gemini-4-neon-medium",
+      model: "gemini-4-neon-low",
     });
 
     const exported = JSON.parse(yield* Effect.tryPromise(() => readFile(join(sessionDir, EXPORT_FILE), "utf8"))) as {
