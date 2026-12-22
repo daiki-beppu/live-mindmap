@@ -93,6 +93,12 @@ describe("設定ファイルの読み書き", () => {
     });
     const offline = yield* readSettings().pipe(Effect.provide(layerFor(configPath)));
     expect(offline).toMatchObject({ valid: true, default: dynamicModel.name, judge: "off" });
+
+    yield* saveSettings({ models: { remove: [dynamicModel.name] } }, [dynamicModel]).pipe(Effect.provide(layerFor(configPath)));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      default: dynamicModel.name,
+      judge: "off",
+    });
   })));
 
   it.live("会議開始の既定を保存し、組み込み値はファイルに書かない", () => withTempDir((dir) => Effect.gen(function* () {

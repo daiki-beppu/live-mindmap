@@ -318,8 +318,8 @@ const persistedDynamicDefinition = (model: DynamicCatalogModel): Record<string, 
   return definition;
 };
 
-const materializeDynamicDefault = (target: Record<string, unknown>, dynamicModels: readonly DynamicCatalogModel[]) => {
-  if (typeof target.default !== "string") return;
+const materializeDynamicDefault = (target: Record<string, unknown>, dynamicModels: readonly DynamicCatalogModel[], removedNames: readonly string[]) => {
+  if (typeof target.default !== "string" || removedNames.includes(target.default)) return;
   const dynamic = dynamicModels.find((model) => model.name === target.default);
   if (dynamic === undefined) return;
   const definitions: Record<string, unknown> = { ...sectionOf(target, "models") };
@@ -336,7 +336,7 @@ const mergedConfig = (config: unknown, body: SettingsSaveBody, dynamicModels: re
   if (body.summary !== undefined) putSparse(next, "summary", sparseSummaryConfig(mergeSummaryPatch(summaryDefaultsFrom(config), body.summary)));
   applyModelsPatch(next, body.models);
   applyJudgesPatch(next, body.judges);
-  materializeDynamicDefault(next, dynamicModels);
+  materializeDynamicDefault(next, dynamicModels, body.models?.remove ?? []);
   return next;
 };
 
