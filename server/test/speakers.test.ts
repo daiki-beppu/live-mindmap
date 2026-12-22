@@ -978,7 +978,7 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     expect(spokenBy(attribution, 0, 35)).toEqual(["相手 C"]);
   });
 
-  it("2 つ以上のラベルと 0.9 以上で一致する新しい枠も、15 秒迷い続けたら新しいラベルにする", () => {
+  it("2 つ以上のラベルとほぼ同じ近さで一致する新しい枠も、15 秒迷い続けたら新しいラベルにする", () => {
     const attribution = firstRun({ a: [1, 0, 0], b: [0.8, 0.6, 0] });
     attribution.restart();
     attribution.speaker(centroidEvent(0, unit(1, 0.3, 0)));
@@ -988,7 +988,7 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     expect(spokenBy(attribution, 0, 35)).toEqual(["相手 C"]);
   });
 
-  it("時間切れで新しいラベルになった声は、次の起動し直しでは確かなラベルより後ろに並べる", () => {
+  it("時間切れで新しいラベルになった声より確かなラベルのほうが近ければ、次の起動し直しでは確かなラベルにつなぐ", () => {
     const attribution = firstRun({ a: [1, 0, 0], b: [0.8, 0.6, 0] });
     attribution.restart();
     attribution.speaker(centroidEvent(0, unit(1, 0.3, 0)));
@@ -1000,6 +1000,30 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     attribution.speaker(centroidEvent(1, [1, 0, 0]));
 
     expect(spokenBy(attribution, 1, 40)).toEqual(["相手 A"]);
+  });
+
+  it("時間切れで新しいラベルになった声がいちばん近ければ、次の起動し直しではそのラベルにつなぐ", () => {
+    const attribution = firstRun({ a: [1, 0, 0], b: [0.8, 0.6, 0] });
+    attribution.restart();
+    attribution.speaker(centroidEvent(0, unit(1, 0.3, 0)));
+    expect(spokenBy(attribution, 0, 20)).toEqual([]);
+    expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 35)).toEqual(["相手 C"]);
+
+    attribution.restart();
+    attribution.speaker(centroidEvent(1, unit(1, 0.3, 0)));
+
+    expect(spokenBy(attribution, 1, 40)).toEqual(["相手 C"]);
+  });
+
+  it("混入で戻したラベルがいちばん近ければ、確かなラベルにも一致しても戻したままにする", () => {
+    const attribution = firstRun({ a: unit(1, 0.3, 0), b: [1, 0, 0] });
+    attribution.speaker(mixedEvent(1));
+    attribution.restart();
+    attribution.speaker(centroidEvent(0, [1, 0, 0]));
+
+    expect(spokenBy(attribution, 0, 20)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 30)).toEqual([undefined]);
   });
 
   it("起動し直し後に話者分離の時刻が戻る録画では、戻った後の時刻で保留を測る", () => {

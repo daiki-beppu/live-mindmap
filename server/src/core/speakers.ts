@@ -153,6 +153,8 @@ export function splitBySpeaker(remark: SettledRemark, segments: readonly Segment
 const letters = (n: number): string => (n < 26 ? "" : letters(Math.floor(n / 26) - 1)) + String.fromCharCode(65 + (n % 26));
 
 export const LINK_MIN_SIMILARITY = 0.9;
+// 複数のラベルに一致するときは、最も近いラベルが次よりこれだけ離れているときだけつなぐ。
+export const LINK_MIN_SIMILARITY_MARGIN = 0.02;
 export const NEW_LABEL_MAX_SIMILARITY = 0.6;
 
 const norm = (v: readonly number[]) => Math.hypot(...v);
@@ -171,7 +173,7 @@ export type SpeakerRecord =
 export type SpeakerAttributionOptions = { rules?: SpeakerRules; observe?: (record: SpeakerRecord) => void; onVoice?: (label: string, centroid: readonly number[]) => void };
 
 type Held = { remark: SettledRemark; heldAt: number };
-type SlotState = "linked" | "new" | "fallback";
+type SlotState = "linked" | "new";
 
 const appendFinalSegment = (segments: Segment[], slot: number, start: number, end: number): void => {
   for (let i = segments.length - 1; i >= 0; i--) {
@@ -194,7 +196,6 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
 
   let labelCount = 0;
   const labelCentroids = new Map<string, readonly number[]>();
-  const fallbackLabels = new Set<string>();
   const revertedLabels = new Set<string>();
   let renumbered = false;
   let speakerSettledClock = 0;
@@ -239,7 +240,6 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
   const assignLabel = (slot: number): string => {
     const label = `相手 ${letters(labelCount++)}`;
     slotLabels.set(slot, label);
-    if (slotStates.get(slot) === "fallback") fallbackLabels.add(label);
     const centroid = slotCentroids.get(slot);
     if (centroid !== undefined) {
       labelCentroids.set(label, centroid);
@@ -251,29 +251,25 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
   const labelOf = (slot: number): string => slotLabels.get(slot) ?? assignLabel(slot);
 
   const match = (slot: number, centroid: readonly number[]): void => {
-    const similar: string[] = [];
+    const similar: { label: string; value: number }[] = [];
     let farFromAll = true;
     for (const [label, other] of labelCentroids) {
       const value = speakerCosine(centroid, other);
       if (value === undefined) continue;
-      if (value >= LINK_MIN_SIMILARITY) similar.push(label);
+      if (value >= LINK_MIN_SIMILARITY) similar.push({ label, value });
       if (value >= NEW_LABEL_MAX_SIMILARITY) farFromAll = false;
     }
-    // 時間切れで作ったラベルは、確かなラベルと競合したとき後回しにする。
-    const definite = similar.filter((label) => !fallbackLabels.has(label) && !revertedLabels.has(label));
-    const candidates = definite.length === 1 ? definite : similar;
-    if (candidates.length > 1) return;
-    const linked = candidates[0];
-    if (linked !== undefined) {
-      if (revertedLabels.has(linked)) {
+    const [nearest, second] = similar.toSorted((a, b) => b.value - a.value);
+    if (nearest !== undefined && nearest.value - (second?.value ?? -Infinity) >= LINK_MIN_SIMILARITY_MARGIN) {
+      if (revertedLabels.has(nearest.label)) {
         revertedSlots.add(slot);
-        observe?.({ type: "link", slot, result: "reverted", label: linked });
+        observe?.({ type: "link", slot, result: "reverted", label: nearest.label });
       } else {
-        slotLabels.set(slot, linked);
+        slotLabels.set(slot, nearest.label);
         slotStates.set(slot, "linked");
-        observe?.({ type: "link", slot, result: "linked", label: linked });
+        observe?.({ type: "link", slot, result: "linked", label: nearest.label });
       }
-    } else if (farFromAll) {
+    } else if (nearest === undefined && farFromAll) {
       slotStates.set(slot, "new");
       observe?.({ type: "link", slot, result: "new" });
     }
@@ -311,7 +307,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
       if (centroid === undefined) continue;
       match(slot, centroid);
       if (isPending(slot)) {
-        slotStates.set(slot, "fallback");
+        slotStates.set(slot, "new");
         observe?.({ type: "link", slot, result: "new" });
       }
       pendingCentroidSince.delete(slot);
