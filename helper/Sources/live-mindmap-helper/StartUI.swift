@@ -2,7 +2,6 @@ import AppKit
 import HelperCore
 import Observation
 import SwiftUI
-import UniformTypeIdentifiers
 
 private let liveMapURL = URL(string: "http://localhost:5173")!
 private let safariBrowserBundleID = "com.apple.Safari"
@@ -74,7 +73,6 @@ final class StartViewModel {
     var selectedAgenda = ""
     var selectedAudio = true
     var selectedScreen = true
-    private(set) var availableMeetingApps: [MeetingApp] = []
 
     private let client: SettingsClient
     private var started = false
@@ -100,7 +98,6 @@ final class StartViewModel {
     func start() {
         guard !started else { return }
         started = true
-        refreshMeetingApps()
         reload()
     }
 
@@ -115,30 +112,6 @@ final class StartViewModel {
         loadTask?.cancel()
         validateTask?.cancel()
         startTask?.cancel()
-    }
-
-    func refreshMeetingApps() {
-        availableMeetingApps = currentMeetingAppChoices()
-    }
-
-    func chooseApplication() {
-        let panel = NSOpenPanel()
-        panel.prompt = "選ぶ"
-        panel.message = "会議に使うアプリケーションを選んでください"
-        panel.allowedContentTypes = [.application]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let bundle = Bundle(url: url), let identifier = bundle.bundleIdentifier else {
-            errorMessage = "アプリの bundle id を読めません: \(url.path)"
-            return
-        }
-        errorMessage = nil
-        selectedApp = identifier
-        refreshMeetingApps()
-        fieldChanged()
     }
 
     var canStart: Bool {
@@ -488,13 +461,10 @@ struct NativeStartView: View {
     private func meetingCard(_ status: SettingsStatus) -> some View {
         card {
             VStack(alignment: .leading, spacing: 0) {
-                controlRow(title: "会議アプリ", detail: "音声を出しているアプリから選ぶ。別アプリは選ぶ…") {
+                controlRow(title: "会議アプリ", detail: "Meet・Slack・Zoom・Teams から選ぶ") {
                     MeetingAppPicker(
                         selectedApp: $model.selectedApp,
-                        apps: model.availableMeetingApps,
-                        disabled: model.starting || !status.valid,
-                        refresh: { model.refreshMeetingApps() },
-                        chooseApplication: { model.chooseApplication() }
+                        disabled: model.starting || !status.valid
                     )
                 }
 

@@ -3,43 +3,37 @@ import HelperCore
 import SwiftUI
 
 
-func currentMeetingAppChoices() -> [MeetingApp] {
-    guard let processes = try? currentAudioProcesses() else { return [] }
-    return meetingApps(audioProcesses: processes, runningApps: currentRunningApps())
-}
+private let fixedMeetingAppChoices = [
+    MeetingApp(bundleID: "com.google.Chrome", name: "Google Meet（Chrome）"),
+    MeetingApp(bundleID: "com.apple.Safari", name: "Google Meet（Safari）"),
+    MeetingApp(bundleID: "com.microsoft.edgemac", name: "Google Meet（Edge）"),
+    MeetingApp(bundleID: "company.thebrowser.Browser", name: "Google Meet（Arc）"),
+    MeetingApp(bundleID: "com.brave.Browser", name: "Google Meet（Brave）"),
+    MeetingApp(bundleID: "org.mozilla.firefox", name: "Google Meet（Firefox）"),
+    MeetingApp(bundleID: "com.tinyspeck.slackmacgap", name: "Slack"),
+    MeetingApp(bundleID: "us.zoom.xos", name: "Zoom"),
+    MeetingApp(bundleID: "com.microsoft.teams2", name: "Microsoft Teams"),
+]
 
 struct MeetingAppPicker: View {
     @Binding var selectedApp: String
-    let apps: [MeetingApp]
     let disabled: Bool
-    let refresh: () -> Void
-    let chooseApplication: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            Picker("", selection: $selectedApp) {
-                Text(apps.isEmpty ? "音声のあるアプリなし" : "指定なし").tag("")
-                ForEach(apps, id: \.bundleID) { app in
-                    Text("\(app.name)（\(app.bundleID)）").tag(app.bundleID)
-                }
-                if !selectedApp.isEmpty && !apps.contains(where: { $0.bundleID == selectedApp }) {
-                    Text("\(selectedApp)（今の値）").tag(selectedApp)
-                }
+        Picker("", selection: $selectedApp) {
+            Text("指定なし").tag("")
+            ForEach(fixedMeetingAppChoices, id: \.bundleID) { app in
+                Text(app.name).tag(app.bundleID)
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .frame(width: 230)
-            .disabled(disabled)
-            .accessibilityLabel("会議アプリ")
-            Button(action: refresh) {
-                Image(systemName: "arrow.clockwise")
+            if !selectedApp.isEmpty && !fixedMeetingAppChoices.contains(where: { $0.bundleID == selectedApp }) {
+                Text("\(selectedApp)（保存済み）").tag(selectedApp)
             }
-            .buttonStyle(.borderless)
-            .help("会議アプリを読み直す")
-            .disabled(disabled)
-            Button("選ぶ…", action: chooseApplication)
-                .disabled(disabled)
         }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .frame(width: 230)
+        .disabled(disabled)
+        .accessibilityLabel("会議アプリ")
     }
 }
 
