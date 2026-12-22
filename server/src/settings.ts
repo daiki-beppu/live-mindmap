@@ -259,6 +259,13 @@ const invalidDefinitionsPatch = (body: SettingsSaveBody, config: unknown, dynami
   return undefined;
 };
 
+const invalidDefaultRemoval = (body: SettingsSaveBody, current: SettingsStatus): SettingsSelectionInvalid | undefined => {
+  const defaultAfterSave = body.default ?? current.default;
+  return body.models?.remove?.includes(defaultAfterSave)
+    ? new SettingsSelectionInvalid({ message: `既定の差分更新モデル ${defaultAfterSave} を削除する前に、別の既定を選んでください` })
+    : undefined;
+};
+
 const optional = <A>(value: A | undefined, key: string) => value === undefined ? {} : { [key]: value };
 
 type ModelPatchDefinition = NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number];
@@ -362,7 +369,7 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody,
     );
     const current = inspectSettings({ ...location, config: loaded.config, exists: true, dynamicModels });
     if (!current.valid) return yield* new SettingsRefused({ message: current.error ?? "設定ファイルが不正です" });
-    const invalid = invalidSelection(current, body) ?? invalidDefinitionsPatch(body, loaded.config, dynamicModels);
+    const invalid = invalidSelection(current, body) ?? invalidDefaultRemoval(body, current) ?? invalidDefinitionsPatch(body, loaded.config, dynamicModels);
     if (invalid !== undefined) return yield* invalid;
     const next = mergedConfig(loaded.config, body, dynamicModels);
     const merged = inspectSettings({ ...location, config: next, exists: true, dynamicModels });

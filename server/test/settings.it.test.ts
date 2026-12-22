@@ -94,9 +94,12 @@ describe("設定ファイルの読み書き", () => {
     const offline = yield* readSettings().pipe(Effect.provide(layerFor(configPath)));
     expect(offline).toMatchObject({ valid: true, default: dynamicModel.name, judge: "off" });
 
-    yield* saveSettings({ models: { remove: [dynamicModel.name] } }, [dynamicModel]).pipe(Effect.provide(layerFor(configPath)));
+    const rejected = yield* Effect.result(saveSettings({ models: { remove: [dynamicModel.name] } }, [dynamicModel]).pipe(Effect.provide(layerFor(configPath))));
+    expect(Result.isFailure(rejected)).toBe(true);
+    if (Result.isFailure(rejected)) expect(rejected.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
+
+    yield* saveSettings({ default: "claude", judge: "off", models: { remove: [dynamicModel.name] } }, [dynamicModel]).pipe(Effect.provide(layerFor(configPath)));
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
-      default: dynamicModel.name,
       judge: "off",
     });
   })));
