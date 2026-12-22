@@ -988,6 +988,34 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     expect(spokenBy(attribution, 0, 35)).toEqual(["相手 C"]);
   });
 
+  it("時間切れで新しいラベルになった声は、次の起動し直しでは確かなラベルより後ろに並べる", () => {
+    const attribution = firstRun({ a: [1, 0, 0], b: [0.8, 0.6, 0] });
+    attribution.restart();
+    attribution.speaker(centroidEvent(0, unit(1, 0.3, 0)));
+    expect(spokenBy(attribution, 0, 20)).toEqual([]);
+    expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 35)).toEqual(["相手 C"]);
+
+    attribution.restart();
+    attribution.speaker(centroidEvent(1, [1, 0, 0]));
+
+    expect(spokenBy(attribution, 1, 40)).toEqual(["相手 A"]);
+  });
+
+  it("起動し直し後に話者分離の時刻が戻る録画では、戻った後の時刻で保留を測る", () => {
+    const attribution = firstRun();
+    attribution.restart();
+    attribution.speaker(centroidEvent(0, MID));
+    attribution.speaker(speakerEvent(0, 10, 12));
+    attribution.speaker(settledEvent(12));
+    expect(attribution.remarks([heard("あ", 10, 12)], 12_000)).toEqual([]);
+
+    attribution.speaker(speakerEvent(0, 25, 27));
+    expect(pairs(attribution.speaker(settledEvent(27)))).toEqual([["相手 C", "あ"]]);
+
+    expect(pairs(attribution.remarks([heard("い", 25, 27)], 27_000))).toEqual([["相手 C", "い"]]);
+  });
+
   it("迷っていた枠は、次の重心で照らし合わせ直す。時間切れで出た発言は話者なしで、決まった後の発言から付く", () => {
     const attribution = firstRun();
     attribution.restart();

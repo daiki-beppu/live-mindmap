@@ -397,6 +397,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
       slotStates = new Map();
       slotCentroids = new Map();
       revertedSlots = new Set();
+      speakerSettledClock = 0;
       pendingCentroidSince.clear();
       provisionalShown = [];
       provisionalAwaitingSettled = [];
