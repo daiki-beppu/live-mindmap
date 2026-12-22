@@ -687,8 +687,30 @@ type CorrectionProbe = {
   readonly reproduced: boolean;
   readonly alignment: readonly AlignmentPair[] | undefined;
   readonly asciiSurfaces: ReadonlySet<string>;
+  readonly normalizedFinal: string;
+  readonly rawOffsets: readonly number[];
 };
 type CorrectionProbes = Map<object, CorrectionProbe>;
+
+type NormalizedText = {
+  readonly text: string;
+  readonly offsets: readonly number[];
+};
+
+const normalizeWithOffsets = (text: string): NormalizedText => {
+  const offsets = new Array<number>(text.length + 1);
+  let normalized = "";
+  let index = 0;
+  while (index < text.length) {
+    offsets[index] = normalized.length;
+    const char = String.fromCodePoint(text.codePointAt(index)!);
+    if (char.length === 2) offsets[index + 1] = normalized.length;
+    normalized += normalizeSurface(char);
+    index += char.length;
+  }
+  offsets[text.length] = normalized.length;
+  return { text: normalized, offsets };
+};
 
 const ALIGNMENT_CELL_LIMIT = 1_000_000;
 
@@ -746,14 +768,18 @@ const correctionProbeOf = (
     : [{ surface: entry.surface, romaji: entry.romaji, source: entry.user ? "user" as const : "screen" as const, ...(entry.autoRead ? { autoRead: true } : {}) }]);
   const correction = correctRemark(vocabulary, event.raw, event.words, commonWords);
   const reproduced = correction.text === event.remark.text;
+  const normalizedRaw = normalizeWithOffsets(event.raw);
+  const normalizedFinal = normalizeWithOffsets(event.remark.text);
   const probe = {
     replacements: correction.replacements,
     reproduced,
-    alignment: reproduced ? undefined : alignmentOf(event.raw, event.remark.text),
+    alignment: reproduced ? undefined : alignmentOf(normalizedRaw.text, normalizedFinal.text),
     asciiSurfaces: new Set(vocabulary.flatMap((word) => {
       const surface = normalizeSurface(word.surface);
       return printableAsciiSurface(surface) ? [surface] : [];
     })),
+    normalizedFinal: normalizedFinal.text,
+    rawOffsets: normalizedRaw.offsets,
   };
   probes.set(event, probe);
   return probe;
@@ -826,14 +852,13 @@ const asciiNeighborsExplainable = (
 };
 
 const alignedOccurrence = (
-  finalText: string,
+  normalizedFinal: string,
   normalizedSurface: string,
   asciiSurfaces: ReadonlySet<string>,
   alignment: readonly AlignmentPair[],
   rawStart: number,
   rawEnd: number,
 ): boolean => {
-  const normalizedFinal = normalizeSurface(finalText);
   const ascii = asciiWordSurface(normalizedSurface);
   let from = 0;
   for (;;) {
@@ -861,7 +886,9 @@ const correctionProduced = (
     if (normalizeSurface(replacement.surface) !== normalized) return false;
     if (probe.reproduced) return true;
     if (probe.alignment === undefined) return false;
-    return alignedOccurrence(event.remark.text, normalized, probe.asciiSurfaces, probe.alignment, replacement.location, replacement.location + replacement.length);
+    const rawStart = probe.rawOffsets[replacement.location]!;
+    const rawEnd = probe.rawOffsets[replacement.location + replacement.length]!;
+    return alignedOccurrence(probe.normalizedFinal, normalized, probe.asciiSurfaces, probe.alignment, rawStart, rawEnd);
   });
 };
 

@@ -539,6 +539,19 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: true });
   }));
 
+  it.effect("省略記号で正規化後の位置がずれても、位置が合う英字の補正語は残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab(
+        { surface: "Zoom", romaji: "zūmu", source: "screen" },
+        { surface: "HAI", romaji: "hai", source: "screen" },
+      ),
+      remark("r1", "……Zoomで会議にHAIた", utterance(["……", ""], ["ズーム", "zūmu"], ["で", "de"], ["会議", "kaigi"], ["に", "ni"], ["入っ", "hai"], ["た", "ta"])),
+    ], new Set(["入っ"]));
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
   it.effect("正しい補正の直後に英数字が続いても、再現できる語は話された語に残す", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([
       start,
