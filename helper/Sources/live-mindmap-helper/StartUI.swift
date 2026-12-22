@@ -82,8 +82,6 @@ final class StartViewModel {
     private var startTask: Task<Void, Never>?
     private var validationGeneration = 0
     private var baselineApp = ""
-    private var baselineModel = "claude"
-    private var baselineJudge = "jev"
     private var baselineVocab = ""
     private var baselineCriteria = ""
     private var baselineAudio = true
@@ -183,18 +181,16 @@ final class StartViewModel {
         if !preserveChanges || selectedAudio == baselineAudio { selectedAudio = status.start.audio }
         if !preserveChanges || selectedScreen == baselineScreen { selectedScreen = status.start.screen }
         let selectedModelMissing = !status.models.contains(where: { $0.name == selectedModel })
-        if !preserveChanges || selectedModel == baselineModel || selectedModelMissing {
+        if !preserveChanges || !modelExplicitlySelected || selectedModelMissing {
             selectedModel = nextModel
         }
         if selectedModelMissing { modelExplicitlySelected = false }
         let selectedJudgeMissing = !status.judges.contains(where: { $0.name == selectedJudge })
-        if !preserveChanges || selectedJudge == baselineJudge || selectedJudgeMissing {
+        if !preserveChanges || !judgeExplicitlySelected || selectedJudgeMissing {
             selectedJudge = nextJudge
         }
         if selectedJudgeMissing { judgeExplicitlySelected = false }
         baselineApp = status.start.app ?? ""
-        baselineModel = nextModel
-        baselineJudge = nextJudge
         baselineVocab = status.start.vocab ?? ""
         baselineCriteria = status.start.criteria ?? ""
         baselineAudio = status.start.audio
@@ -203,13 +199,18 @@ final class StartViewModel {
             modelExplicitlySelected = false
             judgeExplicitlySelected = false
         }
-        let effortStillValid = selectedEffort.isEmpty || effortChoicesFor(status, modelName: selectedModel).contains(selectedEffort)
+        let isAntigravity = status.models.contains { $0.name == selectedModel && $0.route == "antigravity" }
+        let effortStillValid = isAntigravity && effortChoicesFor(status, modelName: selectedModel).contains(selectedEffort)
         if selectedModel != previousModel || !effortStillValid { selectedEffort = "" }
         loaded = true
     }
 
     func settingsSaved(_ status: SettingsStatus) {
         guard startTask == nil else { return }
+        // A pending reload can still return the pre-save settings.
+        loadTask?.cancel()
+        loadTask = nil
+        isLoading = false
         apply(status, preserveChanges: true)
         if started { fieldChanged() }
     }

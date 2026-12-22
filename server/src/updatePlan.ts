@@ -65,16 +65,18 @@ export const acceptPlan = (body: PlanBody): AcceptedPlan => {
 };
 
 export const applyPlanEffort = (plan: UpdatePlan, effort: "low" | "medium" | "high" | "xhigh" | "max" | undefined): PlanResolution => {
-  if (effort === undefined) return { ok: true, plan };
   if (plan.kind !== "single" || plan.model.route !== "antigravity") {
+    if (effort === undefined) return { ok: true, plan };
     return { ok: false, lines: ["effort は Antigravity の差分更新モデルにだけ指定できます"] };
   }
   const model = plan.model;
+  const effectiveEffort = effort ?? model.effort;
+  if (effectiveEffort === undefined) return { ok: true, plan };
   const efforts = antigravityEfforts(model.model);
-  if (efforts !== undefined && !efforts.includes(effort)) {
+  if (efforts !== undefined && !efforts.includes(effectiveEffort)) {
     return { ok: false, lines: [`${model.model} の effort は ${efforts.join("・")} から選んでください`] };
   }
-  return { ok: true, plan: { kind: "single", model: { ...model, effort } } };
+  return { ok: true, plan: { kind: "single", model: { ...model, effort: effectiveEffort } } };
 };
 
 export const needsTransferToken = (plan: UpdatePlan): boolean => {

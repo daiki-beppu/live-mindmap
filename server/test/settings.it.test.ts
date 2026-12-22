@@ -543,11 +543,17 @@ describe("設定ファイルの読み書き", () => {
       default: "remote",
       models: {
         remote: { route: "openai-compatible", model: "synthetic", url: "http://127.0.0.1:1/v1" },
-        agy: { route: "antigravity", model: "gemini-4-neon-medium", effort: "low" },
+        agy: { route: "antigravity", model: "gemini-4-neon-medium", effort: "max" },
       },
       judge: "off",
       start: { app: "us.zoom.xos" },
     })));
+    const invalidSavedEffort = yield* Effect.tryPromise(() => fetch(`${url}/check`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "agy" }),
+    }));
+    expect(invalidSavedEffort.status).toBe(400);
+    expect((yield* Effect.tryPromise(() => invalidSavedEffort.json())).error).toContain("gemini-4-neon-medium の effort");
     const effortCheck = yield* Effect.tryPromise(() => fetch(`${url}/check`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ model: "agy", effort: "high" }),

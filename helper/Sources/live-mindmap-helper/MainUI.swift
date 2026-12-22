@@ -118,10 +118,12 @@ struct NativeMainView: View {
             ZStack {
                 NativeStartView(model: startModel, isActive: selection == .start)
                     .opacity(selection == .start ? 1 : 0)
+                    .disabled(selection != .start)
                     .allowsHitTesting(selection == .start)
                     .accessibilityHidden(selection != .start)
                 NativeSettingsView(model: settingsModel)
                     .opacity(selection == .settings ? 1 : 0)
+                    .disabled(selection != .settings)
                     .allowsHitTesting(selection == .settings)
                     .accessibilityHidden(selection != .settings)
             }
