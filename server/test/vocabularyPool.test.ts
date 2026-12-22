@@ -392,7 +392,7 @@ describe("溜まりの性質（Formal Spec: invPoolOnlySpokenOrUser・invAgedOut
 describe("sessionVocabularyUsage（ログの行から、そのセッションの語の使われ方を導く）", () => {
   const start = { type: "start", title: "t" };
   const remark = (id: string, text: string, extra: Record<string, unknown> = {}) => ({ type: "remark", remark: { id, track: "相手", start: 0, end: 1, text }, ...extra });
-  const vocab = (...words: { surface: string; romaji: string | null; source: "user" | "screen" | "carried" }[]) => ({ type: "vocab", words });
+  const vocab = (...words: { surface: string; romaji: string | null; source: "user" | "screen" | "carried"; autoRead?: boolean }[]) => ({ type: "vocab", words });
   const usageFromLog = (events: ReadonlyArray<unknown>, commonWords: ReadonlySet<string> = new Set(), candidateReadings: ReadonlyMap<string, ReadonlyArray<string>> = new Map()) => sessionVocabularyUsage(Stream.fromIterable(events), commonWords, candidateReadings);
   const utterance = (...tokens: ReadonlyArray<readonly [string, string]>) => {
     let location = 0;
@@ -470,6 +470,19 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
       remark("r1", "Zoomで", original),
     ], new Set(["ズーム"]));
     expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("読みを自動修正した持ち越し語の保護も再補正に使い、同音の画面語の正しい補正を話された語に残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab(
+        { surface: "三輪", romaji: "miwa", source: "carried", autoRead: true },
+        { surface: "美和", romaji: "miwa", source: "screen" },
+      ),
+      remark("r1", "美和", utterance(["三和", "miwa"])),
+    ]);
+    expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: true });
   }));
 
   it.effect("英字の語は、別の英単語の一部に出ただけでは話された語にしない", () => Effect.gen(function* () {

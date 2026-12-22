@@ -113,7 +113,7 @@ export const makeSessionVocabulary = Effect.fnUntraced(function* (options: {
   const adds = yield* FiberSet.make<void, SessionWriteFailed>();
   if (carried.length > 0) {
     yield* Effect.uninterruptible(Effect.gen(function* () {
-      yield* log({ type: "vocab", words: carried.map((w) => ({ surface: w.surface, romaji: w.romaji, source: "carried" })) });
+      yield* log({ type: "vocab", words: carried.map((w) => ({ surface: w.surface, romaji: w.romaji, source: "carried", ...(w.autoRead ? { autoRead: true } : {}) })) });
       yield* Ref.set(vocabulary, carried.flatMap((w) => w.romaji === null ? [] : [{ surface: w.surface, romaji: w.romaji, source: "carried" as const, ...(w.autoRead ? { autoRead: true } : {}) }]));
     }));
   }

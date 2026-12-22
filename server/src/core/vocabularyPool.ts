@@ -415,6 +415,7 @@ type VocabState = {
   readonly user: boolean;
   readonly screen: boolean;
   readonly firstIndex: number;
+  readonly autoRead: boolean | undefined;
 };
 
 type RemarkState = {
@@ -633,6 +634,7 @@ const rememberVocabWords = (vocab: Map<string, VocabState>, words: ReadonlyArray
       user: (known?.user ?? false) || w.source === "user",
       screen: (known?.screen ?? false) || w.source === "screen",
       firstIndex: known?.firstIndex ?? index,
+      autoRead: (known?.autoRead ?? false) || w.autoRead === true,
     });
   }
 };
@@ -685,7 +687,7 @@ const correctionProduced = (
   if (event.raw === undefined || event.words === undefined) return false;
   const vocabulary = entries.flatMap((entry) => entry.firstIndex > index || entry.romaji === null
     ? []
-    : [{ surface: entry.surface, romaji: entry.romaji, source: entry.user ? "user" as const : "screen" as const }]);
+    : [{ surface: entry.surface, romaji: entry.romaji, source: entry.user ? "user" as const : "screen" as const, ...(entry.autoRead ? { autoRead: true } : {}) }]);
   const normalized = normalizeSurface(surface);
   return correctRemark(vocabulary, event.raw, event.words, commonWords).replacements.some((replacement) => normalizeSurface(replacement.surface) === normalized);
 };
