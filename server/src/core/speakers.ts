@@ -3,6 +3,8 @@ import type { SettledRemark } from "./remarkGate.ts";
 import { cutWords, keepWordsBefore } from "./words.ts";
 
 export const SPEAKER_WAIT_MS = 5000;
+// 重心は最初の 2 秒後と 10 秒ごとに更新される。更新を 1 回受けても迷う枠は新しいラベルに進める。
+export const PENDING_LINK_TIMEOUT_MS = 15_000;
 const MIN_RUN_SECONDS = 0.5;
 const EPSILON = 1e-6;
 
@@ -151,6 +153,8 @@ export function splitBySpeaker(remark: SettledRemark, segments: readonly Segment
 const letters = (n: number): string => (n < 26 ? "" : letters(Math.floor(n / 26) - 1)) + String.fromCharCode(65 + (n % 26));
 
 export const LINK_MIN_SIMILARITY = 0.9;
+// 複数のラベルに一致するときは、最も近いラベルが次よりこれだけ離れているときだけつなぐ。
+export const LINK_MIN_SIMILARITY_MARGIN = 0.02;
 export const NEW_LABEL_MAX_SIMILARITY = 0.6;
 
 const norm = (v: readonly number[]) => Math.hypot(...v);
@@ -194,6 +198,8 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
   const labelCentroids = new Map<string, readonly number[]>();
   const revertedLabels = new Set<string>();
   let renumbered = false;
+  let speakerSettledClock = 0;
+  const pendingCentroidSince = new Map<number, number | undefined>();
 
   let segments: Segment[] = [];
   // 確定区間の end からは判定しない（確定区間は枠の番号順に届くため、end の最大値は「揃った」を保証しない）
@@ -210,6 +216,16 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
   };
 
   const isPending = (slot: number) => renumbered && !revertedSlots.has(slot) && !slotStates.has(slot);
+
+  const noteSpeakerSettled = (seconds: number): void => {
+    speakerSettledClock = Math.max(speakerSettledClock, seconds * 1000);
+    if (!renumbered) return;
+    for (const [slot, since] of pendingCentroidSince) {
+      if (since !== undefined) continue;
+      if (isPending(slot)) pendingCentroidSince.set(slot, speakerSettledClock);
+      else pendingCentroidSince.delete(slot);
+    }
+  };
 
   const isUnlabeled = (slot: number) => {
     if (revertedSlots.has(slot) || isPending(slot)) return true;
@@ -234,27 +250,32 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
 
   const labelOf = (slot: number): string => slotLabels.get(slot) ?? assignLabel(slot);
 
-  const match = (slot: number, centroid: readonly number[]): void => {
-    const similar: string[] = [];
+  const candidatesFor = (centroid: readonly number[]) => {
+    const similar: { label: string; value: number }[] = [];
     let farFromAll = true;
     for (const [label, other] of labelCentroids) {
       const value = speakerCosine(centroid, other);
       if (value === undefined) continue;
-      if (value >= LINK_MIN_SIMILARITY) similar.push(label);
+      if (value >= LINK_MIN_SIMILARITY) similar.push({ label, value });
       if (value >= NEW_LABEL_MAX_SIMILARITY) farFromAll = false;
     }
-    if (similar.length > 1) return;
-    const linked = similar[0];
-    if (linked !== undefined) {
-      if (revertedLabels.has(linked)) {
-        revertedSlots.add(slot);
-        observe?.({ type: "link", slot, result: "reverted", label: linked });
-      } else {
-        slotLabels.set(slot, linked);
-        slotStates.set(slot, "linked");
-        observe?.({ type: "link", slot, result: "linked", label: linked });
-      }
-    } else if (farFromAll) {
+    const [nearest, second] = similar.toSorted((a, b) => b.value - a.value);
+    const reverted = similar.find(({ label, value }) => value === nearest?.value && revertedLabels.has(label));
+    return { nearest, second, reverted, farFromAll };
+  };
+
+  const match = (slot: number, centroid: readonly number[], expired = false): void => {
+    const { nearest, second, reverted, farFromAll } = candidatesFor(centroid);
+    // 僅差でも期限までは次の重心を待つ。期限時に混入済みのラベルが首位（同点を含む）なら復活させない。
+    const clear = nearest !== undefined && (second === undefined || nearest.value - second.value >= LINK_MIN_SIMILARITY_MARGIN);
+    if (reverted !== undefined && (clear || expired)) {
+      revertedSlots.add(slot);
+      observe?.({ type: "link", slot, result: "reverted", label: reverted.label });
+    } else if (clear) {
+      slotLabels.set(slot, nearest.label);
+      slotStates.set(slot, "linked");
+      observe?.({ type: "link", slot, result: "linked", label: nearest.label });
+    } else if (expired || (nearest === undefined && farFromAll)) {
       slotStates.set(slot, "new");
       observe?.({ type: "link", slot, result: "new" });
     }
@@ -264,7 +285,14 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
     if (!(norm(centroid) > 0)) return;
     slotCentroids.set(slot, centroid);
     if (revertedSlots.has(slot)) return;
-    if (isPending(slot)) match(slot, centroid);
+    if (isPending(slot)) {
+      match(slot, centroid);
+      if (isPending(slot)) {
+        if (!pendingCentroidSince.has(slot)) pendingCentroidSince.set(slot, undefined);
+      } else {
+        pendingCentroidSince.delete(slot);
+      }
+    }
     const label = slotLabels.get(slot);
     if (label !== undefined && slotStates.get(slot) !== "linked") {
       labelCentroids.set(label, centroid);
@@ -274,6 +302,20 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
 
   const isSettled = (r: SettledRemark) => settledTo >= r.end - EPSILON;
 
+  const resolveLongPending = (): void => {
+    for (const [slot, since] of pendingCentroidSince) {
+      if (!isPending(slot)) {
+        pendingCentroidSince.delete(slot);
+        continue;
+      }
+      if (since === undefined || since + PENDING_LINK_TIMEOUT_MS > speakerSettledClock + EPSILON * 1000) continue;
+      const centroid = slotCentroids.get(slot);
+      if (centroid === undefined) continue;
+      match(slot, centroid, true);
+      pendingCentroidSince.delete(slot);
+    }
+  };
+
   const emitCuts = (cuts: readonly SpeakerCut[]): SettledRemark[] => {
     if (cuts.length > 1) observe?.({ type: "cut", pieces: cuts.length });
     return cuts.map(({ remark, slot }) => (slot === undefined || isUnlabeled(slot) ? remark : { ...remark, speaker: labelOf(slot) }));
@@ -282,6 +324,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
   const attribute = (r: SettledRemark): SettledRemark[] => emitCuts(splitBySpeaker(r, segments, rules));
 
   const release = (): SettledRemark[] => {
+    resolveLongPending();
     const out: SettledRemark[] = [];
     for (let head = held[0]; head !== undefined; head = held[0]) {
       const timedOut = rules.waitLimit && head.heldAt + SPEAKER_WAIT_MS <= clock;
@@ -336,6 +379,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
         return release();
       }
       if (event.type === "speaker-settled") {
+        noteSpeakerSettled(event.to);
         settledTo = Math.max(settledTo, event.to);
         provisionalShown = provisionalAwaitingSettled;
         provisionalAwaitingSettled = [];
@@ -356,6 +400,8 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
       slotStates = new Map();
       slotCentroids = new Map();
       revertedSlots = new Set();
+      speakerSettledClock = 0;
+      pendingCentroidSince.clear();
       provisionalShown = [];
       provisionalAwaitingSettled = [];
       seenSlots = [];

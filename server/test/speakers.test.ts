@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSpeakerAttribution, SPEAKER_WAIT_MS, splitBySpeaker, type SettledRemark, type SpeakerLogEvent, type SpeakerRecord, type WordTime } from "../src/core/index.ts";
+import { createSpeakerAttribution, PENDING_LINK_TIMEOUT_MS, SPEAKER_WAIT_MS, splitBySpeaker, type SettledRemark, type SpeakerLogEvent, type SpeakerRecord, type WordTime } from "../src/core/index.ts";
 
 type Segment = { start: number; end: number; slot: number };
 const seg = (slot: number, start: number, end: number): Segment => ({ slot, start, end });
@@ -966,24 +966,102 @@ describe("createSpeakerAttribution: 起動し直しをまたぐつなぎ直し�
     expect(spokenBy(attribution, 1, 20)).toEqual(["相手 C"]);
   });
 
-  it("0.6 以上 0.9 未満の間の新しい枠は、最も近いラベルがあっても話者なしのまま", () => {
+  it("0.6 以上 0.9 未満の間の新しい枠は、15 秒迷い続けたら新しいラベルにする", () => {
     const attribution = firstRun();
     attribution.restart();
     attribution.speaker(centroidEvent(0, MID));
 
     expect(spokenBy(attribution, 0, 20)).toEqual([]);
     expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
-    expect(spokenBy(attribution, 0, 30)).toEqual([]);
-    expect(attribution.remarks([], 32_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
+    expect(attribution.remarks([], 22_000 + PENDING_LINK_TIMEOUT_MS - 1)).toEqual([]);
+    expect(attribution.previewLabel(0)).toBeUndefined();
+    expect(spokenBy(attribution, 0, 35)).toEqual(["相手 C"]);
   });
 
-  it("2 つ以上のラベルと 0.9 以上で一致する新しい枠は、話者なしのまま", () => {
+  it("2 つ以上のラベルとほぼ同じ近さで一致する新しい枠も、15 秒迷い続けたら新しいラベルにする", () => {
     const attribution = firstRun({ a: [1, 0, 0], b: [0.8, 0.6, 0] });
     attribution.restart();
     attribution.speaker(centroidEvent(0, unit(1, 0.3, 0)));
 
     expect(spokenBy(attribution, 0, 20)).toEqual([]);
     expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 35)).toEqual(["相手 C"]);
+  });
+
+  it("時間切れで新しいラベルになった声より確かなラベルのほうが近ければ、次の起動し直しでは確かなラベルにつなぐ", () => {
+    const attribution = firstRun({ a: [1, 0, 0], b: [0.8, 0.6, 0] });
+    attribution.restart();
+    attribution.speaker(centroidEvent(0, unit(1, 0.3, 0)));
+    expect(spokenBy(attribution, 0, 20)).toEqual([]);
+    expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 35)).toEqual(["相手 C"]);
+
+    attribution.restart();
+    attribution.speaker(centroidEvent(1, [1, 0, 0]));
+
+    expect(spokenBy(attribution, 1, 40)).toEqual(["相手 A"]);
+  });
+
+  it("時間切れで新しいラベルになった声がいちばん近ければ、次の起動し直しではそのラベルにつなぐ", () => {
+    const attribution = firstRun({ a: [1, 0, 0], b: [0.8, 0.6, 0] });
+    attribution.restart();
+    attribution.speaker(centroidEvent(0, unit(1, 0.3, 0)));
+    expect(spokenBy(attribution, 0, 20)).toEqual([]);
+    expect(attribution.remarks([], 22_000 + SPEAKER_WAIT_MS).map((r) => r.speaker)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 35)).toEqual(["相手 C"]);
+
+    attribution.restart();
+    attribution.speaker(centroidEvent(1, unit(1, 0.3, 0)));
+
+    expect(spokenBy(attribution, 1, 40)).toEqual(["相手 C"]);
+  });
+
+  it("混入で戻したラベルがいちばん近ければ、確かなラベルにも一致しても戻したままにする", () => {
+    const attribution = firstRun({ a: unit(1, 0.3, 0), b: [1, 0, 0] });
+    attribution.speaker(mixedEvent(1));
+    attribution.restart();
+    attribution.speaker(centroidEvent(0, [1, 0, 0]));
+
+    expect(spokenBy(attribution, 0, 20)).toEqual([undefined]);
+    expect(spokenBy(attribution, 0, 30)).toEqual([undefined]);
+  });
+
+  it("15 秒後も混入で戻したラベルが最も近ければ、僅差・同点でも新しいラベルを付けない", () => {
+    for (const a of [unit(1, 0.1, 0), A]) {
+      const attribution = firstRun({ a, b: A });
+      attribution.speaker(mixedEvent(1));
+      attribution.restart();
+      attribution.speaker(centroidEvent(0, A));
+      attribution.speaker(settledEvent(20));
+      expect(attribution.previewLabel(0)).toBeUndefined();
+      expect(spokenBy(attribution, 0, 33)).toEqual([undefined]);
+      expect(attribution.labels()).toEqual(["相手 A", "相手 B"]);
+    }
+  });
+
+  it("小数の確定時刻でも 15 秒ちょうどで保留を解く", () => {
+    const attribution = firstRun();
+    attribution.restart();
+    attribution.speaker(centroidEvent(0, MID));
+    attribution.speaker(settledEvent(1.002));
+    attribution.speaker(settledEvent(16.001));
+    expect(attribution.previewLabel(0)).toBeUndefined();
+    attribution.speaker(settledEvent(16.002));
+    expect(attribution.previewLabel(0)).toBe("相手 C");
+  });
+
+  it("起動し直し後に話者分離の時刻が戻る録画では、戻った後の時刻で保留を測る", () => {
+    const attribution = firstRun();
+    attribution.restart();
+    attribution.speaker(centroidEvent(0, MID));
+    attribution.speaker(speakerEvent(0, 10, 12));
+    attribution.speaker(settledEvent(12));
+    expect(attribution.remarks([heard("あ", 10, 12)], 12_000)).toEqual([]);
+
+    attribution.speaker(speakerEvent(0, 25, 27));
+    expect(pairs(attribution.speaker(settledEvent(27)))).toEqual([["相手 C", "あ"]]);
+
+    expect(pairs(attribution.remarks([heard("い", 25, 27)], 27_000))).toEqual([["相手 C", "い"]]);
   });
 
   it("迷っていた枠は、次の重心で照らし合わせ直す。時間切れで出た発言は話者なしで、決まった後の発言から付く", () => {
