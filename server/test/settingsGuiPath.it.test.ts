@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
-import { settingsConfigPathProblem } from "../src/settingsGui.ts";
+import { settingsConfigPathProblem } from "../src/nativeGui.ts";
 
 describe("canonical settings config paths", () => {
   it("絶対パスの /./ や symlink の後の .. が同じ実体を指すときは一致とみなす", () => {

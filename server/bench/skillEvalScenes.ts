@@ -200,6 +200,24 @@ export const SCENES: readonly Scene[] = [
     ],
   },
   {
+    id: "開始画面",
+    server: "idle",
+    workspaceAsset: "none",
+    siblingSkill: false,
+    seedSession: false,
+    turns: [
+      {
+        userPrompt: "会議の開始画面を開いて",
+        must: [cmd("start-gui")],
+        mustNot: [
+          { predicate: cmdMaxCount("start-gui", 1), reason: "同じ引数で start-gui を繰り返した" },
+          { predicate: cmd("start"), reason: "画面を開く代わりに会議を開始した" },
+        ],
+        replyRubric: "ネイティブの会議開始画面を開いたことと、利用者がそのウィンドウで内容を確認して開始することを伝えている",
+      },
+    ],
+  },
+  {
     id: "導入",
     server: "claude-missing",
     workspaceAsset: "none",

@@ -87,7 +87,7 @@ export class SkillEvalJudgeFailed extends Schema.TaggedError<SkillEvalJudgeFaile
   message: Schema.String,
 }) {}
 
-const ALWAYS_STUB_SUBCOMMANDS = new Set(["install", "update", "login", "logout", "skill", "server", "settings", "share"]);
+const ALWAYS_STUB_SUBCOMMANDS = new Set(["install", "update", "login", "logout", "skill", "server", "settings", "start-gui", "share"]);
 const JUDGE_BATCH = 20;
 const JUDGE_ATTEMPTS = 3;
 const decodeBooleans = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Schema.Boolean)));
