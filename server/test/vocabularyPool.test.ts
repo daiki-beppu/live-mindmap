@@ -529,6 +529,16 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: false });
   }));
 
+  it.effect("隣の語の補正が変わっても、位置が合う漢字の補正語は残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "美和", romaji: "miwa", source: "screen" }),
+      remark("r1", "和美和", utterance(["三和", "miwa"], ["美", "mi"])),
+    ]);
+    expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: true });
+  }));
+
   it.effect("正しい補正の直後に英数字が続いても、再現できる語は話された語に残す", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([
       start,

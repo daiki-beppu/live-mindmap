@@ -759,10 +759,18 @@ const correctionProbeOf = (
   return probe;
 };
 
-const finalIntervalOf = (alignment: readonly AlignmentPair[], rawStart: number, rawEnd: number, finalLength: number): readonly [number, number] => {
+const finalIntervalOf = (
+  alignment: readonly AlignmentPair[],
+  rawStart: number,
+  rawEnd: number,
+  finalLength: number,
+  ignoredFinalStart: number,
+  ignoredFinalEnd: number,
+): readonly [number, number] => {
   let start = 0;
   let end = finalLength;
   for (const pair of alignment) {
+    if (pair.final >= ignoredFinalStart && pair.final < ignoredFinalEnd) continue;
     if (pair.raw < rawStart) start = pair.final + 1;
     if (pair.raw >= rawEnd) {
       end = pair.final;
@@ -789,19 +797,52 @@ const explainableAsciiRun = (run: string, asciiSurfaces: ReadonlySet<string>): b
   return reachable[run.length]!;
 };
 
-const occursWithinInterval = (segment: string, normalizedSurface: string, asciiSurfaces: ReadonlySet<string>): boolean => {
+const alignedIntervalOf = (
+  alignment: readonly AlignmentPair[],
+  rawStart: number,
+  rawEnd: number,
+  finalLength: number,
+  occurrenceStart: number,
+  occurrenceEnd: number,
+): readonly [number, number] | undefined => {
+  const interval = finalIntervalOf(alignment, rawStart, rawEnd, finalLength, occurrenceStart, occurrenceEnd);
+  return occurrenceStart >= interval[0] && occurrenceEnd <= interval[1] ? interval : undefined;
+};
+
+const asciiNeighborsExplainable = (
+  normalizedFinal: string,
+  interval: readonly [number, number],
+  occurrenceStart: number,
+  occurrenceEnd: number,
+  asciiSurfaces: ReadonlySet<string>,
+): boolean => {
+  let beforeStart = occurrenceStart;
+  while (beforeStart > interval[0] && printableAscii(normalizedFinal[beforeStart - 1]!)) beforeStart--;
+  let afterEnd = occurrenceEnd;
+  while (afterEnd < interval[1] && printableAscii(normalizedFinal[afterEnd]!)) afterEnd++;
+  const before = normalizedFinal.slice(beforeStart, occurrenceStart);
+  const after = normalizedFinal.slice(occurrenceEnd, afterEnd);
+  return explainableAsciiRun(before, asciiSurfaces) && explainableAsciiRun(after, asciiSurfaces);
+};
+
+const alignedOccurrence = (
+  finalText: string,
+  normalizedSurface: string,
+  asciiSurfaces: ReadonlySet<string>,
+  alignment: readonly AlignmentPair[],
+  rawStart: number,
+  rawEnd: number,
+): boolean => {
+  const normalizedFinal = normalizeSurface(finalText);
+  const ascii = asciiWordSurface(normalizedSurface);
   let from = 0;
   for (;;) {
-    const index = segment.indexOf(normalizedSurface, from);
+    const index = normalizedFinal.indexOf(normalizedSurface, from);
     if (index < 0) return false;
-    let beforeStart = index;
-    while (beforeStart > 0 && printableAscii(segment[beforeStart - 1]!)) beforeStart--;
-    let afterEnd = index + normalizedSurface.length;
-    while (afterEnd < segment.length && printableAscii(segment[afterEnd]!)) afterEnd++;
-    const before = segment.slice(beforeStart, index);
-    const after = segment.slice(index + normalizedSurface.length, afterEnd);
-    if (explainableAsciiRun(before, asciiSurfaces) && explainableAsciiRun(after, asciiSurfaces)) return true;
-    from = index + normalizedSurface.length;
+    const occurrenceEnd = index + normalizedSurface.length;
+    const interval = alignedIntervalOf(alignment, rawStart, rawEnd, normalizedFinal.length, index, occurrenceEnd);
+    if (interval !== undefined && (!ascii || asciiNeighborsExplainable(normalizedFinal, interval, index, occurrenceEnd, asciiSurfaces))) return true;
+    from = index + 1;
   }
 };
 
@@ -820,11 +861,7 @@ const correctionProduced = (
     if (normalizeSurface(replacement.surface) !== normalized) return false;
     if (probe.reproduced) return true;
     if (probe.alignment === undefined) return false;
-    const [start, end] = finalIntervalOf(probe.alignment, replacement.location, replacement.location + replacement.length, event.remark.text.length);
-    const segment = normalizeSurface(event.remark.text.slice(start, end));
-    return asciiWordSurface(normalized)
-      ? occursWithinInterval(segment, normalized, probe.asciiSurfaces)
-      : segment.includes(normalized);
+    return alignedOccurrence(event.remark.text, normalized, probe.asciiSurfaces, probe.alignment, replacement.location, replacement.location + replacement.length);
   });
 };
 
