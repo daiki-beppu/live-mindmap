@@ -256,10 +256,11 @@ const decodeTextPayload = <A>(
 };
 
 export type DevinCliProbe = { readonly ok: true } | { readonly ok: false; readonly message: string };
+export type DevinModelsList = { readonly ok: true; readonly stdout: string } | { readonly ok: false; readonly message: string };
 
-export const probeDevinCli = Effect.fnUntraced(function* (
+export const listDevinModelsJson = Effect.fnUntraced(function* (
   binary: string = "devin",
-): Effect.fn.Return<DevinCliProbe, never, ChildProcessSpawner.ChildProcessSpawner> {
+): Effect.fn.Return<DevinModelsList, never, ChildProcessSpawner.ChildProcessSpawner> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const run = Effect.scoped(Effect.gen(function* () {
     const workspace = yield* Effect.acquireRelease(
@@ -292,10 +293,17 @@ export const probeDevinCli = Effect.fnUntraced(function* (
   }
   if (Option.isNone(outcome.success)) return { ok: false, message: "Devin CLI のモデル一覧が時間内に返りませんでした。devin auth status で認証と接続を確認してください" };
   const { stdout, stderr, code } = outcome.success.value;
-  if (code === 0) return { ok: true };
+  if (code === 0) return { ok: true, stdout };
   const detail = safeDetail(`${stderr}\n${stdout}`);
   if (isAuthFailure(detail)) return { ok: false, message: "Devin CLI にログインしていません。devin auth login でログインしてください" };
   return { ok: false, message: `Devin CLI のモデル一覧を取得できません（終了コード ${code}）。devin auth status と devin doctor で認証と設定を確認してください` };
+});
+
+export const probeDevinCli = Effect.fnUntraced(function* (
+  binary: string = "devin",
+): Effect.fn.Return<DevinCliProbe, never, ChildProcessSpawner.ChildProcessSpawner> {
+  const result = yield* listDevinModelsJson(binary);
+  return result.ok ? { ok: true } : result;
 });
 
 const classifyTurnFailure = (

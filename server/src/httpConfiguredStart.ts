@@ -7,8 +7,9 @@ import { loadModelConfig, ModelRefused, reject } from "./modelConfig.ts";
 import { ServerRoutes } from "./serverProtocol.ts";
 import { Sessions } from "./sessions.ts";
 import { startDefaultsFrom } from "./startConfig.ts";
-import { needsTransferToken, resolvePlanNamesFrom } from "./updatePlan.ts";
+import { applyPlanEffort, needsTransferToken, resolvePlanNamesFrom } from "./updatePlan.ts";
 import { requireModelTransfer } from "./httpModelTransfer.ts";
+import { DynamicModelCatalog } from "./modelCatalog.ts";
 
 const lineList = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
 const optionalLines = (text: string | undefined) => text === undefined ? [] : lineList(text);
@@ -30,11 +31,14 @@ const configuredStartInput = Effect.fnUntraced(function* () {
     Effect.mapError((error) => Schema.is(ModelRefused)(error) ? error : new ModelRefused({ message: error.message })),
     Effect.provide(NodeFileSystem.layer),
   );
-  const resolved = resolvePlanNamesFrom(loaded, {
+  const dynamicModels = yield* (yield* DynamicModelCatalog).fetch;
+  const resolved = resolvePlanNamesFrom({ ...loaded, dynamicModels }, {
     ...(body.model === undefined ? {} : { model: body.model }),
     ...(body.judge === undefined ? {} : { judge: body.judge }),
   });
   if (!resolved.ok) return yield* reject(resolved.lines);
+  const withEffort = applyPlanEffort(resolved.plan, body.effort);
+  if (!withEffort.ok) return yield* reject(withEffort.lines);
   const defaults = startDefaultsFrom(loaded.config);
   const app = orElse(body.app, defaults.app);
   if (app === undefined) return yield* new InvalidBody({ detail: "会議アプリの bundle id がありません\n開始画面で指定するか、設定ファイルの start.app に書いてください" });
@@ -49,7 +53,7 @@ const configuredStartInput = Effect.fnUntraced(function* () {
     vocab: optionalLines(orElse(body.vocab, defaults.vocab)),
     ...(criteria.length > 0 ? { criteria } : {}),
     ...agenda,
-    plan: resolved.plan,
+    plan: withEffort.plan,
   };
 });
 

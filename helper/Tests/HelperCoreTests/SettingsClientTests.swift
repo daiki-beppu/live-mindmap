@@ -16,7 +16,10 @@ private func settingsJSON(defaultName: String = "claude", judge: String = "jev")
       "envModel": "careful",
       "models": [
         { "name": "claude", "route": "claude", "local": false },
-        { "name": "apple", "route": "apple", "local": true }
+        { "name": "apple", "route": "apple", "local": true },
+        { "name": "chatgpt", "route": "chatgpt", "local": false },
+        { "name": "antigravity", "route": "antigravity", "local": false },
+        { "name": "devin", "route": "devin", "local": false }
       ],
       "judges": [
         { "name": "jev", "timeoutMs": 1000 },
@@ -24,7 +27,10 @@ private func settingsJSON(defaultName: String = "claude", judge: String = "jev")
       ],
       "modelDefinitions": [
         { "name": "claude", "route": "claude", "builtIn": true, "editable": false, "local": false, "model": "claude-sonnet-5-5" },
-        { "name": "apple", "route": "apple", "builtIn": true, "editable": false, "local": true }
+        { "name": "apple", "route": "apple", "builtIn": true, "editable": false, "local": true },
+        { "name": "chatgpt", "route": "chatgpt", "builtIn": true, "editable": false, "local": false, "model": "gpt-6-luna" },
+        { "name": "antigravity", "route": "antigravity", "builtIn": true, "editable": false, "local": false, "model": "gemini-4-neon-medium", "efforts": ["low", "medium", "high", "xhigh"] },
+        { "name": "devin", "route": "devin", "builtIn": true, "editable": false, "local": false, "model": "swe" }
       ],
       "judgeDefinitions": [
         { "name": "jev", "route": "system-one", "builtIn": true, "editable": false, "apiKeyEnv": "TYPESAFE_AI_API_KEY", "timeoutMs": 1000 },
@@ -92,8 +98,9 @@ struct SettingsClientTests {
         #expect(status.start == SettingsStart(app: "us.zoom.xos", vocab: "港南店\nZendesk", criteria: "運用負荷", audio: false, screen: false))
         #expect(status.envModel == "careful")
         #expect(status.envJudge == nil)
-        #expect(status.models.map(\.name) == ["claude", "apple"])
+        #expect(status.models.map(\.name) == ["claude", "apple", "chatgpt", "antigravity", "devin"])
         #expect(status.judges.map(\.name) == ["jev", "off"])
+        #expect(status.modelDefinitions.first { $0.name == "antigravity" }?.efforts == ["low", "medium", "high", "xhigh"])
         #expect(status.modelTransferTokenPath == "/tmp/live-mindmap-test.token")
     }
 
@@ -180,7 +187,7 @@ struct SettingsClientTests {
             }
             return (Data(#"{"dir":"/tmp/session","warnings":["警告"]}"#.utf8), response(200))
         }
-        let start = ConfiguredMeetingStart(app: "us.zoom.xos", title: "週次", model: "claude", judge: "off", vocab: "港南店", criteria: "品質", agenda: "目的: 決める\n1. 現状", audio: false, screen: false)
+        let start = ConfiguredMeetingStart(app: "us.zoom.xos", title: "週次", model: "antigravity", judge: "off", effort: "high", vocab: "港南店", criteria: "品質", agenda: "目的: 決める\n1. 現状", audio: false, screen: false)
         let check = try await client.checkMeeting(start)
         #expect(check.valid)
         let started = try await client.startMeeting(start, modelTransferTokenPath: tokenFile.path)

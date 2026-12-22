@@ -38,6 +38,7 @@ export const ConfiguredSessionStartBody = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Schema.NonEmptyString),
   judge: Schema.optionalKey(Schema.NonEmptyString),
+  effort: Schema.optionalKey(Schema.Literals(["low", "medium", "high", "xhigh", "max"])),
   vocab: Schema.optionalKey(Schema.String),
   criteria: Schema.optionalKey(Schema.String),
   agenda: Schema.optionalKey(Schema.String),

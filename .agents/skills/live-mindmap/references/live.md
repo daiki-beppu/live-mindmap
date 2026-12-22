@@ -12,7 +12,7 @@
 
 ## Native start GUI
 
-When the user explicitly asks to open the native meeting-start screen, use the helper's `start` GUI entry in the clone while the resident server is running. Do not drive that GUI just to start a meeting yourself: use `live-mindmap start`, because the GUI is the user's way to review and adjust one run before starting. Persistent choices belong in the settings GUI or config, not in repeated manual GUI edits.
+When the user explicitly asks to open the native meeting-start screen, use the helper's `start` GUI entry in the clone while the resident server is running. The `start` and `settings` entries open the same window with different initial tabs. Do not drive that GUI just to start a meeting yourself: use `live-mindmap start`, because the GUI is the user's way to review and adjust one run before starting. Opening either tab may contact multiple providers for model lists even when a local model is selected. Persistent choices belong in the settings tab or config, not in repeated manual GUI edits.
 
 ## Solo sessions (no meeting app)
 

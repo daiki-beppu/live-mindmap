@@ -32,10 +32,12 @@ public struct SettingsModelDefinition: Codable, Equatable, Sendable, Identifiabl
     public let builtIn: Bool
     public let editable: Bool
     public let local: Bool
+    public let label: String?
     public let model: String?
     public let url: String?
     public let apiKeyEnv: String?
     public let effort: String?
+    public let efforts: [String]?
     public let images: Bool?
     public let maxTokens: Int?
 
@@ -43,18 +45,20 @@ public struct SettingsModelDefinition: Codable, Equatable, Sendable, Identifiabl
 
     public init(
         name: String, route: String, builtIn: Bool, editable: Bool, local: Bool,
-        model: String? = nil, url: String? = nil, apiKeyEnv: String? = nil,
-        effort: String? = nil, images: Bool? = nil, maxTokens: Int? = nil
+        label: String? = nil, model: String? = nil, url: String? = nil, apiKeyEnv: String? = nil,
+        effort: String? = nil, efforts: [String]? = nil, images: Bool? = nil, maxTokens: Int? = nil
     ) {
         self.name = name
         self.route = route
         self.builtIn = builtIn
         self.editable = editable
         self.local = local
+        self.label = label
         self.model = model
         self.url = url
         self.apiKeyEnv = apiKeyEnv
         self.effort = effort
+        self.efforts = efforts
         self.images = images
         self.maxTokens = maxTokens
     }
@@ -262,6 +266,7 @@ public struct ConfiguredMeetingStart: Codable, Equatable, Sendable {
     public let title: String?
     public let model: String?
     public let judge: String?
+    public let effort: String?
     public let vocab: String?
     public let criteria: String?
     public let agenda: String?
@@ -270,13 +275,14 @@ public struct ConfiguredMeetingStart: Codable, Equatable, Sendable {
 
     public init(
         app: String? = nil, title: String? = nil, model: String? = nil, judge: String? = nil,
-        vocab: String? = nil, criteria: String? = nil, agenda: String? = nil,
+        effort: String? = nil, vocab: String? = nil, criteria: String? = nil, agenda: String? = nil,
         audio: Bool? = nil, screen: Bool? = nil
     ) {
         self.app = app
         self.title = title
         self.model = model
         self.judge = judge
+        self.effort = effort
         self.vocab = vocab
         self.criteria = criteria
         self.agenda = agenda

@@ -26,6 +26,7 @@ import { ViewingShare } from "./viewingShare.ts";
 import { makeModelTransferToken, publishModelTransferToken } from "./modelTransferToken.ts";
 import { publishServerPid } from "./serverProcess.ts";
 import { AppleIntelligence, appleCommand } from "./appleIntelligence.ts";
+import { DynamicModelCatalog } from "./modelCatalog.ts";
 
 export type ListenOptions = {
   port: number;
@@ -44,6 +45,7 @@ export type ServerLayers = {
   helpers: Layer.Layer<Helpers>;
   sessionSinks: Layer.Layer<SessionSinks>;
   startupChecks: Layer.Layer<StartupChecks, never, ManagedDeps>;
+  modelCatalog: Layer.Layer<DynamicModelCatalog>;
   viewing: Layer.Layer<Tunnel | ReviewBuild>;
 };
 
@@ -60,6 +62,7 @@ export const realLayers = (options: ServerOptions, exportServices: ExportService
     helpers: Helpers.layer(options.helper).pipe(Layer.provide(layerChildProcessSpawner)),
     sessionSinks: SessionSinks.layer.pipe(Layer.provide(exported)),
     startupChecks: StartupChecks.layer({ prepareUpdater: options.prepareUpdater }).pipe(Layer.provide(Layer.mergeAll(NodeFileSystem.layer, NodeHttpClient.layerUndici, AppleIntelligence.layer(appleCommand).pipe(Layer.provide(layerChildProcessSpawner)), layerChildProcessSpawner))),
+    modelCatalog: DynamicModelCatalog.layer,
   };
 };
 
@@ -67,7 +70,7 @@ export const startup = Effect.fnUntraced(function* (options: ListenOptions, laye
   const token = makeModelTransferToken();
   const context = yield* Layer.build(
     Layer.merge(Sessions.layer, InstallDeps.layer).pipe(
-      Layer.provideMerge(Layer.mergeAll(layers.startupChecks, layers.sessionSinks, Layer.succeed(SessionsDir)(options.sessionsDir))),
+      Layer.provideMerge(Layer.mergeAll(layers.startupChecks, layers.sessionSinks, layers.modelCatalog, Layer.succeed(SessionsDir)(options.sessionsDir))),
       Layer.provideMerge(layers.helpers),
       Layer.provideMerge(layerListener(options.port)),
       Layer.provideMerge(layers.managedDeps),

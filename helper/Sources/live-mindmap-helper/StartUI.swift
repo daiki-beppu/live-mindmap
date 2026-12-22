@@ -2,7 +2,6 @@ import AppKit
 import HelperCore
 import Observation
 import SwiftUI
-import UniformTypeIdentifiers
 
 private let liveMapURL = URL(string: "http://localhost:5173")!
 private let safariBrowserBundleID = "com.apple.Safari"
@@ -47,9 +46,14 @@ private func openLiveMap() {
     }
 }
 
+private func effortChoicesFor(_ status: SettingsStatus, modelName: String) -> [String] {
+    status.modelDefinitions.first(where: { $0.name == modelName })?.efforts
+        ?? ["low", "medium", "high", "xhigh", "max"]
+}
+
 @MainActor
 @Observable
-private final class StartViewModel {
+final class StartViewModel {
     private(set) var status: SettingsStatus?
     private(set) var isLoading = false
     private(set) var validating = false
@@ -63,6 +67,7 @@ private final class StartViewModel {
     var selectedTitle = ""
     var selectedModel = "claude"
     var selectedJudge = "jev"
+    var selectedEffort = ""
     var selectedVocab = ""
     var selectedCriteria = ""
     var selectedAgenda = ""
@@ -76,8 +81,13 @@ private final class StartViewModel {
     private var validateTask: Task<Void, Never>?
     private var startTask: Task<Void, Never>?
     private var validationGeneration = 0
-    private var initialModel = "claude"
-    private var initialJudge = "jev"
+    private var baselineApp = ""
+    private var baselineVocab = ""
+    private var baselineCriteria = ""
+    private var baselineAudio = true
+    private var baselineScreen = true
+    private var modelExplicitlySelected = false
+    private var judgeExplicitlySelected = false
 
     init(client: SettingsClient) {
         self.client = client
@@ -100,25 +110,6 @@ private final class StartViewModel {
         loadTask?.cancel()
         validateTask?.cancel()
         startTask?.cancel()
-    }
-
-    func chooseApplication() {
-        let panel = NSOpenPanel()
-        panel.prompt = "選ぶ"
-        panel.message = "会議に使うアプリケーションを選んでください"
-        panel.allowedContentTypes = [.application]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let bundle = Bundle(url: url), let identifier = bundle.bundleIdentifier else {
-            errorMessage = "アプリの bundle id を読めません: \(url.path)"
-            return
-        }
-        errorMessage = nil
-        selectedApp = identifier
-        fieldChanged()
     }
 
     var canStart: Bool {
@@ -150,13 +141,27 @@ private final class StartViewModel {
         }
     }
 
+    func selectModel(_ name: String) {
+        modelExplicitlySelected = true
+        if selectedModel != name { selectedEffort = "" }
+        selectedModel = name
+    }
+
+    func selectJudge(_ name: String) {
+        judgeExplicitlySelected = true
+        selectedJudge = name
+    }
+
     private func requestBody() -> ConfiguredMeetingStart {
         let title = selectedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let route = status?.models.first(where: { $0.name == selectedModel })?.route
+        let effort = route == "antigravity" && !selectedEffort.isEmpty ? selectedEffort : nil
         return ConfiguredMeetingStart(
             app: selectedApp.trimmingCharacters(in: .whitespacesAndNewlines),
             title: title.isEmpty ? nil : title,
-            model: selectedModel == initialModel ? nil : selectedModel,
-            judge: selectedJudge == initialJudge ? nil : selectedJudge,
+            model: modelExplicitlySelected ? selectedModel : nil,
+            judge: judgeExplicitlySelected ? selectedJudge : nil,
+            effort: effort,
             vocab: selectedVocab,
             criteria: selectedCriteria,
             agenda: selectedAgenda,
@@ -165,18 +170,49 @@ private final class StartViewModel {
         )
     }
 
-    private func apply(_ status: SettingsStatus) {
+    private func apply(_ status: SettingsStatus, preserveChanges: Bool = false) {
+        let previousModel = selectedModel
+        let nextModel = status.envModel ?? status.`default`
+        let nextJudge = status.envJudge ?? status.judge
         self.status = status
-        selectedApp = status.start.app ?? ""
-        selectedModel = status.envModel ?? status.`default`
-        selectedJudge = status.envJudge ?? status.judge
-        initialModel = selectedModel
-        initialJudge = selectedJudge
-        selectedVocab = status.start.vocab ?? ""
-        selectedCriteria = status.start.criteria ?? ""
-        selectedAudio = status.start.audio
-        selectedScreen = status.start.screen
+        if !preserveChanges || selectedApp == baselineApp { selectedApp = status.start.app ?? "" }
+        if !preserveChanges || selectedVocab == baselineVocab { selectedVocab = status.start.vocab ?? "" }
+        if !preserveChanges || selectedCriteria == baselineCriteria { selectedCriteria = status.start.criteria ?? "" }
+        if !preserveChanges || selectedAudio == baselineAudio { selectedAudio = status.start.audio }
+        if !preserveChanges || selectedScreen == baselineScreen { selectedScreen = status.start.screen }
+        let selectedModelMissing = !status.models.contains(where: { $0.name == selectedModel })
+        if !preserveChanges || !modelExplicitlySelected || selectedModelMissing {
+            selectedModel = nextModel
+        }
+        if selectedModelMissing { modelExplicitlySelected = false }
+        let selectedJudgeMissing = !status.judges.contains(where: { $0.name == selectedJudge })
+        if !preserveChanges || !judgeExplicitlySelected || selectedJudgeMissing {
+            selectedJudge = nextJudge
+        }
+        if selectedJudgeMissing { judgeExplicitlySelected = false }
+        baselineApp = status.start.app ?? ""
+        baselineVocab = status.start.vocab ?? ""
+        baselineCriteria = status.start.criteria ?? ""
+        baselineAudio = status.start.audio
+        baselineScreen = status.start.screen
+        if !preserveChanges {
+            modelExplicitlySelected = false
+            judgeExplicitlySelected = false
+        }
+        let isAntigravity = status.models.contains { $0.name == selectedModel && $0.route == "antigravity" }
+        let effortStillValid = isAntigravity && effortChoicesFor(status, modelName: selectedModel).contains(selectedEffort)
+        if selectedModel != previousModel || !effortStillValid { selectedEffort = "" }
         loaded = true
+    }
+
+    func settingsSaved(_ status: SettingsStatus) {
+        guard startTask == nil else { return }
+        // A pending reload can still return the pre-save settings.
+        loadTask?.cancel()
+        loadTask = nil
+        isLoading = false
+        apply(status, preserveChanges: true)
+        if started { fieldChanged() }
     }
 
     private func load() async {
@@ -193,7 +229,7 @@ private final class StartViewModel {
         noticeMessage = nil
         validationError = nil
         do {
-            let loadedStatus = try await withStartTimeout { [client] in try await client.status() }
+            let loadedStatus = try await withSettingsTimeout { [client] in try await client.status() }
             try Task.checkCancellation()
             apply(loadedStatus)
             fieldChanged()
@@ -216,8 +252,12 @@ private final class StartViewModel {
             if generation == validationGeneration { validating = false }
         }
         let body = requestBody()
+        if (body.app ?? "").isEmpty {
+            validationError = "会議アプリを選んでください"
+            return
+        }
         do {
-            _ = try await withStartTimeout { [client, body] in try await client.checkMeeting(body) }
+            _ = try await withSettingsTimeout { [client, body] in try await client.checkMeeting(body) }
             try Task.checkCancellation()
             guard generation == validationGeneration else { return }
             validationError = nil
@@ -255,21 +295,9 @@ private final class StartViewModel {
     }
 }
 
-private func withStartTimeout<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask(operation: operation)
-        group.addTask {
-            try await Task.sleep(for: .seconds(8))
-            throw SettingsClientError("設定サーバーとの通信が時間切れです")
-        }
-        defer { group.cancelAll() }
-        guard let result = try await group.next() else { throw CancellationError() }
-        return result
-    }
-}
-
-private struct NativeStartView: View {
+struct NativeStartView: View {
     @Bindable var model: StartViewModel
+    let isActive: Bool
 
     var body: some View {
         ZStack {
@@ -349,8 +377,12 @@ private struct NativeStartView: View {
         .onAppear { model.start() }
         .onChange(of: model.selectedApp) { _, _ in model.fieldChanged() }
         .onChange(of: model.selectedTitle) { _, _ in model.fieldChanged() }
-        .onChange(of: model.selectedModel) { _, _ in model.fieldChanged() }
+        .onChange(of: model.selectedModel) { _, _ in
+            model.selectedEffort = ""
+            model.fieldChanged()
+        }
         .onChange(of: model.selectedJudge) { _, _ in model.fieldChanged() }
+        .onChange(of: model.selectedEffort) { _, _ in model.fieldChanged() }
         .onChange(of: model.selectedVocab) { _, _ in model.fieldChanged() }
         .onChange(of: model.selectedCriteria) { _, _ in model.fieldChanged() }
         .onChange(of: model.selectedAgenda) { _, _ in model.fieldChanged() }
@@ -394,7 +426,7 @@ private struct NativeStartView: View {
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .disabled(!model.canStart)
+                    .disabled(!isActive || !model.canStart)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -418,16 +450,11 @@ private struct NativeStartView: View {
     private func meetingCard(_ status: SettingsStatus) -> some View {
         card {
             VStack(alignment: .leading, spacing: 0) {
-                controlRow(title: "会議アプリ", detail: "取り込むアプリの bundle id") {
-                    HStack(spacing: 8) {
-                        TextField("us.zoom.xos", text: $model.selectedApp)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 180)
-                            .disabled(model.starting || !status.valid)
-                            .accessibilityLabel("会議アプリの bundle id")
-                        Button("選ぶ…") { model.chooseApplication() }
-                            .disabled(model.starting || !status.valid)
-                    }
+                controlRow(title: "会議アプリ", detail: "Meet・Slack・Zoom・Teams から選ぶ") {
+                    MeetingAppPicker(
+                        selectedApp: $model.selectedApp,
+                        disabled: model.starting || !status.valid
+                    )
                 }
 
                 rowDivider()
@@ -489,15 +516,15 @@ private struct NativeStartView: View {
         card {
             VStack(alignment: .leading, spacing: 0) {
                 pickerRow(title: "差分更新のモデル", detail: "CLI と同じ名前解決をサーバーが行う") {
-                    Picker("", selection: $model.selectedModel) {
+                    Picker("", selection: Binding(get: { model.selectedModel }, set: { model.selectModel($0) })) {
                         ForEach(status.models) { choice in
-                            Text(modelLabel(choice)).tag(choice.name)
+                            Text(modelLabel(choice, status: status)).tag(choice.name)
                         }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .accessibilityLabel("差分更新のモデル")
-                    .frame(width: 190)
+                    .frame(width: 260)
                     .disabled(model.starting || !status.valid)
                 }
                 if let envModel = status.envModel {
@@ -505,10 +532,28 @@ private struct NativeStartView: View {
                         .padding(.top, 10)
                 }
 
+                if status.models.first(where: { $0.name == model.selectedModel })?.route == "antigravity" {
+                    rowDivider()
+
+                    pickerRow(title: "effort", detail: effortDetail(status)) {
+                        Picker("", selection: $model.selectedEffort) {
+                            Text("定義の既定").tag("")
+                            ForEach(effortChoices(status), id: \.self) { effort in
+                                Text(effort).tag(effort)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .accessibilityLabel("差分更新の effort")
+                        .frame(width: 190)
+                        .disabled(model.starting || !status.valid)
+                    }
+                }
+
                 rowDivider()
 
                 pickerRow(title: "判定のモデル", detail: "組み合わせは開始前にサーバーへ確認する") {
-                    Picker("", selection: $model.selectedJudge) {
+                    Picker("", selection: Binding(get: { model.selectedJudge }, set: { model.selectJudge($0) })) {
                         ForEach(status.judges) { choice in
                             Text(judgeLabel(choice)).tag(choice.name)
                         }
@@ -516,7 +561,7 @@ private struct NativeStartView: View {
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .accessibilityLabel("判定のモデル")
-                    .frame(width: 190)
+                    .frame(width: 260)
                     .disabled(model.starting || !status.valid)
                 }
                 if let envJudge = status.envJudge {
@@ -525,6 +570,18 @@ private struct NativeStartView: View {
                 }
             }
         }
+    }
+
+
+    private func effortChoices(_ status: SettingsStatus) -> [String] {
+        effortChoicesFor(status, modelName: model.selectedModel)
+    }
+
+    private func effortDetail(_ status: SettingsStatus) -> String {
+        guard let effort = status.modelDefinitions.first(where: { $0.name == model.selectedModel })?.effort else {
+            return "Antigravity にだけ使う。今回だけの上書き"
+        }
+        return "定義は \(effort)。今回だけ上書きできる"
     }
 
     private func agendaCard(_ status: SettingsStatus) -> some View {
@@ -669,8 +726,8 @@ private struct NativeStartView: View {
         .background(Color.primary.opacity(0.06), in: Capsule())
     }
 
-    private func modelLabel(_ choice: SettingsModelChoice) -> String {
-        choice.local ? "\(choice.name)（ローカル）" : "\(choice.name)（\(choice.route)）"
+    private func modelLabel(_ choice: SettingsModelChoice, status: SettingsStatus) -> String {
+        settingsModelLabel(choice, status: status)
     }
 
     private func judgeLabel(_ choice: SettingsJudgeChoice) -> String {
@@ -696,66 +753,7 @@ private struct NativeStartView: View {
     }
 }
 
-private final class StartApplicationDelegate: NSObject, NSApplicationDelegate {
-    var model: StartViewModel?
-
-    func applicationWillTerminate(_ notification: Notification) {
-        model?.cancelRequests()
-    }
-
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-}
-
-@MainActor
-private func startMenu() -> NSMenu {
-    let menu = NSMenu()
-    let app = NSMenu()
-    let appItem = NSMenuItem()
-    menu.addItem(appItem)
-    appItem.submenu = app
-    app.addItem(withTitle: "会議開始を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-
-    let edit = NSMenu(title: "編集")
-    let editItem = NSMenuItem()
-    menu.addItem(editItem)
-    editItem.submenu = edit
-    edit.addItem(withTitle: "取り消す", action: Selector(("undo:")), keyEquivalent: "z")
-    edit.addItem(withTitle: "やり直す", action: Selector(("redo:")), keyEquivalent: "Z")
-    edit.addItem(.separator())
-    edit.addItem(withTitle: "カット", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-    edit.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-    edit.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-    edit.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-    return menu
-}
-
 @MainActor
 func runStartUI(client: SettingsClient) {
-    let application = NSApplication.shared
-    application.setActivationPolicy(.regular)
-    let delegate = StartApplicationDelegate()
-    application.delegate = delegate
-    application.mainMenu = startMenu()
-
-    let model = StartViewModel(client: client)
-    delegate.model = model
-    let hosting = NSHostingController(rootView: NativeStartView(model: model))
-    let window = NSWindow(contentViewController: hosting)
-    window.title = "live-mindmap 会議開始"
-    window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-    window.titlebarAppearsTransparent = true
-    window.titleVisibility = .hidden
-    window.titlebarSeparatorStyle = .none
-    window.isOpaque = false
-    window.backgroundColor = .clear
-    window.isMovableByWindowBackground = true
-    window.setContentSize(NSSize(width: 720, height: 760))
-    window.contentMinSize = NSSize(width: 640, height: 620)
-    window.center()
-    window.makeKeyAndOrderFront(nil)
-    application.activate()
-
-    withExtendedLifetime((delegate, window, hosting)) {
-        application.run()
-    }
+    runMainUI(client: client, initialTab: .start)
 }

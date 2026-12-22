@@ -2,7 +2,7 @@ import { Effect, FileSystem, Predicate, Result, Schema } from "effect";
 import { withFileLock, writeFileAtomically } from "./fileLock.ts";
 import { judgeCandidate, listJudges, type JudgeModel } from "./judgeSelection.ts";
 import { loadModelConfig, modelConfigLocation } from "./modelConfig.ts";
-import { listModels } from "./modelSelection.ts";
+import { antigravityBaseModel, antigravityEfforts, antigravityEffortValues, listModels, presetModelNames, type AntigravityEffortValue, type DynamicCatalogModel } from "./modelSelection.ts";
 import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
 import { mergeStartPatch, sparseStartConfig, startDefaultsFrom } from "./startConfig.ts";
 import { mergeSummaryPatch, sparseSummaryConfig, summaryDefaultsFrom } from "./summaryConfig.ts";
@@ -13,7 +13,7 @@ export class SettingsSelectionInvalid extends Schema.TaggedError<SettingsSelecti
 export class SettingsWriteFailed extends Schema.TaggedError<SettingsWriteFailed>()("SettingsWriteFailed", { message: Schema.String }) {}
 
 type Location = { readonly configPath: string; readonly envModel: string | undefined; readonly envJudge: string | undefined };
-type SettingsInput = Location & { readonly config: unknown; readonly exists: boolean };
+type SettingsInput = Location & { readonly config: unknown; readonly exists: boolean; readonly dynamicModels?: readonly DynamicCatalogModel[] };
 type RawObject = Readonly<Record<string, unknown>>;
 type ModelCatalogEntry = Extract<ReturnType<typeof listModels>, { readonly ok: true }>["models"][number];
 
@@ -22,8 +22,8 @@ const envFields = ({ envModel, envJudge }: Location) => ({
   ...(envJudge === undefined ? {} : { envJudge }),
 });
 
-const choicesOf = (config: unknown, configPath: string) => {
-  const models = listModels({ config, configPath, macState: {} });
+const choicesOf = (config: unknown, configPath: string, dynamicModels: readonly DynamicCatalogModel[] = []) => {
+  const models = listModels({ config, configPath, macState: {}, dynamicModels });
   if (!models.ok) return models;
   const judges = listJudges({ config, configPath });
   if (!judges.ok) return judges;
@@ -42,7 +42,9 @@ const stringField = (source: RawObject, key: string) => typeof source[key] === "
 const booleanField = (source: RawObject, key: string) => typeof source[key] === "boolean" ? { [key]: source[key] } : {};
 const numberField = (source: RawObject, key: string) => typeof source[key] === "number" ? { [key]: source[key] } : {};
 
-const protectedModelNames = new Set(["claude", "apple", "local"]);
+const protectedModelNames = new Set(["apple", "local", ...presetModelNames]);
+const builtInModelNames = new Set(["apple", ...presetModelNames]);
+const editableBuiltInOverrideNames = new Set([...presetModelNames].filter((name) => name !== "claude"));
 const protectedJudgeNames = new Set(["jev", "clef-flash", "clef", "off"]);
 
 const modelDefinitionsOf = (config: unknown, models: readonly ModelCatalogEntry[]): SettingsStatus["modelDefinitions"] => {
@@ -53,13 +55,15 @@ const modelDefinitionsOf = (config: unknown, models: readonly ModelCatalogEntry[
     return {
       name: model.name,
       route: model.route,
-      builtIn: model.name === "apple" || (model.name === "claude" && !overridden),
-      editable: overridden && !protectedModelNames.has(model.name),
+      builtIn: ("dynamic" in model && model.dynamic === true && !overridden) || (builtInModelNames.has(model.name) && (model.name === "apple" || !overridden)),
+      editable: overridden && (!protectedModelNames.has(model.name) || editableBuiltInOverrideNames.has(model.name)),
       local: model.local,
+      ...stringField(source, "label"),
       ...stringField(source, "model"),
       ...stringField(source, "url"),
       ...stringField(source, "apiKeyEnv"),
       ...stringField(source, "effort"),
+      ...(model.route === "antigravity" && typeof source.model === "string" && (model.efforts ?? antigravityEfforts(source.model)) !== undefined ? { efforts: model.efforts ?? antigravityEfforts(source.model) } : {}),
       ...booleanField(source, "images"),
       ...numberField(source, "maxTokens"),
     };
@@ -87,7 +91,7 @@ const judgeDefinitionsOf = (config: unknown, judges: readonly JudgeModel[]): Set
 };
 
 const invalidStatus = (input: SettingsInput, error: string): SettingsStatus => {
-  const choices = choicesOf({}, input.configPath);
+  const choices = choicesOf({}, input.configPath, input.dynamicModels);
   const catalogModels = choices.ok ? choices.catalogModels : [];
   const catalogJudges = choices.ok ? choices.catalogJudges : [];
   return {
@@ -108,7 +112,7 @@ const invalidStatus = (input: SettingsInput, error: string): SettingsStatus => {
 };
 
 export const inspectSettings = (input: SettingsInput): SettingsStatus => {
-  const choices = choicesOf(input.config, input.configPath);
+  const choices = choicesOf(input.config, input.configPath, input.dynamicModels);
   if (!choices.ok) return invalidStatus(input, choices.lines.join("\n"));
   const record = input.config as Record<string, unknown>;
   const configuredDefault = typeof record.default === "string" ? record.default : undefined;
@@ -136,18 +140,18 @@ export const inspectSettings = (input: SettingsInput): SettingsStatus => {
   };
 };
 
-export const readSettings = Effect.fnUntraced(function* () {
+export const readSettings = Effect.fnUntraced(function* (dynamicModels: readonly DynamicCatalogModel[] = []) {
   const location = yield* Effect.orDie(modelConfigLocation);
   const fs = yield* FileSystem.FileSystem;
   const existsResult = yield* Effect.result(fs.exists(location.configPath));
   if (Result.isFailure(existsResult)) {
-    return invalidStatus({ ...location, config: {}, exists: false }, `設定ファイルの有無を確認できません: ${location.configPath}\n${describe(existsResult.failure)}`);
+    return invalidStatus({ ...location, config: {}, exists: false, dynamicModels }, `設定ファイルの有無を確認できません: ${location.configPath}\n${describe(existsResult.failure)}`);
   }
   const loaded = yield* Effect.result(loadModelConfig());
   if (Result.isFailure(loaded)) {
-    return invalidStatus({ ...location, config: {}, exists: existsResult.success }, loaded.failure.message);
+    return invalidStatus({ ...location, config: {}, exists: existsResult.success, dynamicModels }, loaded.failure.message);
   }
-  return inspectSettings({ ...location, config: loaded.success.config, exists: existsResult.success });
+  return inspectSettings({ ...location, config: loaded.success.config, exists: existsResult.success, dynamicModels });
 });
 
 const isSettingsError = (error: { readonly _tag: string }): error is SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed =>
@@ -184,13 +188,13 @@ type NamedPatch<D extends { readonly name: string }> = {
   readonly remove?: readonly string[];
 };
 
-const invalidPatchNames = <D extends { readonly name: string }>(patch: NamedPatch<D>, protectedNames: ReadonlySet<string>, label: string): string | undefined => {
+const invalidPatchNames = <D extends { readonly name: string }>(patch: NamedPatch<D>, protectedNames: ReadonlySet<string>, label: string, editableProtectedNames: ReadonlySet<string> = new Set()): string | undefined => {
   const names = [...(patch.upsert ?? []).map((definition) => definition.name), ...(patch.remove ?? [])];
   if (names.some((name) => name !== name.trim())) return `${label}名の前後に空白は入れられません`;
   const repeated = duplicateName(names);
   if (repeated !== undefined) return `${label} ${repeated} を同じ保存で重ねて変更できません`;
-  if (names.some((name) => protectedNames.has(name))) {
-    const name = names.find((entry) => protectedNames.has(entry));
+  if (names.some((name) => protectedNames.has(name) && !editableProtectedNames.has(name))) {
+    const name = names.find((entry) => protectedNames.has(entry) && !editableProtectedNames.has(entry));
     return `組み込みの${label} ${name} は画面から変更・削除できません`;
   }
   return names.some((name) => name.trim() === "") ? `${label}の名前が空白だけです` : undefined;
@@ -200,23 +204,45 @@ const validEnvName = (name: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
 const missingText = (value: string | undefined) => value === undefined || value.trim() === "";
 const blankText = (value: string | undefined) => value !== undefined && value.trim() === "";
 
-const invalidModelDefinition = (definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number]): string | undefined => {
+const persistedAntigravityEfforts = (config: unknown, definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number]): readonly AntigravityEffortValue[] | undefined => {
+  if (definition.model === undefined) return undefined;
+  const existing = asObject(sectionOf(config, "models")[definition.name]);
+  if (existing.route !== definition.route || existing.model !== definition.model || !Array.isArray(existing.efforts)) return undefined;
+  const efforts = existing.efforts.filter((effort): effort is AntigravityEffortValue => typeof effort === "string" && (antigravityEffortValues as readonly string[]).includes(effort));
+  return efforts.length === existing.efforts.length ? efforts : undefined;
+};
+
+const invalidAntigravityEffort = (definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number], config: unknown, dynamicModels: readonly DynamicCatalogModel[]): string | undefined => {
+  if (definition.route !== "antigravity" || definition.effort === undefined || definition.model === undefined) return undefined;
+  const modelId = definition.model;
+  const dynamic = dynamicModels.find((model) => model.route === "antigravity" && antigravityBaseModel(model.model) === antigravityBaseModel(modelId));
+  const efforts = dynamic?.efforts ?? persistedAntigravityEfforts(config, definition) ?? antigravityEfforts(modelId);
+  return efforts !== undefined && !efforts.includes(definition.effort)
+    ? `モデル ${definition.name} の effort は ${efforts.join("・")} から選んでください`
+    : undefined;
+};
+
+const invalidModelDefinition = (definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number], config: unknown, dynamicModels: readonly DynamicCatalogModel[]): string | undefined => {
   if (missingText(definition.model)) return `モデル ${definition.name} の model を入力してください`;
   if (definition.route === "openai-compatible" && missingText(definition.url)) return `モデル ${definition.name} の url を入力してください`;
   if (definition.apiKeyEnv !== undefined && !validEnvName(definition.apiKeyEnv)) return `モデル ${definition.name} の apiKeyEnv には環境変数名を入力してください（例: MY_API_KEY）`;
   if (definition.route !== "openai-compatible" && (definition.url !== undefined || definition.apiKeyEnv !== undefined)) return `モデル ${definition.name} では url・apiKeyEnv は openai-compatible だけに指定できます`;
   if (definition.route !== "antigravity" && definition.effort !== undefined) return `モデル ${definition.name} では effort は antigravity だけに指定できます`;
+  const effortError = invalidAntigravityEffort(definition, config, dynamicModels);
+  if (effortError !== undefined) return effortError;
   if ((definition.route === "antigravity" || definition.route === "devin") && (definition.images !== undefined || definition.maxTokens !== undefined)) {
     return `モデル ${definition.name} では images・maxTokens を指定できません`;
   }
   return undefined;
 };
 
-const invalidModelsPatch = (patch: NonNullable<SettingsSaveBody["models"]>): string | undefined => {
-  const nameError = invalidPatchNames(patch, protectedModelNames, "モデル");
+const invalidModelsPatch = (patch: NonNullable<SettingsSaveBody["models"]>, config: unknown, dynamicModels: readonly DynamicCatalogModel[]): string | undefined => {
+  const configured = sectionOf(config, "models");
+  const editableProtectedNames = new Set([...editableBuiltInOverrideNames].filter((name) => Object.hasOwn(configured, name)));
+  const nameError = invalidPatchNames(patch, protectedModelNames, "モデル", editableProtectedNames);
   if (nameError !== undefined) return nameError;
   for (const definition of patch.upsert ?? []) {
-    const error = invalidModelDefinition(definition);
+    const error = invalidModelDefinition(definition, config, dynamicModels);
     if (error !== undefined) return error;
   }
   return undefined;
@@ -233,8 +259,8 @@ const invalidJudgesPatch = (patch: NonNullable<SettingsSaveBody["judges"]>): str
   return undefined;
 };
 
-const invalidDefinitionsPatch = (body: SettingsSaveBody): SettingsSelectionInvalid | undefined => {
-  const modelError = body.models === undefined ? undefined : invalidModelsPatch(body.models);
+const invalidDefinitionsPatch = (body: SettingsSaveBody, config: unknown, dynamicModels: readonly DynamicCatalogModel[]): SettingsSelectionInvalid | undefined => {
+  const modelError = body.models === undefined ? undefined : invalidModelsPatch(body.models, config, dynamicModels);
   if (modelError !== undefined) return new SettingsSelectionInvalid({ message: modelError });
   const judgeError = body.judges === undefined ? undefined : invalidJudgesPatch(body.judges);
   if (judgeError !== undefined) return new SettingsSelectionInvalid({ message: judgeError });
@@ -247,10 +273,13 @@ type ModelPatchDefinition = NonNullable<NonNullable<SettingsSaveBody["models"]>[
 
 const hiddenModelFields = (existing: Record<string, unknown>, definition: ModelPatchDefinition): Record<string, unknown> => {
   if (existing.route !== definition.route) return {};
+  const sameModel = typeof existing.model === "string" && existing.model === definition.model;
   return {
     ...(definition.images === undefined && definition.route !== "claude" && typeof existing.images === "boolean" ? { images: existing.images } : {}),
     ...(definition.maxTokens === undefined && definition.route !== "openai-compatible" && typeof existing.maxTokens === "number" ? { maxTokens: existing.maxTokens } : {}),
     ...(Predicate.isObject(existing.extraBody) ? { extraBody: existing.extraBody } : {}),
+    ...(sameModel && typeof existing.label === "string" ? { label: existing.label } : {}),
+    ...(sameModel && Array.isArray(existing.efforts) ? { efforts: existing.efforts } : {}),
   };
 };
 
@@ -293,7 +322,24 @@ const applyJudgesPatch = (target: Record<string, unknown>, patch: SettingsSaveBo
   else delete target.judges;
 };
 
-const mergedConfig = (config: unknown, body: SettingsSaveBody): Record<string, unknown> => {
+const persistedDynamicDefinition = (model: DynamicCatalogModel): Record<string, unknown> => {
+  const definition: Record<string, unknown> = { ...model };
+  delete definition.name;
+  delete definition.dynamic;
+  return definition;
+};
+
+const materializeDynamicDefault = (target: Record<string, unknown>, dynamicModels: readonly DynamicCatalogModel[], removedNames: readonly string[]) => {
+  if (typeof target.default !== "string" || builtInModelNames.has(target.default) || removedNames.includes(target.default)) return;
+  const dynamic = dynamicModels.find((model) => model.name === target.default);
+  if (dynamic === undefined) return;
+  const definitions: Record<string, unknown> = { ...sectionOf(target, "models") };
+  if (Object.hasOwn(definitions, dynamic.name)) return;
+  definitions[dynamic.name] = persistedDynamicDefinition(dynamic);
+  target.models = definitions;
+};
+
+const mergedConfig = (config: unknown, body: SettingsSaveBody, dynamicModels: readonly DynamicCatalogModel[] = []): Record<string, unknown> => {
   const next: Record<string, unknown> = { ...(config as Record<string, unknown>) };
   putDefaulted(next, "default", body.default, "claude");
   putDefaulted(next, "judge", body.judge, "jev");
@@ -301,6 +347,7 @@ const mergedConfig = (config: unknown, body: SettingsSaveBody): Record<string, u
   if (body.summary !== undefined) putSparse(next, "summary", sparseSummaryConfig(mergeSummaryPatch(summaryDefaultsFrom(config), body.summary)));
   applyModelsPatch(next, body.models);
   applyJudgesPatch(next, body.judges);
+  materializeDynamicDefault(next, dynamicModels, body.models?.remove ?? []);
   return next;
 };
 
@@ -314,20 +361,22 @@ const writePathFor = Effect.fnUntraced(function* (configPath: string) {
   return configPath;
 });
 
-export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody) {
+export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody, dynamicModels: readonly DynamicCatalogModel[] = []) {
   const location = yield* Effect.orDie(modelConfigLocation);
   yield* withFileLock(location.configPath, Effect.gen(function* () {
     const writePath = yield* writePathFor(location.configPath);
     const loaded = yield* loadModelConfig(writePath).pipe(
       Effect.mapError((error) => new SettingsRefused({ message: error.message })),
     );
-    const current = inspectSettings({ ...location, config: loaded.config, exists: true });
+    const current = inspectSettings({ ...location, config: loaded.config, exists: true, dynamicModels });
     if (!current.valid) return yield* new SettingsRefused({ message: current.error ?? "設定ファイルが不正です" });
-    const invalid = invalidSelection(current, body) ?? invalidDefinitionsPatch(body);
+    const invalid = invalidSelection(current, body) ?? invalidDefinitionsPatch(body, loaded.config, dynamicModels);
     if (invalid !== undefined) return yield* invalid;
-    const next = mergedConfig(loaded.config, body);
-    const merged = inspectSettings({ ...location, config: next, exists: true });
+    const next = mergedConfig(loaded.config, body, dynamicModels);
+    const merged = inspectSettings({ ...location, config: next, exists: true, dynamicModels });
     if (!merged.valid) return yield* new SettingsSelectionInvalid({ message: merged.error ?? "保存後の設定が不正です" });
+    const offlineMerged = inspectSettings({ ...location, config: next, exists: true });
+    if (!offlineMerged.valid) return yield* new SettingsSelectionInvalid({ message: `既定の差分更新モデル ${merged.default} は実行時カタログだけにあります。定義を残すか、別の既定を選んでください` });
     if (body.default === "apple") {
       // 設定ファイル単体で開始できるか、組み込み値の省略後に確認する。
       const choice = judgeCandidate({ config: next, configPath: location.configPath, flags: {}, envJudge: undefined, local: true });
@@ -339,5 +388,5 @@ export const saveSettings = Effect.fnUntraced(function* (body: SettingsSaveBody)
       message: `設定ファイルを保存できませんでした: ${location.configPath}\n${describe(error)}`,
     })),
   );
-  return yield* readSettings();
+  return yield* readSettings(dynamicModels);
 });

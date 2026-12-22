@@ -14,6 +14,7 @@ import { updaterLayer } from "./fixtures/sessionLayers.ts";
 import { startedServer } from "./fixtures/startedServer.ts";
 import { MODEL_TRANSFER_HEADER, modelTransferTokenPath } from "../src/modelTransferToken.ts";
 import { helperChecks } from "./fixtures/helperCheck.ts";
+import { DynamicModelCatalog } from "../src/modelCatalog.ts";
 
 const layerFor = (configPath: string, env: Readonly<Record<string, string>> = {}) =>
   Layer.mergeAll(
@@ -69,6 +70,46 @@ describe("設定ファイルの読み書き", () => {
 
     yield* saveSettings({ default: "claude", judge: "jev" }).pipe(Effect.provide(layer));
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
+  })));
+
+  it.live("組み込み名と衝突して候補から外れた実行時モデルは既定の保存で復活させない", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const collision = { name: "devin-gpt", route: "devin", model: "devin-gpt", dynamic: true } as const;
+    const saved = yield* saveSettings({ default: "devin-gpt", judge: "jev" }, [collision]).pipe(Effect.provide(layerFor(configPath)));
+    expect(saved.modelDefinitions.find((model) => model.name === "devin-gpt")).toMatchObject({ model: "gpt", builtIn: true });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "devin-gpt" });
+  })));
+
+  it.live("実行時カタログのモデルを既定に保存するときは実行定義も設定ファイルへ残す", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const dynamicModel = {
+      name: "antigravity-gemini-9-flash",
+      route: "antigravity" as const,
+      model: "gemini-9-flash",
+      effort: "medium" as const,
+      efforts: ["low", "medium", "high"] as const,
+      label: "Gemini 9 Flash",
+      dynamic: true,
+    };
+    yield* saveSettings({ default: dynamicModel.name, judge: "off" }, [dynamicModel]).pipe(Effect.provide(layerFor(configPath)));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      default: dynamicModel.name,
+      judge: "off",
+      models: {
+        [dynamicModel.name]: { route: "antigravity", model: "gemini-9-flash", effort: "medium", efforts: ["low", "medium", "high"], label: "Gemini 9 Flash" },
+      },
+    });
+    const offline = yield* readSettings().pipe(Effect.provide(layerFor(configPath)));
+    expect(offline).toMatchObject({ valid: true, default: dynamicModel.name, judge: "off" });
+
+    const rejected = yield* Effect.result(saveSettings({ models: { remove: [dynamicModel.name] } }, [dynamicModel]).pipe(Effect.provide(layerFor(configPath))));
+    expect(Result.isFailure(rejected)).toBe(true);
+    if (Result.isFailure(rejected)) expect(rejected.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
+
+    yield* saveSettings({ default: "claude", judge: "off", models: { remove: [dynamicModel.name] } }, [dynamicModel]).pipe(Effect.provide(layerFor(configPath)));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      judge: "off",
+    });
   })));
 
   it.live("会議開始の既定を保存し、組み込み値はファイルに書かない", () => withTempDir((dir) => Effect.gen(function* () {
@@ -216,7 +257,58 @@ describe("設定ファイルの読み書き", () => {
     });
 
     const removed = yield* saveSettings({ models: { remove: ["my-runtime"] } }).pipe(Effect.provide(layer));
-    expect(removed.modelDefinitions.map((definition) => definition.name)).toEqual(["claude", "apple"]);
+    expect(removed.modelDefinitions.map((definition) => definition.name)).toEqual(["claude", "claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5", "claude-fable-5-2", "apple", "chatgpt", "chatgpt-astra", "chatgpt-astra-6-2", "chatgpt-sol", "chatgpt-terra", "antigravity", "antigravity-carbon", "antigravity-helium", "antigravity-hydrogen", "antigravity-claude-sonnet", "antigravity-claude-opus", "devin", "devin-opus", "devin-gpt"]);
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
+  })));
+
+  it.live("既定に選んだ組み込みモデルの上書きは削除すると組み込みへ戻す", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
+      default: "chatgpt",
+      models: { chatgpt: { route: "chatgpt", model: "gpt-custom" } },
+    })));
+
+    const saved = yield* saveSettings({ models: { remove: ["chatgpt"] } }).pipe(Effect.provide(layerFor(configPath)));
+    expect(saved).toMatchObject({ valid: true, default: "chatgpt" });
+    expect(saved.modelDefinitions.find((definition) => definition.name === "chatgpt")).toMatchObject({ builtIn: true, editable: false, model: "gpt-6-luna" });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "chatgpt" });
+  })));
+
+  it.live("保存済みの実行時モデルを編集しても同じモデルの表示名と effort 候補は残す", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
+      models: {
+        "agy-future": { route: "antigravity", model: "gemini-9-flash", effort: "medium", efforts: ["low", "medium", "high"], label: "Gemini 9 Flash" },
+      },
+    })));
+    yield* saveSettings({ models: { upsert: [{ name: "agy-future", route: "antigravity", model: "gemini-9-flash", effort: "high" }] } }).pipe(Effect.provide(layerFor(configPath)));
+    const expected = {
+      models: {
+        "agy-future": { route: "antigravity", model: "gemini-9-flash", effort: "high", efforts: ["low", "medium", "high"], label: "Gemini 9 Flash" },
+      },
+    };
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual(expected);
+
+    const rejected = yield* Effect.result(saveSettings({ models: { upsert: [{ name: "agy-future", route: "antigravity", model: "gemini-9-flash", effort: "max" }] } }).pipe(Effect.provide(layerFor(configPath))));
+    expect(Result.isFailure(rejected)).toBe(true);
+    if (Result.isFailure(rejected)) expect(rejected.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual(expected);
+  })));
+
+  it.live("組み込みへ昇格した名前の既存カスタムモデルは変更・削除でき、新規作成は断る", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ models: { chatgpt: { route: "chatgpt", model: "gpt-custom" } } })));
+    const layer = layerFor(configPath);
+
+    const changed = yield* saveSettings({ models: { upsert: [{ name: "chatgpt", route: "chatgpt", model: "gpt-custom-2" }] } }).pipe(Effect.provide(layer));
+    expect(changed.modelDefinitions).toContainEqual(expect.objectContaining({ name: "chatgpt", builtIn: false, editable: true, model: "gpt-custom-2" }));
+
+    const removed = yield* saveSettings({ models: { remove: ["chatgpt"] } }).pipe(Effect.provide(layer));
+    expect(removed.modelDefinitions).toContainEqual(expect.objectContaining({ name: "chatgpt", builtIn: true, editable: false, model: "gpt-6-luna" }));
+
+    const created = yield* Effect.result(saveSettings({ models: { upsert: [{ name: "chatgpt", route: "chatgpt", model: "gpt-custom-3" }] } }).pipe(Effect.provide(layer)));
+    expect(Result.isFailure(created)).toBe(true);
+    if (Result.isFailure(created)) expect(created.failure).toMatchObject({ _tag: "SettingsSelectionInvalid" });
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
 
@@ -229,9 +321,11 @@ describe("設定ファイルの読み書き", () => {
     for (const body of [
       { models: { remove: ["apple"] } },
       { models: { upsert: [{ name: "claude", route: "claude", model: "claude-haiku-5-5" }] } },
+      { models: { upsert: [{ name: "chatgpt", route: "chatgpt", model: "gpt-new" }] } },
       { models: { upsert: [{ name: "broken", route: "openai-compatible", model: "qwen" }] } },
       { models: { upsert: [{ name: " broken", route: "chatgpt", model: "gpt-test" }] } },
       { models: { upsert: [{ name: "broken", route: "devin", model: "swe", images: false }] } },
+      { models: { upsert: [{ name: "broken", route: "antigravity", model: "gemini-4-carbon-medium", effort: "xhigh" }] } },
     ] as const) {
       const saved = yield* Effect.result(saveSettings(body).pipe(Effect.provide(layer)));
       expect(Result.isFailure(saved)).toBe(true);
@@ -356,7 +450,6 @@ describe("設定ファイルの読み書き", () => {
     expect(yield* Effect.tryPromise(() => readFile(configPath, "utf8"))).toBe(original);
   })));
 
-
   it.live("設定ファイルが symlink でもリンクを残してリンク先を更新する", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     const targetPath = join(dir, "target.json");
@@ -448,6 +541,54 @@ describe("設定ファイルの読み書き", () => {
     expect(forbidden.status).toBe(403);
   })));
 
+  it.live("HTTP の設定口と開始前確認は実行時カタログのモデルを使う", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const sessionsDir = join(dir, "sessions");
+    const dynamicModel = {
+      name: "antigravity-gemini-9-flash",
+      route: "antigravity" as const,
+      model: "gemini-9-flash",
+      effort: "medium" as const,
+      efforts: ["low", "medium", "high"] as const,
+      label: "Gemini 9 Flash",
+      dynamic: true,
+    };
+    const modelCatalog = Layer.succeed(DynamicModelCatalog)(DynamicModelCatalog.of({ fetch: Effect.succeed([dynamicModel]) }));
+    const server = yield* startedServer({ port: 0, sessionsDir }, { ...serverLayers(), modelCatalog }).pipe(
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: join(dir, "home"), LIVE_MINDMAP_CONFIG: configPath }))),
+    );
+    const settings = yield* Effect.tryPromise(async () => {
+      const response = await fetch(`http://127.0.0.1:${server.port}/settings/config`);
+      return { status: response.status, body: await response.json() };
+    });
+    expect(settings.status).toBe(200);
+    expect(settings.body.models).toContainEqual(expect.objectContaining({ name: dynamicModel.name, route: "antigravity" }));
+    expect(settings.body.modelDefinitions).toContainEqual(expect.objectContaining({
+      name: dynamicModel.name,
+      label: "Gemini 9 Flash",
+      model: "gemini-9-flash",
+      builtIn: true,
+      editable: false,
+      effort: "medium",
+      efforts: ["low", "medium", "high"],
+    }));
+
+    const checked = yield* Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/session/start-configured/check`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ app: "us.zoom.xos", model: dynamicModel.name, judge: "off", effort: "high" }),
+    }));
+    expect(checked.status).toBe(200);
+
+    const invalidEffort = yield* Effect.tryPromise(() => fetch(`http://127.0.0.1:${server.port}/session/start-configured/check`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ app: "us.zoom.xos", model: dynamicModel.name, judge: "off", effort: "max" }),
+    }));
+    expect(invalidEffort.status).toBe(400);
+    expect((yield* Effect.tryPromise(() => invalidEffort.json())).error).toContain("gemini-9-flash の effort は low・medium・high から選んでください");
+  })));
+
   it.live("HTTP の名前解決開始は設定と今回の本文を使い、組めない選択と議題は開始前に断る", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
@@ -512,6 +653,40 @@ describe("設定ファイルの読み書き", () => {
     expect(validCheck.status).toBe(200);
     expect(yield* Effect.tryPromise(() => validCheck.json())).toEqual({ valid: true });
     expect(launches).toEqual([]);
+
+    const badEffort = yield* Effect.tryPromise(() => fetch(`${url}/check`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ effort: "low" }),
+    }));
+    expect(badEffort.status).toBe(400);
+    expect((yield* Effect.tryPromise(() => badEffort.json())).error).toContain("effort は Antigravity");
+
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
+      default: "remote",
+      models: {
+        remote: { route: "openai-compatible", model: "synthetic", url: "http://127.0.0.1:1/v1" },
+        agy: { route: "antigravity", model: "gemini-4-neon-medium", effort: "max" },
+      },
+      judge: "off",
+      start: { app: "us.zoom.xos" },
+    })));
+    const invalidSavedEffort = yield* Effect.tryPromise(() => fetch(`${url}/check`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "agy" }),
+    }));
+    expect(invalidSavedEffort.status).toBe(400);
+    expect((yield* Effect.tryPromise(() => invalidSavedEffort.json())).error).toContain("gemini-4-neon-medium の effort");
+    const effortCheck = yield* Effect.tryPromise(() => fetch(`${url}/check`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "agy", effort: "high" }),
+    }));
+    expect(effortCheck.status).toBe(200);
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({
+      default: "remote",
+      models: { remote: { route: "openai-compatible", model: "synthetic", url: "http://127.0.0.1:1/v1" } },
+      judge: "off",
+      start: { app: "us.zoom.xos", vocab: "港南店\nZendesk", criteria: "運用負荷\n品質", audio: false, screen: false },
+    })));
 
     const badAgenda = yield* Effect.tryPromise(() => fetch(url, {
       method: "POST", headers: { "content-type": "application/json" },

@@ -57,7 +57,9 @@ export const SettingsModelDefinition = Schema.Struct({
   builtIn: Schema.Boolean,
   editable: Schema.Boolean,
   local: Schema.Boolean,
+  label: Schema.optionalKey(Schema.NonEmptyString),
   ...ModelDefinitionFields,
+  efforts: Schema.optionalKey(Schema.Array(AntigravityEffort)),
 });
 export const SettingsModelDefinitionPatch = Schema.Struct({
   name: Schema.NonEmptyString,

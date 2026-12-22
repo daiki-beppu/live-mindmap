@@ -1,12 +1,10 @@
-import AppKit
 import HelperCore
 import Observation
 import SwiftUI
-import UniformTypeIdentifiers
 
 @MainActor
 @Observable
-private final class SettingsViewModel {
+final class SettingsViewModel {
     private(set) var status: SettingsStatus?
     private(set) var isLoading = false
     private(set) var saving = false
@@ -19,6 +17,8 @@ private final class SettingsViewModel {
     var selectedCriteria = ""
     var selectedAudio = true
     var selectedScreen = true
+
+    var onSaved: (@MainActor (SettingsStatus) -> Void)?
 
     private let client: SettingsClient
     private var started = false
@@ -79,24 +79,6 @@ private final class SettingsViewModel {
             await self.saveDefinitionPatch(models: models, judges: judges)
             self.saveTask = nil
         }
-    }
-
-    func chooseApplication() {
-        let panel = NSOpenPanel()
-        panel.prompt = "選ぶ"
-        panel.message = "会議に使うアプリケーションを選んでください"
-        panel.allowedContentTypes = [.application]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let bundle = Bundle(url: url), let identifier = bundle.bundleIdentifier else {
-            errorMessage = "アプリの bundle id を読めません: \(url.path)"
-            return
-        }
-        errorMessage = nil
-        selectedApp = identifier
     }
 
     private func startPatch() -> SettingsStartPatch? {
@@ -170,6 +152,7 @@ private final class SettingsViewModel {
             try Task.checkCancellation()
             let selection = (selectedDefault, selectedJudge, selectedApp, selectedVocab, selectedCriteria, selectedAudio, selectedScreen)
             apply(saved)
+            onSaved?(saved)
             selectedDefault = selection.0
             selectedJudge = selection.1
             selectedApp = selection.2
@@ -203,6 +186,7 @@ private final class SettingsViewModel {
             }
             try Task.checkCancellation()
             apply(saved)
+            onSaved?(saved)
             noticeMessage = "保存しました"
         } catch is CancellationError {
         } catch let error as SettingsClientError {
@@ -214,11 +198,12 @@ private final class SettingsViewModel {
 }
 
 
-private func withSettingsTimeout<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+func withSettingsTimeout<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
     try await withThrowingTaskGroup(of: T.self) { group in
         group.addTask(operation: operation)
         group.addTask {
-            try await Task.sleep(for: .seconds(5))
+            // Allow the server’s 8-second catalog probe and child process cleanup to finish.
+            try await Task.sleep(for: .seconds(15))
             throw SettingsClientError("設定サーバーとの通信が時間切れです")
         }
         defer { group.cancelAll() }
@@ -266,7 +251,7 @@ private struct ModelDefinitionDraft: Identifiable, Equatable {
         if trimmedName.isEmpty { return "名前を入力してください" }
         if name != trimmedName { return "名前の前後に空白は入れられません" }
         if isNew && existingNames.contains(trimmedName) { return "同じ名前のモデルがあります" }
-        if ["claude", "apple", "local"].contains(trimmedName) { return "組み込みの名前は使えません" }
+        if isNew && ["claude", "apple", "local", "chatgpt", "antigravity", "devin"].contains(trimmedName) { return "組み込みの名前は使えません" }
         if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "モデル名を入力してください" }
         if route == "openai-compatible" && url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "URL を入力してください" }
         if route == "openai-compatible", let error = apiKeyEnvError(apiKeyEnv, required: false) { return error }
@@ -561,7 +546,7 @@ private struct JudgeDefinitionEditor: View {
     }
 }
 
-private struct NativeSettingsView: View {
+struct NativeSettingsView: View {
     @Bindable var model: SettingsViewModel
     @State private var modelDraft: ModelDefinitionDraft?
     @State private var judgeDraft: JudgeDefinitionDraft?
@@ -694,16 +679,11 @@ private struct NativeSettingsView: View {
     private func meetingCard(_ status: SettingsStatus) -> some View {
         card {
             VStack(alignment: .leading, spacing: 0) {
-                controlRow(title: "会議アプリ", detail: "開始時に取り込むアプリの bundle id") {
-                    HStack(spacing: 8) {
-                        TextField("us.zoom.xos", text: $model.selectedApp)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 180)
-                            .disabled(model.saving || !status.valid)
-                            .accessibilityLabel("会議アプリの bundle id")
-                        Button("選ぶ…") { model.chooseApplication() }
-                            .disabled(model.saving || !status.valid)
-                    }
+                controlRow(title: "会議アプリ", detail: "Meet・Slack・Zoom・Teams から選ぶ") {
+                    MeetingAppPicker(
+                        selectedApp: $model.selectedApp,
+                        disabled: model.saving || !status.valid
+                    )
                 }
 
                 rowDivider()
@@ -757,13 +737,13 @@ private struct NativeSettingsView: View {
                 pickerRow(title: "差分更新のモデル", detail: "次の会議から使う既定") {
                     Picker("", selection: $model.selectedDefault) {
                         ForEach(status.models) { choice in
-                            Text(modelLabel(choice)).tag(choice.name)
+                            Text(modelLabel(choice, status: status)).tag(choice.name)
                         }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .accessibilityLabel("差分更新のモデル")
-                    .frame(width: 190)
+                    .frame(width: 260)
                     .disabled(model.saving || !status.valid)
                 }
                 if let envModel = status.envModel {
@@ -782,7 +762,7 @@ private struct NativeSettingsView: View {
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .accessibilityLabel("判定のモデル")
-                    .frame(width: 190)
+                    .frame(width: 260)
                     .disabled(model.saving || !status.valid)
                 }
                 if let envJudge = status.envJudge {
@@ -881,7 +861,7 @@ private struct NativeSettingsView: View {
                     }
                 }
 
-                Text("組み込みの claude・apple・jev・clef-flash・clef・off は、この画面から変更・削除できません。")
+                Text("組み込みのモデル名と jev・clef-flash・clef・off は、この画面から変更・削除できません。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -894,6 +874,7 @@ private struct NativeSettingsView: View {
         if let model = definition.model { parts.append(model) }
         if let url = definition.url { parts.append(url) }
         if let apiKeyEnv = definition.apiKeyEnv { parts.append("apiKeyEnv: \(apiKeyEnv)") }
+        if let effort = definition.effort { parts.append("effort: \(effort)") }
         return parts.joined(separator: " / ")
     }
 
@@ -1011,8 +992,8 @@ private struct NativeSettingsView: View {
         .background(Color.primary.opacity(0.06), in: Capsule())
     }
 
-    private func modelLabel(_ choice: SettingsModelChoice) -> String {
-        choice.local ? "\(choice.name)（ローカル）" : "\(choice.name)（\(choice.route)）"
+    private func modelLabel(_ choice: SettingsModelChoice, status: SettingsStatus) -> String {
+        settingsModelLabel(choice, status: status)
     }
 
     private func judgeLabel(_ choice: SettingsJudgeChoice) -> String {
@@ -1038,67 +1019,7 @@ private struct NativeSettingsView: View {
     }
 }
 
-private final class SettingsApplicationDelegate: NSObject, NSApplicationDelegate {
-    var model: SettingsViewModel?
-
-    func applicationWillTerminate(_ notification: Notification) {
-        model?.cancelRequests()
-    }
-
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-}
-
-// The command-line helper has no main nib to provide standard editing shortcuts.
-@MainActor
-private func settingsMenu() -> NSMenu {
-    let menu = NSMenu()
-    let app = NSMenu()
-    let appItem = NSMenuItem()
-    menu.addItem(appItem)
-    appItem.submenu = app
-    app.addItem(withTitle: "設定を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-
-    let edit = NSMenu(title: "編集")
-    let editItem = NSMenuItem()
-    menu.addItem(editItem)
-    editItem.submenu = edit
-    edit.addItem(withTitle: "取り消す", action: Selector(("undo:")), keyEquivalent: "z")
-    edit.addItem(withTitle: "やり直す", action: Selector(("redo:")), keyEquivalent: "Z")
-    edit.addItem(.separator())
-    edit.addItem(withTitle: "カット", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-    edit.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-    edit.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-    edit.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-    return menu
-}
-
 @MainActor
 func runSettingsUI(client: SettingsClient) {
-    let application = NSApplication.shared
-    application.setActivationPolicy(.regular)
-    let delegate = SettingsApplicationDelegate()
-    application.delegate = delegate
-    application.mainMenu = settingsMenu()
-
-    let model = SettingsViewModel(client: client)
-    delegate.model = model
-    let hosting = NSHostingController(rootView: NativeSettingsView(model: model))
-    let window = NSWindow(contentViewController: hosting)
-    window.title = "live-mindmap 設定"
-    window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-    window.titlebarAppearsTransparent = true
-    window.titleVisibility = .hidden
-    window.titlebarSeparatorStyle = .none
-    window.isOpaque = false
-    window.backgroundColor = .clear
-    window.isMovableByWindowBackground = true
-    window.setContentSize(NSSize(width: 680, height: 640))
-    window.contentMinSize = NSSize(width: 620, height: 560)
-    window.center()
-    window.makeKeyAndOrderFront(nil)
-    application.activate()
-
-    withExtendedLifetime((delegate, window, hosting)) {
-        application.run()
-    }
+    runMainUI(client: client, initialTab: .settings)
 }

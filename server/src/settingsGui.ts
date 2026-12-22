@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Effect, Predicate, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { DEFAULT_PORT } from "./config.ts";
 import { HELPER_BUILD_COMMAND, resolveHelperPath } from "./helperPath.ts";
 
 export class SettingsGuiFailed extends Schema.TaggedError<SettingsGuiFailed>()("SettingsGuiFailed", { message: Schema.String }) {}
@@ -72,10 +73,11 @@ export const settingsGuiPids = (psOutput: string, helperPath: string, port: numb
     const rest = commandLine.slice(helperPath.length);
     if (!rest.startsWith(" ")) return [];
     const args = rest.trim().split(/\s+/);
-    if (args[0] !== "settings") return [];
+    if (args[0] !== "settings" && args[0] !== "start") return [];
     const portIndex = args.lastIndexOf("--port");
-    if (portIndex === -1) return [];
-    return Number(args[portIndex + 1]) === port ? [Number(matched[1])] : [];
+    // --port 省略時の LIVE_MINDMAP_PORT は ps では読めないため、省略形は既定ポートの GUI としてだけ扱う。
+    const processPort = portIndex === -1 ? DEFAULT_PORT : Number(args[portIndex + 1]);
+    return processPort === port ? [Number(matched[1])] : [];
   });
 
 export const makeSettingsGui = ({ platform, env, exists, spawner, startupGrace = Effect.void }: SettingsGuiDeps): {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, FileSystem, Layer } from "effect";
 import { defaultClaude, type ExecutableModel } from "../src/modelSelection.ts";
 import type { JudgeModel } from "../src/judgeSelection.ts";
-import { acceptPlan, needsTransferToken, planBody, planModel, resolvePlan, resolvePlanNamesFrom, type UpdatePlan } from "../src/updatePlan.ts";
+import { acceptPlan, applyPlanEffort, needsTransferToken, planBody, planModel, resolvePlan, resolvePlanNamesFrom, type UpdatePlan } from "../src/updatePlan.ts";
 import { availableApple } from "./fixtures/appleIntelligence.ts";
 
 const jev: JudgeModel = { name: "jev", route: "system-one", apiKeyEnv: "TYPESAFE_AI_API_KEY", timeoutMs: 1000 };
@@ -171,6 +171,30 @@ describe("planBody / planModel: 計画と HTTP の本文の往復（本文の形
 
   it("acceptPlan(planBody(plan)) は plan に戻る", () => {
     for (const plan of plans) expect(acceptPlan(planBody(plan))).toEqual({ ok: true, plan });
+  });
+});
+
+describe("applyPlanEffort: 開始画面からの effort 上書き", () => {
+  it("Antigravity の single だけ effort を上書きし、未定義なら計画を変えない", () => {
+    const plan = { kind: "single", model: antigravity } as const;
+    expect(applyPlanEffort(plan, undefined)).toEqual({ ok: true, plan });
+    expect(applyPlanEffort(plan, "high")).toEqual({ ok: true, plan: { kind: "single", model: { ...antigravity, effort: "high" } } });
+  });
+
+  it("Antigravity のモデルごとに使えない effort を断る", () => {
+    const carbon = { kind: "single", model: { ...antigravity, model: "gemini-4-carbon-medium" } } as const;
+    const claude = { kind: "single", model: { ...antigravity, model: "claude-sonnet-5-5-medium" } } as const;
+    expect(applyPlanEffort({ kind: "single", model: { ...antigravity, model: "gemini-4-neon-medium" } }, "max").ok).toBe(false);
+    expect(applyPlanEffort(carbon, "xhigh").ok).toBe(false);
+    expect(applyPlanEffort(claude, "xhigh").ok).toBe(false);
+    expect(applyPlanEffort(claude, "max").ok).toBe(true);
+    expect(applyPlanEffort({ kind: "single", model: { ...antigravity, model: "future-model" } }, "max").ok).toBe(true);
+  });
+
+  it("Antigravity 以外と routed は effort を断る", () => {
+    expect(applyPlanEffort({ kind: "single", model: defaultClaude }, "low").ok).toBe(false);
+    expect(applyPlanEffort({ kind: "single", model: devin }, "low").ok).toBe(false);
+    expect(applyPlanEffort({ kind: "routed", judge: jev }, "low").ok).toBe(false);
   });
 });
 

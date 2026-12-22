@@ -9,7 +9,7 @@
 - `Sources/CWebRTCAPM`: WebRTC AEC3 の C++ を閉じ込めた SwiftPM のシム。公開ヘッダーは C の関数だけ
 - `scripts/build-webrtc-apm.sh`: AEC3 の静的ライブラリをビルドして `.deps/webrtc-apm/`（gitignore 済み）に置く
 - `Sources/HelperCore`: イベントの形、会議アプリの選択、Core Audio のプロセスタップ、マイク（AVAudioEngine）、SpeechAnalyzer、WebSocket、設定サーバーのクライアント
-- `Sources/live-mindmap-helper`: 引数の解釈と配線、ネイティブの設定画面と会議開始画面。STT は `Transcriber` プロトコルの後ろにある
+- `Sources/live-mindmap-helper`: 引数の解釈と配線、設定と会議開始を切り替えるネイティブ画面。STT は `Transcriber` プロトコルの後ろにある
 - `Sources/stt-bench`: 音声認識の確定の遅れ（Issue #97）と、AEC3 が開始直後に話者の声を削るか（Issue #118）を測る開発者向けの道具。製品の `live-mindmap-helper` には含まれない
 - `Tests/HelperCoreTests`: 純粋なロジックと WebSocket のローカル接続のテスト
 - `Tests/SttBenchTests`: `stt-bench` の合成の時刻計算と、エコー計測の純粋な部分（偽の canceller を使い、`say`・音声認識・AEC3 は使わない）
@@ -29,8 +29,8 @@ swift run live-mindmap-helper transcribe-file --file <path> --close-deadline-ms 
 swift run live-mindmap-helper creation-date --file <path>  # ファイルに記録された作成日時を {"creationDate":"<ISO8601>"|null} で出す（記録が無い・読めないときは null。終了コード 0）
 swift run live-mindmap-helper mix --session <dir> --out <path> [--track 自分]   # セッションの録音を 0 秒から重ねて 1 本の 32 kbps・24 kHz モノラル m4a にする
 swift run live-mindmap-helper readings <語>...             # 語ごとのローマ字の読みを JSON で出す
-swift run live-mindmap-helper settings [--port <n>]            # 会議開始の既定（語彙・判断軸の本文を含む）、モデル・判定の既定とカスタム定義をネイティブ画面で確認・保存する（既定のポートは 4319）
-swift run live-mindmap-helper start [--port <n>]               # 設定を初期値に、題名・語彙・判断軸・議題・録音・共有画面をその回だけ変えて会議を始めるネイティブ画面を開く（既定のポートは 4319）
+swift run live-mindmap-helper settings [--port <n>]            # ネイティブ画面を設定タブで開き、会議開始の既定（語彙・判断軸の本文を含む）、モデル・判定の既定とカスタム定義を確認・保存する（既定のポートは 4319）
+swift run live-mindmap-helper start [--port <n>]               # 同じネイティブ画面を会議開始タブで開き、設定を初期値に題名・語彙・判断軸・議題・録音・共有画面をその回だけ変えて会議を始める（既定のポートは 4319）
 ```
 
 `settings`・`start` は、常駐サーバー（既定は 4319）が同じ設定ファイルを見ているときに使う。`start` の画面で変えた値は設定ファイルへ保存しない。モデル名と判定の組み合わせはサーバーが CLI と同じ優先順位で解決し、始められないときは理由を画面へ返す。`apiKeyEnv` は環境変数の名前だけを扱い、API キーは画面に入れない。
