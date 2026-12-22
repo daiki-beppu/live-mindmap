@@ -76,7 +76,7 @@ struct NativeMainView: View {
             .background(.regularMaterial)
 
             ZStack {
-                NativeStartView(model: startModel)
+                NativeStartView(model: startModel, isActive: selection == .start)
                     .opacity(selection == .start ? 1 : 0)
                     .allowsHitTesting(selection == .start)
                     .accessibilityHidden(selection != .start)

@@ -309,6 +309,7 @@ private func withStartTimeout<T: Sendable>(_ operation: @escaping @Sendable () a
 
 struct NativeStartView: View {
     @Bindable var model: StartViewModel
+    let isActive: Bool
 
     var body: some View {
         ZStack {
@@ -437,7 +438,7 @@ struct NativeStartView: View {
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .disabled(!model.canStart)
+                    .disabled(!isActive || !model.canStart)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
