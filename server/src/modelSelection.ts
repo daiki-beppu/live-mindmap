@@ -60,10 +60,42 @@ export const supportsImages = (model: ExecutableModel | undefined): boolean => {
   }
 };
 export const defaultClaude: Extract<ExecutableModel, { route: "claude" }> = { name: "claude", route: "claude", model: "claude-sonnet-5-5", local: false };
+const claudeSonnet56: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-sonnet-5-6", route: "claude", model: "claude-sonnet-5-6", local: false };
+const claudeOpus56: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-opus-5-6", route: "claude", model: "claude-opus-5-6", local: false };
+const claudeHaiku55: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-haiku-5-5", route: "claude", model: "claude-haiku-5-5", local: false };
+const claudeFable52: Extract<ExecutableModel, { route: "claude" }> = { name: "claude-fable-5-2", route: "claude", model: "claude-fable-5-2", local: false };
 export const defaultChatgpt: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt", route: "chatgpt", model: "gpt-6-luna", local: false };
+const chatgptAstra: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-astra", route: "chatgpt", model: "gpt-6.3-astra", local: false };
+const chatgptAstra62: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-astra-6-2", route: "chatgpt", model: "gpt-6.2-astra", local: false };
+const chatgptSol: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-sol", route: "chatgpt", model: "gpt-6.2-sol", local: false };
+const chatgptTerra: Extract<ExecutableModel, { route: "chatgpt" }> = { name: "chatgpt-terra", route: "chatgpt", model: "gpt-6.1-terra", local: false };
 export const defaultAntigravity: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity", route: "antigravity", model: "gemini-4-neon-medium", local: false };
+const antigravityCarbon: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-carbon", route: "antigravity", model: "gemini-4-carbon-medium", local: false };
+const antigravityHelium: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-helium", route: "antigravity", model: "gemini-helium-high", local: false };
+const antigravityHydrogen: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-hydrogen", route: "antigravity", model: "gemini-4-hydrogen-medium", local: false };
+const antigravityClaudeSonnet: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-claude-sonnet", route: "antigravity", model: "claude-sonnet-5-5-medium", local: false };
+const antigravityClaudeOpus: Extract<ExecutableModel, { route: "antigravity" }> = { name: "antigravity-claude-opus", route: "antigravity", model: "claude-opus-5-5-medium", local: false };
 export const defaultDevin: Extract<ExecutableModel, { route: "devin" }> = { name: "devin", route: "devin", model: "swe", local: false };
-const defaultToolModels = [defaultChatgpt, defaultAntigravity, defaultDevin] as const;
+const devinOpus: Extract<ExecutableModel, { route: "devin" }> = { name: "devin-opus", route: "devin", model: "opus", local: false };
+const devinGpt: Extract<ExecutableModel, { route: "devin" }> = { name: "devin-gpt", route: "devin", model: "gpt", local: false };
+const defaultClaudeModels = [defaultClaude, claudeSonnet56, claudeOpus56, claudeHaiku55, claudeFable52] as const;
+const defaultToolModels = [
+  defaultChatgpt, chatgptAstra, chatgptAstra62, chatgptSol, chatgptTerra,
+  defaultAntigravity, antigravityCarbon, antigravityHelium, antigravityHydrogen, antigravityClaudeSonnet, antigravityClaudeOpus,
+  defaultDevin, devinOpus, devinGpt,
+] as const;
+export const presetModelNames: ReadonlySet<string> = new Set([...defaultClaudeModels, ...defaultToolModels].map((model) => model.name));
+
+export type AntigravityEffortValue = "low" | "medium" | "high" | "xhigh" | "max";
+export const antigravityBaseModel = (model: string): string => model.replace(/-(?:low|medium|high|xhigh|max)$/, "");
+export const antigravityEfforts = (model: string): readonly AntigravityEffortValue[] | undefined => {
+  const base = antigravityBaseModel(model);
+  if (["gemini-4-neon", "gemini-helium", "gemini-4-hydrogen"].includes(base)) return ["low", "medium", "high", "xhigh"];
+  if (["gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"].includes(base)) return ["low", "medium", "high"];
+  if (["gemini-3.1-pro", "gemini-3.1-pro-preview"].includes(base)) return ["low", "high"];
+  if (["claude-sonnet-5-5", "claude-opus-5-5"].includes(base)) return ["low", "medium", "high", "max"];
+  return undefined;
+};
 type NamedModel = (typeof ModelDefinition.Type & { readonly name: string }) | { readonly name: "apple"; readonly route: "apple" };
 export type ModelFlags = { readonly model?: string; readonly local?: boolean };
 type ModelInput = {
@@ -96,7 +128,7 @@ const catalog = (config: unknown, configPath: string): Catalog | Refusal => {
   return {
     ok: true,
     models: [
-      ...(Object.hasOwn(definitions, "claude") ? [] : [defaultClaude]),
+      ...defaultClaudeModels.filter((model) => !Object.hasOwn(definitions, model.name)),
       { name: "apple", route: "apple" },
       ...defaultToolModels.filter((model) => !Object.hasOwn(definitions, model.name)),
       ...configured,

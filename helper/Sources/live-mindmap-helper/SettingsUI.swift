@@ -766,13 +766,13 @@ struct NativeSettingsView: View {
                 pickerRow(title: "差分更新のモデル", detail: "次の会議から使う既定") {
                     Picker("", selection: $model.selectedDefault) {
                         ForEach(status.models) { choice in
-                            Text(modelLabel(choice)).tag(choice.name)
+                            Text(modelLabel(choice, status: status)).tag(choice.name)
                         }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .accessibilityLabel("差分更新のモデル")
-                    .frame(width: 190)
+                    .frame(width: 260)
                     .disabled(model.saving || !status.valid)
                 }
                 if let envModel = status.envModel {
@@ -791,7 +791,7 @@ struct NativeSettingsView: View {
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .accessibilityLabel("判定のモデル")
-                    .frame(width: 190)
+                    .frame(width: 260)
                     .disabled(model.saving || !status.valid)
                 }
                 if let envJudge = status.envJudge {
@@ -890,7 +890,7 @@ struct NativeSettingsView: View {
                     }
                 }
 
-                Text("組み込みの claude・apple・chatgpt・antigravity・devin・jev・clef-flash・clef・off は、この画面から変更・削除できません。")
+                Text("組み込みのモデル名と jev・clef-flash・clef・off は、この画面から変更・削除できません。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1021,8 +1021,12 @@ struct NativeSettingsView: View {
         .background(Color.primary.opacity(0.06), in: Capsule())
     }
 
-    private func modelLabel(_ choice: SettingsModelChoice) -> String {
-        choice.local ? "\(choice.name)（ローカル）" : "\(choice.name)（\(choice.route)）"
+    private func modelLabel(_ choice: SettingsModelChoice, status: SettingsStatus) -> String {
+        let route = choice.local ? "ローカル" : choice.route
+        guard let model = status.modelDefinitions.first(where: { $0.name == choice.name })?.model else {
+            return "\(choice.name)（\(route)）"
+        }
+        return "\(choice.name)（\(route)・\(model)）"
     }
 
     private func judgeLabel(_ choice: SettingsJudgeChoice) -> String {

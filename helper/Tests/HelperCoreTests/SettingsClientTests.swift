@@ -29,7 +29,7 @@ private func settingsJSON(defaultName: String = "claude", judge: String = "jev")
         { "name": "claude", "route": "claude", "builtIn": true, "editable": false, "local": false, "model": "claude-sonnet-5-5" },
         { "name": "apple", "route": "apple", "builtIn": true, "editable": false, "local": true },
         { "name": "chatgpt", "route": "chatgpt", "builtIn": true, "editable": false, "local": false, "model": "gpt-6-luna" },
-        { "name": "antigravity", "route": "antigravity", "builtIn": true, "editable": false, "local": false, "model": "gemini-4-neon-medium" },
+        { "name": "antigravity", "route": "antigravity", "builtIn": true, "editable": false, "local": false, "model": "gemini-4-neon-medium", "efforts": ["low", "medium", "high", "xhigh"] },
         { "name": "devin", "route": "devin", "builtIn": true, "editable": false, "local": false, "model": "swe" }
       ],
       "judgeDefinitions": [
@@ -100,6 +100,7 @@ struct SettingsClientTests {
         #expect(status.envJudge == nil)
         #expect(status.models.map(\.name) == ["claude", "apple", "chatgpt", "antigravity", "devin"])
         #expect(status.judges.map(\.name) == ["jev", "off"])
+        #expect(status.modelDefinitions.first { $0.name == "antigravity" }?.efforts == ["low", "medium", "high", "xhigh"])
         #expect(status.modelTransferTokenPath == "/tmp/live-mindmap-test.token")
     }
 

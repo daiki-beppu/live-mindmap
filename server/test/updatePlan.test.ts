@@ -181,6 +181,16 @@ describe("applyPlanEffort: 開始画面からの effort 上書き", () => {
     expect(applyPlanEffort(plan, "high")).toEqual({ ok: true, plan: { kind: "single", model: { ...antigravity, effort: "high" } } });
   });
 
+  it("Antigravity のモデルごとに使えない effort を断る", () => {
+    const carbon = { kind: "single", model: { ...antigravity, model: "gemini-4-carbon-medium" } } as const;
+    const claude = { kind: "single", model: { ...antigravity, model: "claude-sonnet-5-5-medium" } } as const;
+    expect(applyPlanEffort({ kind: "single", model: { ...antigravity, model: "gemini-4-neon-medium" } }, "max").ok).toBe(false);
+    expect(applyPlanEffort(carbon, "xhigh").ok).toBe(false);
+    expect(applyPlanEffort(claude, "xhigh").ok).toBe(false);
+    expect(applyPlanEffort(claude, "max").ok).toBe(true);
+    expect(applyPlanEffort({ kind: "single", model: { ...antigravity, model: "future-model" } }, "max").ok).toBe(true);
+  });
+
   it("Antigravity 以外と routed は effort を断る", () => {
     expect(applyPlanEffort({ kind: "single", model: defaultClaude }, "low").ok).toBe(false);
     expect(applyPlanEffort({ kind: "single", model: devin }, "low").ok).toBe(false);

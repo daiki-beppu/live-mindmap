@@ -33,7 +33,7 @@ import {
 import { normalizeMeetingSummaryOutput } from "./summaryPrompt.ts";
 import { KatakanaOutput, toAnswers } from "./katakanaPrompt.ts";
 import { buildKatakanaTurnPrompt, buildReframeTurnPrompt, buildSummaryTurnPrompt, buildSummaryVisualTurnPrompt, extractJsonText } from "./structuredTextPrompt.ts";
-import type { ExecutableModel } from "./modelSelection.ts";
+import { antigravityBaseModel, type ExecutableModel } from "./modelSelection.ts";
 import { UpdaterUnavailable } from "./updaterUnavailable.ts";
 import { cliQuotaPause, isCliQuotaOrRateLimit, spawnLineProcess, waitExitInfo, type ExitInfo, type LineProcess } from "./lineChildProcess.ts";
 import { persistentCliLayerEffect } from "./persistentCliUpdate.ts";
@@ -138,7 +138,7 @@ const parseStdoutLine = (line: string): ParsedLine => {
 };
 
 const buildAgyArgs = (model: AntigravityModel): readonly string[] => [
-  "--model", model.model,
+  "--model", model.effort === undefined ? model.model : antigravityBaseModel(model.model),
   ...(model.effort === undefined ? [] : ["--effort", model.effort]),
   "--disable-slash-commands",
   "--input-format", "stream-json",

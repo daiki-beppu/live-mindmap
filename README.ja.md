@@ -219,11 +219,11 @@ pnpm cli start --app us.zoom.xos --local
 pnpm cli play <文字起こし.transcript.json> --model apple --realtime
 ```
 
-`start` と `play` の通常時の選択順は、`--model <名前>` → 環境変数 `LIVE_MINDMAP_MODEL` → 設定ファイルの `default` → 組み込みの `claude` です。`--local` は `apple` を選び、別モデルの `--model` との併用を拒否します。`--model apple` でもローカルモードになります。組み込みは `claude`・`apple`・`chatgpt`（`gpt-6-luna`）・`antigravity`（`gemini-4-neon-medium`）・`devin`（`swe`）。ほかのモデル名や effort 固定の定義は、設定に付けた名前で選びます。
+`start` と `play` の通常時の選択順は、`--model <名前>` → 環境変数 `LIVE_MINDMAP_MODEL` → 設定ファイルの `default` → 組み込みの `claude` です。`--local` は `apple` を選び、別モデルの `--model` との併用を拒否します。`--model apple` でもローカルモードになります。組み込みは `apple` のほか、Claude 5 種・ChatGPT 5 種・Antigravity 6 種・Devin 3 種を名前で選べます（一覧は `pnpm cli models`）。ほかのモデル名や effort 固定の定義は、設定に付けた名前で選びます。
 
 設定は `~/.live-mindmap/config.json` の JSON で、`LIVE_MINDMAP_CONFIG` でファイルの場所を変更できます。`LIVE_MINDMAP_MODEL` はモデル名の選択用で、設定ファイルの場所とは別です。`models` は組み込みと設定したモデルの名前・経路・ローカル可否・現在の利用可否を表示します。Apple の可用性を調べ、Devin は CLI の導入・認証を調べますが、ほかの経路の認証や、個々のモデル名・宛先への接続成功を保証する一覧ではありません。
 
-`pnpm dev` の起動中は `cli settings` で開くネイティブ画面の設定タブで、CLI と同じ設定ファイルの `default`（差分更新）・`judge`（判定。`off` は判定なし）、会議開始の既定（`start.app`・`start.vocab`・`start.criteria`・`start.audio`・`start.screen`）、カスタムの `models`・`judges` を確認・保存できます。組み込みの `claude`・`apple`・`chatgpt`・`antigravity`・`devin`・`jev`・`clef-flash`・`clef`・`off` はこの画面から変更・削除できません。`apiKeyEnv` には環境変数の名前だけを書き、API キーそのものは画面に入れません。`cli settings` で `LIVE_MINDMAP_CONFIG` を使うときは絶対パスを指定してください。CLI とサーバーで設定ファイルが食い違うとき、またはどちらかが相対パスのときは、誤ったファイルを変えないように開かずに断ります。`start` は次の形です。
+`pnpm dev` の起動中は `cli settings` で開くネイティブ画面の設定タブで、CLI と同じ設定ファイルの `default`（差分更新）・`judge`（判定。`off` は判定なし）、会議開始の既定（`start.app`・`start.vocab`・`start.criteria`・`start.audio`・`start.screen`）、カスタムの `models`・`judges` を確認・保存できます。組み込みのモデル名と `jev`・`clef-flash`・`clef`・`off` はこの画面から変更・削除できません。`apiKeyEnv` には環境変数の名前だけを書き、API キーそのものは画面に入れません。`cli settings` で `LIVE_MINDMAP_CONFIG` を使うときは絶対パスを指定してください。CLI とサーバーで設定ファイルが食い違うとき、またはどちらかが相対パスのときは、誤ったファイルを変えないように開かずに断ります。`start` は次の形です。
 
 ```json
 {
@@ -304,26 +304,23 @@ pnpm dev
 
 Claude のサブスク（Free / Pro / Max）の認証での利用は案内していません。Anthropic の規約で、第三者のアプリがサブスクの認証で要求を送ることが認められていないためです（[ADR 0004](docs/adr/0004-mit-license-no-monetization.md)）。
 
-### Haiku 5.5 を選ぶ
+### Claude のモデルを選ぶ
 
-Haiku 5.5 は組み込みの名前ではありません。既定は Sonnet 5.5（`claude`）のままで、設定に書いたときだけ選べます。`my-haiku` は利用者が付ける名前です。
+組み込みの名前は次のとおりです。後方互換のため、無印の `claude` は Sonnet 5.5 のままです。
 
-```json
-{
-  "models": {
-    "my-haiku": {
-      "route": "claude",
-      "model": "claude-haiku-5-5"
-    }
-  }
-}
-```
+| 名前 | モデル |
+|------|--------|
+| `claude`（既定） | `claude-sonnet-5-5` |
+| `claude-sonnet-5-6` | `claude-sonnet-5-6` |
+| `claude-opus-5-6` | `claude-opus-5-6` |
+| `claude-haiku-5-5` | `claude-haiku-5-5` |
+| `claude-fable-5-2` | `claude-fable-5-2` |
 
 ```sh
-pnpm cli start --app us.zoom.xos --model my-haiku
+pnpm cli start --app us.zoom.xos --model claude-haiku-5-5
 ```
 
-モデル名が `claude-haiku-5-5` のとき、アプリが自動で `effort: "low"` と、決定を TODO で置き換えないための追記を使います。設定項目はありません。この設定例の品質は保証しません。Sonnet 5.5 medium と比べて測った差は次のとおりです。
+モデル名が `claude-haiku-5-5` のとき、アプリが自動で `effort: "low"` と、決定を TODO で置き換えないための追記を使います。設定項目はありません。Haiku の品質は保証しません。Sonnet 5.5 medium と比べて測った差は次のとおりです。
 
 - 料金は 1 会議でおよそ 1/8〜1/12（$0.08 前後）
 - 画面のある会議では並びますが、画面のない会議では決定を 2 本で 2 件少なく拾います
@@ -337,7 +334,7 @@ ChatGPT は Sign in with ChatGPT で Plus / Pro のサブスクを使います�
 pnpm cli login chatgpt
 ```
 
-ブラウザで認可すると、資格情報を `~/.live-mindmap/auth/chatgpt.json` に保存します。組み込みの `chatgpt` は `gpt-6-luna` を使います。既定にするときは `config.json` に次だけを書きます。
+ブラウザで認可すると、資格情報を `~/.live-mindmap/auth/chatgpt.json` に保存します。組み込みは `chatgpt`（`gpt-6-luna`）・`chatgpt-astra`（`gpt-6.3-astra`）・`chatgpt-astra-6-2`（`gpt-6.2-astra`）・`chatgpt-sol`（`gpt-6.2-sol`）・`chatgpt-terra`（`gpt-6.1-terra`）です。既定にするときは `config.json` に次だけを書きます。
 
 ```json
 {
@@ -347,15 +344,16 @@ pnpm cli login chatgpt
 
 ```sh
 pnpm cli start --app us.zoom.xos --model chatgpt
+pnpm cli start --app us.zoom.xos --model chatgpt-astra
 ```
 
-別の ChatGPT モデルを使うときだけ、`models` に利用者が付ける名前で `route: "chatgpt"` と `model` を書いてください。
+組み込みにない ChatGPT モデルを使うときだけ、`models` に利用者が付ける名前で `route: "chatgpt"` と `model` を書いてください。
 
 Plus の 5 時間ごとの利用上限は、プランを使う他のアプリと共有されます。上限に当たると、差分更新を一時停止します。残りの枠は ChatGPT の設定で確認してください。この経路の品質は保証しません。短い合成会議区間での成功は、会議全体の品質や等速再生の遅れを保証するものではありません。経路の選定と実測範囲は [ADR 0019](docs/adr/0019-chatgpt-subscription-direct-responses-api.md) に記録しています。
 
 ### Antigravity（`agy` CLI）
 
-PATH 上の `agy` CLI を `stream-json` モードの子プロセスで呼びます。事前に `agy` のログインとモデル名（`agy models`）を確認してください。組み込みの `antigravity` は `gemini-4-neon-medium` を使います。`effort`（`low` / `medium` / `high` / `xhigh` / `max`）は任意で、開始画面ではその回だけ選べます。固定するときや別モデルを使うときは、設定に利用者が付ける名前で書きます。
+PATH 上の `agy` CLI を `stream-json` モードの子プロセスで呼びます。事前に `agy` のログインとモデル名（`agy models`）を確認してください。組み込みは `antigravity`（`gemini-4-neon-medium`）・`antigravity-carbon`（`gemini-4-carbon-medium`）・`antigravity-helium`（`gemini-helium-high`）・`antigravity-hydrogen`（`gemini-4-hydrogen-medium`）・`antigravity-claude-sonnet`（`claude-sonnet-5-5-medium`）・`antigravity-claude-opus`（`claude-opus-5-5-medium`）です。`effort` は任意で、開始画面ではその回だけ選べます。選べる値はモデルごとに絞ります（Neon・Helium・Hydrogen は `xhigh` まで、Carbon 系は `high` まで、Claude 系は `max` まで）。固定するときや組み込みにないモデルを使うときは、設定に利用者が付ける名前で書きます。
 
 ```json
 {
@@ -386,11 +384,12 @@ devin auth status
 devin models list
 ```
 
-組み込みの `devin` は `swe` を使います。`model` には `swe`・`opus`・`gpt` など、`devin models list` で利用できる名前または短縮名を指定できます。別のモデルを使うときだけ、`models` に利用者が付ける名前で `route: "devin"` と `model` を書いてください。
+組み込みは `devin`（`swe`）・`devin-opus`（`opus`）・`devin-gpt`（`gpt`）です。`model` にはこれらのほか、`devin models list` で利用できる名前または短縮名を指定できます。組み込みにないモデルを使うときだけ、`models` に利用者が付ける名前で `route: "devin"` と `model` を書いてください。
 
 ```sh
 pnpm cli models
 pnpm cli start --app us.zoom.xos --model devin
+pnpm cli start --app us.zoom.xos --model devin-opus
 ```
 
 `pnpm cli models` で CLI 未導入・未認証・接続失敗を確認できます。開始時にも同じ確認をし、使えないときは会議を始める前に対処方法を表示します。`images`・`maxTokens`・`extraBody`・`effort` は指定できません。利用上限に当たると差分更新を一時停止します。ローカルモードの対象外で、`--no-map` では Devin を呼びません。

@@ -167,6 +167,7 @@ final class StartViewModel {
 
     func selectModel(_ name: String) {
         modelExplicitlySelected = true
+        if selectedModel != name { selectedEffort = "" }
         selectedModel = name
     }
 
@@ -552,13 +553,13 @@ struct NativeStartView: View {
                 pickerRow(title: "差分更新のモデル", detail: "CLI と同じ名前解決をサーバーが行う") {
                     Picker("", selection: Binding(get: { model.selectedModel }, set: { model.selectModel($0) })) {
                         ForEach(status.models) { choice in
-                            Text(modelLabel(choice)).tag(choice.name)
+                            Text(modelLabel(choice, status: status)).tag(choice.name)
                         }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .accessibilityLabel("差分更新のモデル")
-                    .frame(width: 190)
+                    .frame(width: 260)
                     .disabled(model.starting || !status.valid)
                 }
                 if let envModel = status.envModel {
@@ -572,11 +573,9 @@ struct NativeStartView: View {
                     pickerRow(title: "effort", detail: effortDetail(status)) {
                         Picker("", selection: $model.selectedEffort) {
                             Text("定義の既定").tag("")
-                            Text("low").tag("low")
-                            Text("medium").tag("medium")
-                            Text("high").tag("high")
-                            Text("xhigh").tag("xhigh")
-                            Text("max").tag("max")
+                            ForEach(effortChoices(status), id: \.self) { effort in
+                                Text(effort).tag(effort)
+                            }
                         }
                         .labelsHidden()
                         .pickerStyle(.menu)
@@ -597,7 +596,7 @@ struct NativeStartView: View {
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .accessibilityLabel("判定のモデル")
-                    .frame(width: 190)
+                    .frame(width: 260)
                     .disabled(model.starting || !status.valid)
                 }
                 if let envJudge = status.envJudge {
@@ -608,6 +607,11 @@ struct NativeStartView: View {
         }
     }
 
+
+    private func effortChoices(_ status: SettingsStatus) -> [String] {
+        status.modelDefinitions.first(where: { $0.name == model.selectedModel })?.efforts
+            ?? ["low", "medium", "high", "xhigh", "max"]
+    }
 
     private func effortDetail(_ status: SettingsStatus) -> String {
         guard let effort = status.modelDefinitions.first(where: { $0.name == model.selectedModel })?.effort else {
@@ -758,8 +762,12 @@ struct NativeStartView: View {
         .background(Color.primary.opacity(0.06), in: Capsule())
     }
 
-    private func modelLabel(_ choice: SettingsModelChoice) -> String {
-        choice.local ? "\(choice.name)（ローカル）" : "\(choice.name)（\(choice.route)）"
+    private func modelLabel(_ choice: SettingsModelChoice, status: SettingsStatus) -> String {
+        let route = choice.local ? "ローカル" : choice.route
+        guard let model = status.modelDefinitions.first(where: { $0.name == choice.name })?.model else {
+            return "\(choice.name)（\(route)）"
+        }
+        return "\(choice.name)（\(route)・\(model)）"
     }
 
     private func judgeLabel(_ choice: SettingsJudgeChoice) -> String {

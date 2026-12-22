@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptTransferredModel, defaultClaude, listModels, selectModel, supportsImages } from "../src/modelSelection.ts";
+import { acceptTransferredModel, defaultClaude, listModels, presetModelNames, selectModel, supportsImages } from "../src/modelSelection.ts";
 
 const configPath = "/test/config.json";
 const availableMac = { osVersion: "27.0", availability: { status: "available" } };
@@ -42,7 +42,7 @@ describe("モデル選択（Issue #663）", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error("有効なモデル定義が拒否されました");
     expect(result.models.filter((model) => model.local).map((model) => model.name)).toEqual(["apple"]);
-    expect(result.models.filter((model) => model.reason === undefined).map((model) => model.name).sort()).toEqual(["antigravity", "apple", "careful", "chatgpt", "claude", "devin", "fast", "ollama", "subscription"]);
+    expect(result.models.filter((model) => model.reason === undefined).map((model) => model.name).sort()).toEqual(["antigravity", "antigravity-carbon", "antigravity-claude-opus", "antigravity-claude-sonnet", "antigravity-helium", "antigravity-hydrogen", "apple", "careful", "chatgpt", "chatgpt-astra", "chatgpt-astra-6-2", "chatgpt-sol", "chatgpt-terra", "claude", "claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "devin", "devin-gpt", "devin-opus", "fast", "ollama", "subscription"]);
     expect(listModels({ config: { models: { apple: models.fast } }, configPath, macState: {} }).ok).toBe(false);
   });
 
@@ -249,14 +249,29 @@ describe("モデル選択（Issue #663）", () => {
     const lines = refused(select({ model: "missing" }, undefined, { models }));
     expect(lines[0]).toContain("missing");
     expect(lines[0]).toContain("設定にありません");
-    for (const candidate of ["claude", "apple", "chatgpt", "antigravity", "devin", ...Object.keys(models)]) expect(lines[1]).toContain(candidate);
+    for (const candidate of [...presetModelNames, "apple", ...Object.keys(models)]) expect(lines[1]).toContain(candidate);
     expect(lines[1]).toContain(configPath);
   });
 
   it.each([
+    { name: "claude-sonnet-5-6", route: "claude", model: "claude-sonnet-5-6" },
+    { name: "claude-opus-5-6", route: "claude", model: "claude-opus-5-6" },
+    { name: "claude-haiku-5-5", route: "claude", model: "claude-haiku-5-5" },
+    { name: "claude-fable-5-2", route: "claude", model: "claude-fable-5-2" },
     { name: "chatgpt", route: "chatgpt", model: "gpt-6-luna" },
+    { name: "chatgpt-astra", route: "chatgpt", model: "gpt-6.3-astra" },
+    { name: "chatgpt-astra-6-2", route: "chatgpt", model: "gpt-6.2-astra" },
+    { name: "chatgpt-sol", route: "chatgpt", model: "gpt-6.2-sol" },
+    { name: "chatgpt-terra", route: "chatgpt", model: "gpt-6.1-terra" },
     { name: "antigravity", route: "antigravity", model: "gemini-4-neon-medium" },
+    { name: "antigravity-carbon", route: "antigravity", model: "gemini-4-carbon-medium" },
+    { name: "antigravity-helium", route: "antigravity", model: "gemini-helium-high" },
+    { name: "antigravity-hydrogen", route: "antigravity", model: "gemini-4-hydrogen-medium" },
+    { name: "antigravity-claude-sonnet", route: "antigravity", model: "claude-sonnet-5-5-medium" },
+    { name: "antigravity-claude-opus", route: "antigravity", model: "claude-opus-5-5-medium" },
     { name: "devin", route: "devin", model: "swe" },
+    { name: "devin-opus", route: "devin", model: "opus" },
+    { name: "devin-gpt", route: "devin", model: "gpt" },
   ])("組み込みの $name は設定なしで正式名を選べる", ({ name, route, model }) => {
     expect(select({ model: name }, undefined, {})).toEqual({
       ok: true,

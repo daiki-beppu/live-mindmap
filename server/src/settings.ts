@@ -2,7 +2,7 @@ import { Effect, FileSystem, Predicate, Result, Schema } from "effect";
 import { withFileLock, writeFileAtomically } from "./fileLock.ts";
 import { judgeCandidate, listJudges, type JudgeModel } from "./judgeSelection.ts";
 import { loadModelConfig, modelConfigLocation } from "./modelConfig.ts";
-import { listModels } from "./modelSelection.ts";
+import { antigravityEfforts, listModels, presetModelNames } from "./modelSelection.ts";
 import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
 import { mergeStartPatch, sparseStartConfig, startDefaultsFrom } from "./startConfig.ts";
 import { mergeSummaryPatch, sparseSummaryConfig, summaryDefaultsFrom } from "./summaryConfig.ts";
@@ -42,9 +42,9 @@ const stringField = (source: RawObject, key: string) => typeof source[key] === "
 const booleanField = (source: RawObject, key: string) => typeof source[key] === "boolean" ? { [key]: source[key] } : {};
 const numberField = (source: RawObject, key: string) => typeof source[key] === "number" ? { [key]: source[key] } : {};
 
-const protectedModelNames = new Set(["claude", "apple", "local", "chatgpt", "antigravity", "devin"]);
-const builtInModelNames = new Set(["claude", "apple", "chatgpt", "antigravity", "devin"]);
-const editableBuiltInOverrideNames = new Set(["chatgpt", "antigravity", "devin"]);
+const protectedModelNames = new Set(["apple", "local", ...presetModelNames]);
+const builtInModelNames = new Set(["apple", ...presetModelNames]);
+const editableBuiltInOverrideNames = new Set([...presetModelNames].filter((name) => name !== "claude"));
 const protectedJudgeNames = new Set(["jev", "clef-flash", "clef", "off"]);
 
 const modelDefinitionsOf = (config: unknown, models: readonly ModelCatalogEntry[]): SettingsStatus["modelDefinitions"] => {
@@ -62,6 +62,7 @@ const modelDefinitionsOf = (config: unknown, models: readonly ModelCatalogEntry[
       ...stringField(source, "url"),
       ...stringField(source, "apiKeyEnv"),
       ...stringField(source, "effort"),
+      ...(model.route === "antigravity" && typeof source.model === "string" && antigravityEfforts(source.model) !== undefined ? { efforts: antigravityEfforts(source.model) } : {}),
       ...booleanField(source, "images"),
       ...numberField(source, "maxTokens"),
     };
@@ -202,12 +203,22 @@ const validEnvName = (name: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
 const missingText = (value: string | undefined) => value === undefined || value.trim() === "";
 const blankText = (value: string | undefined) => value !== undefined && value.trim() === "";
 
+const invalidAntigravityEffort = (definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number]): string | undefined => {
+  if (definition.route !== "antigravity" || definition.effort === undefined || definition.model === undefined) return undefined;
+  const efforts = antigravityEfforts(definition.model);
+  return efforts !== undefined && !efforts.includes(definition.effort)
+    ? `モデル ${definition.name} の effort は ${efforts.join("・")} から選んでください`
+    : undefined;
+};
+
 const invalidModelDefinition = (definition: NonNullable<NonNullable<SettingsSaveBody["models"]>["upsert"]>[number]): string | undefined => {
   if (missingText(definition.model)) return `モデル ${definition.name} の model を入力してください`;
   if (definition.route === "openai-compatible" && missingText(definition.url)) return `モデル ${definition.name} の url を入力してください`;
   if (definition.apiKeyEnv !== undefined && !validEnvName(definition.apiKeyEnv)) return `モデル ${definition.name} の apiKeyEnv には環境変数名を入力してください（例: MY_API_KEY）`;
   if (definition.route !== "openai-compatible" && (definition.url !== undefined || definition.apiKeyEnv !== undefined)) return `モデル ${definition.name} では url・apiKeyEnv は openai-compatible だけに指定できます`;
   if (definition.route !== "antigravity" && definition.effort !== undefined) return `モデル ${definition.name} では effort は antigravity だけに指定できます`;
+  const effortError = invalidAntigravityEffort(definition);
+  if (effortError !== undefined) return effortError;
   if ((definition.route === "antigravity" || definition.route === "devin") && (definition.images !== undefined || definition.maxTokens !== undefined)) {
     return `モデル ${definition.name} では images・maxTokens を指定できません`;
   }

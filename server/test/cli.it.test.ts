@@ -675,7 +675,7 @@ describe("CLI", () => {
         expect(match).not.toBeNull();
         return [match![1], match!.slice(2)];
       }));
-      expect(Object.keys(entries).sort()).toEqual(["antigravity", "apple", "chatgpt", "claude", "devin", "fast", "ollama", "subscription"]);
+      expect(Object.keys(entries).sort()).toEqual(["antigravity", "antigravity-carbon", "antigravity-claude-opus", "antigravity-claude-sonnet", "antigravity-helium", "antigravity-hydrogen", "apple", "chatgpt", "chatgpt-astra", "chatgpt-astra-6-2", "chatgpt-sol", "chatgpt-terra", "claude", "claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "devin", "devin-gpt", "devin-opus", "fast", "ollama", "subscription"]);
       expect(entries.claude).toEqual(["Claude", "-", expect.stringContaining("はい")]);
       expect(entries.fast).toEqual(["Claude", "-", expect.stringContaining("はい")]);
       expect(entries.apple).toEqual(["子プロセス", "はい", expect.stringMatching(/いいえ.*準備中/)]);

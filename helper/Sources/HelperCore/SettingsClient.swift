@@ -36,6 +36,7 @@ public struct SettingsModelDefinition: Codable, Equatable, Sendable, Identifiabl
     public let url: String?
     public let apiKeyEnv: String?
     public let effort: String?
+    public let efforts: [String]?
     public let images: Bool?
     public let maxTokens: Int?
 
@@ -44,7 +45,7 @@ public struct SettingsModelDefinition: Codable, Equatable, Sendable, Identifiabl
     public init(
         name: String, route: String, builtIn: Bool, editable: Bool, local: Bool,
         model: String? = nil, url: String? = nil, apiKeyEnv: String? = nil,
-        effort: String? = nil, images: Bool? = nil, maxTokens: Int? = nil
+        effort: String? = nil, efforts: [String]? = nil, images: Bool? = nil, maxTokens: Int? = nil
     ) {
         self.name = name
         self.route = route
@@ -55,6 +56,7 @@ public struct SettingsModelDefinition: Codable, Equatable, Sendable, Identifiabl
         self.url = url
         self.apiKeyEnv = apiKeyEnv
         self.effort = effort
+        self.efforts = efforts
         self.images = images
         self.maxTokens = maxTokens
     }

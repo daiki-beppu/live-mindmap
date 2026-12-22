@@ -164,7 +164,7 @@ describe("Antigravity CLI ルート", () => {
   it.effect("起動引数に model・effort・stream-json と tmpdir cwd を渡し、--dangerously-skip-permissions を付けない", () => Effect.gen(function* () {
     const fake = scriptedSpawner([{}, {}]);
     yield* prepareAntigravity(defaultModel).pipe(Effect.provide(fake.layer));
-    yield* prepareAntigravity({ ...defaultModel, model: "gemini-4-carbon", effort: "low" }).pipe(Effect.provide(fake.layer));
+    yield* prepareAntigravity({ ...defaultModel, model: "gemini-4-carbon-medium", effort: "low" }).pipe(Effect.provide(fake.layer));
 
     expect(fake.spawned).toHaveLength(2);
     expect(fake.spawned[0]!.command.command).toBe("agy");

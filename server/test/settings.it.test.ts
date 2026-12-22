@@ -216,7 +216,7 @@ describe("設定ファイルの読み書き", () => {
     });
 
     const removed = yield* saveSettings({ models: { remove: ["my-runtime"] } }).pipe(Effect.provide(layer));
-    expect(removed.modelDefinitions.map((definition) => definition.name)).toEqual(["claude", "apple", "chatgpt", "antigravity", "devin"]);
+    expect(removed.modelDefinitions.map((definition) => definition.name)).toEqual(["claude", "claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5", "claude-fable-5-2", "apple", "chatgpt", "chatgpt-astra", "chatgpt-astra-6-2", "chatgpt-sol", "chatgpt-terra", "antigravity", "antigravity-carbon", "antigravity-helium", "antigravity-hydrogen", "antigravity-claude-sonnet", "antigravity-claude-opus", "devin", "devin-opus", "devin-gpt"]);
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
 
@@ -250,6 +250,7 @@ describe("設定ファイルの読み書き", () => {
       { models: { upsert: [{ name: "broken", route: "openai-compatible", model: "qwen" }] } },
       { models: { upsert: [{ name: " broken", route: "chatgpt", model: "gpt-test" }] } },
       { models: { upsert: [{ name: "broken", route: "devin", model: "swe", images: false }] } },
+      { models: { upsert: [{ name: "broken", route: "antigravity", model: "gemini-4-carbon-medium", effort: "xhigh" }] } },
     ] as const) {
       const saved = yield* Effect.result(saveSettings(body).pipe(Effect.provide(layer)));
       expect(Result.isFailure(saved)).toBe(true);

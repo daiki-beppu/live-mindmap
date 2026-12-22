@@ -2,7 +2,7 @@ import { Config, Effect, Option } from "effect";
 import { prepareRoutedLayer, prepareUpdaterLayer } from "./diffUpdater.ts";
 import { judgeCandidate, judgeEnvs, missingKeyNotice, type JudgeFlags, type JudgeModel } from "./judgeSelection.ts";
 import { loadModelConfig, reject, resolveModelFrom, type LoadedModelConfig } from "./modelConfig.ts";
-import { acceptTransferredModel, defaultClaude, modelCandidate, type ExecutableModel, type ModelFlags, type TransferredModel } from "./modelSelection.ts";
+import { acceptTransferredModel, antigravityEfforts, defaultClaude, modelCandidate, type ExecutableModel, type ModelFlags, type TransferredModel } from "./modelSelection.ts";
 
 export type UpdatePlan =
   | { readonly kind: "single"; readonly model: ExecutableModel }
@@ -70,6 +70,10 @@ export const applyPlanEffort = (plan: UpdatePlan, effort: "low" | "medium" | "hi
     return { ok: false, lines: ["effort は Antigravity の差分更新モデルにだけ指定できます"] };
   }
   const model = plan.model;
+  const efforts = antigravityEfforts(model.model);
+  if (efforts !== undefined && !efforts.includes(effort)) {
+    return { ok: false, lines: [`${model.model} の effort は ${efforts.join("・")} から選んでください`] };
+  }
   return { ok: true, plan: { kind: "single", model: { ...model, effort } } };
 };
 
