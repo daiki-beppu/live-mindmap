@@ -518,6 +518,20 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
   }));
 
+  it.effect("隣の誤補正が現在の規則で戻っても、位置が合う正しい英字語は話された語に残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab(
+        { surface: "Zoom", romaji: "zūmu", source: "screen" },
+        { surface: "HAI", romaji: "hai", source: "screen" },
+      ),
+      remark("r1", "ZoomHAIた", utterance(["ズーム", "zūmu"], ["入っ", "hai"], ["た", "ta"])),
+    ], new Set(["入っ"]));
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+    expect(byName(usage!.words)["HAI"]).toMatchObject({ spoken: false });
+  }));
+
   it.effect("再補正が別の位置で出した英字語と、保存本文の部分一致を混同しない", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([
       start,

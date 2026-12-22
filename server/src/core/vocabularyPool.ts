@@ -681,34 +681,75 @@ const containsSpokenSurface = (text: string, normalizedSurface: string): boolean
   }
 };
 
-type Replacement = ReturnType<typeof correctRemark>["replacements"][number];
-type AsciiContext = { readonly before: boolean; readonly after: boolean };
+type AlignmentPair = { readonly raw: number; readonly final: number };
+type CorrectionProbe = {
+  readonly replacements: ReturnType<typeof correctRemark>["replacements"];
+  readonly alignment: readonly AlignmentPair[] | undefined;
+};
+type CorrectionProbes = Map<object, CorrectionProbe>;
 
-const asciiLetterOrDigit = (char: string): boolean => /[a-z0-9]/.test(char.normalize("NFKC").toLowerCase());
+const ALIGNMENT_CELL_LIMIT = 1_000_000;
 
-const asciiContextAt = (text: string, index: number, length: number): AsciiContext => ({
-  before: index > 0 && asciiLetterOrDigit(text[index - 1]!),
-  after: index + length < text.length && asciiLetterOrDigit(text[index + length]!),
-});
-
-const asciiContextsOf = (text: string, normalizedSurface: string): AsciiContext[] => {
-  const contexts: AsciiContext[] = [];
-  let from = 0;
-  for (;;) {
-    const index = text.indexOf(normalizedSurface, from);
-    if (index < 0) return contexts;
-    contexts.push(asciiContextAt(text, index, normalizedSurface.length));
-    from = index + normalizedSurface.length;
+const alignmentOf = (raw: string, final: string): AlignmentPair[] | undefined => {
+  if (raw.length * final.length > ALIGNMENT_CELL_LIMIT) return undefined;
+  const width = final.length + 1;
+  const lengths = new Uint32Array((raw.length + 1) * width);
+  for (let r = raw.length - 1; r >= 0; r--) {
+    for (let f = final.length - 1; f >= 0; f--) {
+      lengths[r * width + f] = raw[r] === final[f]
+        ? lengths[(r + 1) * width + f + 1]! + 1
+        : Math.max(lengths[(r + 1) * width + f]!, lengths[r * width + f + 1]!);
+    }
   }
+  const pairs: AlignmentPair[] = [];
+  let r = 0;
+  let f = 0;
+  while (r < raw.length && f < final.length) {
+    if (raw[r] === final[f]) {
+      pairs.push({ raw: r, final: f });
+      r++;
+      f++;
+    } else if (lengths[(r + 1) * width + f]! >= lengths[r * width + f + 1]!) {
+      r++;
+    } else {
+      f++;
+    }
+  }
+  return pairs;
 };
 
-const correctedLocation = (replacements: readonly Replacement[], target: Replacement): number => {
-  let shift = 0;
-  for (const replacement of replacements) {
-    if (replacement === target) return replacement.location + shift;
-    shift += replacement.surface.length - replacement.length;
+const correctionProbeOf = (
+  index: number,
+  event: typeof RemarkEvent.Type,
+  entries: ReadonlyArray<VocabState>,
+  commonWords: ReadonlySet<string>,
+  probes: CorrectionProbes,
+): CorrectionProbe | undefined => {
+  if (event.raw === undefined || event.words === undefined) return undefined;
+  const cached = probes.get(event);
+  if (cached !== undefined) return cached;
+  const vocabulary = entries.flatMap((entry) => entry.firstIndex > index || entry.romaji === null
+    ? []
+    : [{ surface: entry.surface, romaji: entry.romaji, source: entry.user ? "user" as const : "screen" as const, ...(entry.autoRead ? { autoRead: true } : {}) }]);
+  const probe = {
+    replacements: correctRemark(vocabulary, event.raw, event.words, commonWords).replacements,
+    alignment: alignmentOf(event.raw, event.remark.text),
+  };
+  probes.set(event, probe);
+  return probe;
+};
+
+const finalIntervalOf = (alignment: readonly AlignmentPair[], rawStart: number, rawEnd: number, finalLength: number): readonly [number, number] => {
+  let start = 0;
+  let end = finalLength;
+  for (const pair of alignment) {
+    if (pair.raw < rawStart) start = pair.final + 1;
+    if (pair.raw >= rawEnd) {
+      end = pair.final;
+      break;
+    }
   }
-  return target.location + shift;
+  return [start, end];
 };
 
 const correctionProduced = (
@@ -717,19 +758,17 @@ const correctionProduced = (
   event: typeof RemarkEvent.Type,
   entries: ReadonlyArray<VocabState>,
   commonWords: ReadonlySet<string>,
+  probes: CorrectionProbes,
 ): boolean => {
-  if (event.raw === undefined || event.words === undefined) return false;
-  const vocabulary = entries.flatMap((entry) => entry.firstIndex > index || entry.romaji === null
-    ? []
-    : [{ surface: entry.surface, romaji: entry.romaji, source: entry.user ? "user" as const : "screen" as const, ...(entry.autoRead ? { autoRead: true } : {}) }]);
+  const probe = correctionProbeOf(index, event, entries, commonWords, probes);
+  if (probe === undefined) return false;
   const normalized = normalizeSurface(surface);
-  const probe = correctRemark(vocabulary, event.raw, event.words, commonWords);
-  if (!asciiWordSurface(normalized)) return probe.replacements.some((replacement) => normalizeSurface(replacement.surface) === normalized);
-  const observed = asciiContextsOf(normalizeSurface(event.remark.text), normalized);
   return probe.replacements.some((replacement) => {
     if (normalizeSurface(replacement.surface) !== normalized) return false;
-    const expected = asciiContextAt(probe.text, correctedLocation(probe.replacements, replacement), replacement.surface.length);
-    return observed.some((context) => context.before === expected.before && context.after === expected.after);
+    if (!asciiWordSurface(normalized)) return true;
+    if (probe.alignment === undefined) return false;
+    const [start, end] = finalIntervalOf(probe.alignment, replacement.location, replacement.location + replacement.length, event.remark.text.length);
+    return normalizeSurface(event.remark.text.slice(start, end)).includes(normalized);
   });
 };
 
@@ -740,21 +779,23 @@ const spokenInRemark = (
   event: typeof RemarkEvent.Type,
   entries: ReadonlyArray<VocabState>,
   commonWords: ReadonlySet<string>,
+  probes: CorrectionProbes,
 ): boolean => {
   if (!normalizeSurface(event.remark.text).includes(normalizedSurface)) return false;
   if (event.raw === undefined) return containsSpokenSurface(event.remark.text, normalizedSurface);
-  return correctionProduced(surface, index, event, entries, commonWords)
+  return correctionProduced(surface, index, event, entries, commonWords, probes)
     || (containsSpokenSurface(event.remark.text, normalizedSurface) && containsSpokenSurface(event.raw, normalizedSurface));
 };
 
 const spokenSurfaces = (vocab: ReadonlyMap<string, VocabState>, remarks: ReadonlyArray<RemarkState>, commonWords: ReadonlySet<string>): ReadonlySet<string> => {
   const entries = [...vocab.values()];
   const pending = new Map([...vocab.keys()].map((surface) => [surface, normalizeSurface(surface)] as const));
+  const probes: CorrectionProbes = new Map();
   const spoken = new Set<string>();
   for (const { index, event } of remarks) {
     if (pending.size === 0) break;
     for (const [surface, normalized] of pending) {
-      if (!spokenInRemark(surface, normalized, index, event, entries, commonWords)) continue;
+      if (!spokenInRemark(surface, normalized, index, event, entries, commonWords, probes)) continue;
       spoken.add(surface);
       pending.delete(surface);
     }
