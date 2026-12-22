@@ -552,6 +552,16 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
   }));
 
+  it.effect("後の読み修正で再現できる補正でも、保存本文の別の英字語の一部なら残さない", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "HAI", romaji: "hai", source: "screen" }),
+      remark("r1", "OpenHAIハイ", utterance(["OpenHAI", "openhai"], ["ハイ", "hai"])),
+    ]);
+    expect(byName(usage!.words)["HAI"]).toMatchObject({ spoken: false });
+  }));
+
   it.effect("正しい補正の直後に英数字が続いても、再現できる語は話された語に残す", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([
       start,

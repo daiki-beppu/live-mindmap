@@ -785,6 +785,45 @@ const correctionProbeOf = (
   return probe;
 };
 
+const insideFinalSpan = (pair: AlignmentPair, start: number, end: number): boolean => pair.final >= start && pair.final < end;
+
+const runHasAnchor = (
+  alignment: readonly AlignmentPair[],
+  run: readonly number[],
+  rawStart: number,
+  rawEnd: number,
+  candidateStart: number,
+  candidateEnd: number,
+): boolean => run.some((index) => {
+  const pair = alignment[index]!;
+  return !insideFinalSpan(pair, candidateStart, candidateEnd) && (pair.raw < rawStart || pair.raw >= rawEnd);
+});
+
+const anchoredInsideCandidate = (
+  alignment: readonly AlignmentPair[],
+  rawStart: number,
+  rawEnd: number,
+  candidateStart: number,
+  candidateEnd: number,
+): ReadonlySet<number> => {
+  const anchored = new Set<number>();
+  let run: number[] = [];
+  const flush = () => {
+    if (runHasAnchor(alignment, run, rawStart, rawEnd, candidateStart, candidateEnd)) {
+      for (const index of run) if (insideFinalSpan(alignment[index]!, candidateStart, candidateEnd)) anchored.add(index);
+    }
+    run = [];
+  };
+  for (let index = 0; index < alignment.length; index++) {
+    const previous = alignment[index - 1];
+    const pair = alignment[index]!;
+    if (previous !== undefined && (pair.raw !== previous.raw + 1 || pair.final !== previous.final + 1)) flush();
+    run.push(index);
+  }
+  flush();
+  return anchored;
+};
+
 const finalIntervalOf = (
   alignment: readonly AlignmentPair[],
   rawStart: number,
@@ -793,10 +832,11 @@ const finalIntervalOf = (
   ignoredFinalStart: number,
   ignoredFinalEnd: number,
 ): readonly [number, number] => {
+  const anchored = anchoredInsideCandidate(alignment, rawStart, rawEnd, ignoredFinalStart, ignoredFinalEnd);
   let start = 0;
   let end = finalLength;
-  for (const pair of alignment) {
-    if (pair.final >= ignoredFinalStart && pair.final < ignoredFinalEnd) continue;
+  for (const [index, pair] of alignment.entries()) {
+    if (insideFinalSpan(pair, ignoredFinalStart, ignoredFinalEnd) && !anchored.has(index)) continue;
     if (pair.raw < rawStart) start = pair.final + 1;
     if (pair.raw >= rawEnd) {
       end = pair.final;
