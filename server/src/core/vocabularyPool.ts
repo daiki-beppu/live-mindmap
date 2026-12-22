@@ -630,6 +630,7 @@ const rememberVocabWords = (vocab: Map<string, VocabState>, words: ReadonlyArray
   for (const w of words) {
     if (w.surface === "") continue;
     const known = vocab.get(w.surface);
+    if (w.source === "user" && known !== undefined) vocab.delete(w.surface);
     const romaji = w.source === "user" && w.romaji !== null ? w.romaji : (known?.romaji ?? w.romaji);
     vocab.set(w.surface, {
       surface: w.surface,

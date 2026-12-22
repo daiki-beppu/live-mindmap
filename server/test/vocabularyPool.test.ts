@@ -496,6 +496,18 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     expect(byName(usage!.words)["三輪"]).toMatchObject({ spoken: true });
   }));
 
+  it.effect("読みを手動で上書きした持ち越し語は、実際の補正と同じく同点候補の後ろへ移して再補正する", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "三輪", romaji: "miwa", source: "carried", autoRead: true }),
+      vocab({ surface: "美和", romaji: "miwa", source: "screen" }),
+      vocab({ surface: "三輪", romaji: "miwa", source: "user" }),
+      remark("r1", "美和", utterance(["三和", "miwa"])),
+    ]);
+    expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: true });
+  }));
+
   it.effect("正しい補正の直後に英数字が続いても、再現できる語は話された語に残す", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([
       start,
