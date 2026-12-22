@@ -40,11 +40,11 @@ struct MeetingAppPicker: View {
 
 private func builtInModelLabel(name: String, model: String) -> String? {
     switch (name, model) {
-    case ("claude", "claude-sonnet-5-5"): return "Sonnet 5.5"
-    case ("claude-sonnet-5-6", "claude-sonnet-5-6"): return "Sonnet 5.6"
-    case ("claude-opus-5-6", "claude-opus-5-6"): return "Opus 5.6"
-    case ("claude-haiku-5-5", "claude-haiku-5-5"): return "Haiku 5.5"
-    case ("claude-fable-5-2", "claude-fable-5-2"): return "Fable 5.2"
+    case ("claude", "claude-sonnet-5-5"): return "Claude Sonnet 5.5"
+    case ("claude-sonnet-5-6", "claude-sonnet-5-6"): return "Claude Sonnet 5.6"
+    case ("claude-opus-5-6", "claude-opus-5-6"): return "Claude Opus 5.6"
+    case ("claude-haiku-5-5", "claude-haiku-5-5"): return "Claude Haiku 5.5"
+    case ("claude-fable-5-2", "claude-fable-5-2"): return "Claude Fable 5.2"
     case ("chatgpt", "gpt-6-luna"): return "GPT-6 Luna"
     case ("chatgpt-astra", "gpt-6.3-astra"): return "GPT-6.3 Astra"
     case ("chatgpt-astra-6-2", "gpt-6.2-astra"): return "GPT-6.2 Astra"
@@ -56,9 +56,9 @@ private func builtInModelLabel(name: String, model: String) -> String? {
     case ("antigravity-hydrogen", "gemini-4-hydrogen-medium"): return "Gemini 4 Hydrogen"
     case ("antigravity-claude-sonnet", "claude-sonnet-5-5-medium"): return "Claude Sonnet 5.5（Antigravity）"
     case ("antigravity-claude-opus", "claude-opus-5-5-medium"): return "Claude Opus 5.5（Antigravity）"
-    case ("devin", "swe"): return "SWE"
-    case ("devin-opus", "opus"): return "Opus（Devin）"
-    case ("devin-gpt", "gpt"): return "GPT（Devin）"
+    case ("devin", "swe"): return "Devin SWE"
+    case ("devin-opus", "opus"): return "Devin Opus"
+    case ("devin-gpt", "gpt"): return "Devin GPT"
     default: return nil
     }
 }
