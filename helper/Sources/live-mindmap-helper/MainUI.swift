@@ -37,6 +37,46 @@ struct MeetingAppPicker: View {
     }
 }
 
+
+private func builtInModelLabel(name: String, model: String) -> String? {
+    switch (name, model) {
+    case ("claude", "claude-sonnet-5-5"): return "Sonnet 5.5"
+    case ("claude-sonnet-5-6", "claude-sonnet-5-6"): return "Sonnet 5.6"
+    case ("claude-opus-5-6", "claude-opus-5-6"): return "Opus 5.6"
+    case ("claude-haiku-5-5", "claude-haiku-5-5"): return "Haiku 5.5"
+    case ("claude-fable-5-2", "claude-fable-5-2"): return "Fable 5.2"
+    case ("chatgpt", "gpt-6-luna"): return "GPT-6 Luna"
+    case ("chatgpt-astra", "gpt-6.3-astra"): return "GPT-6.3 Astra"
+    case ("chatgpt-astra-6-2", "gpt-6.2-astra"): return "GPT-6.2 Astra"
+    case ("chatgpt-sol", "gpt-6.2-sol"): return "GPT-6.2 Sol"
+    case ("chatgpt-terra", "gpt-6.1-terra"): return "GPT-6.1 Terra"
+    case ("antigravity", "gemini-4-neon-medium"): return "Gemini 4 Neon"
+    case ("antigravity-carbon", "gemini-4-carbon-medium"): return "Gemini 4 Carbon"
+    case ("antigravity-helium", "gemini-helium-high"): return "Gemini Helium"
+    case ("antigravity-hydrogen", "gemini-4-hydrogen-medium"): return "Gemini 4 Hydrogen"
+    case ("antigravity-claude-sonnet", "claude-sonnet-5-5-medium"): return "Claude Sonnet 5.5（Antigravity）"
+    case ("antigravity-claude-opus", "claude-opus-5-5-medium"): return "Claude Opus 5.5（Antigravity）"
+    case ("devin", "swe"): return "SWE"
+    case ("devin-opus", "opus"): return "Opus（Devin）"
+    case ("devin-gpt", "gpt"): return "GPT（Devin）"
+    default: return nil
+    }
+}
+
+func settingsModelLabel(_ choice: SettingsModelChoice, status: SettingsStatus) -> String {
+    let definition = status.modelDefinitions.first(where: { $0.name == choice.name })
+    if let model = definition?.model, let label = builtInModelLabel(name: choice.name, model: model) {
+        return label
+    }
+    let route = choice.local ? "ローカル" : choice.route
+    let routeIsRedundant = !choice.local && (choice.name == choice.route || choice.name.hasPrefix("\(choice.route)-"))
+    guard let model = definition?.model else {
+        return routeIsRedundant ? choice.name : "\(choice.name)（\(route)）"
+    }
+    if model == choice.name { return choice.name }
+    return routeIsRedundant ? "\(choice.name)（\(model)）" : "\(choice.name)（\(route)・\(model)）"
+}
+
 enum NativeMainTab: Hashable {
     case start
     case settings
