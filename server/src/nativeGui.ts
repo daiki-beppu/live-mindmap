@@ -5,12 +5,19 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { DEFAULT_PORT } from "./config.ts";
 import { HELPER_BUILD_COMMAND, resolveHelperPath } from "./helperPath.ts";
 
-export class SettingsGuiFailed extends Schema.TaggedError<SettingsGuiFailed>()("SettingsGuiFailed", { message: Schema.String }) {}
+export class NativeGuiFailed extends Schema.TaggedError<NativeGuiFailed>()("NativeGuiFailed", { message: Schema.String }) {}
 
-export type SettingsGuiPreparation = { readonly helperPath: string };
-export type SettingsGuiOpenOutcome =
+export type NativeGuiPreparation = { readonly helperPath: string };
+export type NativeGuiOpenOutcome =
   | { readonly kind: "opened"; readonly pid: number }
   | { readonly kind: "alreadyOpen"; readonly pid: number };
+export type NativeGuiTab = "settings" | "start";
+
+const nativeGuiText = (tab: NativeGuiTab) => tab === "start"
+  ? { label: "会議の開始画面", command: "live-mindmap start-gui", tabLabel: "「会議を始める」タブ" }
+  : { label: "設定 GUI", command: "live-mindmap settings", tabLabel: "「設定」タブ" };
+
+const withParticle = (label: string, particle: string) => `${label}${/[A-Za-z0-9]$/.test(label) ? " " : ""}${particle}`;
 
 const codeIs = (error: unknown, code: string): boolean => Predicate.hasProperty(error, "code") && error.code === code;
 
@@ -37,12 +44,14 @@ export const settingsConfigPathProblem = (cliPath: string, serverPath: string): 
   return undefined;
 };
 
-export const formatSettingsGuiOutcome = (outcome: SettingsGuiOpenOutcome): string =>
-  outcome.kind === "alreadyOpen"
-    ? `設定 GUI はすでに開いています（pid ${outcome.pid}）。開いているウィンドウを使ってください。新しいウィンドウは開きませんでした`
-    : `設定 GUI を開きました（pid ${outcome.pid}）。このコマンドは GUI が閉じるのを待たずに終わります`;
+export const formatNativeGuiOutcome = (outcome: NativeGuiOpenOutcome, tab: NativeGuiTab = "settings"): string => {
+  const text = nativeGuiText(tab);
+  return outcome.kind === "alreadyOpen"
+    ? `${withParticle(text.label, "は")}すでに開いています（pid ${outcome.pid}）。開いているウィンドウで${text.tabLabel}を使ってください。新しいウィンドウは開きませんでした`
+    : `${withParticle(text.label, "を")}開きました（pid ${outcome.pid}）。このコマンドは GUI が閉じるのを待たずに終わります`;
+};
 
-type SettingsGuiDeps = {
+type NativeGuiDeps = {
   readonly platform: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly exists: (path: string) => boolean;
@@ -50,9 +59,9 @@ type SettingsGuiDeps = {
   readonly startupGrace?: Effect.Effect<void>;
 };
 
-const failed = (message: string) => new SettingsGuiFailed({ message });
+const failed = (message: string) => new NativeGuiFailed({ message });
 
-const readSettingsGuiProcesses = Effect.fnUntraced(function* (spawner: SettingsGuiDeps["spawner"]) {
+const readNativeGuiProcesses = Effect.fnUntraced(function* (spawner: NativeGuiDeps["spawner"]) {
   return yield* Effect.scoped(Effect.gen(function* () {
     // macOS の ps で自分のプロセスだけを対象にし、長いパスでも末尾の --port まで取得する。
     const handle = yield* spawner.spawn(ChildProcess.make("ps", ["-xwwo", "pid=,args="], { stdin: "ignore", stderr: "ignore" }));
@@ -60,11 +69,11 @@ const readSettingsGuiProcesses = Effect.fnUntraced(function* (spawner: SettingsG
     if (code !== 0) return yield* failed(`ps が終了コード ${code} で終わりました`);
     return stdout;
   })).pipe(
-    Effect.mapError((error) => Schema.is(SettingsGuiFailed)(error) ? error : failed(`実行中の設定 GUI を確認できませんでした: ${error.message}`)),
+    Effect.mapError((error) => Schema.is(NativeGuiFailed)(error) ? error : failed(`実行中のネイティブ GUI を確認できませんでした: ${error.message}`)),
   );
 });
 
-export const settingsGuiPids = (psOutput: string, helperPath: string, port: number): ReadonlyArray<number> =>
+export const nativeGuiPids = (psOutput: string, helperPath: string, port: number): ReadonlyArray<number> =>
   psOutput.split("\n").flatMap((line) => {
     const matched = /^\s*(\d+)\s+(.+)$/.exec(line);
     if (matched === null) return [];
@@ -80,27 +89,29 @@ export const settingsGuiPids = (psOutput: string, helperPath: string, port: numb
     return processPort === port ? [Number(matched[1])] : [];
   });
 
-export const makeSettingsGui = ({ platform, env, exists, spawner, startupGrace = Effect.void }: SettingsGuiDeps): {
-  readonly prepare: Effect.Effect<SettingsGuiPreparation, SettingsGuiFailed>;
-  readonly open: (prepared: SettingsGuiPreparation, port: number) => Effect.Effect<SettingsGuiOpenOutcome, SettingsGuiFailed>;
+export const makeNativeGui = ({ platform, env, exists, spawner, startupGrace = Effect.void }: NativeGuiDeps): {
+  readonly prepare: (tab: NativeGuiTab) => Effect.Effect<NativeGuiPreparation, NativeGuiFailed>;
+  readonly open: (prepared: NativeGuiPreparation, port: number, tab: NativeGuiTab) => Effect.Effect<NativeGuiOpenOutcome, NativeGuiFailed>;
 } => {
-  const prepare = Effect.gen(function* () {
+  const prepare = (tab: NativeGuiTab) => Effect.gen(function* () {
+    const text = nativeGuiText(tab);
     if (platform !== "darwin") {
-      return yield* failed(`設定 GUI は macOS だけで使えます（現在: ${platform}）。Mac 上で live-mindmap settings を実行してください`);
+      return yield* failed(`${withParticle(text.label, "は")} macOS だけで使えます（現在: ${platform}）。Mac 上で ${text.command} を実行してください`);
     }
     const helper = resolveHelperPath(env, exists);
     if ("error" in helper) return yield* failed(helper.error);
     return { helperPath: helper.path };
   });
 
-  const open = Effect.fnUntraced(function* (prepared: SettingsGuiPreparation, port: number) {
-    const processes = yield* readSettingsGuiProcesses(spawner).pipe(
-      Effect.mapError((error) => failed(`${error.message}\nこのコマンドでは設定 GUI を開いていません。すでに開いているか確かめてから、必要ならもう一度実行してください`)),
+  const open = Effect.fnUntraced(function* (prepared: NativeGuiPreparation, port: number, tab: NativeGuiTab) {
+    const text = nativeGuiText(tab);
+    const processes = yield* readNativeGuiProcesses(spawner).pipe(
+      Effect.mapError((error) => failed(`${error.message}\nこのコマンドでは${withParticle(text.label, "を")}開いていません。すでに開いているか確かめてから、必要ならもう一度実行してください`)),
     );
-    const existing = settingsGuiPids(processes, prepared.helperPath, port)[0];
+    const existing = nativeGuiPids(processes, prepared.helperPath, port)[0];
     if (existing !== undefined) return { kind: "alreadyOpen" as const, pid: existing };
     return yield* Effect.scoped(Effect.gen(function* () {
-      const handle = yield* spawner.spawn(ChildProcess.make(prepared.helperPath, ["settings", "--port", String(port)], {
+      const handle = yield* spawner.spawn(ChildProcess.make(prepared.helperPath, [tab, "--port", String(port)], {
         stdin: "ignore",
         stdout: "ignore",
         stderr: "ignore",
@@ -111,13 +122,13 @@ export const makeSettingsGui = ({ platform, env, exists, spawner, startupGrace =
       );
       if (startup.kind === "exited") {
         const detail = startup.status._tag === "Exited" ? `終了コード ${startup.status.code}` : `シグナル ${startup.status.signal}`;
-        return yield* failed(`設定 GUI のプロセスが起動直後に終わりました（${detail}）\nヘルパーをビルドし直すか、LIVE_MINDMAP_HELPER の指定を確かめてください（ビルド: ${HELPER_BUILD_COMMAND}）`);
+        return yield* failed(`${withParticle(text.label, "の")}プロセスが起動直後に終わりました（${detail}）\nヘルパーをビルドし直すか、LIVE_MINDMAP_HELPER の指定を確かめてください（ビルド: ${HELPER_BUILD_COMMAND}）`);
       }
       yield* Effect.asVoid(handle.unref);
       return { kind: "opened" as const, pid: Number(handle.pid) };
     })).pipe(
-      Effect.mapError((error) => Schema.is(SettingsGuiFailed)(error) ? error : failed(
-        `設定 GUI を起動できませんでした: ${error.message}\n`
+      Effect.mapError((error) => Schema.is(NativeGuiFailed)(error) ? error : failed(
+        `${withParticle(text.label, "を")}起動できませんでした: ${error.message}\n`
           + `ヘルパーをビルドし直すか、LIVE_MINDMAP_HELPER の指定を確かめてください（ビルド: ${HELPER_BUILD_COMMAND}）`,
       )),
     );
@@ -126,5 +137,5 @@ export const makeSettingsGui = ({ platform, env, exists, spawner, startupGrace =
   return { prepare, open };
 };
 
-export const makeLiveSettingsGui = (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
-  makeSettingsGui({ platform: process.platform, env: process.env, exists: existsSync, spawner, startupGrace: Effect.sleep("500 millis") });
+export const makeLiveNativeGui = (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
+  makeNativeGui({ platform: process.platform, env: process.env, exists: existsSync, spawner, startupGrace: Effect.sleep("500 millis") });

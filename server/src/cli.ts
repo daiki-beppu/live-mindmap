@@ -123,7 +123,7 @@ import { ServerRoutes, SessionStopBody, type ServerRoute } from "./serverProtoco
 import { StartupChecks } from "./startupChecks.ts";
 import { exitCodeTeardown, reportEntryFailure } from "./entryFailure.ts";
 import { StartupDepsMissing } from "./startupDepsMissing.ts";
-import { formatSettingsGuiOutcome, makeLiveSettingsGui, settingsConfigPathProblem, SettingsGuiFailed } from "./settingsGui.ts";
+import { formatNativeGuiOutcome, makeLiveNativeGui, settingsConfigPathProblem, NativeGuiFailed, type NativeGuiTab } from "./nativeGui.ts";
 import { planServerStop, readServerPid, removeServerPid, ServerProcess } from "./serverProcess.ts";
 import { formatSkillInstall, formatSkillUninstall, installSkill, SkillLinkError, uninstallSkill } from "./skillLinks.ts";
 
@@ -154,7 +154,7 @@ const CliFailure = Schema.Union([
   UpdaterUnavailable,
   ChatgptUnavailable,
   SkillLinkError,
-  SettingsGuiFailed,
+  NativeGuiFailed,
 ]);
 type CliFailure = typeof CliFailure.Type;
 
@@ -184,7 +184,7 @@ const failureLine = (failure: CliFailure): string => {
     case "UpdaterUnavailable":
     case "ChatgptUnavailable":
     case "SkillLinkError":
-    case "SettingsGuiFailed":
+    case "NativeGuiFailed":
       return failure.message;
   }
 };
@@ -1337,37 +1337,51 @@ const SERVER_EXIT_POLL_MS = 100;
 const predatesServerStopRoute = (port: number) =>
   new CommandFailed({ message: `ポート ${port} のサーバーは server stop に対応していない版です。起動した端末で Ctrl-C で止めてください` });
 
-const settingsCommand = Command.make(
-  "settings",
-  {},
-  Effect.fn("settings")(function* () {
-    const gui = makeLiveSettingsGui(yield* ChildProcessSpawner.ChildProcessSpawner);
-    const prepared = yield* gui.prepare;
-    const port = yield* portConfig;
-    const status = yield* requestServer(port, ServerRoutes.settings).pipe(
-      Effect.catchTags({
-        ServerUnreachable: () => Effect.fail(new CommandFailed({
-          message: "設定サーバーにつながりません。pnpm dev で常駐サーバーを起動してから、もう一度 live-mindmap settings を実行してください",
-        })),
-        ServerFailed: (failure) => failure.status === 404
-          ? Effect.fail(new CommandFailed({ message: `ポート ${port} のサーバーは設定 GUI に対応していない版です。pnpm dev を起動し直してください` }))
-          : Effect.fail(failure),
-      }),
+const nativeGuiServerStatus = (port: number, commandName: string) =>
+  requestServer(port, ServerRoutes.settings).pipe(
+    Effect.catchTags({
+      ServerUnreachable: () => Effect.fail(new CommandFailed({
+        message: `設定サーバーにつながりません。pnpm dev で常駐サーバーを起動してから、もう一度 live-mindmap ${commandName} を実行してください`,
+      })),
+      ServerFailed: (failure) => failure.status === 404
+        ? Effect.fail(new CommandFailed({ message: `ポート ${port} のサーバーはネイティブ GUI に対応していない版です。pnpm dev を起動し直してください` }))
+        : Effect.fail(failure),
+    }),
+  );
+
+const openNativeGui = (tab: NativeGuiTab, commandName: string) => Effect.gen(function* () {
+  const gui = makeLiveNativeGui(yield* ChildProcessSpawner.ChildProcessSpawner);
+  const prepared = yield* gui.prepare(tab);
+  const port = yield* portConfig;
+  const status = yield* nativeGuiServerStatus(port, commandName);
+  if (tab === "start") {
+    const configuredStartRouteMissing = yield* requestServer(port, ServerRoutes.sessionConfiguredStartCheck, { body: {} }).pipe(
+      Effect.as(false),
+      Effect.catchTag("ServerFailed", (failure) => Effect.succeed(failure.status === 404)),
     );
-    const location = yield* Effect.orDie(modelConfigLocation);
-    const configProblem = yield* Effect.try({
-      try: () => settingsConfigPathProblem(location.configPath, status.path),
-      catch: (error) => new CommandFailed({
-        message: `設定ファイルの場所を確かめられませんでした: ${describe(error)}
+    if (configuredStartRouteMissing) {
+      return yield* new CommandFailed({ message: `ポート ${port} のサーバーは会議開始 GUI に対応していない版です。pnpm dev を起動し直してください` });
+    }
+  }
+  const location = yield* Effect.orDie(modelConfigLocation);
+  const configProblem = yield* Effect.try({
+    try: () => settingsConfigPathProblem(location.configPath, status.path),
+    catch: (error) => new CommandFailed({
+      message: `設定ファイルの場所を確かめられませんでした: ${describe(error)}
 LIVE_MINDMAP_CONFIG の指定とファイルの権限を確かめてください`,
-      }),
-    });
-    if (configProblem !== undefined) return yield* new CommandFailed({ message: configProblem });
-    const outcome = yield* gui.open(prepared, port);
-    yield* write(`${formatSettingsGuiOutcome(outcome)}\n`);
-  }),
-).pipe(Command.withDescription(
+    }),
+  });
+  if (configProblem !== undefined) return yield* new CommandFailed({ message: configProblem });
+  const outcome = yield* gui.open(prepared, port, tab);
+  yield* write(`${formatNativeGuiOutcome(outcome, tab)}\n`);
+});
+
+const settingsCommand = Command.make("settings", {}, () => openNativeGui("settings", "settings")).pipe(Command.withDescription(
   "ネイティブの設定 GUI を開く（macOS だけ）。常駐サーバー（pnpm dev）が必要。LIVE_MINDMAP_CONFIG を使うときは絶対パスが必要。GUI が閉じるのは待たない。すでに開いていれば新しいウィンドウは開かず成功する",
+));
+
+const startGuiCommand = Command.make("start-gui", {}, () => openNativeGui("start", "start-gui")).pipe(Command.withDescription(
+  "ネイティブの会議開始 GUI を開く（macOS だけ）。常駐サーバー（pnpm dev）が必要。LIVE_MINDMAP_CONFIG を使うときは絶対パスが必要。GUI が閉じるのは待たない。すでに開いていれば新しいウィンドウは開かず成功する",
 ));
 
 const serverStop = Command.make(
@@ -1741,7 +1755,7 @@ const root = Command.make("live-mindmap").pipe(
       + "  会議の文字起こし・ライブのセッションから、議論のマインドマップを組み立てる（ADR 0003）。"
       + "exit code 3 = 開始に要るものが未導入。exit code 4 = 発言の文字・録音を含む公開で、利用者の確認（--confirmed）が無い",
   ),
-  Command.withSubcommands([login, logout, vocab, speakerCommand, play, apps, start, solo, room, recorded, stop, status, titleCommand, share, resume, exportCommand, restore, review, summaryCommand, publish, evaluate, models, checkCommand, installCommand, updateCommand, settingsCommand, serverCommand, skillCommand]),
+  Command.withSubcommands([login, logout, vocab, speakerCommand, play, apps, start, startGuiCommand, solo, room, recorded, stop, status, titleCommand, share, resume, exportCommand, restore, review, summaryCommand, publish, evaluate, models, checkCommand, installCommand, updateCommand, settingsCommand, serverCommand, skillCommand]),
 );
 
 export const runCli = Command.runWith(root, { version: VERSION });
