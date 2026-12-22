@@ -623,6 +623,9 @@ const analyzeVocabularyEvidence = (
   return result;
 };
 
+const autoReadAfter = (known: VocabState | undefined, word: typeof VocabEvent.Type.words[number]): boolean =>
+  word.source !== "user" && ((known?.autoRead ?? false) || word.autoRead === true);
+
 const rememberVocabWords = (vocab: Map<string, VocabState>, words: ReadonlyArray<typeof VocabEvent.Type.words[number]>, index: number): void => {
   for (const w of words) {
     if (w.surface === "") continue;
@@ -634,7 +637,7 @@ const rememberVocabWords = (vocab: Map<string, VocabState>, words: ReadonlyArray
       user: (known?.user ?? false) || w.source === "user",
       screen: (known?.screen ?? false) || w.source === "screen",
       firstIndex: known?.firstIndex ?? index,
-      autoRead: w.source === "user" ? false : (known?.autoRead ?? false) || w.autoRead === true,
+      autoRead: autoReadAfter(known, w),
     });
   }
 };
