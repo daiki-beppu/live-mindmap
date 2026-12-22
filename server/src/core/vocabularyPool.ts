@@ -634,7 +634,7 @@ const rememberVocabWords = (vocab: Map<string, VocabState>, words: ReadonlyArray
       user: (known?.user ?? false) || w.source === "user",
       screen: (known?.screen ?? false) || w.source === "screen",
       firstIndex: known?.firstIndex ?? index,
-      autoRead: (known?.autoRead ?? false) || w.autoRead === true,
+      autoRead: w.source === "user" ? false : (known?.autoRead ?? false) || w.autoRead === true,
     });
   }
 };
