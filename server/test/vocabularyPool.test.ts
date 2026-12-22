@@ -508,6 +508,27 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: true });
   }));
 
+  it.effect("再補正と保存本文が一致する長い発言でも英字の補正語を残す", () => Effect.gen(function* () {
+    const suffix = "あ".repeat(1000);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "Zoom", romaji: "zūmu", source: "screen" }),
+      remark("r1", "Zoom" + suffix, utterance(["ズーム", "zūmu"], [suffix, "a"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("再補正と別の位置にしかない漢字の補正語は残さない", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "美和", romaji: "miwa", source: "screen" }),
+      remark("r1", "三和と美和", utterance(["三和", "miwa"], ["と", "to"], ["未明", "mimei"])),
+    ]);
+    expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: false });
+  }));
+
   it.effect("正しい補正の直後に英数字が続いても、再現できる語は話された語に残す", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([
       start,

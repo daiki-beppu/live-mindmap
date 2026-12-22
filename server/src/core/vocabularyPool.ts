@@ -684,6 +684,7 @@ const containsSpokenSurface = (text: string, normalizedSurface: string): boolean
 type AlignmentPair = { readonly raw: number; readonly final: number };
 type CorrectionProbe = {
   readonly replacements: ReturnType<typeof correctRemark>["replacements"];
+  readonly reproduced: boolean;
   readonly alignment: readonly AlignmentPair[] | undefined;
   readonly asciiSurfaces: ReadonlySet<string>;
 };
@@ -743,9 +744,12 @@ const correctionProbeOf = (
   const vocabulary = entries.flatMap((entry) => entry.firstIndex > index || entry.romaji === null
     ? []
     : [{ surface: entry.surface, romaji: entry.romaji, source: entry.user ? "user" as const : "screen" as const, ...(entry.autoRead ? { autoRead: true } : {}) }]);
+  const correction = correctRemark(vocabulary, event.raw, event.words, commonWords);
+  const reproduced = correction.text === event.remark.text;
   const probe = {
-    replacements: correctRemark(vocabulary, event.raw, event.words, commonWords).replacements,
-    alignment: alignmentOf(event.raw, event.remark.text),
+    replacements: correction.replacements,
+    reproduced,
+    alignment: reproduced ? undefined : alignmentOf(event.raw, event.remark.text),
     asciiSurfaces: new Set(vocabulary.flatMap((word) => {
       const surface = normalizeSurface(word.surface);
       return printableAsciiSurface(surface) ? [surface] : [];
@@ -814,10 +818,13 @@ const correctionProduced = (
   const normalized = normalizeSurface(surface);
   return probe.replacements.some((replacement) => {
     if (normalizeSurface(replacement.surface) !== normalized) return false;
-    if (!asciiWordSurface(normalized)) return true;
+    if (probe.reproduced) return true;
     if (probe.alignment === undefined) return false;
     const [start, end] = finalIntervalOf(probe.alignment, replacement.location, replacement.location + replacement.length, event.remark.text.length);
-    return occursWithinInterval(normalizeSurface(event.remark.text.slice(start, end)), normalized, probe.asciiSurfaces);
+    const segment = normalizeSurface(event.remark.text.slice(start, end));
+    return asciiWordSurface(normalized)
+      ? occursWithinInterval(segment, normalized, probe.asciiSurfaces)
+      : segment.includes(normalized);
   });
 };
 
