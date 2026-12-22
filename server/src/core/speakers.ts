@@ -171,7 +171,7 @@ export type SpeakerRecord =
 export type SpeakerAttributionOptions = { rules?: SpeakerRules; observe?: (record: SpeakerRecord) => void; onVoice?: (label: string, centroid: readonly number[]) => void };
 
 type Held = { remark: SettledRemark; heldAt: number };
-type SlotState = "linked" | "new";
+type SlotState = "linked" | "new" | "fallback";
 
 const appendFinalSegment = (segments: Segment[], slot: number, start: number, end: number): void => {
   for (let i = segments.length - 1; i >= 0; i--) {
@@ -194,6 +194,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
 
   let labelCount = 0;
   const labelCentroids = new Map<string, readonly number[]>();
+  const fallbackLabels = new Set<string>();
   const revertedLabels = new Set<string>();
   let renumbered = false;
   let speakerSettledClock = 0;
@@ -238,6 +239,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
   const assignLabel = (slot: number): string => {
     const label = `相手 ${letters(labelCount++)}`;
     slotLabels.set(slot, label);
+    if (slotStates.get(slot) === "fallback") fallbackLabels.add(label);
     const centroid = slotCentroids.get(slot);
     if (centroid !== undefined) {
       labelCentroids.set(label, centroid);
@@ -257,8 +259,11 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
       if (value >= LINK_MIN_SIMILARITY) similar.push(label);
       if (value >= NEW_LABEL_MAX_SIMILARITY) farFromAll = false;
     }
-    if (similar.length > 1) return;
-    const linked = similar[0];
+    // 時間切れで作ったラベルは、確かなラベルと競合したとき後回しにする。
+    const definite = similar.filter((label) => !fallbackLabels.has(label) && !revertedLabels.has(label));
+    const candidates = definite.length === 1 ? definite : similar;
+    if (candidates.length > 1) return;
+    const linked = candidates[0];
     if (linked !== undefined) {
       if (revertedLabels.has(linked)) {
         revertedSlots.add(slot);
@@ -306,7 +311,7 @@ export function createSpeakerAttribution({ rules = DEFAULT_RULES, observe, onVoi
       if (centroid === undefined) continue;
       match(slot, centroid);
       if (isPending(slot)) {
-        slotStates.set(slot, "new");
+        slotStates.set(slot, "fallback");
         observe?.({ type: "link", slot, result: "new" });
       }
       pendingCentroidSince.delete(slot);
