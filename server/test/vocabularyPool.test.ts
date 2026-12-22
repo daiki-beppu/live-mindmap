@@ -542,6 +542,29 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
   }));
 
+  it.effect("記号を含む語彙が隣にあっても、位置が合う英字語は話された語に残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab(
+        { surface: "Zoom", romaji: "zūmu", source: "screen" },
+        { surface: "C++", romaji: "cpp", source: "screen" },
+      ),
+      remark("r1", "ZoomC++", utterance(["ズーム", "zūmu"], ["未明", "mimei"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("補正語に続く句読点だけでは、別の英字語の一部とみなさない", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "Zoom", romaji: "zūmu", source: "screen" }),
+      remark("r1", "Zoom!", utterance(["ズーム", "zūmu"], ["未明", "mimei"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
   it.effect("再補正した語が保存本文では別の英字語の一部なら、話された語にしない", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([
       start,

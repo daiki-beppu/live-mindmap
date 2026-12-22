@@ -748,7 +748,7 @@ const correctionProbeOf = (
     alignment: alignmentOf(event.raw, event.remark.text),
     asciiSurfaces: new Set(vocabulary.flatMap((word) => {
       const surface = normalizeSurface(word.surface);
-      return asciiWordSurface(surface) ? [surface] : [];
+      return printableAsciiSurface(surface) ? [surface] : [];
     })),
   };
   probes.set(event, probe);
@@ -768,7 +768,8 @@ const finalIntervalOf = (alignment: readonly AlignmentPair[], rawStart: number, 
   return [start, end];
 };
 
-const asciiLetterOrDigit = (char: string): boolean => /[a-z0-9]/.test(char);
+const printableAscii = (char: string): boolean => /[!-~]/.test(char);
+const printableAsciiSurface = (normalized: string): boolean => /^[!-~]+$/.test(normalized);
 
 const explainableAsciiRun = (run: string, asciiSurfaces: ReadonlySet<string>): boolean => {
   if (run === "") return true;
@@ -776,6 +777,7 @@ const explainableAsciiRun = (run: string, asciiSurfaces: ReadonlySet<string>): b
   reachable[0] = true;
   for (let i = 0; i < run.length; i++) {
     if (!reachable[i]) continue;
+    if (!/[a-z0-9]/.test(run[i]!)) reachable[i + 1] = true;
     for (const surface of asciiSurfaces) {
       if (run.startsWith(surface, i)) reachable[i + surface.length] = true;
     }
@@ -789,9 +791,9 @@ const occursWithinInterval = (segment: string, normalizedSurface: string, asciiS
     const index = segment.indexOf(normalizedSurface, from);
     if (index < 0) return false;
     let beforeStart = index;
-    while (beforeStart > 0 && asciiLetterOrDigit(segment[beforeStart - 1]!)) beforeStart--;
+    while (beforeStart > 0 && printableAscii(segment[beforeStart - 1]!)) beforeStart--;
     let afterEnd = index + normalizedSurface.length;
-    while (afterEnd < segment.length && asciiLetterOrDigit(segment[afterEnd]!)) afterEnd++;
+    while (afterEnd < segment.length && printableAscii(segment[afterEnd]!)) afterEnd++;
     const before = segment.slice(beforeStart, index);
     const after = segment.slice(index + normalizedSurface.length, afterEnd);
     if (explainableAsciiRun(before, asciiSurfaces) && explainableAsciiRun(after, asciiSurfaces)) return true;
