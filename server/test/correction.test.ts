@@ -464,6 +464,32 @@ describe("correctRemark: ふつうの語の一覧の守り（Issue #641）", () 
     const result = correctWith(["江南"], [vocab("港南", "kounan", source)], ["江南", "kounan"]);
     expect(result).toEqual({ text: "江南", replacements: [] });
   });
+
+  it.each<{
+    name: string;
+    vocabulary: VocabularyWord[];
+    tokens: Token[];
+    common: string[];
+    kept: string;
+  }>([
+    { name: "かと→カート", vocabulary: [vocab("カート", "kāto")], tokens: [["か", "ka"], ["と", "to"]], common: ["か", "と"], kept: "かと" },
+    { name: "ていく→チェック", vocabulary: [vocab("チェック", "chekku")], tokens: [["て", "te"], ["いく", "iku"]], common: ["て", "いく"], kept: "ていく" },
+    { name: "でえっと→Date", vocabulary: [vocab("Date", "deito")], tokens: [["で", "de"], ["えっ", "e"], ["と", "to"]], common: ["で", "えっ", "と"], kept: "でえっと" },
+    { name: "最終→Service", vocabulary: [vocab("Service", "sābisu")], tokens: [["最終", "saishuu"]], common: ["最終"], kept: "最終" },
+    { name: "スキップ→Skill", vocabulary: [vocab("Skill", "sukiru")], tokens: [["スキップ", "sukippu"]], common: ["スキップ"], kept: "スキップ" },
+  ])("誤った形の書き換えをしない: $name", ({ vocabulary, tokens, common, kept }) => {
+    expect(correctWith(common, vocabulary, ...tokens)).toEqual({ text: kept, replacements: [] });
+  });
+
+  it("一覧に載るひらがなを含む区間を、短い英字の語へ完全一致で書き換えない（入っ→HAI にしない）", () => {
+    expect(correctWith(["入っ"], [vocab("HAI", "hai")], ["入っ", "hai"])).toEqual({ text: "入っ", replacements: [] });
+  });
+
+  it("正しい形の書き換えは通す（スクエア→Square、スラック→Slack、ないよう→内容）", () => {
+    expect(correctWith(["スクエア"], [vocab("Square", "sukuea")], ["スクエア", "sukuea"]).text).toBe("Square");
+    expect(correctWith(["スラック"], [vocab("Slack", "surakku")], ["スラック", "surakku"]).text).toBe("Slack");
+    expect(correctWith(["ない", "よう"], [vocab("内容", "naiyou")], ["ない", "nai"], ["よう", "you"]).text).toBe("内容");
+  });
 });
 
 describe("inspectTermMatch（語彙改善の診断）", () => {
@@ -480,6 +506,10 @@ describe("inspectTermMatch（語彙改善の診断）", () => {
   it("ふつうの語の一覧で止まる完全一致は common-words、守りで止まる近似は matching", () => {
     expect(inspectWith(["江南"], vocab("港南", "kounan"), ["江南", "kounan"])).toEqual({ kind: "common-words", score: 1 });
     expect(inspectWith([], vocab("野々村", "nonomura"), ["お野村", "nonomuru"])).toMatchObject({ kind: "matching", reason: "hiragana-edge" });
+  });
+
+  it("ふつうの語がつながった区間で止まる語も common-words と診断する", () => {
+    expect(inspectWith(["か", "と"], vocab("カート", "kāto"), ["か", "ka"], ["と", "to"])).toEqual({ kind: "common-words", score: 1 });
   });
 
   it("診断には区間の本文を入れない", () => {

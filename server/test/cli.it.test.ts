@@ -1261,9 +1261,15 @@ describe("CLI", () => {
         { type: "vocab", words: [
           { surface: "港南店", romaji: "kounanten", source: "screen" },
           { surface: "Zendesk", romaji: "zendesuku", source: "screen" },
-          { surface: "葛西", romaji: "kasai", source: "user" },
+          { surface: "渋谷", romaji: "shibuya", source: "user" },
         ] },
-        { type: "remark", remark: { id: "r1", track: "相手", start: 0, end: 5, text: "港南店に行きます" }, raw: "江南店に行きます" },
+        { type: "remark", remark: { id: "r1", track: "相手", start: 0, end: 5, text: "港南店に行きます" }, raw: "江南店に行きます", words: [
+          { surface: "江南", romaji: "kounan", location: 0, length: 2 },
+          { surface: "店", romaji: "ten", location: 2, length: 1 },
+          { surface: "に", romaji: "ni", location: 3, length: 1 },
+          { surface: "行き", romaji: "iki", location: 4, length: 2 },
+          { surface: "ます", romaji: "masu", location: 6, length: 2 },
+        ] },
       ];
       const writeLog = (root: string, lines: Record<string, unknown>[]) => {
         const session = join(root, SESSION_NAME);
@@ -1286,8 +1292,8 @@ describe("CLI", () => {
         const pool = JSON.parse(readFileSync(vocabularyPoolPath(root), "utf8"));
         expect(pool.sessions).toBe(3);
         expect(bySurface(pool)).toEqual(bySurface({ words: [
-          { surface: "港南店", romaji: "kounanten", source: "spoken", lastSpoken: 3, evidence: { screenSessions: 1, lastScreenSession: 3 } },
-          { surface: "葛西", romaji: "kasai", source: "user", lastSpoken: 0 },
+          { surface: "港南店", romaji: "kounanten", source: "spoken", lastSpoken: 3, evidence: { screenSessions: 1, lastScreenSession: 3, replacementSessions: 1, replacementTotal: 1, lastReplacementSession: 3 } },
+          { surface: "渋谷", romaji: "shibuya", source: "user", lastSpoken: 0 },
         ] }));
         expect(readFileSync(join(session, "log.jsonl"), "utf8")).toBe(logBefore);
         expect(existsSync(join(session, "export.json"))).toBe(true);
@@ -1315,7 +1321,7 @@ describe("CLI", () => {
 
         const pool = JSON.parse(readFileSync(vocabularyPoolPath(root), "utf8"));
         expect(pool.sessions).toBe(3);
-        expect(Object.fromEntries(pool.words.map((w: { surface: string; romaji: string }) => [w.surface, w.romaji]))).toEqual({ 港南店: "kounanten", 葛西: "kasai" });
+        expect(Object.fromEntries(pool.words.map((w: { surface: string; romaji: string }) => [w.surface, w.romaji]))).toEqual({ 港南店: "kounanten", 渋谷: "shibuya" });
       }));
 
       it.effect("vocab-pool の行が無いログ（play のフォルダ・古いログ）を restore しても、溜まりを作らず、あるファイルも変えない", () => Effect.gen(function* () {

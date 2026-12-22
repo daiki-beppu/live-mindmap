@@ -659,14 +659,58 @@ const collectVocabularyEvents = Effect.fnUntraced(function* <E>(events: Stream.S
   return { session, vocab, remarks };
 });
 
-const spokenSurfaces = (vocab: ReadonlyMap<string, VocabState>, remarks: ReadonlyArray<RemarkState>): ReadonlySet<string> => {
+const asciiWordSurface = (normalized: string): boolean => /^[a-z0-9]+$/.test(normalized);
+
+const containsSpokenSurface = (text: string, normalizedSurface: string): boolean => {
+  const normalizedText = normalizeSurface(text);
+  if (!asciiWordSurface(normalizedSurface)) return normalizedText.includes(normalizedSurface);
+  let from = 0;
+  for (;;) {
+    const index = normalizedText.indexOf(normalizedSurface, from);
+    if (index < 0) return false;
+    const before = index === 0 ? undefined : normalizedText[index - 1]!;
+    const after = normalizedText[index + normalizedSurface.length];
+    if ((before === undefined || !/[a-z0-9]/.test(before)) && (after === undefined || !/[a-z0-9]/.test(after))) return true;
+    from = index + normalizedSurface.length;
+  }
+};
+
+const correctionProduced = (
+  surface: string,
+  index: number,
+  event: typeof RemarkEvent.Type,
+  entries: ReadonlyArray<VocabState>,
+  commonWords: ReadonlySet<string>,
+): boolean => {
+  if (event.raw === undefined || event.words === undefined) return false;
+  const vocabulary = entries.flatMap((entry) => entry.firstIndex > index || entry.romaji === null
+    ? []
+    : [{ surface: entry.surface, romaji: entry.romaji, source: entry.user ? "user" as const : "screen" as const }]);
+  const normalized = normalizeSurface(surface);
+  return correctRemark(vocabulary, event.raw, event.words, commonWords).replacements.some((replacement) => normalizeSurface(replacement.surface) === normalized);
+};
+
+const spokenInRemark = (
+  surface: string,
+  normalizedSurface: string,
+  index: number,
+  event: typeof RemarkEvent.Type,
+  entries: ReadonlyArray<VocabState>,
+  commonWords: ReadonlySet<string>,
+): boolean => {
+  if (!containsSpokenSurface(event.remark.text, normalizedSurface)) return false;
+  if (event.raw === undefined) return true;
+  return containsSpokenSurface(event.raw, normalizedSurface) || correctionProduced(surface, index, event, entries, commonWords);
+};
+
+const spokenSurfaces = (vocab: ReadonlyMap<string, VocabState>, remarks: ReadonlyArray<RemarkState>, commonWords: ReadonlySet<string>): ReadonlySet<string> => {
+  const entries = [...vocab.values()];
   const pending = new Map([...vocab.keys()].map((surface) => [surface, normalizeSurface(surface)] as const));
   const spoken = new Set<string>();
-  for (const { event } of remarks) {
+  for (const { index, event } of remarks) {
     if (pending.size === 0) break;
-    const text = normalizeSurface(event.remark.text);
     for (const [surface, normalized] of pending) {
-      if (!text.includes(normalized)) continue;
+      if (!spokenInRemark(surface, normalized, index, event, entries, commonWords)) continue;
       spoken.add(surface);
       pending.delete(surface);
     }
@@ -677,7 +721,7 @@ const spokenSurfaces = (vocab: ReadonlyMap<string, VocabState>, remarks: Readonl
 export const sessionVocabularyUsage = Effect.fnUntraced(function* <E>(events: Stream.Stream<unknown, E>, commonWords: ReadonlySet<string> = new Set(), candidateReadings: ReadonlyMap<string, ReadonlyArray<string>> = new Map()): Effect.fn.Return<PoolSessionUsage | undefined, InvalidLogEvent | E> {
   const { session, vocab, remarks } = yield* collectVocabularyEvents(events);
   if (session === undefined) return undefined;
-  const spoken = spokenSurfaces(vocab, remarks);
+  const spoken = spokenSurfaces(vocab, remarks, commonWords);
   const evidence = analyzeVocabularyEvidence(vocab, remarks, commonWords, candidateReadings);
   const words = [...vocab.values()].map((w) => ({
     surface: w.surface,
