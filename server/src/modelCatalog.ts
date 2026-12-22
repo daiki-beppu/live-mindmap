@@ -1,5 +1,5 @@
 import { NodeChildProcessSpawner, NodeFileSystem, NodeHttpClient, NodePath } from "@effect/platform-node";
-import { Clock, Config, Context, Duration, Effect, Layer, Option, Ref, Result, Schema, Stream } from "effect";
+import { Clock, Config, Context, Duration, Effect, Layer, Option, Ref, Result, Schema, Semaphore, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { accessToken, ChatgptEndpoints } from "./chatgptAuth.ts";
 import { authPath } from "./chatgptAuthStore.ts";
@@ -326,21 +326,27 @@ const fetchAll = Effect.gen(function* () {
 const childProcessLayer = NodeChildProcessSpawner.layer.pipe(Layer.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)));
 const catalogEnvironment = Layer.mergeAll(NodeFileSystem.layer, childProcessLayer, NodeHttpClient.layerUndici);
 
+// Both tabs request settings on launch. Share one probe, including on cache expiry.
+export const makeCatalogCache = Effect.fnUntraced(function* <R>(probe: Effect.Effect<readonly DynamicCatalogModel[], never, R>) {
+  const lock = yield* Semaphore.make(1);
+  const cache = yield* Ref.make<{ readonly expiresAt: number; readonly models: readonly DynamicCatalogModel[] } | undefined>(undefined);
+  return lock.withPermit(Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const cached = yield* Ref.get(cache);
+    if (cached !== undefined && cached.expiresAt > now) return cached.models;
+    const models = yield* probe;
+    yield* Ref.set(cache, { expiresAt: now + (models.length === 0 ? 30_000 : CACHE_TTL_MS), models });
+    return models;
+  }));
+});
+
 export class DynamicModelCatalog extends Context.Service<DynamicModelCatalog, {
   readonly fetch: Effect.Effect<readonly DynamicCatalogModel[], never, ManagedDeps>;
 }>()("live-mindmap/server/DynamicModelCatalog") {
   static readonly empty = Layer.succeed(DynamicModelCatalog, DynamicModelCatalog.of({ fetch: Effect.succeed([]) }));
 
   static readonly layer = Layer.effect(DynamicModelCatalog, Effect.gen(function* () {
-    const cache = yield* Ref.make<{ readonly expiresAt: number; readonly models: readonly DynamicCatalogModel[] } | undefined>(undefined);
-    const fetch = Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis;
-      const cached = yield* Ref.get(cache);
-      if (cached !== undefined && cached.expiresAt > now) return cached.models;
-      const models = yield* fetchAll;
-      yield* Ref.set(cache, { expiresAt: now + (models.length === 0 ? 30_000 : CACHE_TTL_MS), models });
-      return models;
-    }).pipe(Effect.provide(catalogEnvironment));
+    const fetch = yield* makeCatalogCache(fetchAll.pipe(Effect.provide(catalogEnvironment)));
     return DynamicModelCatalog.of({ fetch });
   }));
 }

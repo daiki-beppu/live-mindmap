@@ -41,6 +41,9 @@ struct MeetingAppPicker: View {
 func settingsModelLabel(_ choice: SettingsModelChoice, status: SettingsStatus) -> String {
     let definition = status.modelDefinitions.first(where: { $0.name == choice.name })
     if let label = definition?.label {
+        if status.modelDefinitions.contains(where: { $0.name != choice.name && $0.label == label }) {
+            return "\(label)（\(choice.route)・\(choice.name)）"
+        }
         return label
     }
     let route = choice.local ? "ローカル" : choice.route

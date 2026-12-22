@@ -1,7 +1,19 @@
-import { describe, expect, it } from "vitest";
-import { chatgptModelLabel, parseAnthropicModels, parseAntigravityModels, parseDevinModels } from "../src/modelCatalog.ts";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { makeCatalogCache, chatgptModelLabel, parseAnthropicModels, parseAntigravityModels, parseDevinModels } from "../src/modelCatalog.ts";
 
 describe("実行時モデルカタログの解釈", () => {
+  it.effect("両タブの同時取得でもカタログの問い合わせは一度だけ行う", () => Effect.gen(function* () {
+    let calls = 0;
+    const fetch = yield* makeCatalogCache(Effect.gen(function* () {
+      calls++;
+      yield* Effect.yieldNow;
+      return [];
+    }));
+    yield* Effect.all([fetch, fetch], { concurrency: "unbounded" });
+    expect(calls).toBe(1);
+  }));
+
   it("Antigravity の effort 付きモデルを base model へまとめ、選べる effort を保持する", () => {
     const entries = parseAntigravityModels({
       status: "SUCCESS",

@@ -223,6 +223,8 @@ pnpm cli play <文字起こし.transcript.json> --model apple --realtime
 
 設定は `~/.live-mindmap/config.json` の JSON で、`LIVE_MINDMAP_CONFIG` でファイルの場所を変更できます。`LIVE_MINDMAP_MODEL` はモデル名の選択用で、設定ファイルの場所とは別です。`models` は組み込みと設定したモデルの名前・経路・ローカル可否・現在の利用可否を表示します。Apple の可用性を調べ、Devin は CLI の導入・認証を調べますが、ほかの経路の認証や、個々のモデル名・宛先への接続成功を保証する一覧ではありません。
 
+ネイティブ画面の設定取得・保存や開始前チェック、会議開始の際、常駐サーバーはモデル候補を取得するため、選択中のモデルにかかわらず Claude SDK、Anthropic API（キー設定時）、ChatGPT、Antigravity、Devin に問い合わせることがあります。候補の取得に会議の内容は送りません。取得できない場合も組み込み候補と設定ファイルの定義を使えます。実行時に取得した候補だけにあるモデルを既定に保存すると、設定ファイルの `models` にも定義が残ります。
+
 `pnpm dev` の起動中は `cli settings` で開くネイティブ画面の設定タブで、CLI と同じ設定ファイルの `default`（差分更新）・`judge`（判定。`off` は判定なし）、会議開始の既定（`start.app`・`start.vocab`・`start.criteria`・`start.audio`・`start.screen`）、カスタムの `models`・`judges` を確認・保存できます。組み込みのモデル名と `jev`・`clef-flash`・`clef`・`off` はこの画面から変更・削除できません。`apiKeyEnv` には環境変数の名前だけを書き、API キーそのものは画面に入れません。`cli settings` で `LIVE_MINDMAP_CONFIG` を使うときは絶対パスを指定してください。CLI とサーバーで設定ファイルが食い違うとき、またはどちらかが相対パスのときは、誤ったファイルを変えないように開かずに断ります。`start` は次の形です。
 
 ```json

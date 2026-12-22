@@ -198,11 +198,12 @@ final class SettingsViewModel {
 }
 
 
-private func withSettingsTimeout<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+func withSettingsTimeout<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
     try await withThrowingTaskGroup(of: T.self) { group in
         group.addTask(operation: operation)
         group.addTask {
-            try await Task.sleep(for: .seconds(5))
+            // Allow the server’s 8-second catalog probe and child process cleanup to finish.
+            try await Task.sleep(for: .seconds(15))
             throw SettingsClientError("設定サーバーとの通信が時間切れです")
         }
         defer { group.cancelAll() }

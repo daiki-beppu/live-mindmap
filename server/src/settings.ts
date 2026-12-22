@@ -330,7 +330,7 @@ const persistedDynamicDefinition = (model: DynamicCatalogModel): Record<string, 
 };
 
 const materializeDynamicDefault = (target: Record<string, unknown>, dynamicModels: readonly DynamicCatalogModel[], removedNames: readonly string[]) => {
-  if (typeof target.default !== "string" || removedNames.includes(target.default)) return;
+  if (typeof target.default !== "string" || builtInModelNames.has(target.default) || removedNames.includes(target.default)) return;
   const dynamic = dynamicModels.find((model) => model.name === target.default);
   if (dynamic === undefined) return;
   const definitions: Record<string, unknown> = { ...sectionOf(target, "models") };

@@ -229,7 +229,7 @@ final class StartViewModel {
         noticeMessage = nil
         validationError = nil
         do {
-            let loadedStatus = try await withStartTimeout { [client] in try await client.status() }
+            let loadedStatus = try await withSettingsTimeout { [client] in try await client.status() }
             try Task.checkCancellation()
             apply(loadedStatus)
             fieldChanged()
@@ -257,7 +257,7 @@ final class StartViewModel {
             return
         }
         do {
-            _ = try await withStartTimeout { [client, body] in try await client.checkMeeting(body) }
+            _ = try await withSettingsTimeout { [client, body] in try await client.checkMeeting(body) }
             try Task.checkCancellation()
             guard generation == validationGeneration else { return }
             validationError = nil
@@ -292,19 +292,6 @@ final class StartViewModel {
         } catch {
             errorMessage = "会議を開始できません\n\(error.localizedDescription)"
         }
-    }
-}
-
-private func withStartTimeout<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask(operation: operation)
-        group.addTask {
-            try await Task.sleep(for: .seconds(8))
-            throw SettingsClientError("設定サーバーとの通信が時間切れです")
-        }
-        defer { group.cancelAll() }
-        guard let result = try await group.next() else { throw CancellationError() }
-        return result
     }
 }
 

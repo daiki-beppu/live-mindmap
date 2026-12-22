@@ -72,6 +72,14 @@ describe("設定ファイルの読み書き", () => {
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
 
+  it.live("組み込み名と衝突して候補から外れた実行時モデルは既定の保存で復活させない", () => withTempDir((dir) => Effect.gen(function* () {
+    const configPath = join(dir, "config.json");
+    const collision = { name: "devin-gpt", route: "devin", model: "devin-gpt", dynamic: true } as const;
+    const saved = yield* saveSettings({ default: "devin-gpt", judge: "jev" }, [collision]).pipe(Effect.provide(layerFor(configPath)));
+    expect(saved.modelDefinitions.find((model) => model.name === "devin-gpt")).toMatchObject({ model: "gpt", builtIn: true });
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({ default: "devin-gpt" });
+  })));
+
   it.live("実行時カタログのモデルを既定に保存するときは実行定義も設定ファイルへ残す", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     const dynamicModel = {
