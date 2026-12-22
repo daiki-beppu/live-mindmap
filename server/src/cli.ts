@@ -1349,20 +1349,26 @@ const nativeGuiServerStatus = (port: number, commandName: string) =>
     }),
   );
 
+export const checkStartGuiServer = (port: number) =>
+  requestServer(port, ServerRoutes.sessionConfiguredStartCheck, { body: {} }).pipe(
+    Effect.asVoid,
+    Effect.catchTag("ServerFailed", (failure) => {
+      // アプリ未設定などの入力エラーは開始画面で修正できる。
+      if (failure.status === 400) return Effect.void;
+      if (failure.status === 404) {
+        return Effect.fail(new CommandFailed({ message: `ポート ${port} のサーバーは会議開始 GUI に対応していない版です。pnpm dev を起動し直してください` }));
+      }
+      return Effect.fail(new CommandFailed({
+        message: `会議開始 GUI の対応状況を確認できませんでした: ${failure.message}\npnpm dev のログを確認してから、もう一度 live-mindmap start-gui を実行してください`,
+      }));
+    }),
+  );
+
 const openNativeGui = (tab: NativeGuiTab, commandName: string) => Effect.gen(function* () {
   const gui = makeLiveNativeGui(yield* ChildProcessSpawner.ChildProcessSpawner);
   const prepared = yield* gui.prepare(tab);
   const port = yield* portConfig;
   const status = yield* nativeGuiServerStatus(port, commandName);
-  if (tab === "start") {
-    const configuredStartRouteMissing = yield* requestServer(port, ServerRoutes.sessionConfiguredStartCheck, { body: {} }).pipe(
-      Effect.as(false),
-      Effect.catchTag("ServerFailed", (failure) => Effect.succeed(failure.status === 404)),
-    );
-    if (configuredStartRouteMissing) {
-      return yield* new CommandFailed({ message: `ポート ${port} のサーバーは会議開始 GUI に対応していない版です。pnpm dev を起動し直してください` });
-    }
-  }
   const location = yield* Effect.orDie(modelConfigLocation);
   const configProblem = yield* Effect.try({
     try: () => settingsConfigPathProblem(location.configPath, status.path),
@@ -1372,6 +1378,7 @@ LIVE_MINDMAP_CONFIG の指定とファイルの権限を確かめてください
     }),
   });
   if (configProblem !== undefined) return yield* new CommandFailed({ message: configProblem });
+  if (tab === "start") yield* checkStartGuiServer(port);
   const outcome = yield* gui.open(prepared, port, tab);
   yield* write(`${formatNativeGuiOutcome(outcome, tab)}\n`);
 });
