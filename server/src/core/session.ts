@@ -133,7 +133,7 @@ export const SupplementEvent = Schema.Struct({
 export const logTimestamp = (shiftMs = 0): string => DateTime.formatIso(DateTime.addDuration(DateTime.nowUnsafe(), shiftMs));
 export const VocabEvent = Schema.Struct({
   type: Schema.Literal("vocab"),
-  words: Schema.Array(Schema.Struct({ surface: Schema.String, romaji: Schema.NullOr(Schema.String), source: Schema.Literals(["user", "screen", "carried"]) })),
+  words: Schema.Array(Schema.Struct({ surface: Schema.String, romaji: Schema.NullOr(Schema.String), source: Schema.Literals(["user", "screen", "carried"]), autoRead: Schema.optionalKey(Schema.Boolean) })),
 });
 export const VocabPoolEvent = Schema.Struct({ type: Schema.Literal("vocab-pool"), session: Schema.Int });
 export const ModelCallEvent = Schema.Struct({

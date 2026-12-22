@@ -81,14 +81,16 @@ function similarity(a: string, b: string): number {
 }
 
 const HIRAGANA = /^[ぁ-ゟ]+$/;
+const KATAKANA = /^(?:\p{Script=Katakana}|ー)+$/u;
 const PUNCTUATION_OR_SPACE = /^[\p{P}\s]*$/u;
 const WHITESPACE_ONLY = /^\s+$/;
 const OPTIONAL_WHITESPACE = /^\s*$/;
 export const normalizeSurface = (s: string): string => s.normalize("NFKC").toLowerCase();
 const isHiraganaOnly = (s: string): boolean => HIRAGANA.test(s);
+const isKatakanaOnly = (s: string): boolean => KATAKANA.test(s);
 const isLatinOnly = (s: string): boolean => /^[A-Za-z]+$/.test(s.normalize("NFKC"));
 
-type Term = { readonly surface: string; readonly key: string; readonly latin: boolean; readonly user: boolean; readonly protectKanji: boolean };
+type Term = { readonly surface: string; readonly key: string; readonly user: boolean; readonly protectKanji: boolean };
 type Candidate = { readonly location: number; readonly length: number; readonly span: string; readonly term: Term; readonly score: number };
 
 function spanOf(terms: readonly Term[], text: string, words: readonly Word[], i: number, j: number): { location: number; length: number; span: string; hiraganaEdge: boolean } | undefined {
@@ -109,14 +111,36 @@ function spanOf(terms: readonly Term[], text: string, words: readonly Word[], i:
   return { location, length, span, hiraganaEdge };
 }
 
-function scoreOf(term: Term, spanKey: string, isCommon: boolean, hiraganaEdge: boolean, hiraganaOnly: boolean): number | undefined {
-  if (isCommon && hiraganaOnly) return undefined;
-  if (isCommon && !term.latin && !term.user) return undefined;
+type CommonProtection = {
+  readonly exact: boolean;
+  readonly hiraganaSequence: boolean;
+};
+
+const commonProtectionOf = (span: string, spanWords: readonly Word[], commonWords: ReadonlySet<string>): CommonProtection => {
+  const surfaces = spanWords.map((word) => word.surface).filter((surface) => !WHITESPACE_ONLY.test(surface));
+  return {
+    exact: commonWords.has(span),
+    hiraganaSequence: surfaces.length >= 2 && surfaces.every((surface) => isHiraganaOnly(surface) && commonWords.has(surface)),
+  };
+};
+
+const loanwordSurface = (surface: string): boolean => isLatinOnly(surface) || isKatakanaOnly(surface);
+
+const blockedByCommonProtection = (term: Term, common: CommonProtection, score: number, hiraganaOnly: boolean, katakanaOnly: boolean): boolean => {
+  const userExact = term.user && score === 1;
+  if (common.hiraganaSequence && loanwordSurface(term.surface) && !userExact) return true;
+  if (!common.exact) return false;
+  if (hiraganaOnly) return true;
+  if (isLatinOnly(term.surface)) return (!katakanaOnly || score < 1) && !userExact;
+  return !userExact;
+};
+
+function scoreOf(term: Term, spanKey: string, common: CommonProtection, hiraganaEdge: boolean, hiraganaOnly: boolean, katakanaOnly: boolean): number | undefined {
   const ratio = spanKey.length / term.key.length;
   if (ratio < MIN_LENGTH_RATIO || ratio > MAX_LENGTH_RATIO) return undefined;
   const score = similarity(spanKey, term.key);
+  if (blockedByCommonProtection(term, common, score, hiraganaOnly, katakanaOnly)) return undefined;
   if (hiraganaEdge && score < 1) return undefined;
-  if (isCommon && !term.latin && score < 1) return undefined;
   if (term.key.length <= EXACT_ONLY_KEY_LENGTH && score < 1) return undefined;
   return score < MIN_SCORE ? undefined : score;
 }
@@ -124,13 +148,14 @@ function scoreOf(term: Term, spanKey: string, isCommon: boolean, hiraganaEdge: b
 const kanjiOnly = /^\p{Script=Han}+$/u;
 const protectsSpelling = (term: Term, span: string) => term.protectKanji && kanjiOnly.test(span);
 
-function bestTerm(terms: readonly Term[], span: string, spanKey: string, kanaWords: readonly string[], commonWords: ReadonlySet<string>, hiraganaEdge: boolean): { term: Term; score: number } | undefined {
+function bestTerm(terms: readonly Term[], span: string, spanKey: string, spanWords: readonly Word[], kanaWords: readonly string[], commonWords: ReadonlySet<string>, hiraganaEdge: boolean): { term: Term; score: number } | undefined {
   let best: { term: Term; score: number } | undefined;
-  const isCommon = commonWords.has(span);
+  const common = commonProtectionOf(span, spanWords, commonWords);
   const hiraganaOnly = isHiraganaOnly(span);
+  const katakanaOnly = isKatakanaOnly(span);
   for (const term of terms) {
     if (protectsSpelling(term, span)) continue;
-    const score = scoreOf(term, spanKey, isCommon, hiraganaEdge, hiraganaOnly);
+    const score = scoreOf(term, spanKey, common, hiraganaEdge, hiraganaOnly, katakanaOnly);
     if (score !== undefined && (best === undefined || score > best.score)) best = { term, score };
   }
   if (best === undefined) return undefined;
@@ -169,8 +194,9 @@ function candidatesFrom(terms: readonly Term[], text: string, words: readonly Wo
   const found: Candidate[] = [];
   for (const span of phoneticSpansFrom(text, words, i)) {
     const area = spanOf(terms, text, words, span.first, span.last);
-    const kanaWords = words.slice(span.first, span.last + 1).map((w) => w.surface).filter(isHiraganaOnly);
-    const best = area && bestTerm(terms, area.span, span.spanKey, kanaWords, commonWords, area.hiraganaEdge);
+    const spanWords = words.slice(span.first, span.last + 1);
+    const kanaWords = spanWords.map((w) => w.surface).filter(isHiraganaOnly);
+    const best = area && bestTerm(terms, area.span, span.spanKey, spanWords, kanaWords, commonWords, area.hiraganaEdge);
     if (area && best) found.push({ location: area.location, length: area.length, span: area.span, term: best.term, score: best.score });
   }
   return found;
@@ -184,10 +210,10 @@ function termsOf(v: VocabularyWord): Term[] {
   const key = matchKey(v.romaji);
   const protectKanji = v.autoRead === true && kanjiOnly.test(v.surface);
   const user = v.source === "user";
-  const result: Term[] = key === "" ? [] : [{ surface: v.surface, key, latin: isLatinOnly(v.surface), user, protectKanji }];
+  const result: Term[] = key === "" ? [] : [{ surface: v.surface, key, user, protectKanji }];
   const spoken = acronymKey(v.surface);
   if (spoken !== undefined && spoken !== "" && spoken !== key) {
-    result.push({ surface: v.surface, key: spoken, latin: false, user, protectKanji });
+    result.push({ surface: v.surface, key: spoken, user, protectKanji });
   }
   return result;
 }
@@ -225,13 +251,14 @@ type ScoredSpan = {
   readonly span: string;
   readonly score: number;
   readonly ratio: number;
-  readonly common: boolean;
+  readonly common: CommonProtection;
   readonly hiraganaOnly: boolean;
+  readonly katakanaOnly: boolean;
   readonly hiraganaEdge: boolean;
   readonly kanaWords: readonly string[];
 };
 
-const blockedByCommonWords = (span: ScoredSpan) => span.common && (span.hiraganaOnly || (!span.term.latin && (!span.term.user || span.score < 1)));
+const blockedByCommonWords = (span: ScoredSpan) => blockedByCommonProtection(span.term, span.common, span.score, span.hiraganaOnly, span.katakanaOnly);
 
 const inspectionOf = (span: ScoredSpan): TermInspection => {
   if (span.ratio < MIN_LENGTH_RATIO || span.ratio > MAX_LENGTH_RATIO) return { kind: "matching", reason: "length-ratio", score: span.score };
@@ -278,7 +305,7 @@ export function inspectVocabularyMatches(vocabulary: readonly VocabularyWord[], 
     for (const bigram of bigrams) byBigram.set(bigram, [...byBigram.get(bigram) ?? [], index]);
   }
   const best = new Map<string, TermInspection>();
-  const consider = (entryIndex: number, spanKey: string, area: NonNullable<ReturnType<typeof spanOf>>, kanaWords: readonly string[]) => {
+  const consider = (entryIndex: number, spanKey: string, area: NonNullable<ReturnType<typeof spanOf>>, spanWords: readonly Word[]) => {
     const entry = entries[entryIndex]!;
     const ratio = spanKey.length / entry.term.key.length;
     if (ratio < MIN_LENGTH_RATIO || ratio > MAX_LENGTH_RATIO) {
@@ -290,10 +317,11 @@ export function inspectVocabularyMatches(vocabulary: readonly VocabularyWord[], 
       span: area.span,
       score: similarity(spanKey, entry.term.key),
       ratio,
-      common: commonWords.has(area.span),
+      common: commonProtectionOf(area.span, spanWords, commonWords),
       hiraganaOnly: isHiraganaOnly(area.span),
+      katakanaOnly: isKatakanaOnly(area.span),
       hiraganaEdge: area.hiraganaEdge,
-      kanaWords,
+      kanaWords: spanWords.map((w) => w.surface).filter(isHiraganaOnly),
     };
     best.set(entry.word.surface, betterInspection(best.get(entry.word.surface), inspectionOf(scored)));
   };
@@ -306,8 +334,8 @@ export function inspectVocabularyMatches(vocabulary: readonly VocabularyWord[], 
     if (area === undefined) continue;
     const candidates = candidateIndexes(phonetic.spanKey);
     if (candidates.size === 0) continue;
-    const kanaWords = words.slice(phonetic.first, phonetic.last + 1).map((w) => w.surface).filter(isHiraganaOnly);
-    for (const index of candidates) consider(index, phonetic.spanKey, area, kanaWords);
+    const spanWords = words.slice(phonetic.first, phonetic.last + 1);
+    for (const index of candidates) consider(index, phonetic.spanKey, area, spanWords);
   }
   return best;
 }

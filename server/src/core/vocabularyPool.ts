@@ -415,6 +415,7 @@ type VocabState = {
   readonly user: boolean;
   readonly screen: boolean;
   readonly firstIndex: number;
+  readonly autoRead: boolean | undefined;
 };
 
 type RemarkState = {
@@ -622,10 +623,14 @@ const analyzeVocabularyEvidence = (
   return result;
 };
 
+const autoReadAfter = (known: VocabState | undefined, word: typeof VocabEvent.Type.words[number]): boolean =>
+  word.source !== "user" && ((known?.autoRead ?? false) || word.autoRead === true);
+
 const rememberVocabWords = (vocab: Map<string, VocabState>, words: ReadonlyArray<typeof VocabEvent.Type.words[number]>, index: number): void => {
   for (const w of words) {
     if (w.surface === "") continue;
     const known = vocab.get(w.surface);
+    if (w.source === "user" && known !== undefined) vocab.delete(w.surface);
     const romaji = w.source === "user" && w.romaji !== null ? w.romaji : (known?.romaji ?? w.romaji);
     vocab.set(w.surface, {
       surface: w.surface,
@@ -633,6 +638,7 @@ const rememberVocabWords = (vocab: Map<string, VocabState>, words: ReadonlyArray
       user: (known?.user ?? false) || w.source === "user",
       screen: (known?.screen ?? false) || w.source === "screen",
       firstIndex: known?.firstIndex ?? index,
+      autoRead: autoReadAfter(known, w),
     });
   }
 };
@@ -659,14 +665,268 @@ const collectVocabularyEvents = Effect.fnUntraced(function* <E>(events: Stream.S
   return { session, vocab, remarks };
 });
 
-const spokenSurfaces = (vocab: ReadonlyMap<string, VocabState>, remarks: ReadonlyArray<RemarkState>): ReadonlySet<string> => {
+const asciiWordSurface = (normalized: string): boolean => /^[a-z0-9]+$/.test(normalized);
+
+const containsSpokenSurface = (text: string, normalizedSurface: string): boolean => {
+  const normalizedText = normalizeSurface(text);
+  if (!asciiWordSurface(normalizedSurface)) return normalizedText.includes(normalizedSurface);
+  let from = 0;
+  for (;;) {
+    const index = normalizedText.indexOf(normalizedSurface, from);
+    if (index < 0) return false;
+    const before = index === 0 ? undefined : normalizedText[index - 1]!;
+    const after = normalizedText[index + normalizedSurface.length];
+    if ((before === undefined || !/[a-z0-9]/.test(before)) && (after === undefined || !/[a-z0-9]/.test(after))) return true;
+    from = index + normalizedSurface.length;
+  }
+};
+
+type AlignmentPair = { readonly corrected: number; readonly final: number };
+type CorrectionProbe = {
+  readonly replacements: ReturnType<typeof correctRemark>["replacements"];
+  readonly reproduced: boolean;
+  readonly alignment: readonly AlignmentPair[] | undefined;
+  readonly asciiSurfaces: ReadonlySet<string>;
+  readonly normalizedFinal: string;
+  readonly correctedSpans: ReadonlyArray<readonly [number, number]>;
+};
+type CorrectionProbes = Map<object, CorrectionProbe>;
+
+type NormalizedText = {
+  readonly text: string;
+  readonly offsets: readonly number[];
+};
+
+const normalizeWithOffsets = (text: string): NormalizedText => {
+  const offsets = new Array<number>(text.length + 1);
+  let normalized = "";
+  let index = 0;
+  while (index < text.length) {
+    offsets[index] = normalized.length;
+    const char = String.fromCodePoint(text.codePointAt(index)!);
+    if (char.length === 2) offsets[index + 1] = normalized.length;
+    normalized += normalizeSurface(char);
+    index += char.length;
+  }
+  offsets[text.length] = normalized.length;
+  return { text: normalized, offsets };
+};
+
+const ALIGNMENT_CELL_LIMIT = 1_000_000;
+
+const alignmentCostsOf = (corrected: string, final: string, width: number): Uint32Array => {
+  const costs = new Uint32Array((corrected.length + 1) * width);
+  for (let r = 1; r <= corrected.length; r++) costs[r * width] = r;
+  for (let f = 1; f <= final.length; f++) costs[f] = f;
+  for (let r = 1; r <= corrected.length; r++) {
+    for (let f = 1; f <= final.length; f++) {
+      const substitution = costs[(r - 1) * width + f - 1]! + (corrected[r - 1] === final[f - 1] ? 0 : 1);
+      costs[r * width + f] = Math.min(substitution, costs[(r - 1) * width + f]! + 1, costs[r * width + f - 1]! + 1);
+    }
+  }
+  return costs;
+};
+
+const traceAlignment = (corrected: string, final: string, width: number, costs: Uint32Array): AlignmentPair[] => {
+  const pairs: AlignmentPair[] = [];
+  let r = corrected.length;
+  let f = final.length;
+  while (r > 0 || f > 0) {
+    const current = costs[r * width + f]!;
+    const substitution = r > 0 && f > 0 && current === costs[(r - 1) * width + f - 1]! + (corrected[r - 1] === final[f - 1] ? 0 : 1);
+    if (substitution) {
+      if (corrected[r - 1] === final[f - 1]) pairs.push({ corrected: r - 1, final: f - 1 });
+      r--;
+      f--;
+    } else if (r > 0 && current === costs[(r - 1) * width + f]! + 1) {
+      r--;
+    } else {
+      f--;
+    }
+  }
+  return pairs.reverse();
+};
+
+const alignmentOf = (corrected: string, final: string): AlignmentPair[] | undefined => {
+  if (corrected.length * final.length > ALIGNMENT_CELL_LIMIT) return undefined;
+  const width = final.length + 1;
+  return traceAlignment(corrected, final, width, alignmentCostsOf(corrected, final, width));
+};
+
+const correctionProbeOf = (
+  index: number,
+  event: typeof RemarkEvent.Type,
+  entries: ReadonlyArray<VocabState>,
+  commonWords: ReadonlySet<string>,
+  probes: CorrectionProbes,
+): CorrectionProbe | undefined => {
+  if (event.raw === undefined || event.words === undefined) return undefined;
+  const cached = probes.get(event);
+  if (cached !== undefined) return cached;
+  const vocabulary = entries.flatMap((entry) => entry.firstIndex > index || entry.romaji === null
+    ? []
+    : [{ surface: entry.surface, romaji: entry.romaji, source: entry.user ? "user" as const : "screen" as const, ...(entry.autoRead ? { autoRead: true } : {}) }]);
+  const correction = correctRemark(vocabulary, event.raw, event.words, commonWords);
+  const reproduced = correction.text === event.remark.text;
+  const normalizedCorrected = normalizeWithOffsets(correction.text);
+  const normalizedFinal = normalizeWithOffsets(event.remark.text);
+  let shift = 0;
+  const correctedSpans = correction.replacements.map((replacement) => {
+    const start = normalizedCorrected.offsets[replacement.location + shift]!;
+    const end = normalizedCorrected.offsets[replacement.location + shift + replacement.surface.length]!;
+    shift += replacement.surface.length - replacement.length;
+    return [start, end] as const;
+  });
+  const probe = {
+    replacements: correction.replacements,
+    reproduced,
+    alignment: reproduced ? undefined : alignmentOf(normalizedCorrected.text, normalizedFinal.text),
+    asciiSurfaces: new Set(vocabulary.flatMap((word) => {
+      const surface = normalizeSurface(word.surface);
+      return printableAsciiSurface(surface) ? [surface] : [];
+    })),
+    normalizedFinal: normalizedFinal.text,
+    correctedSpans,
+  };
+  probes.set(event, probe);
+  return probe;
+};
+
+const finalIntervalOf = (
+  alignment: readonly AlignmentPair[],
+  correctedStart: number,
+  correctedEnd: number,
+  finalLength: number,
+  ignoredFinalStart: number,
+  ignoredFinalEnd: number,
+): readonly [number, number] => {
+  let start = 0;
+  let end = finalLength;
+  for (const pair of alignment) {
+    if (pair.final >= ignoredFinalStart && pair.final < ignoredFinalEnd) continue;
+    if (pair.corrected < correctedStart) start = pair.final + 1;
+    if (pair.corrected >= correctedEnd) {
+      end = pair.final;
+      break;
+    }
+  }
+  return [start, end];
+};
+
+const printableAscii = (char: string): boolean => /[!-~]/.test(char);
+const printableAsciiSurface = (normalized: string): boolean => /^[!-~]+$/.test(normalized);
+
+const explainableAsciiRun = (run: string, asciiSurfaces: ReadonlySet<string>): boolean => {
+  if (run === "") return true;
+  const reachable = new Array<boolean>(run.length + 1).fill(false);
+  reachable[0] = true;
+  for (let i = 0; i < run.length; i++) {
+    if (!reachable[i]) continue;
+    if (!/[a-z0-9]/.test(run[i]!)) reachable[i + 1] = true;
+    for (const surface of asciiSurfaces) {
+      if (run.startsWith(surface, i)) reachable[i + surface.length] = true;
+    }
+  }
+  return reachable[run.length]!;
+};
+
+const alignedIntervalOf = (
+  alignment: readonly AlignmentPair[],
+  correctedStart: number,
+  correctedEnd: number,
+  finalLength: number,
+  occurrenceStart: number,
+  occurrenceEnd: number,
+): readonly [number, number] | undefined => {
+  const interval = finalIntervalOf(alignment, correctedStart, correctedEnd, finalLength, occurrenceStart, occurrenceEnd);
+  const supported = alignment.some((pair) =>
+    pair.corrected >= correctedStart && pair.corrected < correctedEnd
+    && pair.final >= occurrenceStart && pair.final < occurrenceEnd
+    && pair.final - occurrenceStart === pair.corrected - correctedStart
+  );
+  return supported && occurrenceStart >= interval[0] && occurrenceEnd <= interval[1] ? interval : undefined;
+};
+
+const asciiNeighborsExplainable = (
+  normalizedFinal: string,
+  interval: readonly [number, number],
+  occurrenceStart: number,
+  occurrenceEnd: number,
+  asciiSurfaces: ReadonlySet<string>,
+): boolean => {
+  let beforeStart = occurrenceStart;
+  while (beforeStart > interval[0] && printableAscii(normalizedFinal[beforeStart - 1]!)) beforeStart--;
+  let afterEnd = occurrenceEnd;
+  while (afterEnd < interval[1] && printableAscii(normalizedFinal[afterEnd]!)) afterEnd++;
+  const before = normalizedFinal.slice(beforeStart, occurrenceStart);
+  const after = normalizedFinal.slice(occurrenceEnd, afterEnd);
+  return explainableAsciiRun(before, asciiSurfaces) && explainableAsciiRun(after, asciiSurfaces);
+};
+
+const alignedOccurrence = (
+  normalizedFinal: string,
+  normalizedSurface: string,
+  asciiSurfaces: ReadonlySet<string>,
+  alignment: readonly AlignmentPair[],
+  correctedStart: number,
+  correctedEnd: number,
+): boolean => {
+  const ascii = asciiWordSurface(normalizedSurface);
+  let from = 0;
+  for (;;) {
+    const index = normalizedFinal.indexOf(normalizedSurface, from);
+    if (index < 0) return false;
+    const occurrenceEnd = index + normalizedSurface.length;
+    const interval = alignedIntervalOf(alignment, correctedStart, correctedEnd, normalizedFinal.length, index, occurrenceEnd);
+    if (interval !== undefined && (!ascii || asciiNeighborsExplainable(normalizedFinal, interval, index, occurrenceEnd, asciiSurfaces))) return true;
+    from = index + 1;
+  }
+};
+
+const correctionProduced = (
+  surface: string,
+  index: number,
+  event: typeof RemarkEvent.Type,
+  entries: ReadonlyArray<VocabState>,
+  commonWords: ReadonlySet<string>,
+  probes: CorrectionProbes,
+): boolean => {
+  const probe = correctionProbeOf(index, event, entries, commonWords, probes);
+  if (probe === undefined) return false;
+  const normalized = normalizeSurface(surface);
+  return probe.replacements.some((replacement, index) => {
+    if (normalizeSurface(replacement.surface) !== normalized) return false;
+    if (probe.reproduced) return true;
+    if (probe.alignment === undefined) return false;
+    const [correctedStart, correctedEnd] = probe.correctedSpans[index]!;
+    return alignedOccurrence(probe.normalizedFinal, normalized, probe.asciiSurfaces, probe.alignment, correctedStart, correctedEnd);
+  });
+};
+
+const spokenInRemark = (
+  surface: string,
+  normalizedSurface: string,
+  index: number,
+  event: typeof RemarkEvent.Type,
+  entries: ReadonlyArray<VocabState>,
+  commonWords: ReadonlySet<string>,
+  probes: CorrectionProbes,
+): boolean => {
+  if (!normalizeSurface(event.remark.text).includes(normalizedSurface)) return false;
+  if (event.raw === undefined) return containsSpokenSurface(event.remark.text, normalizedSurface);
+  return correctionProduced(surface, index, event, entries, commonWords, probes)
+    || (containsSpokenSurface(event.remark.text, normalizedSurface) && containsSpokenSurface(event.raw, normalizedSurface));
+};
+
+const spokenSurfaces = (vocab: ReadonlyMap<string, VocabState>, remarks: ReadonlyArray<RemarkState>, commonWords: ReadonlySet<string>): ReadonlySet<string> => {
+  const entries = [...vocab.values()];
   const pending = new Map([...vocab.keys()].map((surface) => [surface, normalizeSurface(surface)] as const));
+  const probes: CorrectionProbes = new Map();
   const spoken = new Set<string>();
-  for (const { event } of remarks) {
+  for (const { index, event } of remarks) {
     if (pending.size === 0) break;
-    const text = normalizeSurface(event.remark.text);
     for (const [surface, normalized] of pending) {
-      if (!text.includes(normalized)) continue;
+      if (!spokenInRemark(surface, normalized, index, event, entries, commonWords, probes)) continue;
       spoken.add(surface);
       pending.delete(surface);
     }
@@ -677,7 +937,7 @@ const spokenSurfaces = (vocab: ReadonlyMap<string, VocabState>, remarks: Readonl
 export const sessionVocabularyUsage = Effect.fnUntraced(function* <E>(events: Stream.Stream<unknown, E>, commonWords: ReadonlySet<string> = new Set(), candidateReadings: ReadonlyMap<string, ReadonlyArray<string>> = new Map()): Effect.fn.Return<PoolSessionUsage | undefined, InvalidLogEvent | E> {
   const { session, vocab, remarks } = yield* collectVocabularyEvents(events);
   if (session === undefined) return undefined;
-  const spoken = spokenSurfaces(vocab, remarks);
+  const spoken = spokenSurfaces(vocab, remarks, commonWords);
   const evidence = analyzeVocabularyEvidence(vocab, remarks, commonWords, candidateReadings);
   const words = [...vocab.values()].map((w) => ({
     surface: w.surface,

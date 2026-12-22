@@ -392,7 +392,7 @@ describe("溜まりの性質（Formal Spec: invPoolOnlySpokenOrUser・invAgedOut
 describe("sessionVocabularyUsage（ログの行から、そのセッションの語の使われ方を導く）", () => {
   const start = { type: "start", title: "t" };
   const remark = (id: string, text: string, extra: Record<string, unknown> = {}) => ({ type: "remark", remark: { id, track: "相手", start: 0, end: 1, text }, ...extra });
-  const vocab = (...words: { surface: string; romaji: string | null; source: "user" | "screen" | "carried" }[]) => ({ type: "vocab", words });
+  const vocab = (...words: { surface: string; romaji: string | null; source: "user" | "screen" | "carried"; autoRead?: boolean }[]) => ({ type: "vocab", words });
   const usageFromLog = (events: ReadonlyArray<unknown>, commonWords: ReadonlySet<string> = new Set(), candidateReadings: ReadonlyMap<string, ReadonlyArray<string>> = new Map()) => sessionVocabularyUsage(Stream.fromIterable(events), commonWords, candidateReadings);
   const utterance = (...tokens: ReadonlyArray<readonly [string, string]>) => {
     let location = 0;
@@ -414,22 +414,22 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
     expect(usage?.words).toEqual([]);
   }));
 
-  it.effect("vocab-pool の行のセッション番号と、vocab の行の語ごとの「話された／足した」を返す。話されたかは直した後の発言（remark.text）で決める", () => Effect.gen(function* () {
+  it.effect("vocab-pool の行のセッション番号と、vocab の行の語ごとの「話された／足した」を返す。補正で出た語は今の規則で再現できるときだけ話された語にする", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([
       start,
       { type: "vocab-pool", session: 3 },
+      vocab({ surface: "港南店", romaji: "kounanten", source: "screen" }),
+      remark("r1", "港南店に行きます", utterance(["江南", "kounan"], ["店", "ten"], ["に", "ni"], ["行き", "iki"], ["ます", "masu"])),
       vocab(
-        { surface: "港南店", romaji: "kounanten", source: "screen" },
         { surface: "Zendesk", romaji: "zendesuku", source: "screen" },
         { surface: "葛西", romaji: "kasai", source: "user" },
         { surface: "渋谷", romaji: null, source: "carried" },
       ),
-      remark("r1", "港南店に行きます", { raw: "江南店に行きます" }),
     ]);
     expect(usage?.session).toBe(3);
     const words = byName(usage!.words);
-    expect(words["港南店"]).toEqual({ surface: "港南店", romaji: "kounanten", spoken: true, user: false, evidence: { screen: true } });
-    expect(words["Zendesk"]).toEqual({ surface: "Zendesk", romaji: "zendesuku", spoken: false, user: false, evidence: { screen: true } });
+    expect(words["港南店"]).toEqual({ surface: "港南店", romaji: "kounanten", spoken: true, user: false, evidence: { screen: true, replacements: { total: 1, common: 0 } } });
+    expect(words["Zendesk"]).toMatchObject({ surface: "Zendesk", romaji: "zendesuku", spoken: false, user: false });
     expect(words["葛西"]).toEqual({ surface: "葛西", romaji: "kasai", spoken: false, user: true });
     expect(words["渋谷"]).toEqual({ surface: "渋谷", romaji: null, spoken: false, user: false });
     expect(usage!.words).toHaveLength(4);
@@ -448,6 +448,225 @@ describe("sessionVocabularyUsage（ログの行から、そのセッションの
   it.effect("直す前の本文（raw）にしか無い語は話された語にしない（直した後の発言で決める）", () => Effect.gen(function* () {
     const usage = yield* usageFromLog([start, { type: "vocab-pool", session: 1 }, vocab({ surface: "江南店", romaji: "kounanten", source: "screen" }), remark("r1", "港南店に行きます", { raw: "江南店に行きます" })]);
     expect(byName(usage!.words)["江南店"]).toMatchObject({ spoken: false });
+  }));
+
+  it.effect("今の規則で再現できない誤った補正でしか出ない語は、話された語にしない", () => Effect.gen(function* () {
+    const original = utterance(["で", "de"], ["えっ", "e"], ["と", "to"]);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "Date", romaji: "deito", source: "screen" }),
+      remark("r1", "Date", original),
+    ], new Set(["で", "えっ", "と"]));
+    expect(byName(usage!.words)["Date"]).toMatchObject({ spoken: false });
+  }));
+
+  it.effect("正しく再現できる補正で出た語は、話された語に残す", () => Effect.gen(function* () {
+    const original = utterance(["ズーム", "zūmu"], ["で", "de"]);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "Zoom", romaji: "zūmu", source: "screen" }),
+      remark("r1", "Zoomで", original),
+    ], new Set(["ズーム"]));
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("読みを自動修正した持ち越し語の保護も再補正に使い、同音の画面語の正しい補正を話された語に残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab(
+        { surface: "三輪", romaji: "miwa", source: "carried", autoRead: true },
+        { surface: "美和", romaji: "miwa", source: "screen" },
+      ),
+      remark("r1", "美和", utterance(["三和", "miwa"])),
+    ]);
+    expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("読みを手動で上書きした持ち越し語は autoRead を外して再補正し、漢字から漢字への補正を話された語に残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "三輪", romaji: "miwa", source: "carried", autoRead: true }),
+      vocab({ surface: "三輪", romaji: "miwa", source: "user" }),
+      remark("r1", "三輪", utterance(["美和", "miwa"])),
+    ]);
+    expect(byName(usage!.words)["三輪"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("読みを手動で上書きした持ち越し語は、実際の補正と同じく同点候補の後ろへ移して再補正する", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "三輪", romaji: "miwa", source: "carried", autoRead: true }),
+      vocab({ surface: "美和", romaji: "miwa", source: "screen" }),
+      vocab({ surface: "三輪", romaji: "miwa", source: "user" }),
+      remark("r1", "美和", utterance(["三和", "miwa"])),
+    ]);
+    expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("再補正と保存本文が一致する長い発言でも英字の補正語を残す", () => Effect.gen(function* () {
+    const suffix = "あ".repeat(1000);
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "Zoom", romaji: "zūmu", source: "screen" }),
+      remark("r1", "Zoom" + suffix, utterance(["ズーム", "zūmu"], [suffix, "a"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("再補正と別の位置にしかない漢字の補正語は残さない", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "美和", romaji: "miwa", source: "screen" }),
+      remark("r1", "三和と美和", utterance(["三和", "miwa"], ["と", "to"], ["未明", "mimei"])),
+    ]);
+    expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: false });
+  }));
+
+  it.effect("隣の語の補正が変わっても、位置が合う漢字の補正語は残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "美和", romaji: "miwa", source: "screen" }),
+      remark("r1", "和美和", utterance(["三和", "miwa"], ["美", "mi"])),
+    ]);
+    expect(byName(usage!.words)["美和"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("隣の語の読み修正で再現が変わっても、位置が合う英字の補正語は残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab(
+        { surface: "Zoom", romaji: "zūmu", source: "screen" },
+        { surface: "Note", romaji: "nooto", source: "screen" },
+      ),
+      remark("r1", "ZoomNoteと", utterance(["ズーム", "zūmu"], ["MN", "emenu"], ["と", "to"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("省略記号で正規化後の位置がずれても、位置が合う英字の補正語は残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab(
+        { surface: "Zoom", romaji: "zūmu", source: "screen" },
+        { surface: "HAI", romaji: "hai", source: "screen" },
+      ),
+      remark("r1", "……Zoomで会議にHAIた", utterance(["……", ""], ["ズーム", "zūmu"], ["で", "de"], ["会議", "kaigi"], ["に", "ni"], ["入っ", "hai"], ["た", "ta"])),
+    ], new Set(["入っ"]));
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("後の読み修正で再現できる補正でも、保存本文の別の英字語の一部なら残さない", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "HAI", romaji: "hai", source: "screen" }),
+      remark("r1", "OpenHAIハイ", utterance(["OpenHAI", "openhai"], ["ハイ", "hai"])),
+    ]);
+    expect(byName(usage!.words)["HAI"]).toMatchObject({ spoken: false });
+  }));
+
+  it.effect("正しい補正の直後に英数字が続いても、再現できる語は話された語に残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "Zoom", romaji: "zūmu", source: "screen" }),
+      remark("r1", "ZoomAPI", utterance(["ズーム", "zūmu"], ["API", "api"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("隣の誤補正が現在の規則で戻っても、位置が合う正しい英字語は話された語に残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab(
+        { surface: "Zoom", romaji: "zūmu", source: "screen" },
+        { surface: "HAI", romaji: "hai", source: "screen" },
+      ),
+      remark("r1", "ZoomHAIた", utterance(["ズーム", "zūmu"], ["入っ", "hai"], ["た", "ta"])),
+    ], new Set(["入っ"]));
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+    expect(byName(usage!.words)["HAI"]).toMatchObject({ spoken: false });
+  }));
+
+  it.effect("後続の英字と文字が重なっても、正しく補正された語は話された語に残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "Zoom", romaji: "zūmu", source: "screen" }),
+      remark("r1", "Zoomonline", utterance(["ズーム", "zūmu"], ["online", "online"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("記号を含む語彙が隣にあっても、位置が合う英字語は話された語に残す", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab(
+        { surface: "Zoom", romaji: "zūmu", source: "screen" },
+        { surface: "C++", romaji: "cpp", source: "screen" },
+      ),
+      remark("r1", "ZoomC++", utterance(["ズーム", "zūmu"], ["未明", "mimei"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("補正語に続く句読点だけでは、別の英字語の一部とみなさない", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "Zoom", romaji: "zūmu", source: "screen" }),
+      remark("r1", "Zoom!", utterance(["ズーム", "zūmu"], ["未明", "mimei"])),
+    ]);
+    expect(byName(usage!.words)["Zoom"]).toMatchObject({ spoken: true });
+  }));
+
+  it.effect("再補正した語が保存本文では別の英字語の一部なら、話された語にしない", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "HAI", romaji: "hai", source: "screen" }),
+      remark("r1", "CHAI", utterance(["ハイ", "hai"])),
+    ]);
+    expect(byName(usage!.words)["HAI"]).toMatchObject({ spoken: false });
+  }));
+
+  it.effect("再補正が別の位置で出した英字語と、保存本文の部分一致を混同しない", () => Effect.gen(function* () {
+    const usage = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "HAI", romaji: "hai", source: "screen" }),
+      remark("r1", "ハイ CHAI", utterance(["ハイ", "hai"], [" ", " "], ["CHAI", "chai"])),
+    ]);
+    expect(byName(usage!.words)["HAI"]).toMatchObject({ spoken: false });
+  }));
+
+  it.effect("英字の語は、別の英単語の一部に出ただけでは話された語にしない", () => Effect.gen(function* () {
+    const partial = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "AI", romaji: "ai", source: "screen" }),
+      remark("r1", "OpenAIを使う"),
+    ]);
+    expect(byName(partial!.words)["AI"]).toMatchObject({ spoken: false });
+    const standalone = yield* usageFromLog([
+      start,
+      { type: "vocab-pool", session: 1 },
+      vocab({ surface: "AI", romaji: "ai", source: "screen" }),
+      remark("r1", "AIを使う"),
+    ]);
+    expect(byName(standalone!.words)["AI"]).toMatchObject({ spoken: true });
   }));
 
   it.effect("共有画面の lines に出ただけの語は話された語にならない", () => Effect.gen(function* () {

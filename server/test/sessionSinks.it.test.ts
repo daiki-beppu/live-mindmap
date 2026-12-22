@@ -1034,7 +1034,7 @@ describe("SessionSinks（実物 Layer）: 過去のセッションの語彙を�
       const third = yield* runSession(sessionsDir, ({ dir }) => Effect.gen(function* () {
         yield* awaitVocabLines(dir, 1);
       }));
-      expect(vocabLines(third)[0]!.words).toContainEqual({ surface: "三輪田", romaji: "miwata", source: "carried" });
+      expect(vocabLines(third)[0]!.words).toContainEqual({ surface: "三輪田", romaji: "miwata", source: "carried", autoRead: true });
     }).pipe(Effect.provide(layer));
   });
 

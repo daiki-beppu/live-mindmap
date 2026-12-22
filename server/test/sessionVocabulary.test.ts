@@ -276,6 +276,11 @@ describe("sessionVocabulary", () => {
     ] }]);
   }));
 
+  it.effect("読みを自動修正した持ち越し語は、ログでも autoRead を残す", () => Effect.gen(function* () {
+    const { lines } = yield* open(source({}).read, { carried: [{ surface: "三輪", romaji: "miwa", autoRead: true }] });
+    expect(lines).toEqual([{ type: "vocab", words: [{ surface: "三輪", romaji: "miwa", source: "carried", autoRead: true }] }]);
+  }));
+
   it.effect("読み待ちを中断すると各語をnullで一度記録する", () => Effect.gen(function* () {
     const reading = yield* heldSource();
     const scope = yield* Effect.acquireRelease(Scope.make(), (s) => Scope.close(s, Exit.void));
