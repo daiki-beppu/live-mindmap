@@ -42,6 +42,15 @@ const voiceSimilarity = (voice: SpeakerVoice, centroid: readonly number[]): numb
   return best;
 };
 
+const voicesSimilarity = (a: SpeakerVoice, b: SpeakerVoice): number | undefined => {
+  let best: number | undefined;
+  for (const sample of voiceSamples(b)) {
+    const similarity = voiceSimilarity(a, sample);
+    if (similarity !== undefined && (best === undefined || similarity > best)) best = similarity;
+  }
+  return best;
+};
+
 const speakerVoiceScores = (store: SpeakerVoiceStore, centroid: readonly number[]): SpeakerVoiceMatch[] =>
   store.speakers.flatMap((voice) => {
     const similarity = voiceSimilarity(voice, centroid);
@@ -81,7 +90,7 @@ export const uniqueSpeakerVoiceMatch = (store: SpeakerVoiceStore, centroid: read
   const scores = speakerVoiceScores(store, centroid);
   const best = scores[0];
   if (best === undefined || best.similarity < threshold) return undefined;
-  // 従来の 0.9 以上では従来どおり判定する。0.85〜0.9 の緩い一致は、手で確認済みの同名の見本が複数支え、別名と十分離れているときだけにする。
+  // 従来の 0.9 以上では従来どおり判定する。0.85〜0.9 の緩い一致は、同名で残っている独立した見本が複数支え、別名と十分離れているときだけにする。
   const ambiguityThreshold = best.similarity >= LINK_MIN_SIMILARITY ? LINK_MIN_SIMILARITY : threshold;
   const matches = scores.filter((match) => match.similarity >= ambiguityThreshold);
   if (matches.some((match) => match.voice.name !== best.voice.name)) return undefined;
@@ -111,6 +120,29 @@ const compactSamples = (samples: readonly (readonly number[])[]): number[][] => 
   }
   while (compacted.length > VOICE_SAMPLE_MAX_COUNT) compacted.splice(closestPair(compacted)?.first ?? 0, 1);
   return compacted;
+};
+
+const mergeVoices = (first: SpeakerVoice, second: SpeakerVoice): SpeakerVoice => {
+  const latest = second.updatedAt > first.updatedAt ? second : first;
+  return {
+    ...first,
+    centroid: copyCentroid(latest.centroid),
+    centroids: compactSamples([...voiceSamples(first), ...voiceSamples(second)]),
+    updatedAt: latest.updatedAt,
+  };
+};
+
+export const mergeSpeakerVoiceDuplicates = (store: SpeakerVoiceStore): SpeakerVoiceStore => {
+  const speakers: SpeakerVoice[] = [];
+  for (const voice of store.speakers) {
+    const normalized = { ...voice, centroids: compactSamples(voiceSamples(voice)) };
+    const index = speakers.findIndex((existing) =>
+      existing.name === normalized.name && (voicesSimilarity(existing, normalized) ?? 0) >= VOICE_SAMPLE_MIN_SIMILARITY
+    );
+    if (index === -1) speakers.push(normalized);
+    else speakers[index] = mergeVoices(speakers[index]!, normalized);
+  }
+  return { version: 1, speakers };
 };
 
 export const upsertSpeakerVoice = (

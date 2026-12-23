@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { emptySpeakerVoiceStore, formatSpeakerVoiceTable, forgetSpeakerVoice, uniqueSpeakerVoiceMatch, upsertSpeakerVoice } from "../src/core/index.ts";
+import { emptySpeakerVoiceStore, formatSpeakerVoiceTable, forgetSpeakerVoice, mergeSpeakerVoiceDuplicates, uniqueSpeakerVoiceMatch, upsertSpeakerVoice } from "../src/core/index.ts";
 
 const entry = (id: string, name: string, centroid: readonly number[]) => ({ id, name, centroid, updatedAt: "2026-12-15T00:00:00.000Z" });
 const unit = (degrees: number) => {
@@ -63,6 +63,19 @@ describe("話者の声の特徴の表", () => {
     const store = { version: 1 as const, speakers: [voice] };
 
     expect(uniqueSpeakerVoiceMatch(store, unit(34))?.voice.id).toBe("a");
+  });
+
+  it("近い同名の重複登録は複数見本の 1 件へまとめ、遠い同名は残す", () => {
+    const older = { ...entry("a", "田中", evidenceA), updatedAt: "2026-12-15T00:00:00.000Z" };
+    const newer = { ...entry("b", "田中", evidenceB), updatedAt: "2026-12-16T00:00:00.000Z" };
+    const distant = entry("c", "田中", [0, 0, 0, 1]);
+
+    const merged = mergeSpeakerVoiceDuplicates({ version: 1, speakers: [older, newer, distant] });
+
+    expect(merged.speakers).toHaveLength(2);
+    expect(merged.speakers[0]).toMatchObject({ id: "a", name: "田中", centroid: evidenceB, updatedAt: newer.updatedAt });
+    expect(merged.speakers[0]?.centroids).toHaveLength(2);
+    expect(merged.speakers[1]).toMatchObject({ id: "c", name: "田中" });
   });
 
   it("近い保存済みの声は同じ名前なら centroid を更新し、別名なら上書きせず別に足す", () => {

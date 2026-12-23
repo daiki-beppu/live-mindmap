@@ -218,7 +218,7 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
     }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
-  it.effect("0.9 に届かない声でも、確認済みの同名の見本が複数あり別名と十分離れていれば次のセッションへ引き継ぐ", () => {
+  it.effect("0.9 に届かない声でも、同名の独立した見本が複数あり別名と十分離れていれば次のセッションへ引き継ぐ", () => {
     const { updaterLayer } = recordingAi();
     return Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(

@@ -7,6 +7,10 @@ import { Effect } from "effect";
 import { readSpeakerVoices, rememberSpeakerVoice, rememberSpeakerVoices, writeSpeakerVoices } from "../src/speakerVoices.ts";
 
 const entry = (id: string, name: string, centroid: readonly number[]) => ({ id, name, centroid, updatedAt: "2026-12-15T00:00:00.000Z" });
+const unit = (degrees: number) => {
+  const radians = degrees * Math.PI / 180;
+  return [Math.cos(radians), Math.sin(radians)];
+};
 
 describe("話者の声の特徴のファイル", () => {
   it.effect("名前と centroid を原子的に保存し、600 で読み返せる", () => {
@@ -40,6 +44,27 @@ describe("話者の声の特徴のファイル", () => {
       expect(statSync(root).mode & 0o777).toBe(0o750);
       expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ version: 1, speakers: [entry("a", "田中", [1, 0])] });
       expect(existsSync(`${path}.lock`)).toBe(false);
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
+      Effect.provide(NodeServices.layer),
+    );
+  });
+
+  it.effect("近い同名の重複登録は、次の保存で複数見本の 1 件へまとまる", () => {
+    const root = mkdtempSync(join(tmpdir(), "speaker-voices-test-"));
+    return Effect.gen(function* () {
+      const path = join(root, "speakers.json");
+      yield* writeSpeakerVoices(path, {
+        version: 1,
+        speakers: [entry("a", "田中", [1, 0]), entry("b", "田中", unit(35))],
+      });
+      yield* rememberSpeakerVoices(path, [{ name: "佐藤", centroid: [0, 1] }]);
+
+      const stored = JSON.parse(readFileSync(path, "utf8"));
+      expect(stored.speakers).toHaveLength(2);
+      expect(stored.speakers[0]).toMatchObject({ id: "a", name: "田中" });
+      expect(stored.speakers[0].centroids).toHaveLength(2);
+      expect(stored.speakers[1]).toMatchObject({ name: "佐藤" });
     }).pipe(
       Effect.ensuring(Effect.sync(() => rmSync(root, { recursive: true, force: true }))),
       Effect.provide(NodeServices.layer),
