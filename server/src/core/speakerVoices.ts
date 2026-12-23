@@ -87,9 +87,12 @@ export const uniqueSpeakerVoiceMatch = (store: SpeakerVoiceStore, centroid: read
   const matches = scores.filter((match) => match.similarity >= ambiguityThreshold);
   if (matches.some((match) => match.voice.name !== best.voice.name)) return undefined;
   if (best.similarity < LINK_MIN_SIMILARITY) {
-    if (!hasIndependentSupport(best.voice, centroid)) return undefined;
+    // 首位の登録に裏付けがなくても、次に近い同名の登録が単独で条件を満たせばそちらを使う。
+    const supported = matches.find((match) => hasIndependentSupport(match.voice, centroid));
+    if (supported === undefined) return undefined;
     const nearestDifferentName = scores.find((match) => match.voice.name !== best.voice.name);
-    if (nearestDifferentName !== undefined && best.similarity - nearestDifferentName.similarity < VOICE_MATCH_MIN_MARGIN) return undefined;
+    if (nearestDifferentName !== undefined && supported.similarity - nearestDifferentName.similarity < VOICE_MATCH_MIN_MARGIN) return undefined;
+    return supported;
   }
   return best;
 };

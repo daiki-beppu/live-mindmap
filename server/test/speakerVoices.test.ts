@@ -65,6 +65,16 @@ describe("話者の声の特徴の表", () => {
     expect(uniqueSpeakerVoiceMatch({ version: 1, speakers: [target, farOther] }, evidenceQuery)?.voice.id).toBe("target");
   });
 
+  it("弱い一致の首位に裏付けがなくても、次に近い同名の登録が裏付け済みなら返す", () => {
+    const residual86 = Math.sqrt(1 - 0.86 ** 2);
+    const residual88 = Math.sqrt(1 - 0.88 ** 2);
+    const unsupported = entry("unsupported", "田中", [0.88, 0, residual88]);
+    const supportedSamples = [[0.86, residual86, 0], [0.86, -residual86, 0]];
+    const supported = { ...entry("supported", "田中", supportedSamples[0]!), centroids: supportedSamples };
+
+    expect(uniqueSpeakerVoiceMatch({ version: 1, speakers: [unsupported, supported] }, [1, 0, 0])?.voice.id).toBe("supported");
+  });
+
   it("0.9 以上の強い一致では、従来どおり 0.9 未満の別名を曖昧な候補にしない", () => {
     const store = {
       version: 1 as const,
