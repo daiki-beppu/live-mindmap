@@ -2,6 +2,15 @@ import { describe, expect, it } from "@effect/vitest";
 import { emptySpeakerVoiceStore, formatSpeakerVoiceTable, forgetSpeakerVoice, uniqueSpeakerVoiceMatch, upsertSpeakerVoice } from "../src/core/index.ts";
 
 const entry = (id: string, name: string, centroid: readonly number[]) => ({ id, name, centroid, updatedAt: "2026-12-15T00:00:00.000Z" });
+const unit = (degrees: number) => {
+  const radians = degrees * Math.PI / 180;
+  return [Math.cos(radians), Math.sin(radians)];
+};
+// evidenceA・evidenceB は cos 0.82、evidenceQuery はどちらとも cos 0.88。
+const evidenceA = [1, 0, 0, 0];
+const evidenceB = [0.82, 0.5723635208501675, 0, 0];
+const evidenceQuery = [0.88, 0.2767471968945865, 0.38601941532905953, 0];
+const competingEvidence = (similarity: number) => [...evidenceQuery.slice(0, 3).map((x) => x * similarity), Math.sqrt(1 - similarity ** 2)];
 
 describe("話者の声の特徴の表", () => {
   it("十分に近い声が 1 人だけなら返し、同じ名前の重複は近いほうを返す", () => {
@@ -27,6 +36,35 @@ describe("話者の声の特徴の表", () => {
     expect(uniqueSpeakerVoiceMatch(store, [1, 0])).toBeUndefined();
   });
 
+  it("0.85 以上 0.9 未満の声は、独立した同名の見本が複数支え、別名の候補と十分離れているときだけ返す", () => {
+    const target = { ...entry("target", "田中", evidenceA), centroids: [evidenceA, evidenceB] };
+    const single = entry("single", "田中", evidenceA);
+    const sameSample = entry("same-sample", "田中", evidenceA);
+    const nearOther = entry("near", "鈴木", competingEvidence(0.84));
+    const farOther = entry("far", "鈴木", competingEvidence(0.78));
+
+    expect(uniqueSpeakerVoiceMatch({ version: 1, speakers: [single, farOther] }, evidenceQuery)).toBeUndefined();
+    expect(uniqueSpeakerVoiceMatch({ version: 1, speakers: [single, sameSample, farOther] }, evidenceQuery)).toBeUndefined();
+    expect(uniqueSpeakerVoiceMatch({ version: 1, speakers: [target, nearOther] }, evidenceQuery)).toBeUndefined();
+    expect(uniqueSpeakerVoiceMatch({ version: 1, speakers: [target, farOther] }, evidenceQuery)?.voice.id).toBe("target");
+  });
+
+  it("0.9 以上の強い一致では、従来どおり 0.9 未満の別名を曖昧な候補にしない", () => {
+    const store = {
+      version: 1 as const,
+      speakers: [entry("target", "田中", [1, 0]), entry("other", "鈴木", unit(28))],
+    };
+
+    expect(uniqueSpeakerVoiceMatch(store, [1, 0])?.voice.id).toBe("target");
+  });
+
+  it("同じ登録に残した複数の見本のどれかに近ければ返す", () => {
+    const voice = { ...entry("a", "田中", [1, 0]), centroids: [[1, 0], unit(35)] };
+    const store = { version: 1 as const, speakers: [voice] };
+
+    expect(uniqueSpeakerVoiceMatch(store, unit(34))?.voice.id).toBe("a");
+  });
+
   it("近い保存済みの声は同じ名前なら centroid を更新し、別名なら上書きせず別に足す", () => {
     const first = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("a", "田中", [1, 0]));
     const updated = upsertSpeakerVoice(first, entry("b", "田中", [0.99, 0.01]));
@@ -37,6 +75,29 @@ describe("話者の声の特徴の表", () => {
     expect(added.speakers).toHaveLength(2);
     expect(added.speakers[0]).toMatchObject({ id: "a", name: "田中", centroid: [0.99, 0.01] });
     expect(added.speakers[1]).toMatchObject({ id: "c", name: "鈴木" });
+  });
+
+  it("同じ名前で 0.8 以上に近い声は登録を増やさず、ずれた見本を同じ登録へ足す", () => {
+    const first = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("a", "田中", [1, 0]));
+    const updated = upsertSpeakerVoice(first, entry("b", "田中", unit(35)));
+
+    expect(updated.speakers).toHaveLength(1);
+    expect(updated.speakers[0]).toMatchObject({ id: "a", name: "田中", centroid: unit(35) });
+    expect(updated.speakers[0]?.centroids).toHaveLength(2);
+    expect(updated.speakers[0]?.centroids?.[1]).toEqual(unit(35));
+
+    const refined = upsertSpeakerVoice(updated, entry("c", "田中", unit(34)));
+    expect(refined.speakers).toHaveLength(1);
+    expect(refined.speakers[0]?.centroids).toHaveLength(2);
+    expect(refined.speakers[0]?.centroids?.[1]).toEqual(unit(34));
+  });
+
+  it("同じ名前でも 0.8 に届かない声は別人かもしれないので別に足す", () => {
+    const first = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("a", "田中", [1, 0]));
+    const added = upsertSpeakerVoice(first, entry("b", "田中", unit(40)));
+
+    expect(added.speakers).toHaveLength(2);
+    expect(added.speakers[1]).toMatchObject({ id: "b", name: "田中", centroid: unit(40) });
   });
 
   it("近い別名があっても、同じ名前の登録は重ねずに更新する", () => {

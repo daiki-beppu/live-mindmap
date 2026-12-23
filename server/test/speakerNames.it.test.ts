@@ -19,6 +19,11 @@ const sinksLayer = (updaterLayer: Layer.Layer<DiffUpdater>) =>
 
 const segment = (slot: number, start: number, end: number) => ({ type: "speaker", track: "相手", start, end, slot, final: true }) as const;
 const centroidAt = (slot: number, centroid: readonly number[]) => ({ type: "speaker-centroid", track: "相手", slot, centroid: [...centroid] }) as const;
+// voiceEvidenceA・voiceEvidenceB は cos 0.82、voiceEvidenceQuery はどちらとも cos 0.88。
+const voiceEvidenceA = [1, 0, 0, 0];
+const voiceEvidenceB = [0.82, 0.5723635208501675, 0, 0];
+const voiceEvidenceQuery = [0.88, 0.2767471968945865, 0.38601941532905953, 0];
+const competingVoiceEvidence = (similarity: number) => [...voiceEvidenceQuery.slice(0, 3).map((x) => x * similarity), Math.sqrt(1 - similarity ** 2)];
 const settledAt = (to: number) => ({ type: "speaker-settled", track: "相手", to }) as const;
 const mixed = (slot: number, start: number) => ({ type: "speaker-mixed", track: "相手", slot, start }) as const;
 const SPEAKER_OFF = { type: "speaker-off", start: 0, reason: "モデルなし" } as const;
@@ -213,6 +218,89 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
     }).pipe(Effect.provide(sinksLayer(updaterLayer)));
   });
 
+  it.effect("0.9 に届かない声でも、確認済みの同名の見本が複数あり別名と十分離れていれば次のセッションへ引き継ぐ", () => {
+    const { updaterLayer } = recordingAi();
+    return Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-relaxed-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      );
+      const voicePath = join(root, "speakers.json");
+      writeVoices(voicePath, [
+        { id: "voice-tanaka-a", name: "田中", centroid: voiceEvidenceA },
+        { id: "voice-tanaka-b", name: "田中", centroid: voiceEvidenceB },
+      ]);
+      const voiceConfig = ConfigProvider.fromEnvRecord({ LIVE_MINDMAP_SPEAKER_VOICES: voicePath });
+      const session = yield* openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
+
+      yield* session.sink.speaker(centroidAt(5, voiceEvidenceQuery));
+      yield* session.say(1, 5, 10);
+      yield* settleUntil(() => nameLines(session.dir).some((line) => line.source === "引き継ぎ"));
+
+      expect(nameLines(session.dir).map(({ at: _at, ...rest }) => rest)).toEqual([
+        { type: "speaker-name", label: "相手 A", name: "田中", source: "引き継ぎ" },
+      ]);
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
+  });
+
+  it.effect("0.9 に届かない声でも、別名の登録が近いときは取り違えずに付けない", () => {
+    const { updaterLayer } = recordingAi();
+    return Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-ambiguous-relaxed-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      );
+      const voicePath = join(root, "speakers.json");
+      writeVoices(voicePath, [
+        { id: "voice-tanaka-a", name: "田中", centroid: voiceEvidenceA },
+        { id: "voice-tanaka-b", name: "田中", centroid: voiceEvidenceB },
+        { id: "voice-suzuki", name: "鈴木", centroid: competingVoiceEvidence(0.84) },
+      ]);
+      const voiceConfig = ConfigProvider.fromEnvRecord({ LIVE_MINDMAP_SPEAKER_VOICES: voicePath });
+      const session = yield* openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
+
+      yield* session.sink.speaker(centroidAt(5, voiceEvidenceQuery));
+      yield* session.say(1, 5, 10);
+      yield* settle;
+
+      expect(nameLines(session.dir)).toEqual([]);
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
+  });
+
+  it.effect("引き継げず同じ名前を手で付け直した声は、登録を増やさずずれた見本として足し、次は引き継ぐ", () => {
+    const { updaterLayer } = recordingAi();
+    return Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "speaker-voices-add-sample-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      );
+      const voicePath = join(root, "speakers.json");
+      writeVoices(voicePath, [{ id: "voice-tanaka", name: "田中", centroid: voiceEvidenceA }]);
+      const voiceConfig = ConfigProvider.fromEnvRecord({ LIVE_MINDMAP_SPEAKER_VOICES: voicePath });
+      const openWithVoices = openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
+
+      yield* Effect.scoped(Effect.gen(function* () {
+        const session = yield* openWithVoices;
+        yield* session.sink.speaker(centroidAt(5, voiceEvidenceB));
+        yield* session.say(1, 5, 10);
+        yield* session.sink.nameSpeaker({ label: "相手 A", name: "田中" });
+      }));
+
+      const stored = JSON.parse(readFileSync(voicePath, "utf8"));
+      expect(stored.speakers).toHaveLength(1);
+      expect(stored.speakers[0]).toMatchObject({ id: "voice-tanaka", name: "田中", centroid: voiceEvidenceB });
+      expect(stored.speakers[0].centroids).toHaveLength(2);
+
+      const second = yield* openWithVoices;
+      yield* second.sink.speaker(centroidAt(5, voiceEvidenceQuery));
+      yield* second.say(1, 5, 10);
+      yield* settleUntil(() => nameLines(second.dir).some((line) => line.source === "引き継ぎ"));
+      expect(nameLines(second.dir).map(({ at: _at, ...rest }) => rest)).toEqual([
+        { type: "speaker-name", label: "相手 A", name: "田中", source: "引き継ぎ" },
+      ]);
+    }).pipe(Effect.provide(sinksLayer(updaterLayer)));
+  });
+
   it.effect("起動し直し後の保留が続いた枠は新しいラベルに確定し、保存済みの声から名前を引き継ぐ", () => {
     const { updaterLayer } = recordingAi();
     return Effect.gen(function* () {
@@ -401,7 +489,7 @@ describe("話者の名前（実物の SessionSinks + 偽の AI）", () => {
       };
       yield* Effect.scoped(Effect.gen(function* () {
         const session = yield* openSession(updaterLayer).pipe(Effect.provideService(ConfigProvider.ConfigProvider, voiceConfig));
-        yield* session.sink.speaker(centroidAt(5, unit(30)));
+        yield* session.sink.speaker(centroidAt(5, unit(40)));
         yield* session.say(1, 5, 10);
         yield* settleUntil(() => nameLines(session.dir).some((line) => line.source === "推定"));
 
