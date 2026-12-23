@@ -7,7 +7,6 @@ import { createSpeakingRelay } from "../../server/src/speakingRelay.ts";
 import {
   advanceCaptions,
   CAPTION_LABEL_WAIT_MS,
-  CAPTION_PROVISIONAL_LIMIT_MS,
   CAPTION_SLIDE_MS,
   CAPTION_VISIBLE_BUBBLES,
   createCaptionState,
@@ -29,7 +28,7 @@ describe("settledCaptions（見返しの字幕。ラベルの待ちも仮の名�
     expect(shown!.name).toEqual(Option.some("相手"));
   });
 
-  it("次に状態が変わる時刻は無い（待ちの期限も 3 秒の規則も持たない）", () => {
+  it("次に状態が変わる時刻は無い（ラベルの待ちの期限も持たない）", () => {
     expect(nextCaptionDeadline(settledCaptions([bubble("x"), bubble("y", { label: "確定", speaker: "相手 A" })]))).toBeUndefined();
   });
 
@@ -123,29 +122,27 @@ describe("会議中の字幕（吹き出し）", () => {
       expect(view(state, 0).map((b) => b.nameState)).toEqual(["provisional", "settled"]);
     });
 
-    it("仮のまま CAPTION_PROVISIONAL_LIMIT_MS たつと、名前は「相手」だけになり、通常の濃さで出る。それまでは仮のラベルのまま", () => {
+    it("仮のラベルは、確定まで薄いまま残る", () => {
       const state = receiveCaptions(createCaptionState(), [named("a", "相手 B", "仮")], 1000);
 
-      const before = view(state, 1000 + CAPTION_PROVISIONAL_LIMIT_MS - 1)[0]!;
-      expect([nameOf(before), before.nameState]).toEqual(["相手 B", "provisional"]);
-      const after = view(state, 1000 + CAPTION_PROVISIONAL_LIMIT_MS)[0]!;
-      expect([nameOf(after), after.nameState]).toEqual(["相手", "settled"]);
+      const after = view(state, 1000 + 10_000)[0]!;
+      expect([nameOf(after), after.nameState]).toEqual(["相手 B", "provisional"]);
     });
 
-    it("3 秒の数え始めは最初に受けた時刻。同じ id を受け直しても数え直さない", () => {
+    it("同じ id を受け直しても、仮のラベルは薄いまま残る", () => {
       let state = receiveCaptions(createCaptionState(), [named("a", "相手 B", "仮")], 0);
-      state = receiveCaptions(state, [named("a", "相手 B", "仮", { text: "続き" })], CAPTION_PROVISIONAL_LIMIT_MS - 1000);
+      state = receiveCaptions(state, [named("a", "相手 B", "仮", { text: "続き" })], 5000);
 
-      expect(nameOf(view(state, CAPTION_PROVISIONAL_LIMIT_MS)[0]!)).toBe("相手");
+      expect(view(state, 10_000).map((b) => [nameOf(b), b.nameState])).toEqual([["相手 B", "provisional"]]);
     });
 
-    it("3 秒たった後に確定のラベルが届けば、そのラベルの名前になる（同じ吹き出し、同じ文字）", () => {
+    it("仮の後に確定のラベルが届けば、そのラベルの名前になる（同じ吹き出し、同じ文字）", () => {
       let state = receiveCaptions(createCaptionState(), [named("a", "相手 B", "仮", { text: "こんにちは" })], 0);
-      expect(nameOf(view(state, CAPTION_PROVISIONAL_LIMIT_MS)[0]!)).toBe("相手");
+      expect(nameOf(view(state, 4000)[0]!)).toBe("相手 B");
 
-      state = receiveCaptions(state, [named("a", "相手 B", "確定", { text: "こんにちは" })], CAPTION_PROVISIONAL_LIMIT_MS + 500);
+      state = receiveCaptions(state, [named("a", "相手 B", "確定", { text: "こんにちは" })], 4500);
 
-      const [only] = view(state, CAPTION_PROVISIONAL_LIMIT_MS + 500);
+      const [only] = view(state, 4500);
       expect([only!.id, nameOf(only!), only!.nameState, only!.text]).toEqual(["a", "相手 B", "settled", "こんにちは"]);
     });
   });
@@ -172,10 +169,10 @@ describe("会議中の字幕（吹き出し）", () => {
       expect(nextCaptionDeadline(state)).toBe(1000 + WAIT);
     });
 
-    it("仮のラベルを持つ吹き出しの期限は、3 秒の規則の時刻。待つものも仮のものも無ければ期限は無い", () => {
+    it("仮のラベルに期限は無い。ラベルを待つものも無ければ期限は無い", () => {
       expect(nextCaptionDeadline(createCaptionState())).toBeUndefined();
       const provisional = receiveCaptions(createCaptionState(), [named("a", "相手 A", "仮")], 500);
-      expect(nextCaptionDeadline(provisional)).toBe(500 + CAPTION_PROVISIONAL_LIMIT_MS);
+      expect(nextCaptionDeadline(provisional)).toBeUndefined();
       const settled = receiveCaptions(createCaptionState(), [named("a", "相手 A", "確定"), mine("m")], 500);
       expect(nextCaptionDeadline(settled)).toBeUndefined();
     });
@@ -619,10 +616,10 @@ describe("会議中の字幕: 話者の名前（Issue #1026）", () => {
     expect(displayBubbles(next, 0, { "相手 B": "田中" }).map((b) => [b.id, labelOf(b)])).toEqual([["m", undefined], ["b", "相手 B"]]);
   });
 
-  it("仮のラベルの欄・3 秒たって「相手」だけになった欄・話者なしの「相手」の欄は押せない（付ける先のラベルが無い・まだ振っていないかもしれない）", () => {
+  it("仮のラベルの欄・話者なしの「相手」の欄は押せない（付ける先のラベルが無い・まだ振っていないかもしれない）", () => {
     const provisional = receiveCaptions(createCaptionState(), [from("相手 B", "p", 1, { label: "仮" })], 0);
     expect(displayBubbles(provisional, 0, {}).map(labelOf)).toEqual([undefined]);
-    expect(displayBubbles(provisional, CAPTION_PROVISIONAL_LIMIT_MS, {}).map((b) => [nameOf(b), labelOf(b)])).toEqual([["相手", undefined]]);
+    expect(displayBubbles(provisional, 10_000, {}).map((b) => [nameOf(b), labelOf(b)])).toEqual([["相手 B", undefined]]);
 
     const unlabeled = receiveCaptions(createCaptionState(), [bubble("n", { label: "なし", start: 1 })], 0);
     expect(displayBubbles(advanceCaptions(unlabeled, CAPTION_LABEL_WAIT_MS), CAPTION_LABEL_WAIT_MS, { "相手": "誰か" }).map((b) => [nameOf(b), labelOf(b)])).toEqual([["相手", undefined]]);

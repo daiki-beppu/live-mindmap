@@ -4,7 +4,6 @@ import { CaptionBubble, continuesAfter, speakerName, type SpeakerNames } from ".
 export const CAPTION_VISIBLE_BUBBLES = 3;
 export const CAPTION_BUBBLE_WIDTH = 0.8;
 export const CAPTION_LABEL_WAIT_MS = 600;
-export const CAPTION_PROVISIONAL_LIMIT_MS = 3000;
 export const CAPTION_SLIDE_MS = 250;
 
 const UNKNOWN_SPEAKER = "相手";
@@ -84,7 +83,6 @@ export function receiveCaptions(state: CaptionState, bubbles: readonly CaptionBu
 
 export function nextCaptionDeadline(state: CaptionState): number | undefined {
   const deadlines = state.entries.flatMap((e): number[] => {
-    if (e.bubble.label === "仮") return [e.receivedAt + CAPTION_PROVISIONAL_LIMIT_MS];
     if (e.bubble.label === "なし" && Option.isNone(e.placement)) return [e.receivedAt + CAPTION_LABEL_WAIT_MS];
     return [];
   });
@@ -139,8 +137,7 @@ export function displayBubbles(state: CaptionState, now: number, names: SpeakerN
   let previousName: string | undefined;
   return visible.map(({ head, text, settledLength }) => {
     const { track, speaker, label } = head.bubble;
-    const limited = label === "仮" && now - head.receivedAt >= CAPTION_PROVISIONAL_LIMIT_MS;
-    const name = track === "自分" ? undefined : ((label !== "なし" && !limited ? speaker : undefined) ?? UNKNOWN_SPEAKER);
+    const name = track === "自分" ? undefined : ((label !== "なし" ? speaker : undefined) ?? UNKNOWN_SPEAKER);
     const shown = name !== previousName ? name : undefined;
     previousName = name;
     const nameable = shown !== undefined && label === "確定" && name !== UNKNOWN_SPEAKER ? shown : undefined;
@@ -149,7 +146,7 @@ export function displayBubbles(state: CaptionState, now: number, names: SpeakerN
       side: track === "自分" ? "right" : "left",
       name: Option.fromNullishOr(shown === undefined ? undefined : (speakerName(shown, names) ?? shown)),
       label: Option.fromNullishOr(nameable),
-      nameState: label === "仮" && !limited ? "provisional" : "settled",
+      nameState: label === "仮" ? "provisional" : "settled",
       colorIndex: name === undefined ? 0 : colorIndexOf(name),
       text,
       settledLength,
