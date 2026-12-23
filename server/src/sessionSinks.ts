@@ -225,7 +225,8 @@ export class SessionSinks extends Context.Service<SessionSinks, {
                 name,
                 centroid: state.latest,
                 updateId: excludeIds === undefined ? updateId : undefined,
-                ...(excludeIds === undefined ? {} : { requiredId: updateId, excludeIds }),
+                ...(state.matchedVoiceId === undefined ? {} : { requiredId: state.matchedVoiceId }),
+                ...(excludeIds === undefined ? {} : { excludeIds }),
               }];
             });
             if (entries.length === 0) return Effect.void;
