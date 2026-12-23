@@ -10,6 +10,10 @@ public func recordingFileName(track: Track, attempt: Int) -> String {
     attempt > 1 ? "\(track.rawValue)-\(attempt).m4a" : "\(track.rawValue).m4a"
 }
 
+public func screenRecordingFileName(attempt: Int) -> String {
+    attempt > 1 ? "画面-\(attempt).mp4" : "画面.mp4"
+}
+
 func leadingSilenceFrames(origin: UInt64, firstHostTime: UInt64, sampleRate: Double) -> AVAudioFrameCount {
     AVAudioFrameCount((offsetSeconds(from: origin, to: firstHostTime) * sampleRate).rounded())
 }

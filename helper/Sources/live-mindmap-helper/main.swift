@@ -108,13 +108,17 @@ private func serve(devices: LiveDevices, settings: LiveSettings, description: St
 private func run(app bundleID: String, port: UInt16, closeDeadline: Duration, audioDir: String?, origin explicitOrigin: UInt64?, audioIndex: Int, noScreen: Bool, selfPauseCarryOver: SelfPauseCarryOver) async throws {
     let targets = try tapTargets(forApp: bundleID, in: try currentAudioProcesses())
     let outputRoute = try currentOutputRoute()
+    let recording = liveRecording(audioDir: audioDir, audioIndex: audioIndex)
+    let screenRecordingURL = recording.map {
+        $0.directory.appendingPathComponent(screenRecordingFileName(attempt: $0.attempt))
+    }
     let screen: LiveScreen
     switch screenCapturePlan(noScreen: noScreen, accessGranted: {
         CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
     }) {
     case .off: screen = .off
     case .denied: screen = .denied
-    case .capture: screen = .capture { ScreenCapture(bundleID: bundleID, origin: $0) }
+    case .capture: screen = .capture { ScreenCapture(bundleID: bundleID, origin: $0, recordingURL: screenRecordingURL) }
     }
     let meeting = LiveMeeting(
         app: bundleID, tap: SystemTap(tap: ProcessTap(targets: targets), targets: targets), screen: screen,
@@ -128,7 +132,7 @@ private func run(app bundleID: String, port: UInt16, closeDeadline: Duration, au
     )
     let settings = LiveSettings(
         ownPID: getpid(), port: port, closeDeadline: closeDeadline, origin: explicitOrigin,
-        recording: liveRecording(audioDir: audioDir, audioIndex: audioIndex),
+        recording: recording,
         marksDuplicates: outputRoute.marksDuplicates, selfPauseCarryOver: selfPauseCarryOver,
         controlToken: liveControlToken(),
         log: { printLiveDiagnostic($0, output: "\(outputRoute)") }

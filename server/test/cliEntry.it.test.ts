@@ -95,7 +95,7 @@ describe("CLI の入口の出力", () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("--no-screen");
-    expect(result.stdout).toContain("共有画面を AI に渡さない（取り込まない。省略すると設定の start.screen、なければ取り込む）");
+    expect(result.stdout).toContain("共有画面を AI に渡さず、動画も残さない（取り込まない。省略すると設定の start.screen、なければ取り込む）");
     expect(result.stdout).toContain("省略すると設定の start.vocab の本文");
     expect(result.stdout).toContain("省略すると設定の start.criteria の本文");
   }));

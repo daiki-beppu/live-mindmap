@@ -8,6 +8,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     public var events: AsyncStream<HelperEvent> { emitter.events }
     private let emitter: ScreenEventEmitter
     private let log: (String) -> Void
+    private let recorder: ScreenVideoRecorder?
     private let bundleID: String
     private let origin: UInt64
     private let queue = DispatchQueue(label: "live-mindmap.screen-capture")
@@ -22,19 +23,33 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var waitGeneration = 0
     private var waiter: CheckedContinuation<Void, Never>?
 
-    public convenience init(bundleID: String, origin: UInt64) {
-        self.init(bundleID: bundleID, origin: origin, emitter: ScreenEventEmitter(bundleID: bundleID), log: printScreenError)
+    public convenience init(bundleID: String, origin: UInt64, recordingURL: URL? = nil) {
+        self.init(
+            bundleID: bundleID, origin: origin, emitter: ScreenEventEmitter(bundleID: bundleID), log: printScreenError,
+            recorder: recordingURL.map { ScreenVideoRecorder(url: $0) }
+        )
     }
 
-    init(bundleID: String, origin: UInt64, emitter: ScreenEventEmitter, log: @escaping (String) -> Void) {
+    init(bundleID: String, origin: UInt64, emitter: ScreenEventEmitter, log: @escaping (String) -> Void, recorder: ScreenVideoRecorder? = nil) {
         self.bundleID = bundleID
         self.origin = origin
         self.emitter = emitter
         self.log = log
+        self.recorder = recorder
     }
 
     public func run() async {
         defer { emitter.close() }
+        await captureWindows()
+        recorder?.writeEnd(at: offsetSeconds(from: origin, to: AudioGetCurrentHostTime()))
+        do {
+            try await recorder?.finish()
+        } catch {
+            log("共有画面の録画を閉じられない: \(error)")
+        }
+    }
+
+    private func captureWindows() async {
         var state = ScreenWindowSearchState.notStarted
         var announcedRetry = false
         while !lock.withLock({ ended }) {
@@ -208,6 +223,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
         let hostTime = CMClockConvertHostTimeToSystemUnits(sampleBuffer.presentationTimeStamp)
         let time = offsetSeconds(from: origin, to: hostTime)
+        recorder?.write(image: rendered.image, at: time)
 
         let title = lock.withLock { windowTitle }
         emitter.emit(ScreenFrame(luma: rendered.luma, time: time, title: title)) { screenShot(of: rendered.image) }
@@ -237,6 +253,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
     private func reportWindowGone() {
         let time = offsetSeconds(from: origin, to: AudioGetCurrentHostTime())
+        recorder?.writeBlack(at: time)
         emitter.emitWindowGone(at: time)
     }
 
