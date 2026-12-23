@@ -105,6 +105,14 @@ describe("話者の声の特徴の表", () => {
     expect(refined.speakers[0]?.centroids?.[1]).toEqual(unit(34));
   });
 
+  it("近い見本を入れ替えても新しい見本を最後へ残す", () => {
+    const first = { ...entry("a", "田中", [1, 0]), centroids: [[1, 0], [0, 1]] };
+
+    const updated = upsertSpeakerVoice({ version: 1, speakers: [first] }, entry("b", "田中", [0.99, 0.01]));
+
+    expect(updated.speakers[0]?.centroids).toEqual([[0, 1], [0.99, 0.01]]);
+  });
+
   it("同じ名前でも 0.8 に届かない声は別人かもしれないので別に足す", () => {
     const first = upsertSpeakerVoice(emptySpeakerVoiceStore, entry("a", "田中", [1, 0]));
     const added = upsertSpeakerVoice(first, entry("b", "田中", unit(40)));

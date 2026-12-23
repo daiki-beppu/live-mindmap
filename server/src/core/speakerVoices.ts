@@ -115,8 +115,8 @@ const compactSamples = (samples: readonly (readonly number[])[]): number[][] => 
   const compacted: number[][] = [];
   for (const sample of samples) {
     const nearest = nearestSample(sample, compacted);
-    if (nearest !== undefined && nearest.similarity >= LINK_MIN_SIMILARITY) compacted[nearest.index] = copyCentroid(sample);
-    else compacted.push(copyCentroid(sample));
+    if (nearest !== undefined && nearest.similarity >= LINK_MIN_SIMILARITY) compacted.splice(nearest.index, 1);
+    compacted.push(copyCentroid(sample));
   }
   while (compacted.length > VOICE_SAMPLE_MAX_COUNT) compacted.splice(closestPair(compacted)?.first ?? 0, 1);
   return compacted;
