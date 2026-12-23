@@ -56,6 +56,28 @@ struct ScreenProvisionalTabTests {
         #expect(detector.screenEvent(for: tabFrame(2, "Meet - abc", 30)) { Issue.record("同一画像は再送しない"); return nil }.isEmpty)
     }
 
+    @Test("会議タブから外れた画面は録画対象外にし、戻った画面は対象にする")
+    func visibilityFollowsMeetingTab() {
+        var detector = ScreenChangeDetector(bundleID: browser)
+        var visibility: [Bool] = []
+        for (time, title) in [(0.0, "Meet - abc"), (1.0, gmail), (2.0, "Meet - abc")] {
+            _ = detector.screenEvent(for: tabFrame(time, title, 30), encode: { ScreenShot(image: "shot", lines: []) }, recordVisibility: { visible in
+                visibility.append(visible)
+            })
+        }
+        #expect(visibility == [true, false, true])
+    }
+
+    @Test("確定前のMeet以外のタブは録画対象外にする")
+    func provisionalNonMeetIsNotVisible() {
+        var detector = ScreenChangeDetector(bundleID: browser)
+        var visibility: [Bool] = []
+        _ = detector.screenEvent(for: tabFrame(0, gmail, 30), encode: { ScreenShot(image: "shot", lines: []) }, recordVisibility: { visible in
+            visibility.append(visible)
+        })
+        #expect(visibility == [false])
+    }
+
     @Test("通常確定後も最新の送出画像と比較し、異なる対象へ戻った画面を送る", arguments: [gmail, "Meet - abc"])
     func confirmationKeepsLatestImageComparison(_ title: String) throws {
         var detector = ScreenChangeDetector(bundleID: browser)

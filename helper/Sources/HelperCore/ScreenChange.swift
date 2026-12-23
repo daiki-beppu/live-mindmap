@@ -229,11 +229,15 @@ public struct ScreenChangeDetector: Sendable {
         return sent == .nothing ? pending : sent
     }
 
-    public mutating func screenEvent(for frame: ScreenFrame, encode: () -> ScreenShot?) -> [HelperEvent] {
+    public mutating func screenEvent(for frame: ScreenFrame, encode: () -> ScreenShot?, recordVisibility: (Bool) -> Void = { _ in }) -> [HelperEvent] {
         updateTab(for: frame)
         let buffering = shouldBuffer(frame)
         let before = buffering ? provisionalComparison : comparison
         let decision = judge(frame)
+        let visible = bundleID.map {
+            screenShowsMeeting(bundleID: $0, title: frame.title, rememberedTitle: rememberedTabTitle) && !buffering
+        } ?? true
+        recordVisibility(visible)
         var events = flushConfirmedImages()
         switch decision {
         case .nothing:

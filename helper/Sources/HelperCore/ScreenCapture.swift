@@ -223,10 +223,14 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
         let hostTime = CMClockConvertHostTimeToSystemUnits(sampleBuffer.presentationTimeStamp)
         let time = offsetSeconds(from: origin, to: hostTime)
-        recorder?.write(image: rendered.image, at: time)
-
         let title = lock.withLock { windowTitle }
-        emitter.emit(ScreenFrame(luma: rendered.luma, time: time, title: title)) { screenShot(of: rendered.image) }
+        emitter.emit(ScreenFrame(luma: rendered.luma, time: time, title: title), encode: { screenShot(of: rendered.image) }) { visible in
+            if visible {
+                recorder?.write(image: rendered.image, at: time)
+            } else {
+                recorder?.writeBlack(at: time)
+            }
+        }
     }
 
     private func renderFrame(_ sampleBuffer: CMSampleBuffer) -> (luma: [UInt8], image: CGImage)? {
