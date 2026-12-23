@@ -105,6 +105,16 @@ describe("話者の声の特徴の表", () => {
     expect(refined.speakers[0]?.centroids?.[1]).toEqual(unit(34));
   });
 
+  it("途中の見本が橋になる同名の重複も一度でまとめる", () => {
+    const merged = mergeSpeakerVoiceDuplicates({
+      version: 1,
+      speakers: [entry("a", "田中", unit(-35)), entry("b", "田中", unit(35)), entry("bridge", "田中", unit(0))],
+    });
+
+    expect(merged.speakers).toHaveLength(1);
+    expect(merged.speakers[0]?.centroids).toHaveLength(3);
+  });
+
   it("近い見本を入れ替えても新しい見本を最後へ残す", () => {
     const first = { ...entry("a", "田中", [1, 0]), centroids: [[1, 0], [0, 1]] };
 

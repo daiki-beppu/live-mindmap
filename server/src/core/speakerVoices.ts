@@ -133,14 +133,20 @@ const mergeVoices = (first: SpeakerVoice, second: SpeakerVoice): SpeakerVoice =>
 };
 
 export const mergeSpeakerVoiceDuplicates = (store: SpeakerVoiceStore): SpeakerVoiceStore => {
-  const speakers: SpeakerVoice[] = [];
-  for (const voice of store.speakers) {
-    const normalized = { ...voice, centroids: compactSamples(voiceSamples(voice)) };
-    const index = speakers.findIndex((existing) =>
-      existing.name === normalized.name && (voicesSimilarity(existing, normalized) ?? 0) >= VOICE_SAMPLE_MIN_SIMILARITY
-    );
-    if (index === -1) speakers.push(normalized);
-    else speakers[index] = mergeVoices(speakers[index]!, normalized);
+  const speakers: SpeakerVoice[] = store.speakers.map((voice) => ({ ...voice, centroids: compactSamples(voiceSamples(voice)) }));
+  let merged = true;
+  while (merged) {
+    merged = false;
+    for (const [firstIndex, first] of speakers.entries()) {
+      const secondIndex = speakers.findIndex((second, index) =>
+        index > firstIndex && second.name === first.name && (voicesSimilarity(first, second) ?? 0) >= VOICE_SAMPLE_MIN_SIMILARITY
+      );
+      if (secondIndex === -1) continue;
+      speakers[firstIndex] = mergeVoices(first, speakers[secondIndex]!);
+      speakers.splice(secondIndex, 1);
+      merged = true;
+      break;
+    }
   }
   return { version: 1, speakers };
 };
