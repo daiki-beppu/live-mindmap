@@ -27,7 +27,7 @@ import type { DynamicModelCatalog } from "./modelCatalog.ts";
 const toSessionStart = (body: typeof SessionStartBody["Type"], plan: UpdatePlan): SessionStart => {
   const common = { title: body.title, audio: body.audio, vocab: body.vocab, criteria: body.criteria, agenda: body.agenda, carryover: body.carryover, plan };
   if ("room" in body) return { ...common, room: true };
-  return "solo" in body ? { ...common, solo: true } : { ...common, app: body.app, screen: body.screen };
+  return "solo" in body ? { ...common, solo: true } : { ...common, app: body.app, screen: body.screen, screenPicker: body.screen && body.screenPicker };
 };
 
 type HandledFailure = SessionFailure | SpeakerNameRejected | ReframeUnsupported | ReframeFailed | EmptyTitle | ShareOpenFailed | ShareRefusedLocalMode | ShareScopeEmpty | CloudflaredMissing | ForbiddenModelTransfer | InvalidBody | SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed | ModelRefused | BaseFailure;

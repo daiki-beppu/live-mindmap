@@ -6,14 +6,14 @@ const decodeStart = Schema.decodeUnknownSync(SessionStartBody);
 const decodeRecorded = Schema.decodeUnknownSync(SessionRecordedBody);
 
 describe("/session/start の本文の decode", () => {
-  for (const key of ["title", "audio", "screen"]) {
+  for (const key of ["title", "audio", "screen", "screenPicker"]) {
     it(`${key} が null のとき、既定値に読み替えず、decode に失敗する`, () => {
       expect(() => decodeStart({ app: "us.zoom.xos", [key]: null })).toThrow();
     });
   }
 
   it("欄を省略したとき、audio と screen は true、vocab は空、title は無しになる", () => {
-    expect(decodeStart({ app: "us.zoom.xos" })).toEqual({ app: "us.zoom.xos", audio: true, screen: true, vocab: [] });
+    expect(decodeStart({ app: "us.zoom.xos" })).toEqual({ app: "us.zoom.xos", audio: true, screen: true, screenPicker: false, vocab: [] });
   });
 
   it("指定した値は既定値で上書きしない（空の title・false・空白だけの app・vocab）", () => {
@@ -22,8 +22,14 @@ describe("/session/start の本文の decode", () => {
       title: "",
       audio: false,
       screen: false,
+      screenPicker: false,
       vocab: ["語"],
     });
+  });
+
+  it("screenPicker: true は指定した値のまま残る", () => {
+    const decoded = decodeStart({ app: "us.zoom.xos", screenPicker: true });
+    expect("screenPicker" in decoded && decoded.screenPicker).toBe(true);
   });
 
   it("title に文字列を指定したとき、そのまま残る", () => {

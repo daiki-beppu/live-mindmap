@@ -189,6 +189,25 @@ describe("CLI の Effect 境界", () => {
     expect(JSON.parse(server.requests[1]!.body)).toEqual({ app: "us.zoom.xos", audio: false, screen: false, model: defaultClaude });
   }));
 
+  it.effect("--screen-picker を付けると開始の本文にだけ screenPicker: true を足す", () => Effect.gen(function* () {
+    const dir = yield* directory;
+    const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });
+    const deps = dependencies(dir, String(server.port));
+    yield* runCli(["start", "--app", "us.zoom.xos", "--screen-picker"]).pipe(Effect.provide(deps.layer));
+
+    expect(JSON.parse(server.requests[0]!.body)).toEqual({ app: "us.zoom.xos", audio: true, screen: true, screenPicker: true, model: defaultClaude });
+  }));
+
+  it.effect("--no-screen と --screen-picker は server を呼ばず拒否する", () => Effect.gen(function* () {
+    const dir = yield* directory;
+    const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });
+    const deps = dependencies(dir, String(server.port));
+    const result = yield* Effect.result(runCli(["start", "--app", "us.zoom.xos", "--no-screen", "--screen-picker"]).pipe(Effect.provide(deps.layer)));
+
+    expect(result._tag).toBe("Failure");
+    expect(server.requests).toHaveLength(0);
+  }));
+
   it.effect("solo は --app なしで start の route へ { solo: true } を送り、app と screen を含めず、フォルダを出す", () => Effect.gen(function* () {
     const dir = yield* directory;
     const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });

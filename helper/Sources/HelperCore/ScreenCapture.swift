@@ -5,7 +5,7 @@ import CoreMedia
 import Foundation
 import ScreenCaptureKit
 
-public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, SCContentSharingPickerObserver, @unchecked Sendable {
     public var events: AsyncStream<HelperEvent> { emitter.events }
     private let emitter: ScreenEventEmitter
     private let log: (String) -> Void
@@ -16,6 +16,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private let imageContext = CIContext()
     private var renderedTitle: String?
     private var lastRendered: (luma: [UInt8], image: CGImage)?
+    private let usesPicker: Bool
 
     private let lock = NSLock()
     private var windowID: UInt32 = 0
@@ -23,27 +24,35 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var titleAvailable = false
     private var ended = false
     private var lost = false
+    private var pickedCaptureActive = false
+    private var pickerContinuation: CheckedContinuation<SCContentFilter?, Never>?
     private var waitGeneration = 0
     private var waiter: CheckedContinuation<Void, Never>?
 
-    public convenience init(bundleID: String, origin: UInt64, recordingURL: URL? = nil) {
+    public convenience init(bundleID: String, origin: UInt64, recordingURL: URL? = nil, screenPicker: Bool = false) {
         self.init(
             bundleID: bundleID, origin: origin, emitter: ScreenEventEmitter(bundleID: bundleID), log: printScreenError,
-            recorder: recordingURL.map { ScreenVideoRecorder(url: $0) }
+            recorder: recordingURL.map { ScreenVideoRecorder(url: $0) }, screenPicker: screenPicker
         )
     }
 
-    init(bundleID: String, origin: UInt64, emitter: ScreenEventEmitter, log: @escaping (String) -> Void, recorder: ScreenVideoRecorder? = nil) {
+    init(bundleID: String, origin: UInt64, emitter: ScreenEventEmitter, log: @escaping (String) -> Void, recorder: ScreenVideoRecorder? = nil, screenPicker: Bool = false) {
         self.bundleID = bundleID
         self.origin = origin
         self.emitter = emitter
         self.log = log
         self.recorder = recorder
+        usesPicker = screenPicker
     }
 
     public func run() async {
         defer { emitter.close() }
-        await captureWindows()
+        if usesPicker, let filter = await pickContentFilter() {
+            await capturePickedScreen(filter)
+        } else {
+            if usesPicker { log("画面が選ばれなかった（会議アプリのウィンドウを使う）") }
+            await captureWindows()
+        }
         recorder?.writeEnd(at: offsetSeconds(from: origin, to: AudioGetCurrentHostTime()))
         do {
             try await recorder?.finish()
@@ -97,6 +106,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         waiter = nil
         lock.unlock()
         waiting?.resume()
+        completePickedFilter(nil)
         emitter.close()
     }
 
@@ -167,12 +177,17 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
             titleAvailable = true
             lost = false
         }
+        return await startCapture(filter: SCContentFilter(desktopIndependentWindow: window))
+    }
+
+    private func startCapture(filter: SCContentFilter) async -> SCStream? {
         queue.sync {
             lastRendered = nil
             renderedTitle = nil
         }
+
         do {
-            let stream = try makeStream(for: window)
+            let stream = try makeStream(for: filter)
             try await stream.startCapture()
             return stream
         } catch {
@@ -181,8 +196,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
     }
 
-    private func makeStream(for window: SCWindow) throws -> SCStream {
-        let filter = SCContentFilter(desktopIndependentWindow: window)
+    private func makeStream(for filter: SCContentFilter) throws -> SCStream {
         let info = SCShareableContent.info(for: filter)
         let scale = Double(info.pointPixelScale)
         let size = fitScreenSize(
@@ -252,6 +266,87 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
     }
 
+    private func capturePickedScreen(_ filter: SCContentFilter) async {
+        let pickedWindow = filter.style == .window
+            ? filter.includedWindows.first(where: { $0.owningApplication?.bundleIdentifier == bundleID })
+            : nil
+        lock.withLock {
+            pickedCaptureActive = true
+            windowID = pickedWindow?.windowID ?? 0
+            windowTitle = pickedWindow?.title
+            titleAvailable = true
+            lost = false
+        }
+        guard let stream = await startCapture(filter: filter) else {
+            lock.withLock { pickedCaptureActive = false }
+            emitter.emitCaptureStopped(at: offsetSeconds(from: origin, to: AudioGetCurrentHostTime()))
+            await deactivatePicker()
+            return
+        }
+        let titleRefresh = pickedWindow != nil && screenBrowserBundleIDs.contains(bundleID) ? Task { await self.refreshWindowTitle() } : nil
+        await wait(timeout: nil, wakeOnLost: false)
+        titleRefresh?.cancel()
+        try? await stream.stopCapture()
+        lock.withLock { pickedCaptureActive = false }
+        await deactivatePicker()
+    }
+
+    private func pickContentFilter() async -> SCContentFilter? {
+        await withCheckedContinuation { continuation in
+            lock.withLock { pickerContinuation = continuation }
+            Task { @MainActor in
+                let picker = SCContentSharingPicker.shared
+                var configuration = SCContentSharingPickerConfiguration()
+                configuration.allowedPickerModes = [.singleWindow, .singleDisplay]
+                configuration.allowsChangingSelectedContent = false
+                picker.defaultConfiguration = configuration
+                picker.maximumStreamCount = 1
+                guard picker.isAvailable else {
+                    self.completePickedFilter(nil)
+                    return
+                }
+                picker.add(self)
+                picker.isActive = true
+                picker.present()
+            }
+        }
+    }
+
+    private func completePickedFilter(_ filter: SCContentFilter?) {
+        let continuation = lock.withLock { () -> CheckedContinuation<SCContentFilter?, Never>? in
+            let current = pickerContinuation
+            pickerContinuation = nil
+            return current
+        }
+        guard let continuation else { return }
+        if filter == nil {
+            Task { @MainActor in
+                self.deactivatePicker()
+            }
+        }
+        continuation.resume(returning: filter)
+    }
+
+    @MainActor
+    private func deactivatePicker() {
+        let picker = SCContentSharingPicker.shared
+        picker.remove(self)
+        picker.isActive = false
+    }
+
+    public func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
+        completePickedFilter(nil)
+    }
+
+    public func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
+        completePickedFilter(filter)
+    }
+
+    public func contentSharingPickerStartDidFailWithError(_ error: any Error) {
+        log("画面を選べない（会議アプリのウィンドウを使う）: \(error)")
+        completePickedFilter(nil)
+    }
+
     private func renderFrame(_ sampleBuffer: CMSampleBuffer) -> (luma: [UInt8], image: CGImage)? {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return nil }
         let image = CIImage(cvPixelBuffer: pixelBuffer)
@@ -281,6 +376,12 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     }
 
     private func handleStop(error: Error) async {
+        if lock.withLock({ pickedCaptureActive }) {
+            log("選んだ画面の取り込みが止まった（音声だけで続ける）: \(error)")
+            emitter.emitCaptureStopped(at: offsetSeconds(from: origin, to: AudioGetCurrentHostTime()))
+            finish()
+            return
+        }
         let id = lock.withLock { windowID }
         let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         let action = content.map {

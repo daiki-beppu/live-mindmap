@@ -27,7 +27,7 @@ Stop and ask only when an action goes beyond what the user asked for:
 | Proceed on your own | `check` (including `--for share`), `status`, `apps`, `models`, `export`, `vocab list`, `speaker list`, `publish list`, `review`, `resume` from a stopped intake state, starting the server |
 | Proceed when asked (no extra confirmation) | `start`, `solo`, `room`, `title`, `recorded`, `play`, `stop`, `summary`, `restore`, `review --self-only`, `settings`, `start-gui`, `vocab forget`, `speaker forget`, `logout chatgpt`, `share --stop`, `publish withdraw`, `server stop`, default `publish` (`--content map` with passphrase), `skill install`, `skill uninstall` |
 | Confirm scope or contents even when asked | `install` and `update` (unless the user named the item), `share` (viewer scope), `publish --content remarks` or `audio`, `--anyone` on `publish` or `share` (unless explicitly requested) |
-| Ask before proposing (agent-initiated) | Re-running `recorded` or `play`, changing `--local`, `--model`, `--judge`, `--no-screen`, or `--no-audio` |
+| Ask before proposing (agent-initiated) | Re-running `recorded` or `play`, changing `--local`, `--model`, `--judge`, `--no-screen`, `--screen-picker`, or `--no-audio` |
 
 ## Native windows
 

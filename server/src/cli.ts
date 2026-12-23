@@ -600,7 +600,7 @@ type LiveStartFlags = {
 };
 
 type LiveStartTarget =
-  | { readonly kind: "meeting"; readonly app: Option.Option<string>; readonly noScreen: boolean }
+  | { readonly kind: "meeting"; readonly app: Option.Option<string>; readonly noScreen: boolean; readonly screenPicker: boolean }
   | { readonly kind: "solo" }
   | { readonly kind: "room" };
 
@@ -613,14 +613,14 @@ const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, tar
   const axes = yield* configuredLines(flags.criteria, defaults.criteria);
   const agenda = yield* readAgendaFile(flags.agenda);
   const carryover = yield* readCarryover(flags.continue);
-  const targetBody: { readonly solo: true } | { readonly room: true } | { readonly app: string; readonly screen: boolean } = yield* Effect.gen(function* () {
+  const targetBody: { readonly solo: true } | { readonly room: true } | { readonly app: string; readonly screen: boolean; readonly screenPicker?: boolean } = yield* Effect.gen(function* () {
     if (target.kind === "solo") return { solo: true as const };
     if (target.kind === "room") return { room: true as const };
     const app = Option.getOrUndefined(target.app) ?? defaults.app;
     if (app === undefined) {
       return yield* new CommandFailed({ message: "会議アプリの bundle id がありません\n--app で指定するか、設定ファイルの start.app に書いてください" });
     }
-    return { app, screen: target.noScreen ? false : defaults.screen };
+    return { app, screen: target.noScreen ? false : defaults.screen, ...(target.screenPicker ? { screenPicker: true } : {}) };
   });
   const port = yield* portConfig;
   const headers = yield* modelTransferHeaders(plan, port);
@@ -652,13 +652,18 @@ const start = Command.make(
       Flag.withDescription("共有画面を AI に渡さず、動画も残さない（取り込まない。省略すると設定の start.screen、なければ取り込む）"),
       Flag.withDefault(false),
     ),
+    screenPicker: Flag.Boolean("screen-picker").pipe(
+      Flag.withDescription("会議の開始時に macOS の画面選択 UI で撮るウィンドウまたはディスプレイを選ぶ（選ばず閉じると会議アプリのウィンドウを使う）"),
+      Flag.withDefault(false),
+    ),
     vocab: liveVocabFlag,
     criteria: liveCriteriaFlag,
     agenda: agendaFlag,
     continue: continueFlag,
   },
-  Effect.fn("start")(function* ({ app, noScreen, ...flags }) {
-    const dir = yield* requestLiveStart(flags, { kind: "meeting", app, noScreen });
+  Effect.fn("start")(function* ({ app, noScreen, screenPicker, ...flags }) {
+    if (noScreen && screenPicker) return yield* new CommandFailed({ message: "--no-screen と --screen-picker はいっしょに使えません" });
+    const dir = yield* requestLiveStart(flags, { kind: "meeting", app, noScreen, screenPicker });
     yield* write(`${dir}\n`);
   }),
 ).pipe(

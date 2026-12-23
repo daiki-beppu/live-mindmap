@@ -8,9 +8,10 @@ public struct RunArguments: Equatable {
     public var origin: UInt64?
     public var audioIndex: Int
     public var noScreen: Bool
+    public var screenPicker: Bool
     public var selfPauseCarryOver: SelfPauseCarryOver
 
-    public init(app: String, port: UInt16 = 8765, closeDeadline: Duration, audioDir: String? = nil, origin: UInt64? = nil, audioIndex: Int = 1, noScreen: Bool = false, selfPauseCarryOver: SelfPauseCarryOver = .initial) {
+    public init(app: String, port: UInt16 = 8765, closeDeadline: Duration, audioDir: String? = nil, origin: UInt64? = nil, audioIndex: Int = 1, noScreen: Bool = false, screenPicker: Bool = false, selfPauseCarryOver: SelfPauseCarryOver = .initial) {
         self.app = app
         self.port = port
         self.closeDeadline = closeDeadline
@@ -18,6 +19,7 @@ public struct RunArguments: Equatable {
         self.origin = origin
         self.audioIndex = audioIndex
         self.noScreen = noScreen
+        self.screenPicker = screenPicker
         self.selfPauseCarryOver = selfPauseCarryOver
     }
 }
@@ -99,6 +101,7 @@ func parseLiveArgumentOption(_ arguments: [String], at index: Int, into options:
 public func parseRunArguments(_ arguments: [String]) -> Result<RunArguments, RunArgumentsError> {
     var app: String?
     var noScreen = false
+    var screenPicker = false
     var options = LiveArgumentOptions()
     var index = 0
     while index < arguments.count {
@@ -108,6 +111,9 @@ public func parseRunArguments(_ arguments: [String]) -> Result<RunArguments, Run
             index += 2
         case "--no-screen":
             noScreen = true
+            index += 1
+        case "--screen-picker":
+            screenPicker = true
             index += 1
         default:
             switch parseLiveArgumentOption(arguments, at: index, into: &options) {
@@ -122,5 +128,8 @@ public func parseRunArguments(_ arguments: [String]) -> Result<RunArguments, Run
     guard let closeDeadline = options.closeDeadline else {
         return .failure(RunArgumentsError("--close-deadline-ms が必要"))
     }
-    return .success(RunArguments(app: app, port: options.port, closeDeadline: closeDeadline, audioDir: options.audioDir, origin: options.origin, audioIndex: options.audioIndex, noScreen: noScreen, selfPauseCarryOver: options.carryOver))
+    if noScreen && screenPicker {
+        return .failure(RunArgumentsError("--no-screen と --screen-picker はいっしょに使えません"))
+    }
+    return .success(RunArguments(app: app, port: options.port, closeDeadline: closeDeadline, audioDir: options.audioDir, origin: options.origin, audioIndex: options.audioIndex, noScreen: noScreen, screenPicker: screenPicker, selfPauseCarryOver: options.carryOver))
 }
