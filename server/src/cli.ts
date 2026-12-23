@@ -653,7 +653,7 @@ const start = Command.make(
       Flag.withDefault(false),
     ),
     screenPicker: Flag.Boolean("screen-picker").pipe(
-      Flag.withDescription("会議の開始時に macOS の画面選択 UI で撮るウィンドウまたはディスプレイを選ぶ（選ばず閉じると会議アプリのウィンドウを使う）"),
+      Flag.withDescription("会議の開始時に macOS の画面選択 UI で撮るウィンドウまたはディスプレイを選ぶ（その回は start.screen=false より優先。選ばず閉じると会議アプリのウィンドウを使う）"),
       Flag.withDefault(false),
     ),
     vocab: liveVocabFlag,
