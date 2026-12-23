@@ -620,7 +620,7 @@ const requestLiveStart = Effect.fnUntraced(function* (flags: LiveStartFlags, tar
     if (app === undefined) {
       return yield* new CommandFailed({ message: "会議アプリの bundle id がありません\n--app で指定するか、設定ファイルの start.app に書いてください" });
     }
-    return { app, screen: target.noScreen ? false : defaults.screen, ...(target.screenPicker ? { screenPicker: true } : {}) };
+    return { app, screen: target.noScreen ? false : target.screenPicker || defaults.screen, ...(target.screenPicker ? { screenPicker: true } : {}) };
   });
   const port = yield* portConfig;
   const headers = yield* modelTransferHeaders(plan, port);

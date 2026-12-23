@@ -198,6 +198,16 @@ describe("CLI の Effect 境界", () => {
     expect(JSON.parse(server.requests[0]!.body)).toEqual({ app: "us.zoom.xos", audio: true, screen: true, screenPicker: true, model: defaultClaude });
   }));
 
+  it.effect("設定で共有画面が止まっていても --screen-picker はその回だけ画面を使う", () => Effect.gen(function* () {
+    const dir = yield* directory;
+    writeFileSync(join(dir, "absent.config.json"), JSON.stringify({ start: { app: "us.zoom.xos", screen: false } }));
+    const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });
+    const deps = dependencies(dir, String(server.port));
+    yield* runCli(["start", "--app", "us.zoom.xos", "--screen-picker"]).pipe(Effect.provide(deps.layer));
+
+    expect(JSON.parse(server.requests[0]!.body)).toEqual({ app: "us.zoom.xos", audio: true, screen: true, screenPicker: true, model: defaultClaude });
+  }));
+
   it.effect("--no-screen と --screen-picker は server を呼ばず拒否する", () => Effect.gen(function* () {
     const dir = yield* directory;
     const server = yield* fakeServer({ status: 200, contentType: "application/json", body: JSON.stringify({ dir: join(dir, "run") }) });
