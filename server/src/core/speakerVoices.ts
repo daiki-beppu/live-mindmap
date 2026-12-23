@@ -69,21 +69,13 @@ const nearestSample = (sample: readonly number[], samples: readonly (readonly nu
   return nearest;
 };
 
-const supportingSamples = (store: SpeakerVoiceStore, centroid: readonly number[], name: string): readonly (readonly number[])[] =>
-  store.speakers.flatMap((voice) =>
-    voice.name !== name ? [] : voiceSamples(voice).filter((sample) => {
-      const similarity = speakerCosine(centroid, sample);
-      return similarity !== undefined && similarity >= VOICE_SAMPLE_MIN_SIMILARITY;
-    })
+const hasIndependentSupport = (voice: SpeakerVoice, centroid: readonly number[]): boolean => {
+  const samples = voiceSamples(voice).filter((sample) =>
+    (speakerCosine(centroid, sample) ?? 0) >= VOICE_SAMPLE_MIN_SIMILARITY
   );
-
-const sameNameSupportCount = (store: SpeakerVoiceStore, centroid: readonly number[], name: string): number => {
-  const independent: (readonly number[])[] = [];
-  for (const sample of supportingSamples(store, centroid, name)) {
-    const nearest = nearestSample(sample, independent);
-    if (nearest === undefined || nearest.similarity < LINK_MIN_SIMILARITY) independent.push(sample);
-  }
-  return independent.length;
+  return samples.some((sample, index) => samples.slice(index + 1).some((other) =>
+    (speakerCosine(sample, other) ?? 1) < LINK_MIN_SIMILARITY
+  ));
 };
 
 export const uniqueSpeakerVoiceMatch = (store: SpeakerVoiceStore, centroid: readonly number[], threshold = VOICE_MATCH_MIN_SIMILARITY): SpeakerVoiceMatch | undefined => {
@@ -95,7 +87,7 @@ export const uniqueSpeakerVoiceMatch = (store: SpeakerVoiceStore, centroid: read
   const matches = scores.filter((match) => match.similarity >= ambiguityThreshold);
   if (matches.some((match) => match.voice.name !== best.voice.name)) return undefined;
   if (best.similarity < LINK_MIN_SIMILARITY) {
-    if (sameNameSupportCount(store, centroid, best.voice.name) < 2) return undefined;
+    if (!hasIndependentSupport(best.voice, centroid)) return undefined;
     const nearestDifferentName = scores.find((match) => match.voice.name !== best.voice.name);
     if (nearestDifferentName !== undefined && best.similarity - nearestDifferentName.similarity < VOICE_MATCH_MIN_MARGIN) return undefined;
   }
@@ -122,31 +114,28 @@ const compactSamples = (samples: readonly (readonly number[])[]): number[][] => 
   return compacted;
 };
 
-const mergeVoices = (first: SpeakerVoice, second: SpeakerVoice): SpeakerVoice => {
-  const latest = second.updatedAt > first.updatedAt ? second : first;
-  return {
-    ...first,
-    centroid: copyCentroid(latest.centroid),
-    centroids: compactSamples([...voiceSamples(first), ...voiceSamples(second)]),
-    updatedAt: latest.updatedAt,
-  };
-};
-
 export const mergeSpeakerVoiceDuplicates = (store: SpeakerVoiceStore): SpeakerVoiceStore => {
-  const speakers: SpeakerVoice[] = store.speakers.map((voice) => ({ ...voice, centroids: compactSamples(voiceSamples(voice)) }));
-  let merged = true;
-  while (merged) {
-    merged = false;
-    for (const [firstIndex, first] of speakers.entries()) {
-      const secondIndex = speakers.findIndex((second, index) =>
-        index > firstIndex && second.name === first.name && (voicesSimilarity(first, second) ?? 0) >= VOICE_SAMPLE_MIN_SIMILARITY
-      );
-      if (secondIndex === -1) continue;
-      speakers[firstIndex] = mergeVoices(first, speakers[secondIndex]!);
-      speakers.splice(secondIndex, 1);
-      merged = true;
-      break;
+  const remaining = new Set(store.speakers);
+  const speakers: SpeakerVoice[] = [];
+  for (const first of remaining) {
+    remaining.delete(first);
+    // 近い見本を入れ替える前に、橋になる見本をたどって同名の登録を集める。
+    const group = [first];
+    for (const voice of group) {
+      for (const candidate of remaining) {
+        if (candidate.name !== first.name || (voicesSimilarity(voice, candidate) ?? 0) < VOICE_SAMPLE_MIN_SIMILARITY) continue;
+        remaining.delete(candidate);
+        group.push(candidate);
+      }
     }
+    const ordered = group.toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+    const latest = ordered.at(-1)!;
+    speakers.push({
+      ...first,
+      centroid: copyCentroid(latest.centroid),
+      centroids: compactSamples(ordered.flatMap(voiceSamples)),
+      updatedAt: latest.updatedAt,
+    });
   }
   return { version: 1, speakers };
 };

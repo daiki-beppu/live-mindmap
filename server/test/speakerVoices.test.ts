@@ -13,6 +13,22 @@ const evidenceQuery = [0.88, 0.2767471968945865, 0.38601941532905953, 0];
 const competingEvidence = (similarity: number) => [...evidenceQuery.slice(0, 3).map((x) => x * similarity), Math.sqrt(1 - similarity ** 2)];
 
 describe("話者の声の特徴の表", () => {
+  it("離れた同名の別登録を弱い一致の裏付けに使わない", () => {
+    const speakers = [entry("a", "田中", unit(-30)), entry("b", "田中", unit(30))];
+    expect(uniqueSpeakerVoiceMatch(mergeSpeakerVoiceDuplicates({ version: 1, speakers }), unit(0))).toBeUndefined();
+  });
+
+  it("最新の登録が先頭でも古い見本で置き換えない", () => {
+    const newest = { ...entry("a", "田中", unit(0)), updatedAt: "2026-12-16T00:00:00.000Z" };
+    const merged = mergeSpeakerVoiceDuplicates({ version: 1, speakers: [newest, entry("b", "田中", unit(20))] });
+    expect(merged.speakers[0]?.centroids).toEqual([newest.centroid]);
+  });
+
+  it("近い見本の入れ替えで橋が消える前に同名の登録をまとめる", () => {
+    const speakers = [entry("a", "田中", unit(0)), entry("b", "田中", unit(-20)), entry("c", "田中", unit(35))];
+    expect(mergeSpeakerVoiceDuplicates({ version: 1, speakers }).speakers).toHaveLength(1);
+  });
+
   it("十分に近い声が 1 人だけなら返し、同じ名前の重複は近いほうを返す", () => {
     const store = {
       version: 1 as const,
