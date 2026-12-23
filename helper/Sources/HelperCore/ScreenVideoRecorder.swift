@@ -36,6 +36,7 @@ final class ScreenVideoRecorder: @unchecked Sendable {
     private var lastTimestamp: CMTime?
     private var lastImage: CGImage?
     private var wroteFrame = false
+    private var provisionalTitle: String?
     private var failure: Error?
 
     init(url: URL, frameRate: Int = screenFramesPerSecond) {
@@ -43,18 +44,18 @@ final class ScreenVideoRecorder: @unchecked Sendable {
         self.frameRate = frameRate
     }
 
-    func write(image: CGImage, at seconds: Double) {
-        queue.sync { self.writeOnQueue(image: image, at: seconds) }
+    func write(image: CGImage, at seconds: Double, provisionalTitle: String? = nil) {
+        queue.sync { self.writeOnQueue(image: image, at: seconds, provisionalTitle: provisionalTitle) }
     }
 
-    func writeBlack(at seconds: Double) {
-        queue.sync { self.writeOnQueue(image: nil, at: seconds) }
+    func writeBlack(at seconds: Double, provisionalTitle: String? = nil) {
+        queue.sync { self.writeOnQueue(image: nil, at: seconds, provisionalTitle: provisionalTitle) }
     }
 
     func writeEnd(at seconds: Double) {
         queue.sync {
             guard wroteFrame else { return }
-            self.writeOnQueue(image: lastImage, at: seconds)
+            self.writeOnQueue(image: lastImage, at: seconds, provisionalTitle: self.provisionalTitle)
         }
     }
 
@@ -68,8 +69,9 @@ final class ScreenVideoRecorder: @unchecked Sendable {
         max(2, value / 2 * 2)
     }
 
-    private func writeOnQueue(image: CGImage?, at seconds: Double) {
+    private func writeOnQueue(image: CGImage?, at seconds: Double, provisionalTitle: String?) {
         guard !finishing, failure == nil else { return }
+        updateProvisionalTitleOnQueue(provisionalTitle)
         do {
             let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
             if writer == nil {
@@ -110,6 +112,32 @@ final class ScreenVideoRecorder: @unchecked Sendable {
             failure = error
             writer?.cancelWriting()
         }
+    }
+
+    private func updateProvisionalTitleOnQueue(_ title: String?) {
+        guard let title else {
+            provisionalTitle = nil
+            return
+        }
+        if provisionalTitle != title {
+            if writer != nil { discardWriterOnQueue() }
+            provisionalTitle = title
+        }
+    }
+
+    private func discardWriterOnQueue() {
+        writer?.cancelWriting()
+        writer = nil
+        input = nil
+        adaptor = nil
+        width = 0
+        height = 0
+        started = false
+        finishing = false
+        lastTimestamp = nil
+        lastImage = nil
+        wroteFrame = false
+        try? FileManager.default.removeItem(at: url)
     }
 
     private func waitUntilReady(_ input: AVAssetWriterInput) -> Bool {

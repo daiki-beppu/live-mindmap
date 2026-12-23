@@ -224,11 +224,11 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         let hostTime = CMClockConvertHostTimeToSystemUnits(sampleBuffer.presentationTimeStamp)
         let time = offsetSeconds(from: origin, to: hostTime)
         let title = lock.withLock { windowTitle }
-        emitter.emit(ScreenFrame(luma: rendered.luma, time: time, title: title), encode: { screenShot(of: rendered.image) }) { visible in
-            if visible {
-                recorder?.write(image: rendered.image, at: time)
+        emitter.emit(ScreenFrame(luma: rendered.luma, time: time, title: title), encode: { screenShot(of: rendered.image) }) { visibility in
+            if visibility.showsScreen {
+                recorder?.write(image: rendered.image, at: time, provisionalTitle: visibility.provisionalTitle)
             } else {
-                recorder?.writeBlack(at: time)
+                recorder?.writeBlack(at: time, provisionalTitle: visibility.provisionalTitle)
             }
         }
     }

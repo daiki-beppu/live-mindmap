@@ -43,6 +43,16 @@ public enum ScreenInput: Sendable, Equatable {
     case windowGone(time: Double)
 }
 
+public struct ScreenRecordingVisibility: Sendable, Equatable {
+    public let showsScreen: Bool
+    public let provisionalTitle: String?
+
+    public init(showsScreen: Bool, provisionalTitle: String?) {
+        self.showsScreen = showsScreen
+        self.provisionalTitle = provisionalTitle
+    }
+}
+
 public enum ScreenDecision: Sendable, Equatable {
     case send(start: Double)
     case none(start: Double)
@@ -229,15 +239,21 @@ public struct ScreenChangeDetector: Sendable {
         return sent == .nothing ? pending : sent
     }
 
-    public mutating func screenEvent(for frame: ScreenFrame, encode: () -> ScreenShot?, recordVisibility: (Bool) -> Void = { _ in }) -> [HelperEvent] {
+    public mutating func screenEvent(for frame: ScreenFrame, encode: () -> ScreenShot?, recordVisibility: (ScreenRecordingVisibility) -> Void = { _ in }) -> [HelperEvent] {
         updateTab(for: frame)
         let buffering = shouldBuffer(frame)
         let before = buffering ? provisionalComparison : comparison
         let decision = judge(frame)
-        let visible = bundleID.map {
-            screenShowsMeeting(bundleID: $0, title: frame.title, rememberedTitle: rememberedTabTitle) && !buffering
+        let provisionalTitle: String?
+        if case .provisional(let title, _, _) = tab {
+            provisionalTitle = title
+        } else {
+            provisionalTitle = nil
+        }
+        let showsScreen = bundleID.map {
+            screenShowsMeeting(bundleID: $0, title: frame.title, rememberedTitle: rememberedTabTitle)
         } ?? true
-        recordVisibility(visible)
+        recordVisibility(ScreenRecordingVisibility(showsScreen: showsScreen, provisionalTitle: provisionalTitle))
         var events = flushConfirmedImages()
         switch decision {
         case .nothing:

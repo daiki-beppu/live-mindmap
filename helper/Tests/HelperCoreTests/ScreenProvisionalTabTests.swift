@@ -59,23 +59,27 @@ struct ScreenProvisionalTabTests {
     @Test("会議タブから外れた画面は録画対象外にし、戻った画面は対象にする")
     func visibilityFollowsMeetingTab() {
         var detector = ScreenChangeDetector(bundleID: browser)
-        var visibility: [Bool] = []
+        var visibility: [ScreenRecordingVisibility] = []
         for (time, title) in [(0.0, "Meet - abc"), (1.0, gmail), (2.0, "Meet - abc")] {
-            _ = detector.screenEvent(for: tabFrame(time, title, 30), encode: { ScreenShot(image: "shot", lines: []) }, recordVisibility: { visible in
-                visibility.append(visible)
+            _ = detector.screenEvent(for: tabFrame(time, title, 30), encode: { ScreenShot(image: "shot", lines: []) }, recordVisibility: { current in
+                visibility.append(current)
             })
         }
-        #expect(visibility == [true, false, true])
+        #expect(visibility.map(\.showsScreen) == [true, false, true])
+        #expect(Set(visibility.compactMap(\.provisionalTitle)) == ["Meet - abc"])
     }
 
-    @Test("確定前のMeet以外のタブは録画対象外にする")
-    func provisionalNonMeetIsNotVisible() {
+    @Test("確定前のタブも仮の録画対象にし、覚え直しで別の仮タブへ切り替える")
+    func provisionalTabIsRecordedUntilRetargeted() {
         var detector = ScreenChangeDetector(bundleID: browser)
-        var visibility: [Bool] = []
-        _ = detector.screenEvent(for: tabFrame(0, gmail, 30), encode: { ScreenShot(image: "shot", lines: []) }, recordVisibility: { visible in
-            visibility.append(visible)
-        })
-        #expect(visibility == [false])
+        var visibility: [ScreenRecordingVisibility] = []
+        for (time, title) in [(0.0, gmail), (10.6, youtube), (20.6, youtube)] {
+            _ = detector.screenEvent(for: tabFrame(time, title, 30), encode: { ScreenShot(image: "shot", lines: []) }, recordVisibility: { current in
+                visibility.append(current)
+            })
+        }
+        #expect(visibility.map(\.showsScreen) == [true, false, true])
+        #expect(visibility.map(\.provisionalTitle) == [gmail, gmail, youtube].map { $0 as String? })
     }
 
     @Test("通常確定後も最新の送出画像と比較し、異なる対象へ戻った画面を送る", arguments: [gmail, "Meet - abc"])
