@@ -77,9 +77,9 @@ struct ScreenVideoRecorderITTests {
         let url = directory.appendingPathComponent(screenRecordingFileName(attempt: 1))
         let recorder = ScreenVideoRecorder(url: url)
 
-        recorder.write(image: try solidImage(red: 0.2), at: 1.25, provisionalTitle: "Meet - abc")
+        recorder.write(image: try solidImage(red: 0.2), at: 1.25, provisionalTitle: "Gmail - Inbox")
         try await Task.sleep(for: .milliseconds(260))
-        recorder.write(image: try solidImage(red: 0.6), at: 1.5, provisionalTitle: "Meet - abc")
+        recorder.write(image: try solidImage(red: 0.6), at: 1.5, provisionalTitle: "Gmail - Inbox")
         try await Task.sleep(for: .milliseconds(260))
         recorder.write(image: try solidImage(red: 0.2), at: 2, provisionalTitle: "配信 - YouTube")
         try await Task.sleep(for: .milliseconds(260))
@@ -90,5 +90,30 @@ struct ScreenVideoRecorderITTests {
         let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
         let times = try await sampleTimes(asset: asset, track: track)
         #expect(times.sorted() == [0, 2, 2.25])
+    }
+
+    @Test("Meetの仮映像はタブを覚え直しても残す")
+    func retargetKeepsMeetMovie() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("live-mindmap-screen-video-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent(screenRecordingFileName(attempt: 1))
+        let recorder = ScreenVideoRecorder(url: url)
+
+        recorder.write(image: try solidImage(red: 0.2), at: 1.25, provisionalTitle: "Meet - abc")
+        try await Task.sleep(for: .milliseconds(260))
+        recorder.write(image: try solidImage(red: 0.6), at: 1.5, provisionalTitle: "Meet - abc")
+        try await Task.sleep(for: .milliseconds(260))
+        recorder.writeBlack(at: 1.75, provisionalTitle: "Meet - abc")
+        try await Task.sleep(for: .milliseconds(260))
+        recorder.write(image: try solidImage(red: 0.2), at: 2, provisionalTitle: "配信 - YouTube")
+        try await Task.sleep(for: .milliseconds(260))
+        recorder.writeEnd(at: 2.25)
+        try await recorder.finish()
+
+        let asset = AVURLAsset(url: url)
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        let times = try await sampleTimes(asset: asset, track: track)
+        #expect(times.sorted() == [0, 1.25, 1.5, 1.75, 2, 2.25])
     }
 }

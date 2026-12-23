@@ -120,7 +120,8 @@ final class ScreenVideoRecorder: @unchecked Sendable {
             return
         }
         if provisionalTitle != title {
-            if writer != nil { discardWriterOnQueue() }
+            let discard = writer != nil && (provisionalTitle.map { !screenTitleIsMeeting($0) } ?? true)
+            if discard { discardWriterOnQueue() }
             provisionalTitle = title
         }
     }

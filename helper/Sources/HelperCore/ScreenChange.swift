@@ -73,10 +73,14 @@ private func canRememberScreenTabTitle(_ title: String) -> Bool {
 private let screenProvisionalSeconds = 60.0
 private let screenRetargetSeconds = 10.0
 
+func screenTitleIsMeeting(_ title: String) -> Bool {
+    screenMeetingTabTitleKeywords.contains { title.contains($0) }
+}
+
 public func screenShowsMeeting(bundleID: String, title: String?, rememberedTitle: String? = nil) -> Bool {
     guard screenBrowserBundleIDs.contains(bundleID) else { return true }
     guard let title, !title.isEmpty else { return true }
-    return screenMeetingTabTitleKeywords.contains { title.contains($0) }
+    return screenTitleIsMeeting(title)
         || rememberedTitle.map { normalizedScreenTabTitle(title) == normalizedScreenTabTitle($0) } == true
 }
 
@@ -205,7 +209,7 @@ public struct ScreenChangeDetector: Sendable {
     }
 
     private func isMeet(_ title: String?) -> Bool {
-        title.map { title in screenMeetingTabTitleKeywords.contains { title.contains($0) } } == true
+        title.map(screenTitleIsMeeting) == true
     }
 
     private func shouldBuffer(_ frame: ScreenFrame) -> Bool {
