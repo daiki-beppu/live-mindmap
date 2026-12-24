@@ -65,6 +65,12 @@ func normalizedScreenTabTitle(_ title: String) -> String {
         .replacingOccurrences(of: #"\s*🔊\s*$"#, with: "", options: .regularExpression)
 }
 
+func screenRecordingTitlesMatch(cached: String?, rendered: String?) -> Bool {
+    guard let cached, let rendered else { return false }
+    let title = normalizedScreenTabTitle(cached)
+    return !title.isEmpty && title == normalizedScreenTabTitle(rendered)
+}
+
 private func canRememberScreenTabTitle(_ title: String) -> Bool {
     let normalized = normalizedScreenTabTitle(title)
     return !normalized.isEmpty && !["live-mindmap", "about:blank", "新しいタブ", "New Tab"].contains(normalized)

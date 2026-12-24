@@ -56,6 +56,14 @@ struct ScreenProvisionalTabTests {
         #expect(detector.screenEvent(for: tabFrame(2, "Meet - abc", 30)) { Issue.record("同一画像は再送しない"); return nil }.isEmpty)
     }
 
+    @Test("題名の更新前に別タブに切り替わった画像を録画しない")
+    func rejectsStaleRecordingTitle() {
+        #expect(!screenRecordingTitlesMatch(cached: "Meet - abc", rendered: gmail))
+        #expect(!screenRecordingTitlesMatch(cached: "Meet - abc", rendered: nil))
+        #expect(!screenRecordingTitlesMatch(cached: nil, rendered: nil))
+        #expect(screenRecordingTitlesMatch(cached: "Meet - abc", rendered: "(2) Meet - abc 🔊"))
+    }
+
     @Test("会議タブから外れた画面は録画対象外にし、戻った画面は対象にする")
     func visibilityFollowsMeetingTab() {
         var detector = ScreenChangeDetector(bundleID: browser)

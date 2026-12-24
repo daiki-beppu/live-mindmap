@@ -1,4 +1,5 @@
 import CoreAudio
+import CoreGraphics
 import CoreImage
 import CoreMedia
 import Foundation
@@ -13,6 +14,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private let origin: UInt64
     private let queue = DispatchQueue(label: "live-mindmap.screen-capture")
     private let imageContext = CIContext()
+    private var renderedTitle: String?
     private var lastRendered: (luma: [UInt8], image: CGImage)?
 
     private let lock = NSLock()
@@ -165,7 +167,10 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
             titleAvailable = true
             lost = false
         }
-        queue.sync { lastRendered = nil }
+        queue.sync {
+            lastRendered = nil
+            renderedTitle = nil
+        }
         do {
             let stream = try makeStream(for: window)
             try await stream.startCapture()
@@ -226,9 +231,17 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
         let hostTime = CMClockConvertHostTimeToSystemUnits(sampleBuffer.presentationTimeStamp)
         let time = offsetSeconds(from: origin, to: hostTime)
-        let (title, available) = lock.withLock { (windowTitle, titleAvailable) }
+        let (title, available, id) = lock.withLock { (windowTitle, titleAvailable, windowID) }
+        let browser = screenBrowserBundleIDs.contains(bundleID)
+        // 1秒間隔の題名更新だけでは、タブを切り替えた直後の別タブが録画に入る。
+        // idle で再利用するときも、画像を取得したときの題名で照合する。
+        if recorder != nil, browser, content == .updated {
+            let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]]
+            renderedTitle = windows?.first?[kCGWindowName as String] as? String
+        }
+        let matches = !browser || screenRecordingTitlesMatch(cached: title, rendered: renderedTitle)
         emitter.emit(ScreenFrame(luma: rendered.luma, time: time, title: title), encode: { screenShot(of: rendered.image) }) { visibility in
-            if visibility.showsScreen && available {
+            if visibility.showsScreen && available && matches {
                 recorder?.write(
                     image: rendered.image, at: time, provisionalTitle: visibility.provisionalTitle,
                     isMeet: title.map(screenTitleIsMeeting) == true
