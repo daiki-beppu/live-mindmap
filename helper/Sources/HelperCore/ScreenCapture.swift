@@ -47,12 +47,16 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, SC
 
     public func run() async {
         defer { emitter.close() }
-        if usesPicker, let filter = await pickContentFilter() {
-            await capturePickedScreen(filter)
-        } else {
-            if usesPicker { log("画面が選ばれなかった（会議アプリのウィンドウを使う）") }
-            await captureWindows()
+        let filter = usesPicker ? await pickContentFilter() : nil
+        if !lock.withLock({ ended }) {
+            if let filter {
+                await capturePickedScreen(filter)
+            } else {
+                if usesPicker { log("画面が選ばれなかった（会議アプリのウィンドウを使う）") }
+                await captureWindows()
+            }
         }
+        if filter != nil { await deactivatePicker() }
         recorder?.writeEnd(at: offsetSeconds(from: origin, to: AudioGetCurrentHostTime()))
         do {
             try await recorder?.finish()
@@ -280,7 +284,6 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, SC
         guard let stream = await startCapture(filter: filter) else {
             lock.withLock { pickedCaptureActive = false }
             emitter.emitCaptureStopped(at: offsetSeconds(from: origin, to: AudioGetCurrentHostTime()))
-            await deactivatePicker()
             return
         }
         let titleRefresh = pickedWindow != nil && screenBrowserBundleIDs.contains(bundleID) ? Task { await self.refreshWindowTitle() } : nil
@@ -288,28 +291,35 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, SC
         titleRefresh?.cancel()
         try? await stream.stopCapture()
         lock.withLock { pickedCaptureActive = false }
-        await deactivatePicker()
     }
 
+    @MainActor
     private func pickContentFilter() async -> SCContentFilter? {
-        await withCheckedContinuation { continuation in
-            lock.withLock { pickerContinuation = continuation }
-            Task { @MainActor in
-                let picker = SCContentSharingPicker.shared
-                var configuration = SCContentSharingPickerConfiguration()
-                configuration.allowedPickerModes = [.singleWindow, .singleDisplay]
-                configuration.allowsChangingSelectedContent = false
-                picker.defaultConfiguration = configuration
-                picker.maximumStreamCount = 1
-                guard picker.isAvailable else {
-                    self.completePickedFilter(nil)
-                    return
-                }
-                picker.add(self)
-                picker.isActive = true
-                picker.present()
+        var presented = false
+        let filter: SCContentFilter? = await withCheckedContinuation { continuation in
+            // stop() が先に来た場合も待ち続けないよう、終了確認と登録を一緒に行う。
+            let registered = lock.withLock {
+                guard !ended else { return false }
+                pickerContinuation = continuation
+                return true
             }
+            guard registered else {
+                continuation.resume(returning: nil)
+                return
+            }
+            let picker = SCContentSharingPicker.shared
+            var configuration = SCContentSharingPickerConfiguration()
+            configuration.allowedPickerModes = [.singleWindow, .singleDisplay]
+            configuration.allowsChangingSelectedContent = false
+            picker.defaultConfiguration = configuration
+            picker.maximumStreamCount = 1
+            picker.add(self)
+            picker.isActive = true
+            presented = true
+            picker.present()
         }
+        if presented && filter == nil { deactivatePicker() }
+        return filter
     }
 
     private func completePickedFilter(_ filter: SCContentFilter?) {
@@ -318,13 +328,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, SC
             pickerContinuation = nil
             return current
         }
-        guard let continuation else { return }
-        if filter == nil {
-            Task { @MainActor in
-                self.deactivatePicker()
-            }
-        }
-        continuation.resume(returning: filter)
+        continuation?.resume(returning: filter)
     }
 
     @MainActor
