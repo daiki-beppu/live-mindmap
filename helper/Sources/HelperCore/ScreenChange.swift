@@ -255,7 +255,9 @@ public struct ScreenChangeDetector: Sendable {
             provisionalTitle = nil
         }
         let showsScreen = bundleID.map {
-            screenShowsMeeting(bundleID: $0, title: frame.title, rememberedTitle: rememberedTabTitle)
+            // 題名を取得できないブラウザのフレームは動画に残さない。
+            (!screenBrowserBundleIDs.contains($0) || frame.title?.isEmpty == false)
+                && screenShowsMeeting(bundleID: $0, title: frame.title, rememberedTitle: rememberedTabTitle)
         } ?? true
         recordVisibility(ScreenRecordingVisibility(showsScreen: showsScreen, provisionalTitle: provisionalTitle))
         var events = flushConfirmedImages()

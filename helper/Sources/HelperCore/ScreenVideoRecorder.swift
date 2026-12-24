@@ -2,6 +2,7 @@ import AVFoundation
 import CoreGraphics
 import CoreVideo
 import Foundation
+import ImageIO
 
 enum ScreenVideoRecorderFailure: LocalizedError {
     case cannotAddInput
@@ -37,6 +38,8 @@ final class ScreenVideoRecorder: @unchecked Sendable {
     private var lastImage: CGImage?
     private var wroteFrame = false
     private var provisionalTitle: String?
+    // タブ確定まで（最長60秒）、覚え直し後も残すMeetと黒画面の境界を保持する。
+    private var meetFrames: [(time: Double, jpeg: Data?)] = []
     private var failure: Error?
 
     init(url: URL, frameRate: Int = screenFramesPerSecond) {
@@ -44,8 +47,10 @@ final class ScreenVideoRecorder: @unchecked Sendable {
         self.frameRate = frameRate
     }
 
-    func write(image: CGImage, at seconds: Double, provisionalTitle: String? = nil) {
-        queue.sync { self.writeOnQueue(image: image, at: seconds, provisionalTitle: provisionalTitle) }
+    func write(image: CGImage, at seconds: Double, provisionalTitle: String? = nil, isMeet: Bool = false) {
+        queue.sync {
+            self.writeOnQueue(image: image, at: seconds, provisionalTitle: provisionalTitle, isMeet: isMeet)
+        }
     }
 
     func writeBlack(at seconds: Double, provisionalTitle: String? = nil) {
@@ -54,8 +59,8 @@ final class ScreenVideoRecorder: @unchecked Sendable {
 
     func writeEnd(at seconds: Double) {
         queue.sync {
-            guard wroteFrame else { return }
-            self.writeOnQueue(image: lastImage, at: seconds, provisionalTitle: self.provisionalTitle)
+            guard wroteFrame, !finishing, failure == nil else { return }
+            appendOnQueue(image: lastImage, at: seconds)
         }
     }
 
@@ -69,9 +74,34 @@ final class ScreenVideoRecorder: @unchecked Sendable {
         max(2, value / 2 * 2)
     }
 
-    private func writeOnQueue(image: CGImage?, at seconds: Double, provisionalTitle: String?) {
+    private func writeOnQueue(image: CGImage?, at seconds: Double, provisionalTitle title: String?, isMeet: Bool = false) {
         guard !finishing, failure == nil else { return }
-        updateProvisionalTitleOnQueue(provisionalTitle)
+        if let title {
+            if let previous = provisionalTitle, previous != title, !screenTitleIsMeeting(previous) {
+                discardWriterOnQueue()
+                for frame in meetFrames {
+                    let restored = frame.jpeg.flatMap { data in
+                        CGImageSourceCreateWithData(data as CFData, nil).flatMap {
+                            CGImageSourceCreateImageAtIndex($0, 0, nil)
+                        }
+                    }
+                    appendOnQueue(image: restored, at: frame.time)
+                    if failure != nil { return }
+                }
+            }
+            if let image, isMeet || screenTitleIsMeeting(title) {
+                meetFrames.append((seconds, jpegData(of: image)))
+            } else if meetFrames.last?.jpeg != nil {
+                meetFrames.append((seconds, nil))
+            }
+        } else {
+            meetFrames.removeAll()
+        }
+        provisionalTitle = title
+        appendOnQueue(image: image, at: seconds)
+    }
+
+    private func appendOnQueue(image: CGImage?, at seconds: Double) {
         do {
             let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
             if writer == nil {
@@ -98,7 +128,7 @@ final class ScreenVideoRecorder: @unchecked Sendable {
                 }
             }
             if let lastTimestamp, CMTimeCompare(time, lastTimestamp) <= 0 { return }
-            guard waitUntilReady(input) else { return }
+            guard waitUntilReady(input) else { throw writer.error ?? ScreenVideoRecorderFailure.appendFailed }
             guard let buffer = makePixelBuffer(image: image, adaptor: adaptor) else {
                 throw ScreenVideoRecorderFailure.cannotCreatePixelBuffer
             }
@@ -114,20 +144,9 @@ final class ScreenVideoRecorder: @unchecked Sendable {
         }
     }
 
-    private func updateProvisionalTitleOnQueue(_ title: String?) {
-        guard let title else {
-            provisionalTitle = nil
-            return
-        }
-        if provisionalTitle != title {
-            let discard = writer != nil && (provisionalTitle.map { !screenTitleIsMeeting($0) } ?? true)
-            if discard { discardWriterOnQueue() }
-            provisionalTitle = title
-        }
-    }
-
     private func discardWriterOnQueue() {
-        writer?.cancelWriting()
+        guard let active = writer else { return }
+        active.cancelWriting()
         writer = nil
         input = nil
         adaptor = nil
@@ -150,7 +169,9 @@ final class ScreenVideoRecorder: @unchecked Sendable {
     }
 
     private func startWriter(width: Int, height: Int) throws {
-        try? FileManager.default.removeItem(at: url)
+        guard !FileManager.default.fileExists(atPath: url.path) else {
+            throw CocoaError(.fileWriteFileExists)
+        }
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
@@ -202,18 +223,25 @@ final class ScreenVideoRecorder: @unchecked Sendable {
     }
 
     private func finishOnQueue(_ continuation: CheckedContinuation<Void, Error>) {
-        guard let writer else {
-            continuation.resume(returning: ())
-            return
-        }
         if let failure {
             continuation.resume(throwing: failure)
             return
         }
-        guard !finishing else { return }
+        guard writer != nil else {
+            continuation.resume(returning: ())
+            return
+        }
+        guard !finishing else {
+            continuation.resume(throwing: ScreenVideoRecorderFailure.finishFailed)
+            return
+        }
         finishing = true
         input?.markAsFinished()
-        Task {
+        Task { [self] in
+            guard let writer = self.writer else {
+                continuation.resume(throwing: ScreenVideoRecorderFailure.finishFailed)
+                return
+            }
             await writer.finishWriting()
             if writer.status == .completed {
                 continuation.resume(returning: ())

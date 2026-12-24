@@ -18,6 +18,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private let lock = NSLock()
     private var windowID: UInt32 = 0
     private var windowTitle: String?
+    private var titleAvailable = false
     private var ended = false
     private var lost = false
     private var waitGeneration = 0
@@ -146,12 +147,13 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
             try? await Task.sleep(nanoseconds: UInt64(screenTitleRefreshSeconds * 1_000_000_000))
             if Task.isCancelled { return }
             let id = lock.withLock { windowID }
-            guard
-                let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true),
-                let window = content.windows.first(where: { $0.windowID == id })
-            else { continue }
+            let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            let window = content?.windows.first(where: { $0.windowID == id })
             lock.withLock {
-                if !Task.isCancelled && windowID == id { windowTitle = window.title }
+                if !Task.isCancelled && windowID == id {
+                    titleAvailable = window != nil
+                    if let window { windowTitle = window.title }
+                }
             }
         }
     }
@@ -160,6 +162,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         lock.withLock {
             windowID = window.windowID
             windowTitle = window.title
+            titleAvailable = true
             lost = false
         }
         queue.sync { lastRendered = nil }
@@ -223,10 +226,13 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
         let hostTime = CMClockConvertHostTimeToSystemUnits(sampleBuffer.presentationTimeStamp)
         let time = offsetSeconds(from: origin, to: hostTime)
-        let title = lock.withLock { windowTitle }
+        let (title, available) = lock.withLock { (windowTitle, titleAvailable) }
         emitter.emit(ScreenFrame(luma: rendered.luma, time: time, title: title), encode: { screenShot(of: rendered.image) }) { visibility in
-            if visibility.showsScreen {
-                recorder?.write(image: rendered.image, at: time, provisionalTitle: visibility.provisionalTitle)
+            if visibility.showsScreen && available {
+                recorder?.write(
+                    image: rendered.image, at: time, provisionalTitle: visibility.provisionalTitle,
+                    isMeet: title.map(screenTitleIsMeeting) == true
+                )
             } else {
                 recorder?.writeBlack(at: time, provisionalTitle: visibility.provisionalTitle)
             }

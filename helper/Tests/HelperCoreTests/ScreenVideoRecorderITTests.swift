@@ -116,4 +116,37 @@ struct ScreenVideoRecorderITTests {
         let times = try await sampleTimes(asset: asset, track: track)
         #expect(times.sorted() == [0, 1.25, 1.5, 1.75, 2, 2.25])
     }
+
+    @Test("仮タブを複数回覚え直しても途中のMeetと黒画面の境界を残す")
+    func keepsMeetAcrossRetargets() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let recorder = ScreenVideoRecorder(url: url)
+        let image = try solidImage(red: 1)
+        recorder.write(image: image, at: 1, provisionalTitle: "A")
+        recorder.write(image: image, at: 2, provisionalTitle: "A", isMeet: true)
+        recorder.writeBlack(at: 3, provisionalTitle: "A")
+        recorder.write(image: image, at: 13, provisionalTitle: "B")
+        recorder.writeBlack(at: 14, provisionalTitle: "B")
+        recorder.write(image: image, at: 24, provisionalTitle: "C")
+        recorder.writeEnd(at: 25)
+        try await recorder.finish()
+
+        let asset = AVURLAsset(url: url)
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        let times = try await sampleTimes(asset: asset, track: track)
+        #expect(times.sorted() == [0, 2, 3, 24, 25])
+    }
+
+    @Test("既存ファイルを消さずに書き出し器の初期化失敗を伝える")
+    func reportsStartFailure() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let original = Data([1, 2, 3])
+        try original.write(to: url)
+        let recorder = ScreenVideoRecorder(url: url)
+        recorder.write(image: try solidImage(red: 1), at: 1)
+        await #expect(throws: (any Error).self) { try await recorder.finish() }
+        #expect(try Data(contentsOf: url) == original)
+    }
 }

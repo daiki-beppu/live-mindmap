@@ -60,12 +60,12 @@ struct ScreenProvisionalTabTests {
     func visibilityFollowsMeetingTab() {
         var detector = ScreenChangeDetector(bundleID: browser)
         var visibility: [ScreenRecordingVisibility] = []
-        for (time, title) in [(0.0, "Meet - abc"), (1.0, gmail), (2.0, "Meet - abc")] {
+        for (time, title) in [(0.0, "Meet - abc"), (1.0, gmail), (2.0, "Meet - abc"), (3.0, "")] {
             _ = detector.screenEvent(for: tabFrame(time, title, 30), encode: { ScreenShot(image: "shot", lines: []) }, recordVisibility: { current in
                 visibility.append(current)
             })
         }
-        #expect(visibility.map(\.showsScreen) == [true, false, true])
+        #expect(visibility.map(\.showsScreen) == [true, false, true, false])
         #expect(Set(visibility.compactMap(\.provisionalTitle)) == ["Meet - abc"])
     }
 
