@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { Clock, Config, DateTime, Effect, FileSystem, Schema } from "effect";
-import { emptySpeakerVoiceStore, forgetSpeakerVoice, SpeakerVoiceStore, upsertSpeakerVoice } from "./core/index.ts";
+import { emptySpeakerVoiceStore, forgetSpeakerVoice, mergeSpeakerVoiceDuplicates, SpeakerVoiceStore, upsertSpeakerVoice } from "./core/index.ts";
 import { withFileLock } from "./fileLock.ts";
 import { errorMessage } from "./truthFile.ts";
 
@@ -22,7 +22,7 @@ const decodeStore = Schema.decodeUnknownEffect(Schema.fromJsonString(SpeakerVoic
 export const readSpeakerVoices = Effect.fnUntraced(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
   if (!(yield* fs.exists(path))) return emptySpeakerVoiceStore;
-  return yield* decodeStore(yield* fs.readFileString(path));
+  return mergeSpeakerVoiceDuplicates(yield* decodeStore(yield* fs.readFileString(path)));
 });
 
 export const writeSpeakerVoices = Effect.fnUntraced(function* (path: string, store: SpeakerVoiceStore) {

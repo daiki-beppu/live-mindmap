@@ -5,7 +5,7 @@ import { COMMON_WORDS_PATH, loadCommonWords } from "./commonWords.ts";
 import type { UpdaterUnavailable } from "./updaterUnavailable.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { createSessionDir, ExportFilesFailed, openLoggedSession, openLoggedTranscriptSession, writeExportsAndCapture, type WriteExportsOptions } from "./sessionFiles.ts";
-import { type EmptyTitle, type ReframeResult, type SessionWriteFailed, DiffUpdater, DiffUpdateReason, emptySpeakerVoiceStore, type HelperPartial, type IntakeLogEvent, type SelfPauseLogEvent, type SettledRemark, type SpeakerLogEvent, type SpeakerNameLogEvent, uniqueSpeakerVoiceMatch, wordsForKatakana, type Track } from "./core/index.ts";
+import { type EmptyTitle, type ReframeResult, type SessionWriteFailed, DiffUpdater, DiffUpdateReason, emptySpeakerVoiceStore, type HelperPartial, type IntakeLogEvent, LINK_MIN_SIMILARITY, type SelfPauseLogEvent, type SettledRemark, type SpeakerLogEvent, type SpeakerNameLogEvent, uniqueSpeakerVoiceMatch, wordsForKatakana, type Track } from "./core/index.ts";
 import { startPoolSession, updatePoolFromSession } from "./vocabularyPool.ts";
 import { AudioMix } from "./audioMix.ts";
 import { Readings } from "./readings.ts";
@@ -86,6 +86,7 @@ type SpeakerVoiceState = {
   lastMatchAttempt?: readonly number[];
   matchedVoiceId?: string;
   matchedVoiceName?: string;
+  matchedVoiceSimilarity?: number;
 };
 
 export const audioFileNames = (attempt: number): string[] => TRACKS.map((track) => (attempt > 1 ? `${track}-${attempt}.m4a` : `${track}.m4a`));
@@ -173,6 +174,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
                 if (match === undefined) return Effect.void;
                 state.matchedVoiceId = match.voice.id;
                 state.matchedVoiceName = match.voice.name;
+                state.matchedVoiceSimilarity = match.similarity;
                 return session.nameSpeaker({ label, name: match.voice.name, source: "引き継ぎ" });
               }, { discard: true });
             });
@@ -216,13 +218,15 @@ export class SessionSinks extends Context.Service<SessionSinks, {
               if (name === undefined) return [];
               if (state.matchedVoiceId !== undefined && name === state.matchedVoiceName) return [];
               // 同じ引き継ぎ元に複数の最終名が残ったときは、どれが元の人か分からないので登録を書き換えない。
-              const updateId = state.matchedVoiceId;
+              // 0.9 に届かない弱い引き継ぎは取り違えの可能性を残すので、訂正で元の登録を張り替えない。
+              const updateId = state.matchedVoiceSimilarity !== undefined && state.matchedVoiceSimilarity < LINK_MIN_SIMILARITY ? undefined : state.matchedVoiceId;
               const excludeIds = updateId !== undefined && (claimantNames.get(updateId)?.size ?? 0) > 1 ? [updateId] : undefined;
               return [{
                 name,
                 centroid: state.latest,
                 updateId: excludeIds === undefined ? updateId : undefined,
-                ...(excludeIds === undefined ? {} : { requiredId: updateId, excludeIds }),
+                ...(state.matchedVoiceId === undefined ? {} : { requiredId: state.matchedVoiceId }),
+                ...(excludeIds === undefined ? {} : { excludeIds }),
               }];
             });
             if (entries.length === 0) return Effect.void;
