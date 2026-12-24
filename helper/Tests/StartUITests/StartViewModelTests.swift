@@ -99,6 +99,7 @@ struct StartViewModelTests {
 
         model.selectedApp = "us.zoom.xos"
         model.fieldChanged()
+        #expect(model.validationError == nil)
         #expect(await waitUntil { !model.validating && model.validationError == nil && recorder.all().count == 2 })
         #expect(model.canStart)
         let selectedBody = try jsonObject(try #require(recorder.all().last))
@@ -132,6 +133,10 @@ struct StartViewModelTests {
         #expect(await waitUntil { !model.validating && model.validationError != nil })
         #expect(model.validationError == "\(missingAppGuidance)\n\(agendaError)")
         #expect(recorder.all().count == 1)
+
+        model.selectedApp = "us.zoom.xos"
+        model.fieldChanged()
+        #expect(model.validationError == agendaError)
     }
 
     @Test("英語の検証エラーはそのまま画面に出さない")

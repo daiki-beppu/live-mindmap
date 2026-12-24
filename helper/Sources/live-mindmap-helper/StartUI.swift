@@ -122,6 +122,7 @@ final class StartViewModel {
 
     func fieldChanged() {
         guard loaded, startTask == nil else { return }
+        clearMissingAppGuidanceIfNeeded()
         validationGeneration += 1
         let generation = validationGeneration
         validating = true
@@ -246,6 +247,15 @@ final class StartViewModel {
             guard !Task.isCancelled else { return }
             status = nil
             errorMessage = "設定を読めません\n\(error.localizedDescription)"
+        }
+    }
+
+    private func clearMissingAppGuidanceIfNeeded() {
+        guard !selectedApp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let validationError else { return }
+        if validationError == missingMeetingAppMessage {
+            self.validationError = nil
+        } else if validationError.hasPrefix("\(missingMeetingAppMessage)\n") {
+            self.validationError = String(validationError.dropFirst(missingMeetingAppMessage.count + 1))
         }
     }
 
