@@ -44,6 +44,7 @@ let package = Package(
         .target(name: "AppleIntelligenceCore", swiftSettings: [strictConcurrency]),
         .executableTarget(name: "live-mindmap-apple", dependencies: ["AppleIntelligenceCore"], swiftSettings: [strictConcurrency]),
         .testTarget(name: "HelperCoreTests", dependencies: ["HelperCore", "AppleIntelligenceCore"], exclude: ["Fixtures"], swiftSettings: [strictConcurrency]),
+        .testTarget(name: "StartUITests", dependencies: ["live-mindmap-helper"], swiftSettings: [strictConcurrency]),
         .executableTarget(name: "stt-bench", dependencies: ["HelperCore"], swiftSettings: [strictConcurrency]),
         .testTarget(name: "SttBenchTests", dependencies: ["stt-bench", "HelperCore"], swiftSettings: [strictConcurrency]),
     ],

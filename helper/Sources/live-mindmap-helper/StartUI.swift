@@ -4,6 +4,9 @@ import Observation
 import SwiftUI
 
 private let liveMapURL = URL(string: "http://localhost:5173")!
+private let missingMeetingAppMessage = "会議アプリを選んでください"
+private let serverMissingMeetingAppPrefix = "会議アプリの bundle id がありません"
+private let serverSchemaMismatchMessage = "開始前の確認の入力がサーバーと合いません\nサーバーとアプリを同じ版に更新してください"
 private let safariBrowserBundleID = "com.apple.Safari"
 private let firefoxBrowserBundleID = "org.mozilla.firefox"
 private let chromiumBrowserBundleIDs = Set(screenBrowserBundleIDs).subtracting([
@@ -153,11 +156,12 @@ final class StartViewModel {
     }
 
     private func requestBody() -> ConfiguredMeetingStart {
+        let app = selectedApp.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = selectedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let route = status?.models.first(where: { $0.name == selectedModel })?.route
         let effort = route == "antigravity" && !selectedEffort.isEmpty ? selectedEffort : nil
         return ConfiguredMeetingStart(
-            app: selectedApp.trimmingCharacters(in: .whitespacesAndNewlines),
+            app: app.isEmpty ? nil : app,
             title: title.isEmpty ? nil : title,
             model: modelExplicitlySelected ? selectedModel : nil,
             judge: judgeExplicitlySelected ? selectedJudge : nil,
@@ -245,6 +249,19 @@ final class StartViewModel {
         }
     }
 
+    private func validationMessage(serverMessage rawServerMessage: String, appMissing: Bool) -> String {
+        let serverMessage: String
+        if rawServerMessage.hasPrefix(serverMissingMeetingAppPrefix) {
+            serverMessage = missingMeetingAppMessage
+        } else if rawServerMessage.hasPrefix("Expected ") {
+            serverMessage = serverSchemaMismatchMessage
+        } else {
+            serverMessage = rawServerMessage
+        }
+        guard appMissing else { return serverMessage }
+        return serverMessage == missingMeetingAppMessage ? serverMessage : "\(missingMeetingAppMessage)\n\(serverMessage)"
+    }
+
     private func validate(generation: Int) async {
         guard generation == validationGeneration else { return }
         validating = true
@@ -252,22 +269,19 @@ final class StartViewModel {
             if generation == validationGeneration { validating = false }
         }
         let body = requestBody()
-        if (body.app ?? "").isEmpty {
-            validationError = "会議アプリを選んでください"
-            return
-        }
+        let appMissing = body.app == nil
         do {
             _ = try await withSettingsTimeout { [client, body] in try await client.checkMeeting(body) }
             try Task.checkCancellation()
             guard generation == validationGeneration else { return }
-            validationError = nil
+            validationError = appMissing ? missingMeetingAppMessage : nil
         } catch is CancellationError {
         } catch let error as SettingsClientError {
             guard !Task.isCancelled, generation == validationGeneration else { return }
-            validationError = error.message
+            validationError = validationMessage(serverMessage: error.message, appMissing: appMissing)
         } catch {
             guard !Task.isCancelled, generation == validationGeneration else { return }
-            validationError = "開始前の確認ができません\n\(error.localizedDescription)"
+            validationError = validationMessage(serverMessage: "開始前の確認ができません\n\(error.localizedDescription)", appMissing: appMissing)
         }
     }
 
