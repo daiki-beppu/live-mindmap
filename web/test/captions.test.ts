@@ -616,6 +616,21 @@ describe("会議中の字幕: 話者の名前（Issue #1026）", () => {
     expect(displayBubbles(next, 0, { "相手 B": "田中" }).map((b) => [b.id, labelOf(b)])).toEqual([["m", undefined], ["b", "相手 B"]]);
   });
 
+  it("同じ話者でも確定と仮が切り替わるたびに名前を出し、確定の欄だけ押せる", () => {
+    const state = receiveCaptions(createCaptionState(), [
+      from("相手 A", "a", 1),
+      from("相手 A", "b", 2, { label: "仮" }),
+      from("相手 A", "c", 3),
+    ], 0);
+
+    const shown = displayBubbles(advanceCaptions(state, 10_000), 10_000, { "相手 A": "田中" });
+    expect(shown.map((b) => [nameOf(b), b.nameState, labelOf(b)])).toEqual([
+      ["田中", "settled", "相手 A"],
+      ["田中", "provisional", undefined],
+      ["田中", "settled", "相手 A"],
+    ]);
+  });
+
   it("仮のラベルの欄・話者なしの「相手」の欄は押せない（付ける先のラベルが無い・まだ振っていないかもしれない）", () => {
     const provisional = receiveCaptions(createCaptionState(), [from("相手 B", "p", 1, { label: "仮" })], 0);
     expect(displayBubbles(provisional, 0, {}).map(labelOf)).toEqual([undefined]);

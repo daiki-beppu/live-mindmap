@@ -135,10 +135,14 @@ export function displayBubbles(state: CaptionState, now: number, names: SpeakerN
   });
   const visible = full.slice(-CAPTION_VISIBLE_BUBBLES);
   let previousName: string | undefined;
+  let previousProvisional = false;
   return visible.map(({ head, text, settledLength }) => {
     const { track, speaker, label } = head.bubble;
     const name = track === "自分" ? undefined : ((label !== "なし" ? speaker : undefined) ?? UNKNOWN_SPEAKER);
-    const shown = name !== previousName ? name : undefined;
+    const provisional = label === "仮";
+    // 同じ話者でも仮と確定では名前の濃さと編集可否が異なる。
+    const shown = name !== previousName || provisional !== previousProvisional ? name : undefined;
+    previousProvisional = provisional;
     previousName = name;
     const nameable = shown !== undefined && label === "確定" && name !== UNKNOWN_SPEAKER ? shown : undefined;
     return {
@@ -146,7 +150,7 @@ export function displayBubbles(state: CaptionState, now: number, names: SpeakerN
       side: track === "自分" ? "right" : "left",
       name: Option.fromNullishOr(shown === undefined ? undefined : (speakerName(shown, names) ?? shown)),
       label: Option.fromNullishOr(nameable),
-      nameState: label === "仮" ? "provisional" : "settled",
+      nameState: provisional ? "provisional" : "settled",
       colorIndex: name === undefined ? 0 : colorIndexOf(name),
       text,
       settledLength,
