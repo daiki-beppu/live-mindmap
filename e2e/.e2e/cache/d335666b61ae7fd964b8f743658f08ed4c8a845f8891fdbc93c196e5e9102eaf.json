@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-11-08T03:27:39.237Z",
+  "createdAt": "2026-12-23T14:23:31.816Z",
   "payload": {
     "actions": [
       {
@@ -23,7 +23,8 @@
       "instructionDigest": "fb74c4bae2ddf2f4fc9a8fe476d6dc6ca941bf0efea080957b2fc1f86c56bc12",
       "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
       "callIndex": 0,
-      "agent": "default"
+      "agent": "default",
+      "identityDigest": "42fc799aa44039bae2dcf40edc31c7beca102dfffaee1eb3a19110ecdaf4fdba"
     },
     "recordedBy": {
       "provider": "chatgpt.responses",
