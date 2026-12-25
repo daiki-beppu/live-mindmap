@@ -82,18 +82,34 @@ public final class ProcessTap {
     }
 
     private func startUnchecked(_ state: inout Lifecycle) throws -> AsyncThrowingStream<CapturedAudio, Error> {
+        let outputDevice = try audioProperty(
+            AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultSystemOutputDevice,
+            default: AudioObjectID(kAudioObjectUnknown))
+
+        // tap や集約デバイスの作成中に通話モードへ切り替わる場合も監視する。
+        let limit = downstreamBacklogLimit
+        let (stream, continuation) = AsyncThrowingStream.makeStream(
+            of: CapturedAudio.self, throwing: Error.self, bufferingPolicy: .bufferingOldest(limit))
+        state.continuation = continuation
+
+        let sampleRateListener: AudioObjectPropertyListenerBlock = { _, _ in
+            continuation.finish(throwing: ProcessTapError.configurationChanged)
+        }
+        var sampleRateAddress = audioAddress(kAudioDevicePropertyNominalSampleRate)
+        var status = AudioObjectAddPropertyListenerBlock(outputDevice, &sampleRateAddress, sampleRateQueue, sampleRateListener)
+        guard status == noErr else { throw CoreAudioError.status("出力機器の音声形式の監視", status) }
+        state.sampleRateListenerObject = outputDevice
+        state.sampleRateListener = sampleRateListener
+
         let description = CATapDescription(stereoMixdownOfProcesses: targets.map(\.objectID))
         description.uuid = UUID()
         description.name = "live-mindmap-helper"
         description.muteBehavior = .unmuted
-        var status = AudioHardwareCreateProcessTap(description, &state.tapID)
+        status = AudioHardwareCreateProcessTap(description, &state.tapID)
         guard status == noErr else { throw CoreAudioError.status("プロセスタップの作成", status) }
 
         var asbd = try audioProperty(state.tapID, kAudioTapPropertyFormat, default: AudioStreamBasicDescription())
 
-        let outputDevice = try audioProperty(
-            AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultSystemOutputDevice,
-            default: AudioObjectID(kAudioObjectUnknown))
         let outputUID = try audioProperty(outputDevice, kAudioDevicePropertyDeviceUID, default: "" as CFString) as String
 
         observations.withLock { $0.mainSubDeviceUID = outputUID }
@@ -113,20 +129,6 @@ public final class ProcessTap {
         ]
         status = AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &state.aggregateID)
         guard status == noErr else { throw CoreAudioError.status("集約デバイスの作成", status) }
-
-        let limit = downstreamBacklogLimit
-        let (stream, continuation) = AsyncThrowingStream.makeStream(
-            of: CapturedAudio.self, throwing: Error.self, bufferingPolicy: .bufferingOldest(limit))
-        state.continuation = continuation
-
-        let sampleRateListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            self?.finishAfterOutputSampleRateChange()
-        }
-        var sampleRateAddress = audioAddress(kAudioDevicePropertyNominalSampleRate)
-        status = AudioObjectAddPropertyListenerBlock(outputDevice, &sampleRateAddress, sampleRateQueue, sampleRateListener)
-        guard status == noErr else { throw CoreAudioError.status("出力機器の音声形式の監視", status) }
-        state.sampleRateListenerObject = outputDevice
-        state.sampleRateListener = sampleRateListener
 
         // Bluetooth が通話モードへ切り替わっても tap の申告レートは変わらず、配送だけが aggregate の clock に従う。
         let aggregateNominalRate = try? audioProperty(state.aggregateID, kAudioDevicePropertyNominalSampleRate, default: Double(0))
@@ -168,12 +170,6 @@ public final class ProcessTap {
             memcpy(to, from, Int(min(source[index].mDataByteSize, destination[index].mDataByteSize)))
         }
         return buffer
-    }
-
-    private func finishAfterOutputSampleRateChange() {
-        lifecycle.withLock { state in
-            state.continuation?.finish(throwing: ProcessTapError.configurationChanged)
-        }
     }
 
     public func stop() {
