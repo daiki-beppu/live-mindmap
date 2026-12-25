@@ -9,6 +9,7 @@ private enum LiveTestError: Error, Equatable {
     case diarizerStopped
     case binaryFrame
     case microphoneStart
+    case tapStart
     case recordingFinish
 }
 
@@ -427,11 +428,31 @@ struct LiveSessionITTests {
 
         try await waitFor("マイク開始失敗後の LiveSession.run の終了") { result.value != nil }
         #expect(throws: LiveTestError.microphoneStart) { try #require(result.value).get() }
-        #expect(fixture.tap.started.value && fixture.microphone.started.value && screen.started.value)
-        #expect(fixture.tap.stopped.value && fixture.microphone.stopped.value && fixture.usage.stopped.value && screen.stopped.value)
+        #expect(!fixture.tap.started.value)
+        #expect(fixture.microphone.started.value && screen.started.value)
+        #expect(fixture.microphone.stopped.value && fixture.usage.stopped.value && screen.stopped.value)
         try await client.waitForEvent(.screen(start: 1, image: String(repeating: "A", count: 1024 * 1024), lines: ["last screen"]))
         try await client.waitForEvent(.screenOff(start: 2, reason: .許可なし))
         try await client.waitForEvent(.selfPauseState(SelfPauseCarryOver(manual: .none, basis: .unknown, lastKnown: .using, idleFor: 0), handled: .none))
+    }
+
+    @Test("会議音声の開始に失敗しても開始済みマイクを停止してから元の失敗を返す")
+    func tapFailureStopsStartedMicrophone() async throws {
+        let fixture = Fixture()
+        fixture.microphone.beforeStart.update { $0 = { fixture.usage.beginUsing() } }
+        fixture.tap.startFailure.update { $0 = .tapStart }
+        let session = fixture.session(screen: .denied)
+        defer { session.stop() }
+        let client = Client(port: try await session.start())
+        defer { client.close() }
+        try await client.waitForEvent(.origin(hostTime: fixture.origin))
+        let (running, result) = runSession(session)
+        defer { running.cancel() }
+
+        try await waitFor("会議音声開始失敗後の LiveSession.run の終了") { result.value != nil }
+        #expect(throws: LiveTestError.tapStart) { try #require(result.value).get() }
+        #expect(fixture.tap.started.value && fixture.microphone.started.value)
+        #expect(fixture.tap.stopped.value && fixture.microphone.stopped.value && fixture.usage.stopped.value)
     }
 
     @Test("準備後に接続すると原点・画面の許可なし・モデルなしが注入時計の時刻で届く", arguments: [false, true])
