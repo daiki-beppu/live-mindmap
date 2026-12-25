@@ -22,6 +22,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, SC
     private var windowID: UInt32 = 0
     private var windowTitle: String?
     private var titleAvailable = false
+    private var bypassesMeetingTabRecording = false
     private var ended = false
     private var lost = false
     private var pickedCaptureActive = false
@@ -179,6 +180,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, SC
             windowID = window.windowID
             windowTitle = window.title
             titleAvailable = true
+            bypassesMeetingTabRecording = false
             lost = false
         }
         return await startCapture(filter: SCContentFilter(desktopIndependentWindow: window))
@@ -249,8 +251,8 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, SC
 
         let hostTime = CMClockConvertHostTimeToSystemUnits(sampleBuffer.presentationTimeStamp)
         let time = offsetSeconds(from: origin, to: hostTime)
-        let (title, available, id) = lock.withLock { (windowTitle, titleAvailable, windowID) }
-        let browser = screenBrowserBundleIDs.contains(bundleID)
+        let (title, available, id, bypassesTabRecording) = lock.withLock { (windowTitle, titleAvailable, windowID, bypassesMeetingTabRecording) }
+        let browser = screenBrowserBundleIDs.contains(bundleID) && !bypassesTabRecording
         // 1秒間隔の題名更新だけでは、タブを切り替えた直後の別タブが録画に入る。
         // idle で再利用するときも、画像を取得したときの題名で照合する。
         if recorder != nil, browser, content == .updated {
@@ -259,7 +261,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, SC
         }
         let matches = !browser || screenRecordingTitlesMatch(cached: title, rendered: renderedTitle)
         emitter.emit(ScreenFrame(luma: rendered.luma, time: time, title: title), encode: { screenShot(of: rendered.image) }) { visibility in
-            if visibility.showsScreen && available && matches {
+            if (visibility.showsScreen || bypassesTabRecording) && available && matches {
                 recorder?.write(
                     image: rendered.image, at: time, provisionalTitle: visibility.provisionalTitle,
                     isMeet: title.map(screenTitleIsMeeting) == true
@@ -279,6 +281,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, SC
             windowID = pickedWindow?.windowID ?? 0
             windowTitle = pickedWindow?.title
             titleAvailable = true
+            bypassesMeetingTabRecording = pickedWindow == nil
             lost = false
         }
         guard let stream = await startCapture(filter: filter) else {
