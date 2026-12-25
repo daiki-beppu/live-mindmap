@@ -13,6 +13,20 @@ struct ProcessTapTests {
         #expect(count == 0)
     }
 
+    @Test("タップの申告が 48 kHz でも、集約デバイスの実レートが 24 kHz なら配送レートとして 24 kHz を使う")
+    func sampleRateFollowsAggregateClock() {
+        #expect(processTapSampleRate(tapRate: 48_000, aggregateNominalRate: 24_000) == 24_000)
+        #expect(processTapSampleRate(tapRate: 48_000, aggregateNominalRate: 16_000) == 16_000)
+    }
+
+    @Test("集約デバイスのレートが読めない・不正ならタップの申告を使う")
+    func invalidAggregateRateKeepsTapClaim() {
+        #expect(processTapSampleRate(tapRate: 48_000, aggregateNominalRate: nil) == 48_000)
+        #expect(processTapSampleRate(tapRate: 48_000, aggregateNominalRate: 0) == 48_000)
+        #expect(processTapSampleRate(tapRate: 48_000, aggregateNominalRate: -24_000) == 48_000)
+        #expect(processTapSampleRate(tapRate: 48_000, aggregateNominalRate: .nan) == 48_000)
+    }
+
     @Test("stop は何度呼んでもよい")
     func stopIsIdempotent() {
         let tap = ProcessTap(targets: [])

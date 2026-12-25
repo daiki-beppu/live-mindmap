@@ -8,12 +8,19 @@ func bufferHasFrames(_ buffer: AVAudioPCMBuffer) -> Bool {
 
 public enum ProcessTapError: Error, CustomStringConvertible {
     case backlogExceeded(limit: Int)
+    case configurationChanged
 
     public var description: String {
         switch self {
         case .backlogExceeded(let limit): return "音声の処理が取得に追いつかず、未消費のバッファが上限（\(limit) 個）を超えた"
+        case .configurationChanged: return "出力機器の音声形式が変わった（Bluetooth の通話モードの切り替えなど）ため、取り込みを止めた。起動し直すと新しい形式で取り込む"
         }
     }
+}
+
+func processTapSampleRate(tapRate: Double, aggregateNominalRate: Double?) -> Double {
+    guard let aggregateNominalRate, aggregateNominalRate.isFinite, aggregateNominalRate > 0 else { return tapRate }
+    return aggregateNominalRate
 }
 
 public final class ProcessTap {
@@ -25,6 +32,8 @@ public final class ProcessTap {
         var ioProcID: AudioDeviceIOProcID?
         var deviceStarted = false
         var continuation: AsyncThrowingStream<CapturedAudio, Error>.Continuation?
+        var sampleRateListenerObject = AudioObjectID(kAudioObjectUnknown)
+        var sampleRateListener: AudioObjectPropertyListenerBlock?
     }
 
     private struct IOProcObservations {
@@ -36,6 +45,7 @@ public final class ProcessTap {
     private let receivedFrames = Atomic(false)
     private let targets: [AudioProcess]
     private let queue = DispatchQueue(label: "live-mindmap.process-tap")
+    private let sampleRateQueue = DispatchQueue(label: "live-mindmap.process-tap.sample-rate")
 
     public init(targets: [AudioProcess]) {
         self.targets = targets
@@ -80,9 +90,6 @@ public final class ProcessTap {
         guard status == noErr else { throw CoreAudioError.status("プロセスタップの作成", status) }
 
         var asbd = try audioProperty(state.tapID, kAudioTapPropertyFormat, default: AudioStreamBasicDescription())
-        guard let format = AVAudioFormat(streamDescription: &asbd) else {
-            throw CoreAudioError.status("タップの音声形式の解釈", -1)
-        }
 
         let outputDevice = try audioProperty(
             AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultSystemOutputDevice,
@@ -107,6 +114,13 @@ public final class ProcessTap {
         status = AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &state.aggregateID)
         guard status == noErr else { throw CoreAudioError.status("集約デバイスの作成", status) }
 
+        // Bluetooth が通話モードへ切り替わっても tap の申告レートは変わらず、配送だけが aggregate の clock に従う。
+        let aggregateNominalRate = try? audioProperty(state.aggregateID, kAudioDevicePropertyNominalSampleRate, default: Double(0))
+        asbd.mSampleRate = processTapSampleRate(tapRate: asbd.mSampleRate, aggregateNominalRate: aggregateNominalRate)
+        guard let format = AVAudioFormat(streamDescription: &asbd) else {
+            throw CoreAudioError.status("タップの音声形式の解釈", -1)
+        }
+
         let limit = downstreamBacklogLimit
         let (stream, continuation) = AsyncThrowingStream.makeStream(
             of: CapturedAudio.self, throwing: Error.self, bufferingPolicy: .bufferingOldest(limit))
@@ -122,6 +136,15 @@ public final class ProcessTap {
             }
         }
         guard status == noErr else { throw CoreAudioError.status("IOProc の作成", status) }
+
+        let sampleRateListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            self?.finishAfterOutputSampleRateChange()
+        }
+        var sampleRateAddress = audioAddress(kAudioDevicePropertyNominalSampleRate)
+        status = AudioObjectAddPropertyListenerBlock(outputDevice, &sampleRateAddress, sampleRateQueue, sampleRateListener)
+        guard status == noErr else { throw CoreAudioError.status("出力機器の音声形式の監視", status) }
+        state.sampleRateListenerObject = outputDevice
+        state.sampleRateListener = sampleRateListener
 
         status = AudioDeviceStart(state.aggregateID, state.ioProcID)
         guard status == noErr else { throw CoreAudioError.status("音声取得の開始", status) }
@@ -147,6 +170,12 @@ public final class ProcessTap {
         return buffer
     }
 
+    private func finishAfterOutputSampleRateChange() {
+        lifecycle.withLock { state in
+            state.continuation?.finish(throwing: ProcessTapError.configurationChanged)
+        }
+    }
+
     public func stop() {
         lifecycle.withLock { state in
             state.stopRequested = true
@@ -155,6 +184,12 @@ public final class ProcessTap {
     }
 
     private func releaseResources(_ state: inout Lifecycle) {
+        if let listener = state.sampleRateListener, state.sampleRateListenerObject != kAudioObjectUnknown {
+            var address = audioAddress(kAudioDevicePropertyNominalSampleRate)
+            AudioObjectRemovePropertyListenerBlock(state.sampleRateListenerObject, &address, sampleRateQueue, listener)
+            state.sampleRateListener = nil
+            state.sampleRateListenerObject = AudioObjectID(kAudioObjectUnknown)
+        }
         if state.deviceStarted, let ioProcID = state.ioProcID {
             AudioDeviceStop(state.aggregateID, ioProcID)
             state.deviceStarted = false
