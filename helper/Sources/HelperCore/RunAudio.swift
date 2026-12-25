@@ -125,15 +125,17 @@ final class RunAudio {
         }
         guard case .meeting(let meeting) = partner else { preconditionFailure("meeting must remain after solo and room") }
         guard let theirTranscriber else { preconditionFailure("prepare must complete before run") }
-        var theirAudio = gapFilled(try meeting.start(origin))
+        // AirPods をマイクに使うと出力は通話モードのレートへ切り替わる。tap より先にマイクを動かし、
+        // 切り替わったあとの出力機器を clock にして tap を作る。
         var myAudio: AudioStream?
         if myTranscriber != nil {
             myAudio = gapFilled(try startMicrophone(origin))
-            if marksDuplicates, let microphone = myAudio {
-                let (theirs, reference) = splitAudio(theirAudio)
-                theirAudio = theirs
-                myAudio = try echoCancelled(microphone, reference)
-            }
+        }
+        var theirAudio = gapFilled(try meeting.start(origin))
+        if marksDuplicates, let microphone = myAudio {
+            let (theirs, reference) = splitAudio(theirAudio)
+            theirAudio = theirs
+            myAudio = try echoCancelled(microphone, reference)
         }
         if let recording {
             let their = try recording(.相手, theirAudio, origin)

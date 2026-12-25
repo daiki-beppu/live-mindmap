@@ -397,6 +397,9 @@ struct RunAudioTests {
         let theirStarted = try #require(events.firstIndex(of: .transcriptionStarted(.相手)))
         let myRecording = try #require(events.firstIndex(of: .recordingOrigin(.自分, 123)))
         #expect(theirStarted < myRecording)
+        let myCaptureStart = try #require(events.firstIndex(of: .started(.自分)))
+        let theirCaptureStart = try #require(events.firstIndex(of: .started(.相手)))
+        #expect(myCaptureStart < theirCaptureStart)
     }
 
     @Test("C2: 録音なしでも拒否後の相手音声を転送する")
@@ -450,7 +453,7 @@ struct RunAudioTests {
         }
         audio.stop()
         try await audio.finish()
-        #expect(fixture.observations.values.contains(.started(.相手)))
+        #expect(fixture.observations.values.contains(.started(.相手)) == (failure != .capture))
         #expect(fixture.observations.values.contains(.stopped(.相手)))
         #expect(fixture.observations.values.contains(.stopped(.自分)))
         if failure != .capture {
