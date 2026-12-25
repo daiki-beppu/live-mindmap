@@ -4,6 +4,8 @@ import Observation
 import SwiftUI
 
 private let liveMapURL = URL(string: "http://localhost:5173")!
+private let missingMeetingAppMessage = "会議アプリを選んでください"
+private let serverMissingMeetingAppPrefix = "会議アプリの bundle id がありません"
 private let safariBrowserBundleID = "com.apple.Safari"
 private let firefoxBrowserBundleID = "org.mozilla.firefox"
 private let chromiumBrowserBundleIDs = Set(screenBrowserBundleIDs).subtracting([
@@ -58,7 +60,16 @@ final class StartViewModel {
     private(set) var isLoading = false
     private(set) var validating = false
     private(set) var starting = false
-    private(set) var validationError: String?
+    private var serverValidationError: String?
+    var validationError: String? {
+        guard loaded, selectedApp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return serverValidationError
+        }
+        guard let serverValidationError, serverValidationError != missingMeetingAppMessage else {
+            return missingMeetingAppMessage
+        }
+        return "\(missingMeetingAppMessage)\n\(serverValidationError)"
+    }
     private(set) var errorMessage: String?
     private(set) var noticeMessage: String?
     private(set) var didStartMeeting = false
@@ -154,11 +165,12 @@ final class StartViewModel {
     }
 
     private func requestBody() -> ConfiguredMeetingStart {
+        let app = selectedApp.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = selectedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let route = status?.models.first(where: { $0.name == selectedModel })?.route
         let effort = route == "antigravity" && !selectedEffort.isEmpty ? selectedEffort : nil
         return ConfiguredMeetingStart(
-            app: selectedApp.trimmingCharacters(in: .whitespacesAndNewlines),
+            app: app.isEmpty ? nil : app,
             title: title.isEmpty ? nil : title,
             model: modelExplicitlySelected ? selectedModel : nil,
             judge: judgeExplicitlySelected ? selectedJudge : nil,
@@ -229,7 +241,7 @@ final class StartViewModel {
         }
         errorMessage = nil
         noticeMessage = nil
-        validationError = nil
+        serverValidationError = nil
         do {
             let loadedStatus = try await withSettingsTimeout { [client] in try await client.status() }
             try Task.checkCancellation()
@@ -239,12 +251,17 @@ final class StartViewModel {
         } catch let error as SettingsClientError {
             guard !Task.isCancelled else { return }
             status = nil
-            errorMessage = error.message
+            errorMessage = displayMessage(error.message, fallback: "設定を読み込めません")
         } catch {
             guard !Task.isCancelled else { return }
             status = nil
             errorMessage = "設定を読めません\n\(error.localizedDescription)"
         }
+    }
+
+    private func displayMessage(_ message: String, fallback: String) -> String {
+        guard message.hasPrefix("Expected ") else { return message }
+        return "\(fallback)\nサーバーとアプリを同じ版に更新してください"
     }
 
     private func validate(generation: Int) async {
@@ -254,22 +271,22 @@ final class StartViewModel {
             if generation == validationGeneration { validating = false }
         }
         let body = requestBody()
-        if (body.app ?? "").isEmpty {
-            validationError = "会議アプリを選んでください"
-            return
-        }
         do {
             _ = try await withSettingsTimeout { [client, body] in try await client.checkMeeting(body) }
             try Task.checkCancellation()
             guard generation == validationGeneration else { return }
-            validationError = nil
+            serverValidationError = nil
         } catch is CancellationError {
         } catch let error as SettingsClientError {
             guard !Task.isCancelled, generation == validationGeneration else { return }
-            validationError = error.message
+            if error.message.hasPrefix(serverMissingMeetingAppPrefix) {
+                serverValidationError = body.app == nil ? nil : missingMeetingAppMessage
+            } else {
+                serverValidationError = displayMessage(error.message, fallback: "開始前の確認の入力がサーバーと合いません")
+            }
         } catch {
             guard !Task.isCancelled, generation == validationGeneration else { return }
-            validationError = "開始前の確認ができません\n\(error.localizedDescription)"
+            serverValidationError = "開始前の確認ができません\n\(error.localizedDescription)"
         }
     }
 
@@ -290,7 +307,7 @@ final class StartViewModel {
             noticeMessage = "会議を始めました"
         } catch is CancellationError {
         } catch let error as SettingsClientError {
-            errorMessage = error.message
+            errorMessage = displayMessage(error.message, fallback: "会議開始の入力がサーバーと合いません")
         } catch {
             errorMessage = "会議を開始できません\n\(error.localizedDescription)"
         }

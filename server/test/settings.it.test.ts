@@ -541,6 +541,28 @@ describe("設定ファイルの読み書き", () => {
     expect(forbidden.status).toBe(403);
   })));
 
+  it.live("開始前確認は app を省いた本文でもほかの欄を検査し、未指定は日本語で返す", () => withTempDir((dir) => Effect.gen(function* () {
+    const server = yield* startedServer({ port: 0, sessionsDir: join(dir, "sessions") }, serverLayers()).pipe(
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ HOME: join(dir, "home"), LIVE_MINDMAP_CONFIG: join(dir, "config.json") }))),
+    );
+    const check = (body: unknown) => Effect.tryPromise(async () => {
+      const response = await fetch(`http://127.0.0.1:${server.port}/session/start-configured/check`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, body: await response.json() };
+    });
+
+    const missingApp = yield* check({});
+    expect(missingApp.status).toBe(400);
+    expect(missingApp.body.error).toContain("会議アプリの bundle id がありません");
+
+    const badAgenda = yield* check({ agenda: "議題だけ" });
+    expect(badAgenda.status).toBe(400);
+    expect(badAgenda.body.error).toContain("議題: 1 行目は `目的:");
+  })));
+
   it.live("HTTP の設定口と開始前確認は実行時カタログのモデルを使う", () => withTempDir((dir) => Effect.gen(function* () {
     const configPath = join(dir, "config.json");
     const sessionsDir = join(dir, "sessions");
