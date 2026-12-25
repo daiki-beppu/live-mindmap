@@ -17,6 +17,12 @@ struct ExitCodeTests {
         #expect(exitCode(for: MicrophoneError.configurationChanged) == 75)
     }
 
+    @Test("ProcessTapError.configurationChanged も構成の変化の終了コードになる")
+    func tapConfigurationChangedMapsToConfigurationChangedExitCode() {
+        #expect(exitCode(for: ProcessTapError.configurationChanged) == microphoneConfigurationChangedExitCode)
+        #expect(exitCode(for: ProcessTapError.configurationChanged) == 75)
+    }
+
     @Test("ほかのマイクのエラーは 1")
     func otherMicrophoneErrorsMapToOne() {
         #expect(exitCode(for: MicrophoneError.permissionDenied) == 1)
