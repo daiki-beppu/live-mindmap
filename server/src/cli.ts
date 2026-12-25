@@ -524,7 +524,7 @@ const liveCriteriaFlag = Flag.File("criteria", { mustExist: true }).pipe(
 const agendaFlag = Flag.File("agenda", { mustExist: true }).pipe(Flag.withDescription("会議の目的と議題のファイル（1 行目は `目的: ...`、2 行目から 1 行 1 議題、末尾に `(15分)` で予定時間）。開始時だけ指定できる"), Flag.optional);
 const continueFlag = Flag.String("continue").pipe(Flag.withDescription("前回のセッションのフォルダ（または保存先直下の名前）。終了時の未決論点と未完了 TODO を持ち越しの枝に載せる"), Flag.optional);
 const noAudioFlag = Flag.Boolean("no-audio").pipe(
-  Flag.withDescription("トラックごとの録音（相手.m4a・自分.m4a）をセッションのフォルダに残さない（省略すると設定の start.audio、なければ残す）"),
+  Flag.withDescription("トラックごとの録音（相手.m4a・自分.m4a）をセッションのフォルダに残さない。会議で共有画面を使うときは画面の動画も残さない（省略すると設定の start.audio、なければ残す）"),
   Flag.withDefault(false),
 );
 const titleFlag = Flag.String("title").pipe(Flag.withDescription("会議の名前（省略するとセッションの開始時刻）"), Flag.optional);
@@ -649,7 +649,7 @@ const start = Command.make(
     title: titleFlag,
     noAudio: noAudioFlag,
     noScreen: Flag.Boolean("no-screen").pipe(
-      Flag.withDescription("共有画面を AI に渡さない（取り込まない。省略すると設定の start.screen、なければ取り込む）"),
+      Flag.withDescription("共有画面を AI に渡さず、動画も残さない（取り込まない。省略すると設定の start.screen、なければ取り込む）"),
       Flag.withDefault(false),
     ),
     vocab: liveVocabFlag,

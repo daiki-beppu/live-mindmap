@@ -19,10 +19,10 @@ public final class ScreenEventEmitter: @unchecked Sendable {
         (events, continuation) = AsyncStream<HelperEvent>.makeStream()
     }
 
-    public func emit(_ frame: ScreenFrame, encode: () -> ScreenShot?) {
+    public func emit(_ frame: ScreenFrame, encode: () -> ScreenShot?, recordVisibility: (ScreenRecordingVisibility) -> Void = { _ in }) {
         lock.withLock {
             if closed { return }
-            publish(detector.screenEvent(for: frame, encode: encode))
+            publish(detector.screenEvent(for: frame, encode: encode, recordVisibility: recordVisibility))
         }
     }
 

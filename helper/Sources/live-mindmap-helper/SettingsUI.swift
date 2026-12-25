@@ -711,10 +711,10 @@ struct NativeSettingsView: View {
                 rowDivider()
 
                 toggleRow(
-                    title: "録音を残す",
-                    detail: "相手.m4a・自分.m4a をセッションに残す",
+                    title: "録音・録画を残す",
+                    detail: "相手.m4a・自分.m4a（共有画面を使うときは画面.mp4も）を残す",
                     isOn: $model.selectedAudio,
-                    accessibility: "録音を残す",
+                    accessibility: "録音・録画を残す",
                     disabled: model.saving || !status.valid
                 )
 

@@ -43,6 +43,16 @@ public enum ScreenInput: Sendable, Equatable {
     case windowGone(time: Double)
 }
 
+public struct ScreenRecordingVisibility: Sendable, Equatable {
+    public let showsScreen: Bool
+    public let provisionalTitle: String?
+
+    public init(showsScreen: Bool, provisionalTitle: String?) {
+        self.showsScreen = showsScreen
+        self.provisionalTitle = provisionalTitle
+    }
+}
+
 public enum ScreenDecision: Sendable, Equatable {
     case send(start: Double)
     case none(start: Double)
@@ -55,6 +65,12 @@ func normalizedScreenTabTitle(_ title: String) -> String {
         .replacingOccurrences(of: #"\s*🔊\s*$"#, with: "", options: .regularExpression)
 }
 
+func screenRecordingTitlesMatch(cached: String?, rendered: String?) -> Bool {
+    guard let cached, let rendered else { return false }
+    let title = normalizedScreenTabTitle(cached)
+    return !title.isEmpty && title == normalizedScreenTabTitle(rendered)
+}
+
 private func canRememberScreenTabTitle(_ title: String) -> Bool {
     let normalized = normalizedScreenTabTitle(title)
     return !normalized.isEmpty && !["live-mindmap", "about:blank", "新しいタブ", "New Tab"].contains(normalized)
@@ -63,10 +79,14 @@ private func canRememberScreenTabTitle(_ title: String) -> Bool {
 private let screenProvisionalSeconds = 60.0
 private let screenRetargetSeconds = 10.0
 
+func screenTitleIsMeeting(_ title: String) -> Bool {
+    screenMeetingTabTitleKeywords.contains { title.contains($0) }
+}
+
 public func screenShowsMeeting(bundleID: String, title: String?, rememberedTitle: String? = nil) -> Bool {
     guard screenBrowserBundleIDs.contains(bundleID) else { return true }
     guard let title, !title.isEmpty else { return true }
-    return screenMeetingTabTitleKeywords.contains { title.contains($0) }
+    return screenTitleIsMeeting(title)
         || rememberedTitle.map { normalizedScreenTabTitle(title) == normalizedScreenTabTitle($0) } == true
 }
 
@@ -195,7 +215,7 @@ public struct ScreenChangeDetector: Sendable {
     }
 
     private func isMeet(_ title: String?) -> Bool {
-        title.map { title in screenMeetingTabTitleKeywords.contains { title.contains($0) } } == true
+        title.map(screenTitleIsMeeting) == true
     }
 
     private func shouldBuffer(_ frame: ScreenFrame) -> Bool {
@@ -229,11 +249,23 @@ public struct ScreenChangeDetector: Sendable {
         return sent == .nothing ? pending : sent
     }
 
-    public mutating func screenEvent(for frame: ScreenFrame, encode: () -> ScreenShot?) -> [HelperEvent] {
+    public mutating func screenEvent(for frame: ScreenFrame, encode: () -> ScreenShot?, recordVisibility: (ScreenRecordingVisibility) -> Void = { _ in }) -> [HelperEvent] {
         updateTab(for: frame)
         let buffering = shouldBuffer(frame)
         let before = buffering ? provisionalComparison : comparison
         let decision = judge(frame)
+        let provisionalTitle: String?
+        if case .provisional(let title, _, _) = tab {
+            provisionalTitle = title
+        } else {
+            provisionalTitle = nil
+        }
+        let showsScreen = bundleID.map {
+            // 題名を取得できないブラウザのフレームは動画に残さない。
+            (!screenBrowserBundleIDs.contains($0) || frame.title?.isEmpty == false)
+                && screenShowsMeeting(bundleID: $0, title: frame.title, rememberedTitle: rememberedTabTitle)
+        } ?? true
+        recordVisibility(ScreenRecordingVisibility(showsScreen: showsScreen, provisionalTitle: provisionalTitle))
         var events = flushConfirmedImages()
         switch decision {
         case .nothing:

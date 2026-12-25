@@ -56,6 +56,40 @@ struct ScreenProvisionalTabTests {
         #expect(detector.screenEvent(for: tabFrame(2, "Meet - abc", 30)) { Issue.record("同一画像は再送しない"); return nil }.isEmpty)
     }
 
+    @Test("題名の更新前に別タブに切り替わった画像を録画しない")
+    func rejectsStaleRecordingTitle() {
+        #expect(!screenRecordingTitlesMatch(cached: "Meet - abc", rendered: gmail))
+        #expect(!screenRecordingTitlesMatch(cached: "Meet - abc", rendered: nil))
+        #expect(!screenRecordingTitlesMatch(cached: nil, rendered: nil))
+        #expect(screenRecordingTitlesMatch(cached: "Meet - abc", rendered: "(2) Meet - abc 🔊"))
+    }
+
+    @Test("会議タブから外れた画面は録画対象外にし、戻った画面は対象にする")
+    func visibilityFollowsMeetingTab() {
+        var detector = ScreenChangeDetector(bundleID: browser)
+        var visibility: [ScreenRecordingVisibility] = []
+        for (time, title) in [(0.0, "Meet - abc"), (1.0, gmail), (2.0, "Meet - abc"), (3.0, "")] {
+            _ = detector.screenEvent(for: tabFrame(time, title, 30), encode: { ScreenShot(image: "shot", lines: []) }, recordVisibility: { current in
+                visibility.append(current)
+            })
+        }
+        #expect(visibility.map(\.showsScreen) == [true, false, true, false])
+        #expect(Set(visibility.compactMap(\.provisionalTitle)) == ["Meet - abc"])
+    }
+
+    @Test("確定前のタブも仮の録画対象にし、覚え直しで別の仮タブへ切り替える")
+    func provisionalTabIsRecordedUntilRetargeted() {
+        var detector = ScreenChangeDetector(bundleID: browser)
+        var visibility: [ScreenRecordingVisibility] = []
+        for (time, title) in [(0.0, gmail), (10.6, youtube), (20.6, youtube)] {
+            _ = detector.screenEvent(for: tabFrame(time, title, 30), encode: { ScreenShot(image: "shot", lines: []) }, recordVisibility: { current in
+                visibility.append(current)
+            })
+        }
+        #expect(visibility.map(\.showsScreen) == [true, false, true])
+        #expect(visibility.map(\.provisionalTitle) == [gmail, gmail, youtube].map { $0 as String? })
+    }
+
     @Test("通常確定後も最新の送出画像と比較し、異なる対象へ戻った画面を送る", arguments: [gmail, "Meet - abc"])
     func confirmationKeepsLatestImageComparison(_ title: String) throws {
         var detector = ScreenChangeDetector(bundleID: browser)
