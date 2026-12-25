@@ -54,7 +54,8 @@ private func makeClient(
     status: SettingsStatus,
     recorder: CheckRequestRecorder,
     checkStatusCode: Int = 200,
-    checkError: String? = nil
+    checkError: String? = nil,
+    startError: String? = nil
 ) -> SettingsClient {
     SettingsClient(endpoint: settingsEndpoint) { request in
         if request.url?.absoluteString.hasSuffix("/check") == true {
@@ -63,6 +64,9 @@ private func makeClient(
                 return (jsonData(["error": checkError]), response(request, statusCode: checkStatusCode))
             }
             return (jsonData(["valid": true]), response(request))
+        }
+        if request.url?.lastPathComponent == "start-configured", let startError {
+            return (jsonData(["error": startError]), response(request, statusCode: 400))
         }
         return (try JSONEncoder().encode(status), response(request))
     }
@@ -150,5 +154,44 @@ struct StartViewModelTests {
         #expect(await waitUntil { !model.validating && model.validationError != nil })
         #expect(model.validationError == "開始前の確認の入力がサーバーと合いません\nサーバーとアプリを同じ版に更新してください")
         #expect(model.validationError?.contains("Expected") == false)
+    }
+
+    @Test("入力を空白に戻すと確認待ちの間も案内し、再入力した値は前後の空白を除いて送る")
+    func editingAppUpdatesGuidanceImmediately() async throws {
+        let recorder = CheckRequestRecorder()
+        let model = StartViewModel(client: makeClient(status: status(startApp: "us.zoom.xos"), recorder: recorder))
+        model.start()
+        try #require(await waitUntil { model.canStart })
+
+        model.selectedApp = "  \t"
+        model.fieldChanged()
+        #expect(model.validationError == missingAppGuidance)
+        #expect(!model.canStart)
+        try #require(await waitUntil { !model.validating })
+        let empty = try jsonObject(try #require(recorder.all().last))
+        #expect(!empty.keys.contains("app"))
+
+        model.selectedApp = " com.example.meeting "
+        model.fieldChanged()
+        #expect(model.validationError == nil)
+        try #require(await waitUntil { model.canStart })
+        let edited = try jsonObject(try #require(recorder.all().last))
+        #expect(edited["app"] as? String == "com.example.meeting")
+    }
+
+    @Test("確認を通過しても開始時の英語の検証エラーをそのまま出さない")
+    func schemaErrorOnStartIsLocalized() async throws {
+        let client = makeClient(
+            status: status(startApp: "us.zoom.xos"),
+            recorder: CheckRequestRecorder(),
+            startError: "Expected a string at [\"app\"]"
+        )
+        let model = StartViewModel(client: client)
+        model.start()
+        try #require(await waitUntil { model.canStart })
+        model.startTapped()
+        try #require(await waitUntil { model.errorMessage != nil })
+        #expect(model.errorMessage == "会議開始の入力がサーバーと合いません\nサーバーとアプリを同じ版に更新してください")
+        #expect(!model.didStartMeeting)
     }
 }
