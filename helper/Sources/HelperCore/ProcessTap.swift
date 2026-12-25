@@ -114,17 +114,26 @@ public final class ProcessTap {
         status = AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &state.aggregateID)
         guard status == noErr else { throw CoreAudioError.status("集約デバイスの作成", status) }
 
+        let limit = downstreamBacklogLimit
+        let (stream, continuation) = AsyncThrowingStream.makeStream(
+            of: CapturedAudio.self, throwing: Error.self, bufferingPolicy: .bufferingOldest(limit))
+        state.continuation = continuation
+
+        let sampleRateListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            self?.finishAfterOutputSampleRateChange()
+        }
+        var sampleRateAddress = audioAddress(kAudioDevicePropertyNominalSampleRate)
+        status = AudioObjectAddPropertyListenerBlock(outputDevice, &sampleRateAddress, sampleRateQueue, sampleRateListener)
+        guard status == noErr else { throw CoreAudioError.status("出力機器の音声形式の監視", status) }
+        state.sampleRateListenerObject = outputDevice
+        state.sampleRateListener = sampleRateListener
+
         // Bluetooth が通話モードへ切り替わっても tap の申告レートは変わらず、配送だけが aggregate の clock に従う。
         let aggregateNominalRate = try? audioProperty(state.aggregateID, kAudioDevicePropertyNominalSampleRate, default: Double(0))
         asbd.mSampleRate = processTapSampleRate(tapRate: asbd.mSampleRate, aggregateNominalRate: aggregateNominalRate)
         guard let format = AVAudioFormat(streamDescription: &asbd) else {
             throw CoreAudioError.status("タップの音声形式の解釈", -1)
         }
-
-        let limit = downstreamBacklogLimit
-        let (stream, continuation) = AsyncThrowingStream.makeStream(
-            of: CapturedAudio.self, throwing: Error.self, bufferingPolicy: .bufferingOldest(limit))
-        state.continuation = continuation
 
         status = AudioDeviceCreateIOProcIDWithBlock(&state.ioProcID, state.aggregateID, queue) { [weak self] _, input, inputTime, _, _ in
             guard let copy = Self.copyBuffer(input, format: format) else { return }
@@ -136,15 +145,6 @@ public final class ProcessTap {
             }
         }
         guard status == noErr else { throw CoreAudioError.status("IOProc の作成", status) }
-
-        let sampleRateListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            self?.finishAfterOutputSampleRateChange()
-        }
-        var sampleRateAddress = audioAddress(kAudioDevicePropertyNominalSampleRate)
-        status = AudioObjectAddPropertyListenerBlock(outputDevice, &sampleRateAddress, sampleRateQueue, sampleRateListener)
-        guard status == noErr else { throw CoreAudioError.status("出力機器の音声形式の監視", status) }
-        state.sampleRateListenerObject = outputDevice
-        state.sampleRateListener = sampleRateListener
 
         status = AudioDeviceStart(state.aggregateID, state.ioProcID)
         guard status == noErr else { throw CoreAudioError.status("音声取得の開始", status) }
