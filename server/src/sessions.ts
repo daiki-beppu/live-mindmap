@@ -46,17 +46,17 @@ import type { WriteExportsOptions } from "./sessionFiles.ts";
 const criteriaNotice = (criteria: readonly string[] | undefined, local: boolean): string[] => local && criteria?.length ? ["ローカルモードでは判断軸を表示・保存しますが、ノードへの関係づけは行いません"] : [];
 
 type SessionStartCommon = { title: string | undefined; audio: boolean; vocab: ReadonlyArray<string>; criteria?: readonly string[]; agenda?: import("./core/index.ts").Agenda; carryover?: import("./core/index.ts").Carryover; plan: import("./updatePlan.ts").UpdatePlan };
-export type SessionStart = SessionStartCommon & ({ readonly solo?: false; app: string; screen: boolean } | { readonly solo: true } | { readonly room: true });
+export type SessionStart = SessionStartCommon & ({ readonly solo?: false; app: string; screen: boolean; screenPicker?: boolean } | { readonly solo: true } | { readonly room: true });
 
 type LaunchTarget =
-  | { readonly kind: "meeting"; readonly app: string; readonly screen: boolean }
+  | { readonly kind: "meeting"; readonly app: string; readonly screen: boolean; readonly screenPicker?: boolean }
   | { readonly kind: "solo"; readonly screen: false }
   | { readonly kind: "room"; readonly screen: false };
 
 const launchTarget = (input: SessionStart): LaunchTarget => {
   if ("room" in input) return { kind: "room", screen: false };
   if (input.solo === true) return { kind: "solo", screen: false };
-  return { kind: "meeting", app: input.app, screen: input.screen };
+  return { kind: "meeting", app: input.app, screen: input.screen, screenPicker: input.screenPicker };
 };
 
 export type RecordedStart = { file: string; selfFile?: string; title: string | undefined; vocab: ReadonlyArray<string>; criteria?: readonly string[]; agenda?: import("./core/index.ts").Agenda; realtime: boolean } & ({ noMap: true; plan?: never } | { noMap?: false; plan: import("./updatePlan.ts").UpdatePlan });
@@ -387,7 +387,7 @@ export class Sessions extends Context.Service<Sessions, {
             switch (target.kind) {
               case "solo": return { kind: "solo", ...recording };
               case "room": return { kind: "room", audio: recording.audio, origin: recording.origin };
-              case "meeting": return { kind: "run", app: target.app, screen: target.screen, ...recording };
+              case "meeting": return { kind: "run", app: target.app, screen: target.screen, screenPicker: target.screenPicker, ...recording };
             }
           }),
         }).pipe(Effect.provideService(Helpers, helpers));

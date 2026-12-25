@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-11-08T03:27:38.880Z",
+  "createdAt": "2026-12-24T14:03:09.216Z",
   "payload": {
     "actions": [
       {
@@ -22,19 +22,17 @@
       "instructionDigest": "1e93160e6d3c1ab8bf45bc202363a1d11691827d90f046d67f79f5cfbee56789",
       "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
       "callIndex": 0,
-      "agent": "default"
+      "agent": "default",
+      "identityDigest": "21cc22f0e9c305eba1b81928c682144d539e92cdd7379d1683ad613a50cb44ed"
     },
     "recordedBy": {
       "provider": "chatgpt.responses",
       "model": "gpt-6-luna"
     },
-    "summary": "マップのノード「まず優先順位を決めましょう」を選択しました。根拠欄に該当発言（00:04〜00:07、自分）が表示されています。",
+    "summary": "マップ上のノード「まず優先順位を決めましょう」を選択済みで、画面に選択状態が表示されています。",
     "startPath": "/",
     "endPath": "/",
     "endAnchors": [
-      {
-        "text": "相手"
-      },
       {
         "text": "自分"
       },
@@ -48,9 +46,6 @@
     ],
     "goneAnchors": [
       {
-        "text": "相手 B"
-      },
-      {
         "text": "ノードを選ぶと、根拠の発言が出ます"
       },
       {
@@ -58,7 +53,7 @@
         "name": "まず優先順位を決めましょう"
       }
     ],
-    "endWaitMs": 12881,
+    "endWaitMs": 10129,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

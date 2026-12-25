@@ -1259,6 +1259,24 @@ struct ScreenStreamInactiveTests {
     }
 }
 
+@Suite("共有画面: 画面選択と会議終了")
+struct ScreenPickerStopTests {
+    @Test("選択待ちの登録前に停止したら、選択も自動探索もせず終了する", .timeLimit(.minutes(1)))
+    func stopBeforePickerRegistration() async {
+        let emitter = ScreenEventEmitter(bundleID: zoomBundleID)
+        var lines: [String] = []
+        let capture = ScreenCapture(
+            bundleID: zoomBundleID, origin: 0, emitter: emitter,
+            log: { lines.append($0) }, screenPicker: true
+        )
+        capture.stop()
+        await capture.run()
+        #expect(lines.isEmpty)
+        let events = await collect(emitter)
+        #expect(events.isEmpty)
+    }
+}
+
 @Suite("共有画面の取り込み方針（screenCapturePlan）")
 struct ScreenCapturePlanTests {
     @Test("--no-screen なら許可の確認を呼ばず、取り込まない")

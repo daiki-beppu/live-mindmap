@@ -14,7 +14,7 @@ usage:
   live-mindmap-helper install-speech-ja
   live-mindmap-helper install-speaker-models
   live-mindmap-helper list
-  live-mindmap-helper run --app <bundle id> --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--no-screen] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <seconds>]
+  live-mindmap-helper run --app <bundle id> --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--no-screen] [--screen-picker] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <seconds>]
   live-mindmap-helper solo --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <seconds>]
   live-mindmap-helper room --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>]
   live-mindmap-helper transcribe-file --file <path> --close-deadline-ms <ms> [--self-file <path>] [--port <n>] [--audio-dir <dir>] [--from <秒>] [--self-from <秒>]
@@ -105,16 +105,20 @@ private func serve(devices: LiveDevices, settings: LiveSettings, description: St
     try await session.run()
 }
 
-private func run(app bundleID: String, port: UInt16, closeDeadline: Duration, audioDir: String?, origin explicitOrigin: UInt64?, audioIndex: Int, noScreen: Bool, selfPauseCarryOver: SelfPauseCarryOver) async throws {
+private func run(app bundleID: String, port: UInt16, closeDeadline: Duration, audioDir: String?, origin explicitOrigin: UInt64?, audioIndex: Int, noScreen: Bool, screenPicker: Bool, selfPauseCarryOver: SelfPauseCarryOver) async throws {
     let targets = try tapTargets(forApp: bundleID, in: try currentAudioProcesses())
     let outputRoute = try currentOutputRoute()
+    let recording = liveRecording(audioDir: audioDir, audioIndex: audioIndex)
+    let screenRecordingURL = recording.map {
+        $0.directory.appendingPathComponent(screenRecordingFileName(attempt: $0.attempt))
+    }
     let screen: LiveScreen
     switch screenCapturePlan(noScreen: noScreen, accessGranted: {
         CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
     }) {
     case .off: screen = .off
     case .denied: screen = .denied
-    case .capture: screen = .capture { ScreenCapture(bundleID: bundleID, origin: $0) }
+    case .capture: screen = .capture { ScreenCapture(bundleID: bundleID, origin: $0, recordingURL: screenRecordingURL, screenPicker: screenPicker) }
     }
     let meeting = LiveMeeting(
         app: bundleID, tap: SystemTap(tap: ProcessTap(targets: targets), targets: targets), screen: screen,
@@ -128,7 +132,7 @@ private func run(app bundleID: String, port: UInt16, closeDeadline: Duration, au
     )
     let settings = LiveSettings(
         ownPID: getpid(), port: port, closeDeadline: closeDeadline, origin: explicitOrigin,
-        recording: liveRecording(audioDir: audioDir, audioIndex: audioIndex),
+        recording: recording,
         marksDuplicates: outputRoute.marksDuplicates, selfPauseCarryOver: selfPauseCarryOver,
         controlToken: liveControlToken(),
         log: { printLiveDiagnostic($0, output: "\(outputRoute)") }
@@ -261,7 +265,7 @@ private func main() async -> Int32 {
                 return 2
             case .success(let args):
                 guard requireControlToken() else { return 2 }
-                try await run(app: args.app, port: args.port, closeDeadline: args.closeDeadline, audioDir: args.audioDir, origin: args.origin, audioIndex: args.audioIndex, noScreen: args.noScreen, selfPauseCarryOver: args.selfPauseCarryOver)
+                try await run(app: args.app, port: args.port, closeDeadline: args.closeDeadline, audioDir: args.audioDir, origin: args.origin, audioIndex: args.audioIndex, noScreen: args.noScreen, screenPicker: args.screenPicker, selfPauseCarryOver: args.selfPauseCarryOver)
             }
         case "solo":
             switch parseSoloArguments(Array(arguments.dropFirst())) {

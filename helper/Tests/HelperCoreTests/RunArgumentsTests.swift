@@ -86,6 +86,20 @@ struct RunArgumentsTests {
         #expect(args.noScreen == true)
     }
 
+    @Test("--screen-picker を付けないときは screenPicker=false（既定は会議アプリのウィンドウ）")
+    func screenPickerDefaultsToFalse() throws {
+        let args = try parseRunArguments(["--close-deadline-ms", "3000"] + ["--app", "x"]).get()
+        #expect(args.screenPicker == false)
+    }
+
+    @Test("--screen-picker は値を取らず screenPicker=true になる")
+    func screenPickerFlag() throws {
+        let args = try parseRunArguments(["--close-deadline-ms", "3000"] + ["--screen-picker", "--app", "x", "--audio-index", "2"]).get()
+        #expect(args.screenPicker == true)
+        #expect(args.app == "x")
+        #expect(args.audioIndex == 2)
+    }
+
     @Test("--no-screen は値を取らない（次のフラグを食わず、他の引数はそのまま読める）")
     func noScreenTakesNoValue() throws {
         let args = try parseRunArguments(["--close-deadline-ms", "3000"] + ["--no-screen", "--app", "x", "--port", "12345", "--audio-index", "2"]).get()
@@ -93,6 +107,13 @@ struct RunArgumentsTests {
         #expect(args.app == "x")
         #expect(args.port == 12345)
         #expect(args.audioIndex == 2)
+    }
+
+    @Test("--no-screen と --screen-picker は併用できない")
+    func screenPickerRejectsNoScreen() {
+        #expect(throws: RunArgumentsError.self) {
+            try parseRunArguments(["--close-deadline-ms", "3000"] + ["--app", "x", "--no-screen", "--screen-picker"]).get()
+        }
     }
 
     @Test("自分の休止の引き継ぎは、無ければ初期状態（手動なし・基準なし・読めた値なし・待ち 0）")

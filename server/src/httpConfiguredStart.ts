@@ -45,9 +45,11 @@ const configuredStartInput = Effect.fnUntraced(function* () {
   const app = orElse(body.app, defaults.app);
   if (app === undefined) return yield* new InvalidBody({ detail: "会議アプリの bundle id がありません\n開始画面で指定するか、設定ファイルの start.app に書いてください" });
   const criteria = optionalLines(orElse(body.criteria, defaults.criteria));
+  const screen = orElse(body.screen, defaults.screen);
   return {
     app,
-    screen: orElse(body.screen, defaults.screen),
+    screen,
+    screenPicker: screen && (body.screenPicker ?? false),
     title: body.title,
     audio: orElse(body.audio, defaults.audio),
     vocab: optionalLines(orElse(body.vocab, defaults.vocab)),

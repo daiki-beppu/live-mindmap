@@ -22,7 +22,7 @@
 cd helper
 swift run live-mindmap-helper list                         # 音を出している会議アプリを JSON で出す
 swift run live-mindmap-helper check                        # モデル・マイク・画面収録の状態を JSON で出す
-swift run live-mindmap-helper run --app <bundle id> --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--no-screen] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <秒>]   # 既定のポートは 8765
+swift run live-mindmap-helper run --app <bundle id> --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--no-screen] [--screen-picker] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <秒>]   # 既定のポートは 8765
 swift run live-mindmap-helper solo --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <秒>]   # 会議アプリを指定せず、自分のマイクだけを文字にする。--app と --no-screen は受け付けない。相手のタップ・話者分離・エコーキャンセルは作らず、マイクが拒否されたら失敗する
 swift run live-mindmap-helper room --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>]   # 会議アプリを指定せず、マイクに届く部屋の音声を 相手 トラックとして文字にし、話者分離する。自分のトラック・自分の休止・エコーキャンセルは作らず、マイクが拒否されたら失敗する
 swift run live-mindmap-helper transcribe-file --file <path> --close-deadline-ms <ms> [--self-file <path>] [--port <n>] [--audio-dir <dir>] [--from <秒>] [--self-from <秒>]   # 音声（動画）ファイル 1 本を文字にして、相手の partial・remark として流し、映像があれば共有画面の screen も流す（cli recorded が起動する）。--self-file があれば自分用の録音も読み、相手・自分の 2 トラックで流す。--audio-dir を渡すと、待ち受けの前にファイルの音声を <dir>/相手.m4a に書く（--self-file があれば 自分.m4a も）。--from を渡すと、--file（相手）をその音声の時刻（0 以上の有限の秒）から読み、--self-from を渡すと --self-file（自分）をその時刻から読む（--self-from は --self-file があるときだけ。サーバーが落ちたヘルパーを起動し直すとき、トラックごとに最後に作った発言の end を渡す。映像は 2 本の位置の大きい方から読み、結果の時刻はファイルの時刻のまま。起動し直しでは --audio-dir を渡さない）
@@ -30,7 +30,7 @@ swift run live-mindmap-helper creation-date --file <path>  # ファイルに記�
 swift run live-mindmap-helper mix --session <dir> --out <path> [--track 自分]   # セッションの録音を 0 秒から重ねて 1 本の 32 kbps・24 kHz モノラル m4a にする
 swift run live-mindmap-helper readings <語>...             # 語ごとのローマ字の読みを JSON で出す
 swift run live-mindmap-helper settings [--port <n>]            # ネイティブ画面を設定タブで開き、会議開始の既定（語彙・判断軸の本文を含む）、モデル・判定の既定とカスタム定義を確認・保存する（既定のポートは 4319）
-swift run live-mindmap-helper start [--port <n>]               # 同じネイティブ画面を会議開始タブで開き、設定を初期値に題名・語彙・判断軸・議題・録音・共有画面をその回だけ変えて会議を始める（既定のポートは 4319）
+swift run live-mindmap-helper start [--port <n>]               # 同じネイティブ画面を会議開始タブで開き、設定を初期値に題名・語彙・判断軸・議題・録音・共有画面・撮る画面をその回だけ変えて会議を始める（既定のポートは 4319）
 ```
 
 `settings`・`start` は、常駐サーバー（既定は 4319）が同じ設定ファイルを見ているときに使う。`start` の画面で変えた値は設定ファイルへ保存しない。モデル名と判定の組み合わせはサーバーが CLI と同じ優先順位で解決し、始められないときは理由を画面へ返す。`apiKeyEnv` は環境変数の名前だけを扱い、API キーは画面に入れない。
@@ -56,7 +56,7 @@ swift run live-mindmap-helper start [--port <n>]               # 同じネイテ
 
 権限は起動元に付き、モデルの予約は実行ファイルの識別子ごとなので、サーバーで使う状態を確かめるときはサーバーが起動したヘルパーで `check` を実行する。
 
-`--audio-dir <dir>` を付けると、トラックごとの録音を、既存のフォルダ `<dir>` の `相手.m4a`・`自分.m4a`（AAC・48 kHz・モノラル）に書く。録音の 0 秒は、発言の `start` / `end` の 0 秒（音声取得を始める直前）と同じ。書き込みに失敗したときは、そのトラックをエラーで終わらせる。終了時は、タップとマイクを止めて録音ファイルを閉じてからプロセスが終わる（呼び出し側は、プロセスの終了で書き終わりを知る）。付けなければ録音しない。
+`--audio-dir <dir>` を付けると、トラックごとの録音を、既存のフォルダ `<dir>` の `相手.m4a`・`自分.m4a`（AAC・48 kHz・モノラル）に書く。録音の 0 秒は、発言の `start` / `end` の 0 秒（音声取得を始める直前）と同じ。書き込みに失敗したときは、そのトラックをエラーで終わらせる。終了時は、タップとマイクを止めて録音ファイルを閉じてからプロセスが終わる（呼び出し側は、プロセスの終了で書き終わりを知る）。付けなければ録音も動画も書かない。`run` で共有画面を取り込めたときは、同じフォルダに画面だけの動画 `画面.mp4`（H.264・4 fps・音声なし）も書く。動画の 0 秒も録音と同じで、ウィンドウが無い間は黒い画面になる。起動し直しの 2 回目以降は録音と同じ番号で `画面-2.mp4`・`画面-3.mp4` になる。動画の書き込みやクローズに失敗したときは標準エラーに出し、音声と文字起こしは続ける。
 
 `mix` は、`--session <dir>` 直下の `相手.m4a`・`相手-N.m4a`・`自分.m4a`・`自分-N.m4a`（それ以外のファイルは無視）を 0 秒の位置から重ね、`--out <path>` に 32 kbps・24 kHz・モノラルの m4a（moov は先頭）として書く。長さは一番長い入力と同じで、途切れは無音で埋めない。`--track 自分` なら `自分` のファイルだけを混ぜる。出力のファイルが既にあるとき、録音が無いとき、読めない入力があるときは、上書きせずに標準エラーへ理由を出して 1 で終わる（引数の誤りは usage と 2）。AVFoundation だけで作り、ffmpeg は使わない。
 
@@ -67,6 +67,8 @@ swift run live-mindmap-helper start [--port <n>]               # 同じネイテ
 画面収録の許可は、`run` の開始時に公開 API（CoreGraphics の `CGPreflightScreenCaptureAccess`・`CGRequestScreenCaptureAccess`）で 1 回だけ確かめる。まだ聞いていなければ OS のダイアログが出る（会議の途中では確認を出さない）。許可が無い・断られたときは、取り込みを始めず、標準エラーに理由を 1 行出して `screen-off`（`許可なし`）を 1 回流し、音声の取り込みは続ける（エラーで終わらない）。取り込みの途中で止まったとき（`stream(_:didStopWithError:)` で、撮っていたウィンドウがまだあるとき）も同じ。それまでに画像を送っていれば、`screen-off` の前に `image` が `null` の `screen` を送る。撮っていたウィンドウが無くなったときは `screen-off` にせず、`image` が `null` の `screen` を 1 回だけ流し、終わらずに上と同じく探し直して、見つかったら取り込みを始め直す（前と別のウィンドウでも撮る）。
 
 `--no-screen`（値は取らない）を付けると、共有画面を取り込まない。`ScreenCapture` を作らず、画面収録の許可も確かめず、ScreenCaptureKit も呼ばず、`screen-off` も流さない。付けなければ共有画面を使う。
+
+`--screen-picker`（値は取らない）を付けると、取り込みを始める前に macOS の画面選択 UI を出し、選ばれた 1 つのウィンドウまたはディスプレイを共有画面として使う。選ばずに閉じたときは、従来どおり `--app` の会議ウィンドウを探す。選んだウィンドウが `--app` のブラウザならタブ名による会議タブ判定を使い、それ以外の画面には適用しない。ヘルパーを起動し直したときは、もう一度画面選択 UI を出す。`--no-screen` と併用しない。
 
 `--origin <host time>` は、`run` の時刻の基準（`AudioGetCurrentHostTime()`）を上書きする。サーバーが予期せず落ちたヘルパーを再起動するときに使い、再起動後のヘルパーの発言・録音の時刻を 0 に戻さず、元の起動の続きにする。`--audio-index <n>`（既定は 1）は、録音ファイルの名前の番号を選ぶ。1 なら `相手.m4a`・`自分.m4a`（今まで通り）、2 以上なら `相手-N.m4a`・`自分-N.m4a` になる。再起動したヘルパーが前回の録音を上書き（`AVAudioFile(forWriting:)` は既存ファイルを黙って切り詰める/置き換える）しないようにするため。
 
