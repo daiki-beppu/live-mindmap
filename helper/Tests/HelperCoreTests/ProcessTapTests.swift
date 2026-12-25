@@ -1,5 +1,5 @@
 import Testing
-import HelperCore
+@testable import HelperCore
 
 @Suite("プロセスタップの開始と停止", .timeLimit(.minutes(1)))
 struct ProcessTapTests {
