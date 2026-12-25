@@ -705,13 +705,13 @@ describe("設定ファイルの読み書き", () => {
 
     const started = yield* Effect.tryPromise(() => fetch(url, {
       method: "POST", headers: { "content-type": "application/json", [MODEL_TRANSFER_HEADER]: token },
-      body: JSON.stringify({ title: "週次", agenda: "目的: 進行を決める\n1. 現状 (5分)\n  論点: 何が遅れているか" }),
+      body: JSON.stringify({ title: "週次", agenda: "目的: 進行を決める\n1. 現状 (5分)\n  論点: 何が遅れているか", screen: true, screenPicker: true }),
     }));
     expect(started.status).toBe(200);
     const body = yield* Effect.tryPromise(() => started.json());
     expect(body.dir).toContain(join(dir, "sessions"));
     expect(launches).toHaveLength(1);
-    expect(launches[0]).toMatchObject({ kind: "run", app: "us.zoom.xos", screen: false });
+    expect(launches[0]).toMatchObject({ kind: "run", app: "us.zoom.xos", screen: true, screenPicker: true });
     const rows = (yield* Effect.tryPromise(() => readFile(join(body.dir, "log.jsonl"), "utf8"))).split("\n").filter(Boolean).map((line) => JSON.parse(line));
     expect(rows.find((row) => row.type === "start")).toMatchObject({
       criteria: ["運用負荷", "品質"],

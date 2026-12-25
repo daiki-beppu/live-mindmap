@@ -187,7 +187,7 @@ struct SettingsClientTests {
             }
             return (Data(#"{"dir":"/tmp/session","warnings":["警告"]}"#.utf8), response(200))
         }
-        let start = ConfiguredMeetingStart(app: "us.zoom.xos", title: "週次", model: "antigravity", judge: "off", effort: "high", vocab: "港南店", criteria: "品質", agenda: "目的: 決める\n1. 現状", audio: false, screen: false)
+        let start = ConfiguredMeetingStart(app: "us.zoom.xos", title: "週次", model: "antigravity", judge: "off", effort: "high", vocab: "港南店", criteria: "品質", agenda: "目的: 決める\n1. 現状", audio: false, screen: false, screenPicker: true)
         let check = try await client.checkMeeting(start)
         #expect(check.valid)
         let started = try await client.startMeeting(start, modelTransferTokenPath: tokenFile.path)

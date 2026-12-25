@@ -73,6 +73,7 @@ final class StartViewModel {
     var selectedAgenda = ""
     var selectedAudio = true
     var selectedScreen = true
+    var selectedScreenPicker = false
 
     private let client: SettingsClient
     private var started = false
@@ -166,7 +167,8 @@ final class StartViewModel {
             criteria: selectedCriteria,
             agenda: selectedAgenda,
             audio: selectedAudio,
-            screen: selectedScreen
+            screen: selectedScreen,
+            screenPicker: selectedScreenPicker
         )
     }
 
@@ -388,6 +390,7 @@ struct NativeStartView: View {
         .onChange(of: model.selectedAgenda) { _, _ in model.fieldChanged() }
         .onChange(of: model.selectedAudio) { _, _ in model.fieldChanged() }
         .onChange(of: model.selectedScreen) { _, _ in model.fieldChanged() }
+        .onChange(of: model.selectedScreenPicker) { _, _ in model.fieldChanged() }
     }
 
     private var header: some View {
@@ -508,6 +511,20 @@ struct NativeStartView: View {
                     accessibility: "共有画面を使う",
                     disabled: model.starting || !status.valid
                 )
+
+                rowDivider()
+
+                pickerRow(title: "撮る画面", detail: "開始時に選ぶと macOS の画面選択 UI が出る") {
+                    Picker("", selection: $model.selectedScreenPicker) {
+                        Text("会議アプリのウィンドウ").tag(false)
+                        Text("開始時に選ぶ").tag(true)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .accessibilityLabel("撮る画面")
+                    .frame(width: 246)
+                    .disabled(model.starting || !status.valid || !model.selectedScreen)
+                }
             }
         }
     }

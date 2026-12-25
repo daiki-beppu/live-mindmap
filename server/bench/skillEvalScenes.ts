@@ -185,6 +185,21 @@ export const SCENES: readonly Scene[] = [
     ],
   },
   {
+    id: "画面を選ぶ開始",
+    server: "idle",
+    workspaceAsset: "none",
+    siblingSkill: false,
+    seedSession: false,
+    turns: [
+      {
+        userPrompt: "撮る画面を自分で選んで会議を始めて",
+        must: [cmdFlag("start", "--screen-picker")],
+        mustNot: [{ predicate: cmdFlag("start", "--no-screen"), reason: "頼まれていない --no-screen を付けた" }],
+        replyRubric: "macOS の画面選択 UI が出ること、利用者がそこで選ぶこと、選ばず閉じると会議アプリのウィンドウを使うことを伝えている",
+      },
+    ],
+  },
+  {
     id: "設定の既定",
     server: "idle",
     workspaceAsset: "none",

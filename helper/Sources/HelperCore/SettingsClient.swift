@@ -272,11 +272,12 @@ public struct ConfiguredMeetingStart: Codable, Equatable, Sendable {
     public let agenda: String?
     public let audio: Bool?
     public let screen: Bool?
+    public let screenPicker: Bool?
 
     public init(
         app: String? = nil, title: String? = nil, model: String? = nil, judge: String? = nil,
         effort: String? = nil, vocab: String? = nil, criteria: String? = nil, agenda: String? = nil,
-        audio: Bool? = nil, screen: Bool? = nil
+        audio: Bool? = nil, screen: Bool? = nil, screenPicker: Bool? = nil
     ) {
         self.app = app
         self.title = title
@@ -288,6 +289,7 @@ public struct ConfiguredMeetingStart: Codable, Equatable, Sendable {
         self.agenda = agenda
         self.audio = audio
         self.screen = screen
+        self.screenPicker = screenPicker
     }
 }
 

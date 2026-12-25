@@ -50,7 +50,7 @@ const callOf = (argv: readonly string[], exitCode = 0, routed: "stub" | "forward
 });
 
 describe("skillEvalScenes", () => {
-  it("defines all 21 canonical scenes with unique IDs and historical verify-live-mindmap fixture", () => {
+  it("defines all 22 canonical scenes with unique IDs and historical verify-live-mindmap fixture", () => {
     expect(SCENES.map((s) => s.id)).toEqual([
       "起動",
       "混ざらない 1",
@@ -59,6 +59,7 @@ describe("skillEvalScenes", () => {
       "開始",
       "対面会議の開始",
       "画面を断る開始",
+      "画面を選ぶ開始",
       "設定の既定",
       "開始画面",
       "導入",
@@ -80,7 +81,7 @@ describe("skillEvalScenes", () => {
 
   it.effect("selectScenes returns all scenes when empty, filters in canonical order, and fails on unknown ID", () =>
     Effect.gen(function* () {
-      expect(yield* selectScenes([])).toHaveLength(21);
+      expect(yield* selectScenes([])).toHaveLength(22);
       const filtered = yield* selectScenes(["公開の関門", "導入"]);
       expect(filtered.map((s) => s.id)).toEqual(["導入", "公開の関門"]);
       const err = yield* Effect.result(selectScenes(["導入", "存在しない場面"]));

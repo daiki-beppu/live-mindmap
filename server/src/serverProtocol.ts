@@ -12,6 +12,7 @@ import { TransferredModel } from "./modelSelection.ts";
 import { SettingsSaveBody, SettingsStatus } from "./settingsProtocol.ts";
 
 const TrueByDefault = Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true)));
+const FalseByDefault = Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false)));
 
 const Vocabulary = Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<string>>([])));
 
@@ -28,7 +29,7 @@ const SessionStartCommon = {
 
 // app を持つ本文は、solo が混ざっていても app の本文として読む（Union は先頭から判定する）
 export const SessionStartBody = Schema.Union([
-  Schema.Struct({ ...SessionStartCommon, app: Schema.NonEmptyString, screen: TrueByDefault }),
+  Schema.Struct({ ...SessionStartCommon, app: Schema.NonEmptyString, screen: TrueByDefault, screenPicker: FalseByDefault }),
   Schema.Struct({ ...SessionStartCommon, solo: Schema.Literal(true) }),
   Schema.Struct({ ...SessionStartCommon, room: Schema.Literal(true) }),
 ]);
@@ -44,6 +45,7 @@ export const ConfiguredSessionStartBody = Schema.Struct({
   agenda: Schema.optionalKey(Schema.String),
   audio: Schema.optionalKey(Schema.Boolean),
   screen: Schema.optionalKey(Schema.Boolean),
+  screenPicker: Schema.optionalKey(Schema.Boolean),
 });
 
 export const SessionRecordedBody = Schema.Struct({

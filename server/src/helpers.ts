@@ -64,6 +64,7 @@ export type HelperLaunchOptions =
     readonly kind: "run";
     readonly app: string;
     readonly screen: boolean;
+    readonly screenPicker?: boolean;
   } & LiveRecordingOptions)
   | ({
     readonly kind: "solo";
@@ -96,6 +97,7 @@ const runArgs = (options: Extract<HelperLaunchOptions, { kind: "run" }>): string
   "run", "--app", options.app,
   ...audioArgs(options.audio),
   ...(options.screen ? [] : ["--no-screen"]),
+  ...(options.screen && options.screenPicker ? ["--screen-picker"] : []),
   ...originAndSelfPauseArgs(options),
 ];
 
