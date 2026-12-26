@@ -1,6 +1,6 @@
 # リポジトリの公開手順
 
-live-mindmap を GitHub で public にするときの手順です。方針は [ADR 0004](adr/0004-mit-license-no-monetization.md) にあります。
+live-mindmap を GitHub で public にするときの手順です。MIT ライセンスで公開し、収益化は行わない方針です。
 
 ## 済んでいること
 

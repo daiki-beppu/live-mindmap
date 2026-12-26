@@ -1,6 +1,6 @@
 # bench: eval の道具
 
-eval は、本物のモデル・音声認識の出力を数字で測るもので、合否は出さず、手で回す。CI のチェックには含まれない。ここには `cli eval`・`edgeJudge`・`siblingJudge`・`supplementJudge`・`mapShape`・`sttAccuracy`・`sttLatency`・`sttReplay`・`vocabImprovement`・`speechEnds`・`speakerReplay`・`speakerAccuracy`・`timelineReplay`・`peopleAccuracy`・`skillEval` の手順と入出力の形を書く。使い方の細部（フラグの説明）は各コマンドの `--help` が正本。
+eval は、本物のモデル・音声認識の出力を数字で測るもので、合否は出さず、手で回す。CI のチェックには含まれない。ここには `cli eval`・`chatgptAblation`・`edgeJudge`・`siblingJudge`・`supplementJudge`・`mapShape`・`sttAccuracy`・`sttLatency`・`sttReplay`・`vocabImprovement`・`speechEnds`・`speakerReplay`・`speakerAccuracy`・`timelineReplay`・`peopleAccuracy`・`skillEval` の手順と入出力の形を書く。使い方の細部（フラグの説明）は各コマンドの `--help` が正本。
 
 実会議の録音・文字起こしなどの素材はリポジトリの外にある。置き場所と中身は `~/live-mindmap-samples/README.md` を参照。リポジトリ内には `server/bench/meetings/`（正解・文字起こしの JSON と `lecture.timeline.tsv`）がある。
 
@@ -21,7 +21,7 @@ node src/cli.ts eval [--model <設定名>] [--truth <正解.json>] [--screen-tru
   - `cli recorded` が書くセッションのフォルダ（中身は `log.jsonl` と `screens/`）。新しい素材はこの作り方で取る。`相手` の発言には「相手 A」のような話者のラベルが付き、`play <フォルダ>` でそのまま差分更新に渡る。フォルダと `--screen` は一緒に使えない（共有画面は `screens/` から流れる）。
   - `*.truth.json`（正解。`server/bench/meetings/` に例がある）。
 - 既存の `*.transcript.json`（kanary transcribe で作った JSON）は取り直さない。`play <ファイル>` でこれまでどおり流せる。
-- `play` の認証・準備は選んだ経路による。ClaudeはAPIキー、ChatGPTは `login chatgpt`、AppleはこのMacの可用性、互換モデルは外部ランタイムの準備が要る。[README](../../README.md#差分更新のモデルを選ぶ) の設定・選択順を参照。`--local` はAppleを選ぶ（ほかの `--model` と併用しない）。セッションは `LIVE_MINDMAP_SESSIONS` の下に作られる（既定 `~/.live-mindmap/sessions`）。待受けのポートは `LIVE_MINDMAP_PORT`（既定 4319）。
+- `play` の認証・準備は選んだ経路による。ClaudeはAPIキー、ChatGPTは `login chatgpt`、AppleはこのMacの可用性、互換モデルは外部ランタイムの準備が要る。[README.ja.md](../../README.ja.md#差分更新のモデルを選ぶ) の設定・選択順を参照。`--local` はAppleを選ぶ（ほかの `--model` と併用しない）。セッションは `LIVE_MINDMAP_SESSIONS` の下に作られる（既定 `~/.live-mindmap/sessions`）。待受けのポートは `LIVE_MINDMAP_PORT`（既定 4319）。
 - `play` は終わると、`map.md`・`map.json`・`map.drawnix`・`map.png`・`map.html` のパスを 1 行ずつ出す。
 - `--screen` は共有画面の `slides.tsv`（1 行目は見出し、列は `start end slide image`）。
 - `eval` の入力: セッションのフォルダを 1 つ以上。各フォルダの `export.json` は必須、`log.jsonl` は任意。
@@ -110,6 +110,15 @@ pnpm cli eval --truth <対応する正解.truth.json> <Claudeのラン> <Apple�
 4. `diff.error`、一時停止・停止、最後まで未反映だった対象発言の件数を別に記録する。失敗した回の時刻を成功反映時刻にしたり、未反映を遅れ0秒にしたりしない。`diff` の記録時刻はサーバーでの反映の観測点であり、ブラウザでの描画完了時間を測ったものではない。
 
 現状のAppleは合成会議1本・更新7回中4回が出力上限などで失敗した実測があり、上の条件を達成したとは扱わない。新たな評価結果は、同じ素材でのClaude/Appleの再現率・生成数・等速再生の遅れp90・失敗/未反映数を比較表にして残す。
+
+## chatgptAblation（複数モデルの一括比較）
+
+同じ合成素材・正解に対して複数のモデルで `play`・`eval`・`mapShape`・`edgeJudge`・`siblingJudge` を順に実行し、数値指標だけを Markdown 表で比較する（`--dry-run` で実行予定のコマンドだけを確認できる）。
+
+```sh
+cd server
+node bench/chatgptAblation.ts <source> --truth <正解.json> [--screen <slides.tsv>] [--screen-truth <画面の正解.json>] --model <モデル1> --model <モデル2> [--dry-run]
+```
 
 ## edgeJudge（親子の意味のつながり）
 
@@ -249,14 +258,14 @@ swift run -c release stt-bench synth <台本.json> <出力フォルダ> [--only 
 swift run -c release stt-bench variants
 swift run -c release stt-bench run --variant <名前> <音声.wav> [--load <音声2.wav>] [--vocab <語彙.txt>] [--vocab-at <秒>] > <results>.jsonl
 swift run -c release stt-bench tracks <会議フォルダ> <出力フォルダ> --self <話者>
-swift run -c release stt-bench run --variant baseline <相手.wav> --events [--self <自分.wav>] > <events>.jsonl
+swift run -c release stt-bench run --variant baseline <相手.wav> --events [--self <自分.wav>] [--vocab <語彙.txt>] [--vocab-at <秒>] > <events>.jsonl
 ```
 
 - `synth` は `<名前>.wav`・`<名前>.lines.json`（行の時刻）・`<名前>.truth.json` を書く。台本は `helper/bench/scenarios/`。
 - `variants` は候補の設定の一覧を出す。
 - `run` は 1 行 1 結果の JSONL を標準出力に出す。キーは `arrival`・`end`・`isFinal`・`start`・`text`・`track`。
 - `tracks` は合成会議のフォルダ（`timeline.tsv`・`voices.json`・`lines/`）を、`--self` の話者の行だけの `自分.wav` と、残りの `相手.wav` に分ける（speakerAccuracy 用）。各行は `lines/<sha1(声 + 改行 + 文)の先頭 16 桁>.wav`（1 行 1 本）を読み、`synth.mjs` と同じ末尾の雑音の無音化をして、`timeline.tsv` の `start` の位置に置く。2 本の長さは最後の行の `end` + 3 秒で同じ。`meeting.m4a` は使わない。標準出力は行数と秒数だけ。lines/ が無い・`--self` が台本にいない・声が `voices.json` にないときは、行番号と数だけを出して失敗する（本文は出さない）。
-- `run --events` は、既定の出力（上の ResultLine）の代わりに、ヘルパーのイベントに届いた時刻 `arrival`（流し始めからの秒）を足した 1 行 1 JSON を出す。相手の `remark`・`partial`（`words`・`wordTimes` つき）と、同じ音声に Nemotron 3 を掛けた `speaker`・`speaker-settled`・`speaker-mixed`・`speaker-centroid`。`--self <自分.wav>` があれば、自分の `remark`・`partial`（`track: "自分"`）も同じ起点から並行して流す。認識はライブと同じ `SilenceFilteringTranscriber` で包む。話者分離を準備できなければ失敗する（話者なしで続けない）。`--vocab`・`--load`・`--diarize` とは併用しない。事前に `bash helper/scripts/fetch-speaker-models.sh`。出力は `speakerReplay --offline` と `speakerAccuracy` がそのまま読める。
+- `run --events` は、既定の出力（上の ResultLine）の代わりに、ヘルパーのイベントに届いた時刻 `arrival`（流し始めからの秒）を足した 1 行 1 JSON を出す。相手の `remark`・`partial`（`words`・`wordTimes` つき）と、同じ音声に Nemotron 3 を掛けた `speaker`・`speaker-settled`・`speaker-mixed`・`speaker-centroid`。`--self <自分.wav>` があれば、自分の `remark`・`partial`（`track: "自分"`）も同じ起点から並行して流す。認識はライブと同じ `SilenceFilteringTranscriber` で包む。話者分離を準備できなければ失敗する（話者なしで続けない）。`--load`・`--diarize` とは併用しない。事前に `bash helper/scripts/fetch-speaker-models.sh`。出力は `speakerReplay --offline` と `speakerAccuracy` がそのまま読める。
 - 合成した音声と計測の出力は、リポジトリの外（`/tmp` など）に置く。
 
 ## sttLatency（確定の遅れ）
@@ -291,7 +300,7 @@ node bench/sttReplay.ts <items.json> [--lines <lines.json>] [--truth <正解.jso
 
 ## peopleAccuracy（出した人・担当・推定名）
 
-話者の名前の推定や、人の欄のプロンプト・規則を変えたときに回す。同じ合成会議・正解を二段で流し、AI の誤りと認識・話者分離の誤りを切り分ける。実モデルでの計測は #1032 で人が行う。
+話者の名前の推定や、人の欄のプロンプト・規則を変えたときに回す。同じ合成会議・正解を二段で流し、AI の誤りと認識・話者分離の誤りを切り分ける。
 
 ### 二段のセッションを作る
 

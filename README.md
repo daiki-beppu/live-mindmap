@@ -23,7 +23,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 
 - **Notice circular discussions.** Receive a suggestion to clarify decision criteria when an unresolved question keeps accumulating children.
 
-- **Share meeting criteria** (`start --criteria <file>`, `recorded --criteria <file>`) and relate proposals, questions and decisions to them.
+- **Share meeting criteria** (`start --criteria <file>`, `solo --criteria <file>`, `room --criteria <file>`, `recorded --criteria <file>`) and relate proposals, questions and decisions to them.
 
 - **Prepare the meeting purpose and agenda** (`start --agenda <file>`, `solo --agenda <file>`, `room --agenda <file>`, `recorded --agenda <file>`). The initial map lists them before speech, digression checks use the purpose from the first update, and a timed agenda item reports when it runs 10 minutes over.
 
@@ -39,7 +39,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 - **Tell speakers apart.** Your microphone is a separate track with echo cancellation; others are split into 相手 A–D on the Mac.
 - **Name speakers.** Type a name on the caption, let the AI infer it, and carry named voices into the next session; list or forget them with `cli speaker`.
 - **Pause your microphone.** Capture pauses when the meeting app is not using the microphone; you can also toggle it with M.
-- **Use the shared screen as context.** Slides are sent to the AI and their words help fix proper nouns.
+- **Use the shared screen as context.** Slides are sent to the AI and their words help fix proper nouns; pass `--screen-picker` to choose a specific window or display at start.
 - **Fix proper nouns with a vocabulary** (`--vocab`, `cli vocab`). Use words from a file, the shared screen and past sessions, with repeated evidence automatically correcting readings and `cli vocab list` showing ineffective words and replacements of common words.
 - **Follow long meetings.** Finished topics fold away and the camera follows the current one.
 - **See what changed.** Press F during a meeting or review to switch between the whole map and the latest changes; Esc returns.
