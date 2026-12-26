@@ -1,6 +1,6 @@
 # helper
 
-会議の音声を文字起こしして発言をサーバーへ流す Swift のヘルパー（ADR 0002）。#33 で作る。この段階ではサーバーとはつながない。
+会議の音声を文字起こしして発言をサーバーへ流す Swift のヘルパー。ローカルモード用の Apple Intelligence 子プロセス（`live-mindmap-apple`）と、設定・会議開始のネイティブ GUI もこのパッケージに含む。
 
 前提: macOS 26 以降。ビルドの前に、WebRTC AEC3 のライブラリを `scripts/build-webrtc-apm.sh` で用意する（下の「エコーキャンセル」）。初回は ja-JP の音声認識モデルを `AssetInventory` で取得する。システム音声の取得とマイクの使用は、起動したターミナルの権限で動く。初回の `run`・`solo`・`room` でマイクの許可を求められる。
 
@@ -10,8 +10,11 @@
 - `scripts/build-webrtc-apm.sh`: AEC3 の静的ライブラリをビルドして `.deps/webrtc-apm/`（gitignore 済み）に置く
 - `Sources/HelperCore`: イベントの形、会議アプリの選択、Core Audio のプロセスタップ、マイク（AVAudioEngine）、SpeechAnalyzer、WebSocket、設定サーバーのクライアント
 - `Sources/live-mindmap-helper`: 引数の解釈と配線、設定と会議開始を切り替えるネイティブ画面。STT は `Transcriber` プロトコルの後ろにある
-- `Sources/stt-bench`: 音声認識の確定の遅れ（Issue #97）と、AEC3 が開始直後に話者の声を削るか（Issue #118）を測る開発者向けの道具。製品の `live-mindmap-helper` には含まれない
-- `Tests/HelperCoreTests`: 純粋なロジックと WebSocket のローカル接続のテスト
+- `Sources/AppleIntelligenceCore`: ローカルモード（Apple Intelligence）の生成・応答検証・ローカル HTTP サーバー
+- `Sources/live-mindmap-apple`: ローカルモード用の子プロセス実行ファイル（`availability` / `serve`）
+- `Sources/stt-bench`: 音声認識の確定の遅れ、SpeechAnalyzer のオプション比較、AEC3 の開始直後・実録音計測を行う開発者向けの道具。製品の `live-mindmap-helper` には含まれない
+- `Tests/HelperCoreTests`: 純粋なロジック、AppleIntelligenceCore、WebSocket のローカル接続のテスト
+- `Tests/StartUITests`: 会議開始のネイティブ GUI のテスト
 - `Tests/SttBenchTests`: `stt-bench` の合成の時刻計算と、エコー計測の純粋な部分（偽の canceller を使い、`say`・音声認識・AEC3 は使わない）
 
 ## 使い方
@@ -21,7 +24,9 @@
 ```sh
 cd helper
 swift run live-mindmap-helper list                         # 音を出している会議アプリを JSON で出す
-swift run live-mindmap-helper check                        # モデル・マイク・画面収録の状態を JSON で出す
+swift run live-mindmap-helper check [--no-screen]          # モデル・マイク・画面収録の状態を JSON で出す（--no-screen で画面収録の確認を省く）
+swift run live-mindmap-helper install-speech-ja            # ja-JP の音声認識モデルを AssetInventory で取得する
+swift run live-mindmap-helper install-speaker-models       # 話者分離モデル（Nemotron 3・WeSpeaker）を取得する
 swift run live-mindmap-helper run --app <bundle id> --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--no-screen] [--screen-picker] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <秒>]   # 既定のポートは 8765
 swift run live-mindmap-helper solo --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>] [--self-manual pause|take] [--self-basis using|idle] [--self-last-known using|idle] [--self-idle-for <秒>]   # 会議アプリを指定せず、自分のマイクだけを文字にする。--app と --no-screen は受け付けない。相手のタップ・話者分離・エコーキャンセルは作らず、マイクが拒否されたら失敗する
 swift run live-mindmap-helper room --close-deadline-ms <ms> [--port <n>] [--audio-dir <dir>] [--origin <host time>] [--audio-index <n>]   # 会議アプリを指定せず、マイクに届く部屋の音声を 相手 トラックとして文字にし、話者分離する。自分のトラック・自分の休止・エコーキャンセルは作らず、マイクが拒否されたら失敗する
@@ -31,12 +36,13 @@ swift run live-mindmap-helper mix --session <dir> --out <path> [--track 自分] 
 swift run live-mindmap-helper readings <語>...             # 語ごとのローマ字の読みを JSON で出す
 swift run live-mindmap-helper settings [--port <n>]            # ネイティブ画面を設定タブで開き、会議開始の既定（語彙・判断軸の本文を含む）、モデル・判定の既定とカスタム定義を確認・保存する（既定のポートは 4319）
 swift run live-mindmap-helper start [--port <n>]               # 同じネイティブ画面を会議開始タブで開き、設定を初期値に題名・語彙・判断軸・議題・録音・共有画面・撮る画面をその回だけ変えて会議を始める（既定のポートは 4319）
+swift run live-mindmap-apple availability|serve                # Apple Intelligence の利用可否確認、またはローカルモード用 HTTP サーバーを起動する（サーバーが子プロセスとして呼ぶ）
 ```
 
 `settings`・`start` は、常駐サーバー（既定は 4319）が同じ設定ファイルを見ているときに使う。`start` の画面で変えた値は設定ファイルへ保存しない。モデル名と判定の組み合わせはサーバーが CLI と同じ優先順位で解決し、始められないときは理由を画面へ返す。`apiKeyEnv` は環境変数の名前だけを扱い、API キーは画面に入れない。
 
 `run` は、選んだアプリ（本体と helper のプロセス）だけをタップする。Zoom は `us.zoom.xos`、ブラウザはブラウザ全体になる（Meet のタブだけには絞れない）。合うプロセスがなければ、Mac 全体のタップには切り替えず、エラーで終わる。音声の処理が取得に追いつかず、未消費のバッファが上限（2048 個）を超えたときも、音声を捨てずにエラーで終わる。
-同時にマイクも取り、`自分` のトラックとして、`相手` とは別の SpeechAnalyzer で文字起こしする（2 本が並行して動く）。Apple の音声処理（Voice Processing のエコーキャンセル）は有効にしない（有効にするとプロセスタップが止まる）。スピーカーのときは、下の「エコーキャンセル」で漏れを消す。入力の機器が変わる（`AVAudioEngineConfigurationChange`）と、標準エラーに理由を 1 行出して終了コード 75 で終わる。作り直しはサーバーの起動し直しに任せる。マイクが許可されていないときは、エラーで終わる。Ctrl-C（SIGINT / SIGTERM）で、タップ・マイク・WebSocket を片付けて終わる。
+同時にマイクも取り、`自分` のトラックとして、`相手` とは別の SpeechAnalyzer で文字起こしする（2 本が並行して動く）。AirPods の通話モードのようにマイク開始で出力の実レートが切り替わる機器に合わせるため、タップより先にマイクを開始し、プロセスタップの音声フォーマットにはタップの申告レートではなく private aggregate device の実レート（`kAudioDevicePropertyNominalSampleRate`）を使う。Apple の音声処理（Voice Processing のエコーキャンセル）は有効にしない（有効にするとプロセスタップが止まる）。スピーカーのときは、下の「エコーキャンセル」で漏れを消す。入力の機器が変わる（`AVAudioEngineConfigurationChange`）か、録音中に出力機器のサンプルレートが変わる（AirPods の通話モード切り替えなど）と、標準エラーに理由を 1 行出して終了コード 75 で終わる。作り直しはサーバーの起動し直しに任せる。マイクが許可されていないときは、エラーで終わる。Ctrl-C（SIGINT / SIGTERM）で、タップ・マイク・WebSocket を片付けて終わる。
 
 `solo` はマイクの音声を `自分` として文字にする。`room` は同じマイク入力を `相手` として文字にし、同じ音声を話者分離（FluidAudio の Nemotron 3）へも流す。`room` では自分と他の人を入力の時点で分けないので、話者分離の枠に自分も現れ、`speaker`・`speaker-settled`・`speaker-mixed`・`speaker-centroid` は `run` と同じく `相手` のイベントとして流れる。話者分離が使えないときは `speaker-off` を流し、文字起こしと録音は続ける。
 
@@ -44,7 +50,7 @@ swift run live-mindmap-helper start [--port <n>]               # 同じネイテ
 音声は `AVAssetReader` で PCM に読み、SpeechAnalyzer が引いたぶんだけ渡す。間に上限つきの列を置かない（入力の上限 2048 個に当たらない）ので、速さは analyzer に合い、等速より速く進む。
 映像は `AVAssetReader` で BGRA に読み、ライブと同じ 4 fps（`screenFramesPerSecond`）に間引いて、ライブと同じ変化の判定（`ScreenChangeDetector`）に動画の時刻（PTS、先頭が 0 秒で音声の時刻と同じ）つきで流す。送る画像（1280×720 に収めた JPEG・品質 0.8）と送ると決めた画面の OCR もライブと同じ。ブラウザのタブのタイトルによる判定はかけず、顔だけの画面も特別扱いしない。映像を止めるフラグは無い。判定と OCR は文字にする処理と並べて進め、1 本のときは画面の `screen` をすべて `partial`・`remark` より先に流す（サーバーが音声の時刻の順に入れる。`--self-file` のときは上記の順）。映像のトラックが無いファイルでは `screen` も `screen-off` も出ない。映像のトラックがあって読めなければ、標準エラーに 1 行出して `screen-off`（許可なし）を流し、音声だけで続ける（途中で読めなくなったときは、画像を送った後なら `image: null` の後に `screen-off`）。
 結果の `start` / `end` は、ファイルの音声の先頭を 0 とする秒数（壁時計ではない）。ほぼ無音の区間の結果は、ライブと同じ基準（−70 dBFS）で捨てる。ライブの音量の記録は直近 30 秒しか持たないので、ここではファイルから区間の音量を読み直して判定する（ファイルと重ならない区間など、測れない区間の結果は捨てない）。SIGINT / SIGTERM で読むのをやめて終わる。終了コード: 0 は正常、1 はエラー、2 は使い方の誤り。
-`run` の終了コード: 0 は正常、1 はエラー、2 は使い方の誤り、75 はマイクの入力の構成の変化（sysexits.h の `EX_TEMPFAIL`。サーバーは失敗に数えずに起動し直す）。
+`run` の終了コード: 0 は正常、1 はエラー、2 は使い方の誤り、75 はマイクの入力の構成の変化または出力機器のサンプルレートの変化（sysexits.h の `EX_TEMPFAIL`。サーバーは失敗に数えずに起動し直す）。
 
 `check` は状態を照会するだけで、ダイアログを出さず、モデルのダウンロード・予約も、音声・画面の取り込みもしない。成功時は標準出力に次の形の JSON を出して終了コード 0 で終わる。失敗時は標準エラーに理由を出して終了コード 1 で終わる。
 
@@ -62,7 +68,7 @@ swift run live-mindmap-helper start [--port <n>]               # 同じネイテ
 
 `readings <語>...` は、引数ごとに 1 語として、語ごとのローマ字の読み（CFStringTokenizer の `ja`）を標準出力に `[{"surface":"会議","romaji":"kaigi"}]` の JSON で出す（入力の順）。語を CFStringTokenizer で区切り、語のローマ字をつないだものが読みになる。読みが作れない語（読みが空の語を含む語）は出さない。語が 0 個のときは usage と 2 で終わる。サーバーが利用者の足した語（`cli start --vocab`）の読みを作るために、まとめて 1 回起動する。
 
-`run` は、選んだアプリの共有画面も取り込む（ADR 0011）。ScreenCaptureKit で、`--app` の bundle id と `SCWindow.owningApplication` の bundle id が完全に一致する、画面に出ているウィンドウのうち面積が最大のものを、システムのウィンドウピッカーを使わずに直接撮る（非公開 API は使わない）。1 秒に 4 フレーム取り、128×72 の輝度でマスごとに判定して、画面が変わったときだけ `screen` を流す。比べる相手は最後に送った画面で、輝度差が 10 を超えたマスが、比べたマスの 0.5% を超えたら新しい画面とする。ただし、動いている場所は比べる対象から外す: 前のフレームとの輝度差が 3 を超えたマスは、最後に動いてから 1 秒間と、動いたフレームの割合の移動平均（時間の幅 10 秒）が 0.25 を超える間、「いま動いている」とする。周り 5×5 にいま動いているマスが 8 つ以上あれば（スクロール・動画・顔の小窓）周り 2 マスまで、そうでなければ（キャレットなど）周り 1 マスまで外す。止まって 1 秒で比べる対象に戻る。違うマスが全体の 10% 未満で、前に送った画面（直近 30 枚）のどれか 1 枚と輝度差 6 以内でそろうとき（話している人の枠の移動）は送らない。映り始めた時刻（`start`）は、違うマスが今の値になった時刻の中央値で、前に送ると決めたフレームの時刻より前にはしない。ブラウザ（Chrome・Edge・Safari・Arc・Brave・Firefox）では、Meetと最初に覚えられる題名のタブを対象とする（live-mindmap・新しいタブ・空のタブは除く）。最初の記憶のフレーム時刻から60秒間は仮とし、別の覚えられる題名が10秒続けて前面に出ると覚え直す。通知数と末尾の再生印だけを除いて照合し、覚え直しても60秒の起点は延ばさない。仮の対象のJPEG・OCRは保留し、覚え直したら旧画像と比較履歴を捨てる。確定時に現対象の分だけを元のstart順で流す。nil・空題名はその時点の対象に帰属する。Meetは即時送出し、非ブラウザと録画も即時送出する。windowGone・取り込み停止・closeでも早期確定し、保留画像をnull・screen-off・終了より先に流す。記憶・覚え直し時は「会議のタブ: <題名>」、確定時は「会議のタブを確定しました: <題名>」をstderrへ一度ずつ出す。対象以外のタブのあいだは画像を送らず、画像を送った後なら `image` が `null` の `screen` を 1 回流す（タイトルが読めないときは会議のタブとして扱う）。会議アプリ本体はタイトルを見ない。タイトルは取り込みの間 1 秒ごとに `SCShareableContent` で読み直す。OS が idle のフレームを出したときも、輝度の画像は作り直さずに時刻だけ判定器へ進める。画像は縦横の比を保って 1280×720 に収まるように縮めた JPEG（小さければ拡大しない）。会議アプリのウィンドウが見つからないとき（開始時など）は、標準エラーに理由と探し直すことを 1 行出し、見つかるまで 2 秒（`screenWindowRetryInterval`）ごとに `SCShareableContent` を読み直して探す（回数・時間に上限は無い）。見つかったら、その時点で取り込みを始め、最初の画面を送る。探している間は `screen-off` を流さず、音声の取り込みは続ける（ヘルパーは終わらない）。`stop()`（SIGINT / SIGTERM）は探している最中でもすぐ効く。それ以外の取り込みの失敗（`SCShareableContent` の読み込みや開始の失敗）は、標準エラーに理由を 1 行出して画面だけ送らず、音声の取り込みは続ける。
+`run` は、選んだアプリの共有画面も取り込む。ScreenCaptureKit で、`--app` の bundle id と `SCWindow.owningApplication` の bundle id が完全に一致する、画面に出ているウィンドウのうち面積が最大のものを、システムのウィンドウピッカーを使わずに直接撮る（非公開 API は使わない）。1 秒に 4 フレーム取り、128×72 の輝度でマスごとに判定して、画面が変わったときだけ `screen` を流す。比べる相手は最後に送った画面で、輝度差が 10 を超えたマスが、比べたマスの 0.5% を超えたら新しい画面とする。ただし、動いている場所は比べる対象から外す: 前のフレームとの輝度差が 3 を超えたマスは、最後に動いてから 1 秒間と、動いたフレームの割合の移動平均（時間の幅 10 秒）が 0.25 を超える間、「いま動いている」とする。周り 5×5 にいま動いているマスが 8 つ以上あれば（スクロール・動画・顔の小窓）周り 2 マスまで、そうでなければ（キャレットなど）周り 1 マスまで外す。止まって 1 秒で比べる対象に戻る。違うマスが全体の 10% 未満で、前に送った画面（直近 30 枚）のどれか 1 枚と輝度差 6 以内でそろうとき（話している人の枠の移動）は送らない。映り始めた時刻（`start`）は、違うマスが今の値になった時刻の中央値で、前に送ると決めたフレームの時刻より前にはしない。ブラウザ（Chrome・Edge・Safari・Arc・Brave・Firefox）では、Meetと最初に覚えられる題名のタブを対象とする（live-mindmap・新しいタブ・空のタブは除く）。最初の記憶のフレーム時刻から60秒間は仮とし、別の覚えられる題名が10秒続けて前面に出ると覚え直す。通知数と末尾の再生印だけを除いて照合し、覚え直しても60秒の起点は延ばさない。仮の対象のJPEG・OCRは保留し、覚え直したら旧画像と比較履歴を捨てる。確定時に現対象の分だけを元のstart順で流す。nil・空題名はその時点の対象に帰属する。Meetは即時送出し、非ブラウザと録画も即時送出する。windowGone・取り込み停止・closeでも早期確定し、保留画像をnull・screen-off・終了より先に流す。記憶・覚え直し時は「会議のタブ: <題名>」、確定時は「会議のタブを確定しました: <題名>」をstderrへ一度ずつ出す。対象以外のタブのあいだは画像を送らず、画像を送った後なら `image` が `null` の `screen` を 1 回流す（タイトルが読めないときは会議のタブとして扱う）。会議アプリ本体はタイトルを見ない。タイトルは取り込みの間 1 秒ごとに `SCShareableContent` で読み直す。OS が idle のフレームを出したときも、輝度の画像は作り直さずに時刻だけ判定器へ進める。画像は縦横の比を保って 1280×720 に収まるように縮めた JPEG（小さければ拡大しない）。会議アプリのウィンドウが見つからないとき（開始時など）は、標準エラーに理由と探し直すことを 1 行出し、見つかるまで 2 秒（`screenWindowRetryInterval`）ごとに `SCShareableContent` を読み直して探す（回数・時間に上限は無い）。見つかったら、その時点で取り込みを始め、最初の画面を送る。探している間は `screen-off` を流さず、音声の取り込みは続ける（ヘルパーは終わらない）。`stop()`（SIGINT / SIGTERM）は探している最中でもすぐ効く。それ以外の取り込みの失敗（`SCShareableContent` の読み込みや開始の失敗）は、標準エラーに理由を 1 行出して画面だけ送らず、音声の取り込みは続ける。
 
 画面収録の許可は、`run` の開始時に公開 API（CoreGraphics の `CGPreflightScreenCaptureAccess`・`CGRequestScreenCaptureAccess`）で 1 回だけ確かめる。まだ聞いていなければ OS のダイアログが出る（会議の途中では確認を出さない）。許可が無い・断られたときは、取り込みを始めず、標準エラーに理由を 1 行出して `screen-off`（`許可なし`）を 1 回流し、音声の取り込みは続ける（エラーで終わらない）。取り込みの途中で止まったとき（`stream(_:didStopWithError:)` で、撮っていたウィンドウがまだあるとき）も同じ。それまでに画像を送っていれば、`screen-off` の前に `image` が `null` の `screen` を送る。撮っていたウィンドウが無くなったときは `screen-off` にせず、`image` が `null` の `screen` を 1 回だけ流し、終わらずに上と同じく探し直して、見つかったら取り込みを始め直す（前と別のウィンドウでも撮る）。
 
@@ -237,7 +243,7 @@ JSONL は次の二種類。全レコードに `candidate`、実行に使った `
 
 両指標は内部出力遅延を補正し、対応する実サンプルだけを集計する。無音などの非有限値は JSON の `null`。`--out` は候補ごとに `echo-<候補>-no-voice.wav`、`echo-<候補>-voice-20.wav`、`echo-<候補>-voice-30.wav` を保存する。保存音声は元の長さを保ち、遅延補正で不足する末尾だけ無音にする。
 
-マイクの RMS には雑音も含まれるので、純粋なエコーの大きさではない。発話保持率も、別々の適応処理の応答の差であり、厳密な成分分離ではない。内蔵スピーカーでの録音と設定の採否判断は #916 の 2 節で行う。
+マイクの RMS には雑音も含まれるので、純粋なエコーの大きさではない。発話保持率も、別々の適応処理の応答の差であり、厳密な成分分離ではない。
 
 ## テスト
 
@@ -268,4 +274,4 @@ Command Line Tools だけの環境では XCTest がないため、swift-testing 
 1. 上の手順で `run` を起動し、WebSocket のクライアントをつないだままにする
 2. 別のターミナルで CPU を 1 分ごとに記録する: `top -pid $(pgrep -f live-mindmap-helper | head -1) -l 0 -s 60 -stats pid,cpu,mem | tee helper-cpu.log`
 3. 60 分の間、会議の音とマイクの音を流し続ける。2 本の SpeechAnalyzer が止まらず、両方のトラックの発言が届き続けることを確かめる
-4. 終わったら、`helper-cpu.log` から CPU の平均と最大を、この issue（#34）に記録する
+4. 終わったら、`helper-cpu.log` から CPU の平均と最大を確認して記録する
