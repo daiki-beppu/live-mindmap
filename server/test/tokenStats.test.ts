@@ -100,6 +100,20 @@ describe("tokenStats", () => {
     expect(parseTokenLog(['{"type":"diff"', "42", "null", JSON.stringify({ type: "diff", ops: [{ op: "noop", reason: "x" }] })].join("\n"))).toEqual([{ type: "diff", ops: [{ op: "noop", reason: "x" }] }]);
   });
 
+  it("成功した diff までの反映遅れを processedRemarks までで数える", () => {
+    const stats = tokenStats("run-1", parseTokenLog([
+      JSON.stringify({ at: "2026-01-01T00:00:10.000Z", type: "remark", remark: { id: "r1", end: 10 } }),
+      JSON.stringify({ at: "2026-01-01T00:00:15.000Z", type: "diff", input: { fresh: ["r1"] }, ops: [], usage: usage(1, 0, 0, 1, "m") }),
+      JSON.stringify({ at: "2026-01-01T00:00:20.000Z", type: "remark", remark: { id: "r2", end: 20 } }),
+      JSON.stringify({ at: "2026-01-01T00:00:25.000Z", type: "diff", input: { fresh: ["r2"] }, ops: [], error: "timeout" }),
+      JSON.stringify({ at: "2026-01-01T00:00:28.000Z", type: "remark", remark: { id: "r3", end: 28 } }),
+      JSON.stringify({ at: "2026-01-01T00:00:29.000Z", type: "diff", input: { fresh: ["r2", "r3"] }, ops: [], processedRemarks: 1, usage: usage(1, 0, 0, 1, "m") }),
+    ].join("\n")));
+
+    expect(stats).toMatchObject({ reflectionCount: 2, reflectionP50: 5, reflectionP90: 9 });
+    expect(formatSession(stats)).toContain("| 2 | 5.0 | 9.0 |");
+  });
+
   it("model や画面の無いログでも空でない表を作れる", () => {
     const stats = tokenStats("run-1", []);
     expect(stats.rows).toEqual([]);

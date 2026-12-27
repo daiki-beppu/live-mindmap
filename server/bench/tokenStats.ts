@@ -31,6 +31,8 @@ type LogLine = {
   readonly model?: unknown;
   readonly call?: unknown;
   readonly start?: unknown;
+  readonly at?: unknown;
+  readonly processedRemarks?: unknown;
 };
 
 export type CallStats = {
@@ -66,6 +68,9 @@ export type SessionTokenStats = {
   readonly screenEvents: number;
   readonly screenImages: number;
   readonly queryRenewals: number | undefined;
+  readonly reflectionCount: number;
+  readonly reflectionP50: number | undefined;
+  readonly reflectionP90: number | undefined;
   readonly rows: readonly TokenRow[];
 };
 
@@ -151,6 +156,8 @@ const generationOf = (query: unknown): number | undefined => {
 type Accumulator = {
   readonly byKey: Map<string, { stats: CallStats; callType: CallType; model: string }>;
   readonly queryGenerations: Map<string, Set<number>>;
+  readonly remarkAt: Map<string, number>;
+  readonly reflectionDelays: number[];
   remarks: number;
   seconds: number;
   screenEvents: number;
@@ -162,9 +169,19 @@ const callTypeOf = (event: LogLine): CallType | undefined => {
   return CALL_TYPES.find((callType) => callType === event.type);
 };
 
-const countRemark = (acc: Accumulator, remark: unknown): void => {
+const epochOf = (value: unknown): number | undefined => {
+  if (typeof value !== "string") return undefined;
+  const epoch = Date.parse(value);
+  return Number.isFinite(epoch) ? epoch : undefined;
+};
+
+const countRemark = (acc: Accumulator, event: LogLine): void => {
   acc.remarks += 1;
-  if (isObject(remark)) acc.seconds = Math.max(acc.seconds, numberOf(remark.end) ?? 0);
+  if (!isObject(event.remark)) return;
+  acc.seconds = Math.max(acc.seconds, numberOf(event.remark.end) ?? 0);
+  const id = stringOf(event.remark.id);
+  const at = epochOf(event.at);
+  if (id !== undefined && at !== undefined) acc.remarkAt.set(id, at);
 };
 
 const countScreen = (acc: Accumulator, event: LogLine): void => {
@@ -192,6 +209,19 @@ const countDiffDetails = (acc: Accumulator, stats: CallStats, event: LogLine, mo
   addGeneration(acc.queryGenerations, model, event.query);
 };
 
+const countReflectionDelays = (acc: Accumulator, event: LogLine): void => {
+  if (event.error !== undefined || !isObject(event.input) || !Array.isArray(event.input.fresh)) return;
+  const reflectedAt = epochOf(event.at);
+  if (reflectedAt === undefined) return;
+  const fresh = event.input.fresh.filter((id): id is string => typeof id === "string");
+  const processed = numberOf(event.processedRemarks);
+  const count = processed === undefined ? fresh.length : Math.max(0, Math.min(fresh.length, Math.trunc(processed)));
+  for (const id of fresh.slice(0, count)) {
+    const receivedAt = acc.remarkAt.get(id);
+    if (receivedAt !== undefined) acc.reflectionDelays.push((reflectedAt - receivedAt) / 1000);
+  }
+};
+
 const modelOf = (event: LogLine, usage: Usage | undefined, fallback: string): string => {
   const judgeModel = isObject(event.judge) ? stringOf(event.judge.model) : undefined;
   return usage?.model ?? judgeModel ?? fallback;
@@ -211,11 +241,14 @@ const countCall = (acc: Accumulator, event: LogLine, callType: CallType, fallbac
   stats.calls += 1;
   if (event.error !== undefined) stats.errors += 1;
   addUsage(stats, usage);
-  if (callType === "diff") countDiffDetails(acc, stats, event, model);
+  if (callType === "diff") {
+    countDiffDetails(acc, stats, event, model);
+    countReflectionDelays(acc, event);
+  }
 };
 
 const countEvent = (acc: Accumulator, event: LogLine, fallbackModel: string): void => {
-  if (event.type === "remark") countRemark(acc, event.remark);
+  if (event.type === "remark") countRemark(acc, event);
   if (event.type === "screen") countScreen(acc, event);
   const callType = callTypeOf(event);
   if (callType !== undefined) countCall(acc, event, callType, fallbackModel);
@@ -223,6 +256,12 @@ const countEvent = (acc: Accumulator, event: LogLine, fallbackModel: string): vo
 
 const renewalCount = (generations: ReadonlyMap<string, Set<number>>): number | undefined =>
   generations.size === 0 ? undefined : [...generations.values()].reduce((sum, ids) => sum + Math.max(0, ids.size - 1), 0);
+
+const percentileRank = (values: readonly number[], p: number): number | undefined => {
+  if (values.length === 0) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
+};
 
 const rowsOf = (name: string, route: string, screen: "あり" | "なし", seconds: number, byKey: Accumulator["byKey"]): TokenRow[] =>
   [...byKey.values()]
@@ -233,7 +272,7 @@ export function tokenStats(name: string, events: readonly LogLine[]): SessionTok
   const start = events.find((event) => event.type === "start");
   const routeInfo = modelRoute(isObject(start) ? start.model : undefined);
   const usageKind = isObject(start) ? stringOf(start.usage) ?? "meeting" : "meeting";
-  const acc: Accumulator = { byKey: new Map(), queryGenerations: new Map(), remarks: 0, seconds: 0, screenEvents: 0, screenImages: 0 };
+  const acc: Accumulator = { byKey: new Map(), queryGenerations: new Map(), remarkAt: new Map(), reflectionDelays: [], remarks: 0, seconds: 0, screenEvents: 0, screenImages: 0 };
   for (const event of events) countEvent(acc, event, routeInfo.model);
   const screen = acc.screenImages > 0 ? "あり" as const : "なし" as const;
   return {
@@ -245,12 +284,17 @@ export function tokenStats(name: string, events: readonly LogLine[]): SessionTok
     screenEvents: acc.screenEvents,
     screenImages: acc.screenImages,
     queryRenewals: renewalCount(acc.queryGenerations),
+    reflectionCount: acc.reflectionDelays.length,
+    reflectionP50: percentileRank(acc.reflectionDelays, 0.5),
+    reflectionP90: percentileRank(acc.reflectionDelays, 0.9),
     rows: rowsOf(name, routeInfo.route, screen, acc.seconds, acc.byKey),
   };
 }
 
 const pct = (part: number, whole: number) => whole === 0 ? "-" : `${Math.round((part / whole) * 100)}%`;
 const optional = (value: number | undefined) => value === undefined ? "-" : String(value);
+
+const delayOf = (value: number | undefined) => value === undefined ? "-" : value.toFixed(1);
 
 export function formatSession(s: SessionTokenStats): string {
   const diff = s.rows.filter((row) => row.callType === "diff").reduce((sum, row) => ({
@@ -259,7 +303,7 @@ export function formatSession(s: SessionTokenStats): string {
     noop: sum.noop + row.noop,
     images: sum.images + row.imageAttachments,
   }), { calls: 0, errors: 0, noop: 0, images: 0 });
-  return `| ${s.session} | ${s.route} | ${s.usageKind} | ${Math.round(s.seconds)} | ${s.remarks} | ${s.screenEvents} | ${diff.calls} | ${diff.noop}（${pct(diff.noop, diff.calls - diff.errors)}） | ${diff.images} | ${optional(s.queryRenewals)} |`;
+  return `| ${s.session} | ${s.route} | ${s.usageKind} | ${Math.round(s.seconds)} | ${s.remarks} | ${s.screenEvents} | ${diff.calls} | ${diff.noop}（${pct(diff.noop, diff.calls - diff.errors)}） | ${diff.images} | ${optional(s.queryRenewals)} | ${s.reflectionCount} | ${delayOf(s.reflectionP50)} | ${delayOf(s.reflectionP90)} |`;
 }
 
 const perHour = (tokens: number, seconds: number) => seconds <= 0 ? "-" : String(Math.round((tokens / seconds) * 3600));
@@ -279,8 +323,8 @@ export function formatTables(sessions: readonly SessionTokenStats[]): string {
   return [
     "## ランごと",
     "",
-    "| ラン | モデル経路 | 用途 | 長さ秒 | 発言 | 画面変化 | diff | noop | 画像添付 | query開き直し |",
-    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| ラン | モデル経路 | 用途 | 長さ秒 | 発言 | 画面変化 | diff | noop | 画像添付 | query開き直し | 反映遅れ件数 | 反映遅れp50秒 | 反映遅れp90秒 |",
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...sessionRows,
     "",
     "## 呼び出し種別・モデルごと",
