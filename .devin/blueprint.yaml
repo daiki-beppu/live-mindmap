@@ -9,6 +9,8 @@ initialize:
       mkdir -p "$HOME/.local/share/fonts"
       curl -fsSL "https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/Variable/TTF/NotoSansCJKjp-VF.ttf" -o "$HOME/.local/share/fonts/NotoSansJP.ttf"
       fc-cache -f "$HOME/.local/share/fonts"
+  - name: Install Devin CLI
+    run: curl -fsSL https://cli.devin.ai/install.sh | bash
 
 # Install project dependencies (runs during builds, surfaced to agent at session start).
 maintenance: bash scripts/setup-deps.sh
