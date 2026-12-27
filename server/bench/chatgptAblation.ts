@@ -6,6 +6,7 @@ import type { ChildProcessSpawner } from "effect/process";
 import { escapeCell } from "../src/core/markdownTable.ts";
 import { exitNaturally } from "../src/exitNaturally.ts";
 import { benchProgram, write } from "./entry.ts";
+import { judgeBackendFlag, judgeModelFlag } from "./judgeFlags.ts";
 import { spawnText } from "./spawnText.ts";
 
 export type AblationStage = "play" | "eval" | "mapShape" | "edgeJudge" | "siblingJudge";
@@ -15,6 +16,8 @@ export type AblationOptions = {
   readonly truth: string;
   readonly screen?: string;
   readonly screenTruth?: string;
+  readonly judge?: "claude" | "devin";
+  readonly judgeModel?: string;
 };
 
 export type CommandInvocation = {
@@ -136,12 +139,20 @@ export function planSessionAnalysisCommands(options: AblationOptions, sessionDir
     {
       stage: "edgeJudge",
       command: "node",
-      args: ["bench/edgeJudge.ts", sessionDir],
+      args: [
+        "bench/edgeJudge.ts",
+        ...(options.judge === "devin" ? ["--judge", "devin", "--judge-model", options.judgeModel ?? "swe"] : []),
+        sessionDir,
+      ],
     },
     {
       stage: "siblingJudge",
       command: "node",
-      args: ["bench/siblingJudge.ts", sessionDir],
+      args: [
+        "bench/siblingJudge.ts",
+        ...(options.judge === "devin" ? ["--judge", "devin", "--judge-model", options.judgeModel ?? "swe"] : []),
+        sessionDir,
+      ],
     },
   ];
 }
@@ -510,13 +521,17 @@ export function createChatgptAblationCommand<E, R>(runner: CommandRunner<E, R>) 
         Flag.withDescription("コマンドを実行せず、各モデルの実行予定だけを出力する"),
         Flag.withDefault(false),
       ),
+      judgeBackend: judgeBackendFlag,
+      judgeModel: judgeModelFlag,
     },
-    Effect.fn("chatgptAblation")(function* ({ source, truth, screen, screenTruth, models, dryRun }) {
+    Effect.fn("chatgptAblation")(function* ({ source, truth, screen, screenTruth, models, dryRun, judgeBackend, judgeModel }) {
       const options: AblationOptions = {
         source,
         truth,
         ...(Option.isSome(screen) ? { screen: screen.value } : {}),
         ...(Option.isSome(screenTruth) ? { screenTruth: screenTruth.value } : {}),
+        judge: judgeBackend,
+        judgeModel,
       };
       if (dryRun) {
         const lines: string[] = [];

@@ -17,6 +17,7 @@ import {
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { DevinBinary, prepareDevin } from "../src/devin.ts";
+import { makeDevinJudge } from "../bench/devinJudge.ts";
 import { DiffUpdater, applyOps, emptyMap, type DiffInput, type MeetingMap, type Remark } from "../src/core/index.ts";
 import { plainArgs } from "./fixtures/fakeSpawner.ts";
 
@@ -219,6 +220,29 @@ const scriptedSpawner = (scripts: readonly SpawnScript[]) => {
 const okModels = { kind: "models", code: 0, stdout: "{\"models\":[]}" } as const;
 
 describe("Devin CLI ルート", () => {
+
+  it.effect("bench 判定は probe の後に独立した ACP セッションへ prompt を送り、生テキストを返す", () => Effect.gen(function* () {
+    const fake = scriptedSpawner([okModels, {
+      kind: "acp",
+      onPrompt: (content, _turn, proc, id) => Effect.gen(function* () {
+        expect(content).toBe("判定して");
+        yield* proc.emit(chunkLine(`session-${proc.index}`, '["要る"]'));
+        yield* proc.emit(responseLine(id, { stopReason: "end_turn" }));
+      }),
+    }]);
+    const judge = yield* makeDevinJudge("swe").pipe(Effect.provide(fake.layer));
+    const out = yield* judge("判定して").pipe(Effect.provide(fake.layer));
+
+    expect(out).toBe('["要る"]');
+    expect(fake.spawned).toHaveLength(2);
+    expect(fake.spawned[1]!.args).toContain("--model");
+    expect(fake.spawned[1]!.args.at(-1)).toBe("swe");
+    expect(fake.spawned[1]!.messages.map((message) => message.method)).toEqual([
+      "initialize", "session/new", "session/set_mode", "session/prompt", "session/delete",
+    ]);
+    expect(fake.spawned[1]!.closed).toBe(true);
+  }));
+
   it.effect("起動前に models list で認証を確かめ、ACP はツール拒否の一時設定で in-process に起動する", () => Effect.gen(function* () {
     const fake = scriptedSpawner([okModels, { kind: "acp" }]);
     yield* prepareDevin(defaultModel).pipe(Effect.provide(fake.layer));

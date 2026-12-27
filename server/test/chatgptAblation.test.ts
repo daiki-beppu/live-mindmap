@@ -123,6 +123,21 @@ describe("chatgptAblation", () => {
         command: "node",
         args: ["src/cli.ts", "eval", "--truth", "t.json", "--screen-truth", "st.json", "/tmp/sessions/run-1"],
       });
+
+      const devinJudge = planSessionAnalysisCommands(
+        { source: "s.json", truth: "t.json", judge: "devin", judgeModel: "swe" },
+        "/tmp/sessions/run-1",
+      );
+      expect(devinJudge[2]).toEqual({
+        stage: "edgeJudge",
+        command: "node",
+        args: ["bench/edgeJudge.ts", "--judge", "devin", "--judge-model", "swe", "/tmp/sessions/run-1"],
+      });
+      expect(devinJudge[3]).toEqual({
+        stage: "siblingJudge",
+        command: "node",
+        args: ["bench/siblingJudge.ts", "--judge", "devin", "--judge-model", "swe", "/tmp/sessions/run-1"],
+      });
     });
   });
 
@@ -300,6 +315,26 @@ describe("chatgptAblation", () => {
       expect(stdout).toContain("LIVE_MINDMAP_PORT=0 node src/cli.ts play bench/meetings/deciding.transcript.json --model gpt-6-luna");
       expect(stdout).toContain(`node src/cli.ts eval --truth ${resolve("bench/meetings/deciding.truth.json")} <sessionDir>`);
       expect(stdout).toContain("node bench/siblingJudge.ts <sessionDir>");
+    }));
+
+    it.effect("prints Devin judge flags in --dry-run", () => Effect.gen(function* () {
+      const runner: CommandRunner = () => Effect.succeed(okResult(""));
+      const { result, stdout } = yield* runCommand(createChatgptAblationCommand(runner), [
+        "--dry-run",
+        "--truth",
+        "bench/meetings/deciding.truth.json",
+        "--model",
+        "devin",
+        "--judge",
+        "devin",
+        "--judge-model",
+        "swe",
+        "bench/meetings/deciding.transcript.json",
+      ]);
+
+      expect(result._tag).toBe("Success");
+      expect(stdout).toContain("node bench/edgeJudge.ts --judge devin --judge-model swe <sessionDir>");
+      expect(stdout).toContain("node bench/siblingJudge.ts --judge devin --judge-model swe <sessionDir>");
     }));
 
     it.effect("continues running subsequent models after an earlier model fails", () => Effect.gen(function* () {
