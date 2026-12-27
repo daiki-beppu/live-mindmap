@@ -5,7 +5,7 @@ import { exitNaturally } from "../src/exitNaturally.ts";
 import { type Judge } from "./claudeJudge.ts";
 import { BenchJudgeFailed, selectBenchJudge } from "./devinJudge.ts";
 import { benchProgram } from "./entry.ts";
-import { judgeBackendFlag, judgeModelFlag, resolveJudgeModel } from "./judgeFlags.ts";
+import { judgeBackendFlag, judgeModelFlag } from "./judgeFlags.ts";
 import { judgeSessions } from "./judgeSessions.ts";
 import { formatRow, judgeEdges } from "./edgeJudgement.ts";
 
@@ -32,8 +32,7 @@ export function createEdgeJudgeCommand<E extends { readonly message: string } = 
     ),
     judgeBackend: judgeBackendFlag,
     judgeModel: judgeModelFlag,
-  }, Effect.fn("edgeJudge")(function* ({ paths, judgeBackend, judgeModel: modelFlag }) {
-    const judgeModel = yield* resolveJudgeModel(judgeBackend, modelFlag);
+  }, Effect.fn("edgeJudge")(function* ({ paths, judgeBackend, judgeModel }) {
     const selected = yield* selectBenchJudge(judge, judgeBackend, judgeModel);
     return yield* run(paths, selected);
   })).pipe(Command.withDescription("合成会議の最終マップの辺の意味を判定し、本文を残さず件数と「なし」の割合を出す（実会議には使わない）"));
