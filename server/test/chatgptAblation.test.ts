@@ -317,6 +317,17 @@ describe("chatgptAblation", () => {
       expect(stdout).toContain("node bench/siblingJudge.ts <sessionDir>");
     }));
 
+    it.effect("rejects a Devin judge model without the Devin backend before play", () => Effect.gen(function* () {
+      const runner: CommandRunner = () => Effect.die("unexpected command");
+      for (const flags of [[], ["--judge", "claude"]]) {
+        const { result } = yield* runCommand(createChatgptAblationCommand(runner), [
+          "--truth", "t.json", "--model", "devin", ...flags, "--judge-model", "swe", "s.json",
+        ]);
+        expect(result._tag).toBe("Failure");
+        if (result._tag === "Failure") expect(String(result.failure)).toContain("--judge devin");
+      }
+    }));
+
     it.effect("prints Devin judge flags in --dry-run", () => Effect.gen(function* () {
       const runner: CommandRunner = () => Effect.succeed(okResult(""));
       const { result, stdout } = yield* runCommand(createChatgptAblationCommand(runner), [

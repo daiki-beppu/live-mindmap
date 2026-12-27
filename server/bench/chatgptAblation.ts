@@ -6,7 +6,7 @@ import type { ChildProcessSpawner } from "effect/process";
 import { escapeCell } from "../src/core/markdownTable.ts";
 import { exitNaturally } from "../src/exitNaturally.ts";
 import { benchProgram, write } from "./entry.ts";
-import { judgeBackendFlag, judgeModelFlag } from "./judgeFlags.ts";
+import { judgeBackendFlag, judgeModelFlag, resolveJudgeModel } from "./judgeFlags.ts";
 import { spawnText } from "./spawnText.ts";
 
 export type AblationStage = "play" | "eval" | "mapShape" | "edgeJudge" | "siblingJudge";
@@ -524,7 +524,8 @@ export function createChatgptAblationCommand<E, R>(runner: CommandRunner<E, R>) 
       judgeBackend: judgeBackendFlag,
       judgeModel: judgeModelFlag,
     },
-    Effect.fn("chatgptAblation")(function* ({ source, truth, screen, screenTruth, models, dryRun, judgeBackend, judgeModel }) {
+    Effect.fn("chatgptAblation")(function* ({ source, truth, screen, screenTruth, models, dryRun, judgeBackend, judgeModel: modelFlag }) {
+      const judgeModel = yield* resolveJudgeModel(judgeBackend, modelFlag);
       const options: AblationOptions = {
         source,
         truth,

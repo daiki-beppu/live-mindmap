@@ -5,7 +5,7 @@ import { exitNaturally } from "../src/exitNaturally.ts";
 import { type Judge } from "./claudeJudge.ts";
 import { BenchJudgeFailed, selectBenchJudge } from "./devinJudge.ts";
 import { benchProgram } from "./entry.ts";
-import { judgeBackendFlag, judgeModelFlag } from "./judgeFlags.ts";
+import { judgeBackendFlag, judgeModelFlag, resolveJudgeModel } from "./judgeFlags.ts";
 import { judgeSessions } from "./judgeSessions.ts";
 import { judgeSupplements, SupplementLabel } from "./supplementJudgement.ts";
 
@@ -35,7 +35,8 @@ export function createSupplementJudgeCommand<E extends { readonly message: strin
     ),
     judgeBackend: judgeBackendFlag,
     judgeModel: judgeModelFlag,
-  }, Effect.fn("supplementJudge")(function* ({ paths, judgeBackend, judgeModel }) {
+  }, Effect.fn("supplementJudge")(function* ({ paths, judgeBackend, judgeModel: modelFlag }) {
+    const judgeModel = yield* resolveJudgeModel(judgeBackend, modelFlag);
     const selected = yield* selectBenchJudge(judge, judgeBackend, judgeModel);
     return yield* run(paths, selected);
   })).pipe(Command.withDescription("合成会議の最終マップの補足を1件ずつ判定し、5ラベルの件数と割合を出す（実会議には使わない。品質の合否は出さない）"));

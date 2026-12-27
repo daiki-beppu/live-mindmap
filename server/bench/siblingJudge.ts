@@ -5,7 +5,7 @@ import { exitNaturally } from "../src/exitNaturally.ts";
 import { type Judge } from "./claudeJudge.ts";
 import { BenchJudgeFailed, selectBenchJudge } from "./devinJudge.ts";
 import { benchProgram } from "./entry.ts";
-import { judgeBackendFlag, judgeModelFlag } from "./judgeFlags.ts";
+import { judgeBackendFlag, judgeModelFlag, resolveJudgeModel } from "./judgeFlags.ts";
 import { judgeSessions } from "./judgeSessions.ts";
 import { formatRow, HEADER, judgeSiblings } from "./siblingJudgement.ts";
 
@@ -36,7 +36,8 @@ export function createSiblingJudgeCommand<E extends { readonly message: string }
     ),
     judgeBackend: judgeBackendFlag,
     judgeModel: judgeModelFlag,
-  }, Effect.fn("siblingJudge")(function* ({ paths, parent, judgeBackend, judgeModel }) {
+  }, Effect.fn("siblingJudge")(function* ({ paths, parent, judgeBackend, judgeModel: modelFlag }) {
+    const judgeModel = yield* resolveJudgeModel(judgeBackend, modelFlag);
     const selected = yield* selectBenchJudge(judge, judgeBackend, judgeModel);
     return yield* run(paths, parent, selected);
   })).pipe(Command.withDescription("最終マップの兄弟の意味を判定し、本文を残さず件数と「別でない」の割合を出す。最大のまとまりが 40 を超える回は合否も出す"));

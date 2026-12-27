@@ -122,7 +122,7 @@ node bench/chatgptAblation.ts <source> --truth <正解.json> [--screen <slides.t
 
 ### Devin を意味判定に使う
 
-`edgeJudge`・`siblingJudge`・`supplementJudge` は `--judge devin` で判定器を Devin CLI に変えられる。`--judge-model` は Devin CLI が受け付ける family slug・alias・partial nameで、既定は `swe`（最新の SWE family の短縮名）を指す。無料対象のモデルはプランと時期で変わるため、実行前に `devin models list` または Devin CLI の model selector で、選んだモデルが自分のプランで無料かを確かめる。
+`edgeJudge`・`siblingJudge`・`supplementJudge` は `--judge devin` で判定器を Devin CLI に変えられる。`--judge-model` は Devin CLI が受け付ける family slug・alias・partial name で、既定は `swe`（最新の SWE family の短縮名）を指す。送信先の取り違えを防ぐため、`--judge devin` なしで `--judge-model` を指定すると実行前にエラーになる。無料対象のモデルはプランと時期で変わるため、実行前に `devin models list` または Devin CLI の model selector で、選んだモデルが自分のプランで無料かを確かめる。
 
 ```sh
 cd server

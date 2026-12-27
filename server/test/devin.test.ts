@@ -243,6 +243,19 @@ describe("Devin CLI ルート", () => {
     expect(fake.spawned[1]!.closed).toBe(true);
   }));
 
+  it.effect("bench 判定の ACP 応答が不正でも診断に本文を含めない", () => Effect.gen(function* () {
+    const fake = scriptedSpawner([okModels, {
+      kind: "acp",
+      onPrompt: (content, _turn, proc, id) => proc.emit(responseLine(id, { stopReason: [content] })),
+    }]);
+    const judge = yield* makeDevinJudge("swe").pipe(Effect.provide(fake.layer));
+    const failure = yield* judge("private-text").pipe(Effect.provide(fake.layer), Effect.flip);
+
+    expect(failure.message).toContain("応答が不正");
+    expect(failure.message).not.toContain("private-text");
+    expect(fake.spawned[1]!.closed).toBe(true);
+  }));
+
   it.effect("起動前に models list で認証を確かめ、ACP はツール拒否の一時設定で in-process に起動する", () => Effect.gen(function* () {
     const fake = scriptedSpawner([okModels, { kind: "acp" }]);
     yield* prepareDevin(defaultModel).pipe(Effect.provide(fake.layer));
