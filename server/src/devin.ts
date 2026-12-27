@@ -26,6 +26,7 @@ import {
   MeetingSummaryVisual,
   PlainDiffOperations,
   ReframeResult,
+  type DiffUsage,
   type KatakanaAnswer,
   type MeetingMap,
   type MeetingSummaryInput,
@@ -323,7 +324,31 @@ const classifyTurnFailure = (
 
 const InitializeResult = Schema.Struct({ protocolVersion: Schema.Finite });
 const NewSessionResult = Schema.Struct({ sessionId: Schema.NonEmptyString });
-const PromptResult = Schema.Struct({ stopReason: Schema.String });
+const PromptUsage = Schema.Struct({
+  inputTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  outputTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  cachedWriteTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  cachedReadTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+});
+const PromptResult = Schema.Struct({
+  stopReason: Schema.String,
+  usage: Schema.optionalKey(Schema.NullOr(PromptUsage)),
+});
+
+const nonNegativeInt = (value: number | null | undefined): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : undefined;
+
+// ACP の inputTokens は cache read/write を含む。live-mindmap の input は cache 分を除く。
+// cache の内訳が無い応答は二重計上を避けるため推測せず、未計測にする。
+const usageOf = (usage: typeof PromptUsage.Type | null | undefined, model: string): DiffUsage | undefined => {
+  const inputTokens = nonNegativeInt(usage?.inputTokens);
+  const output = nonNegativeInt(usage?.outputTokens);
+  const cacheWrite = nonNegativeInt(usage?.cachedWriteTokens);
+  const cacheRead = nonNegativeInt(usage?.cachedReadTokens);
+  if (inputTokens === undefined || output === undefined || cacheWrite === undefined || cacheRead === undefined) return undefined;
+  const cached = Math.min(inputTokens, cacheWrite + cacheRead);
+  return { input: inputTokens - cached, cacheWrite, cacheRead, output, model };
+};
 
 const decodeRpcResult = <A>(schema: Schema.Decoder<A>, value: unknown, label: string) =>
   Schema.decodeUnknownEffect(schema)(value).pipe(
@@ -496,7 +521,8 @@ const promptOnce = Effect.fnUntraced(function* (
   proc: OpenProcess,
   prompt: string,
   label: string,
-): Effect.fn.Return<{ readonly text: string; readonly stopReason: string }, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused> {
+  model: string,
+): Effect.fn.Return<{ readonly text: string; readonly stopReason: string; readonly usage?: DiffUsage }, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused> {
   const chunks: string[] = [];
   const id = yield* sendRequest(proc, "session/prompt", {
     sessionId: proc.sessionId,
@@ -517,7 +543,8 @@ const promptOnce = Effect.fnUntraced(function* (
       : "不明な終了理由";
     return yield* new DevinResultFailed({ message: `${label}が完了しませんでした: ${reason}` });
   }
-  return { text: chunks.join(""), stopReason: result.stopReason };
+  const usage = usageOf(result.usage, model);
+  return { text: chunks.join(""), stopReason: result.stopReason, ...(usage === undefined ? {} : { usage }) };
 });
 
 export const prepareDevin: (
@@ -536,8 +563,9 @@ export const prepareDevin: (
     acquire: (scope) => acquireProcess(spawner, binary, model, scope),
     acquireError: (error) => new DevinQueryFailed({ message: error.message, cause: error }),
     run: ({ proc, input, prompt }) => Effect.gen(function* () {
-      const result = yield* promptOnce(proc, prompt, "差分更新");
-      return yield* decodeTextPayload(Boolean(input.criteria?.length) ? DiffOperations : PlainDiffOperations, result.text, "差分更新");
+      const result = yield* promptOnce(proc, prompt, "差分更新", model.model);
+      const decoded = yield* decodeTextPayload(Boolean(input.criteria?.length) ? DiffOperations : PlainDiffOperations, result.text, "差分更新");
+      return result.usage === undefined ? decoded : { ...decoded, usage: result.usage };
     }),
     service: ({ update, closed }) => Effect.gen(function* () {
 
@@ -550,7 +578,7 @@ export const prepareDevin: (
         const proc = yield* acquireProcess(spawner, binary, model, scope).pipe(
           Effect.mapError((error) => new DevinQueryFailed({ message: error.message, cause: error })),
         );
-        const result = yield* promptOnce(proc, prompt, label);
+        const result = yield* promptOnce(proc, prompt, label, model.model);
         return yield* decode(result.text);
       });
 
