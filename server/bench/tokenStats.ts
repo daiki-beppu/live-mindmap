@@ -140,7 +140,8 @@ const modelRoute = (startModel: unknown): { route: string; model: string } => {
   if (!isObject(startModel)) return { route: "不明", model: "不明" };
   const route = stringOf(startModel.route) ?? "不明";
   const name = stringOf(startModel.name);
-  return { route: name === undefined || name === route ? route : `${route}/${name}`, model: name ?? route };
+  const exact = stringOf(startModel.model);
+  return { route: name === undefined || name === route ? route : `${route}/${name}`, model: exact ?? name ?? route };
 };
 
 const screensIn = (input: unknown): readonly unknown[] => {

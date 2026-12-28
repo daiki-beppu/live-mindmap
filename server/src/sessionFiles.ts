@@ -532,6 +532,13 @@ export type LoggedSessionOptions = {
 };
 
 
+const loggedModel = (model: ExecutableModel) => ({
+  name: model.name,
+  route: model.route,
+  local: model.local,
+  ...("model" in model ? { model: model.model } : {}),
+});
+
 const isDisplayNotice = (event: LogEvent) => event.type === "discussion-notice" || event.type === "agenda-notice";
 
 const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, usage, agenda, carryover, logShiftMs = 0, carriedTerms, send, onDiff, onSpeakerName, model }: Omit<LoggedSessionOptions, "model"> & { model: ExecutableModel | undefined }, updater: DiffUpdater["Service"] | undefined) {
@@ -562,7 +569,7 @@ const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, usage, a
     SessionLog.of({
       write: (event) =>
         serialized(Effect.gen(function* () {
-          yield* writeLogLine(event.type === "start" && model !== undefined ? { ...event, model: { name: model.name, route: model.route, local: model.local } } : event);
+          yield* writeLogLine(event.type === "start" && model !== undefined ? { ...event, model: loggedModel(model) } : event);
           const session = yield* Ref.get(current);
           if (!session) return;
           yield* writeExport(session);
