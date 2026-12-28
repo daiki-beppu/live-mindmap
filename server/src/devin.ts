@@ -28,9 +28,12 @@ import {
   ReframeResult,
   type DiffUsage,
   type KatakanaAnswer,
+  type KatakanaAnswers,
   type MeetingMap,
   type MeetingSummaryInput,
+  type MeetingSummaryResult,
   type MeetingSummaryVisualInput,
+  type MeetingSummaryVisualResult,
   type ReframeInput,
   type SessionUsage,
 } from "./core/index.ts";
@@ -573,44 +576,49 @@ export const prepareDevin: (
         prompt: string,
         label: string,
         decode: (text: string) => Effect.Effect<A, DevinOutputInvalid>,
-      ): Effect.fn.Return<A, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused, Scope.Scope> {
+      ): Effect.fn.Return<{ readonly value: A; readonly usage?: DiffUsage }, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused, Scope.Scope> {
         const scope = yield* Scope.Scope;
         const proc = yield* acquireProcess(spawner, binary, model, scope).pipe(
           Effect.mapError((error) => new DevinQueryFailed({ message: error.message, cause: error })),
         );
         const result = yield* promptOnce(proc, prompt, label, model.model);
-        return yield* decode(result.text);
+        const value = yield* decode(result.text);
+        return { value, ...(result.usage === undefined ? {} : { usage: result.usage }) };
       });
 
-      const katakana = Effect.fn("DiffUpdater.katakana")(function* (words: ReadonlyArray<string>): Effect.fn.Return<KatakanaAnswer[], DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused> {
+      const katakana = Effect.fn("DiffUpdater.katakana")(function* (words: ReadonlyArray<string>): Effect.fn.Return<KatakanaAnswers, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused> {
         if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
         if (words.length === 0) return [];
-        return yield* Effect.scoped(
+        const result = yield* Effect.scoped(
           askOnce(buildKatakanaTurnPrompt(words), "読みの取得", (text) =>
             decodeTextPayload(KatakanaOutput, text, "読みの取得").pipe(Effect.map(toAnswers)),
           ),
         );
+        return result.usage === undefined ? [...result.value] : Object.assign([...result.value], { usage: result.usage });
       });
 
       const reframe = Effect.fn("DiffUpdater.reframe")(function* (input: ReframeInput): Effect.fn.Return<ReframeResult, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused> {
         if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
-        return yield* Effect.scoped(
+        const result = yield* Effect.scoped(
           askOnce(buildReframeTurnPrompt(input), "マップのまとめ直し", (text) => decodeTextPayload(ReframeResult, text, "マップのまとめ直し")),
         );
+        return result.value;
       });
 
-      const summarize = Effect.fn("DiffUpdater.summarize")(function* (input: MeetingSummaryInput): Effect.fn.Return<MeetingSummary, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused> {
+      const summarize = Effect.fn("DiffUpdater.summarize")(function* (input: MeetingSummaryInput): Effect.fn.Return<MeetingSummaryResult, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused> {
         if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
-        return yield* Effect.scoped(
+        const result = yield* Effect.scoped(
           askOnce(buildSummaryTurnPrompt(input), "会議の要約", (text) => decodeTextPayload(MeetingSummary, text, "会議の要約", normalizeMeetingSummaryOutput)),
         );
+        return result.usage === undefined ? result.value : { ...result.value, usage: result.usage };
       });
 
-      const summarizeVisual = Effect.fn("DiffUpdater.summarizeVisual")(function* (input: MeetingSummaryVisualInput): Effect.fn.Return<MeetingSummaryVisual, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused> {
+      const summarizeVisual = Effect.fn("DiffUpdater.summarizeVisual")(function* (input: MeetingSummaryVisualInput): Effect.fn.Return<MeetingSummaryVisualResult, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused> {
         if (yield* Ref.get(closed)) return yield* Effect.die(new Error("差分更新の updater は閉じています"));
-        return yield* Effect.scoped(
+        const result = yield* Effect.scoped(
           askOnce(buildSummaryVisualTurnPrompt(input), "会議の要約図", (text) => decodeTextPayload(MeetingSummaryVisual, text, "会議の要約図")),
         );
+        return result.usage === undefined ? result.value : { ...result.value, usage: result.usage };
       });
 
       return DiffUpdater.of({ update, katakana, reframe, summarize, summarizeVisual });

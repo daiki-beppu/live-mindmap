@@ -17,7 +17,7 @@ import {
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { DevinBinary, prepareDevin } from "../src/devin.ts";
-import { DiffUpdater, applyOps, emptyMap, type DiffInput, type MeetingMap, type Remark } from "../src/core/index.ts";
+import { DiffUpdater, applyOps, emptyMap, type DiffInput, type MeetingMap, type Remark, type Snapshot } from "../src/core/index.ts";
 import { plainArgs } from "./fixtures/fakeSpawner.ts";
 
 type DevinModel = {
@@ -545,6 +545,42 @@ describe("Devin CLI ルート", () => {
     expect(acpProcs).toHaveLength(3);
     expect(acpProcs[1]!.closed).toBe(true);
     expect(acpProcs[2]!.closed).toBe(true);
+  }));
+
+  it.effect("katakana と要約は ACP usage を結果へ載せる", () => Effect.gen(function* () {
+    const readings = { readings: [{ word: "Foldkit", katakana: "フォールドキット" }] };
+    const summary = { headline: null, topics: [], omitted: null };
+    const fake = scriptedSpawner([
+      okModels,
+      { kind: "acp" },
+      {
+        kind: "acp",
+        onPrompt: (_content, _turn, proc, id) => Effect.gen(function* () {
+          yield* proc.emit(chunkLine(`session-${proc.index}`, JSON.stringify(readings)));
+          yield* proc.emit(responseLine(id, { stopReason: "end_turn", usage: { totalTokens: 120, inputTokens: 100, outputTokens: 20 } }));
+        }),
+      },
+      {
+        kind: "acp",
+        onPrompt: (_content, _turn, proc, id) => Effect.gen(function* () {
+          yield* proc.emit(chunkLine(`session-${proc.index}`, JSON.stringify(summary)));
+          yield* proc.emit(responseLine(id, { stopReason: "end_turn", usage: { totalTokens: 130, inputTokens: 110, outputTokens: 20 } }));
+        }),
+      },
+    ]);
+    const layer = yield* prepareDevin(defaultModel).pipe(Effect.provide(fake.layer));
+    const updater = Context.get(yield* Layer.build(layer), DiffUpdater);
+    const snapshot: Snapshot = {
+      nodes: [{ id: "root", parent: null, kind: "会議", text: "朝会", evidence: [] }],
+      round: 1,
+      changes: [],
+      remarks: [],
+    };
+
+    const answers = yield* updater.katakana!(["Foldkit"]);
+    expect(answers.usage).toEqual({ input: 100, output: 20, model: "swe" });
+    const result = yield* updater.summarize!({ style: "brief", snapshot });
+    expect(result.usage).toEqual({ input: 110, output: 20, model: "swe" });
   }));
 
   it.effect("Scope を閉じた後の update は欠陥として落ち、ACP プロセスも閉じる", () => Effect.gen(function* () {
