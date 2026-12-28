@@ -362,7 +362,7 @@ jobs:
         run: set -o pipefail; swift test --no-parallel --skip-build --filter 'ITTests/' 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-it.log"
         working-directory: helper
       - id: speaker-models
-        if: always() && inputs.restore-caches && inputs.save-shared-caches
+        if: cancelled() == false && inputs.restore-caches && inputs.save-shared-caches
         uses: actions/cache@v6
         timeout-minutes: 5
         with:
@@ -371,7 +371,7 @@ jobs:
             ~/Library/Application Support/FluidAudio/Models/speaker-diarization
           key: speaker-models-${{ runner.os }}-${{ hashFiles('helper/Package.resolved', 'helper/scripts/fetch-speaker-models.sh') }}
       - id: speaker-models-restore
-        if: always() && inputs.restore-caches && !inputs.save-shared-caches
+        if: cancelled() == false && inputs.restore-caches && !inputs.save-shared-caches
         uses: actions/cache/restore@v6
         timeout-minutes: 5
         with:
@@ -379,17 +379,17 @@ jobs:
             ~/Library/Application Support/FluidAudio/Models/nemotron-3-diarization
             ~/Library/Application Support/FluidAudio/Models/speaker-diarization
           key: speaker-models-${{ runner.os }}-${{ hashFiles('helper/Package.resolved', 'helper/scripts/fetch-speaker-models.sh') }}
-      - if: always() && steps.speaker-models.outputs.cache-hit != 'true' && steps.speaker-models-restore.outputs.cache-hit != 'true'
+      - if: cancelled() == false && steps.speaker-models.outputs.cache-hit != 'true' && steps.speaker-models-restore.outputs.cache-hit != 'true'
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
       - id: fetch-speaker-models
-        if: always() && steps.speaker-models.outputs.cache-hit != 'true' && steps.speaker-models-restore.outputs.cache-hit != 'true'
+        if: cancelled() == false && steps.speaker-models.outputs.cache-hit != 'true' && steps.speaker-models-restore.outputs.cache-hit != 'true'
         run: bash helper/scripts/fetch-speaker-models.sh
         timeout-minutes: 5
       - name: heavy IT
-        if: always() && steps.build.outcome == 'success' && steps.fetch-speaker-models.outcome != 'failure'
+        if: cancelled() == false && steps.build.outcome == 'success' && steps.fetch-speaker-models.outcome != 'failure'
         timeout-minutes: 5
         run: set -o pipefail; swift test --skip-build --filter 'HeavyTests/' 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-heavy.log"
         working-directory: helper
