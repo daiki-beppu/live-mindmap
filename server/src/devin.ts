@@ -338,14 +338,14 @@ const PromptResult = Schema.Struct({
 const nonNegativeInt = (value: number | null | undefined): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : undefined;
 
-// ACP の inputTokens は cache read/write を含む。live-mindmap の input は cache 分を除く。
-// cache の内訳が無い応答は二重計上を避けるため推測せず、未計測にする。
+// ACP の inputTokens は cache read/write を含む。内訳が無い応答は input に総入力を残し、cache は未計測にする。
 const usageOf = (usage: typeof PromptUsage.Type | null | undefined, model: string): DiffUsage | undefined => {
   const inputTokens = nonNegativeInt(usage?.inputTokens);
   const output = nonNegativeInt(usage?.outputTokens);
   const cacheWrite = nonNegativeInt(usage?.cachedWriteTokens);
   const cacheRead = nonNegativeInt(usage?.cachedReadTokens);
-  if (inputTokens === undefined || output === undefined || cacheWrite === undefined || cacheRead === undefined) return undefined;
+  if (inputTokens === undefined || output === undefined) return undefined;
+  if (cacheWrite === undefined || cacheRead === undefined) return { input: inputTokens, output, model };
   const cached = Math.min(inputTokens, cacheWrite + cacheRead);
   return { input: inputTokens - cached, cacheWrite, cacheRead, output, model };
 };

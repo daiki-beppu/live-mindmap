@@ -527,10 +527,16 @@ export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap
 const sumUsage = (usages: readonly DiffUsage[]): DiffUsage | undefined => {
   const first = usages[0];
   if (first === undefined) return undefined;
+  const sumOptional = (pick: (usage: DiffUsage) => number | undefined) =>
+    usages.every((usage) => pick(usage) !== undefined)
+      ? usages.reduce((sum, usage) => sum + (pick(usage) ?? 0), 0)
+      : undefined;
+  const cacheWrite = sumOptional((usage) => usage.cacheWrite);
+  const cacheRead = sumOptional((usage) => usage.cacheRead);
   return {
     input: usages.reduce((sum, usage) => sum + usage.input, 0),
-    cacheWrite: usages.reduce((sum, usage) => sum + usage.cacheWrite, 0),
-    cacheRead: usages.reduce((sum, usage) => sum + usage.cacheRead, 0),
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    ...(cacheRead === undefined ? {} : { cacheRead }),
     output: usages.reduce((sum, usage) => sum + usage.output, 0),
     model: first.model,
   };

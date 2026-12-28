@@ -12,8 +12,8 @@ type CallType = (typeof CALL_TYPES)[number];
 
 type Usage = {
   readonly input: number;
-  readonly cacheWrite: number;
-  readonly cacheRead: number;
+  readonly cacheWrite?: number;
+  readonly cacheRead?: number;
   readonly output: number;
   readonly model?: string;
 };
@@ -37,6 +37,8 @@ export type CallStats = {
   calls: number;
   errors: number;
   usageCalls: number;
+  cacheWriteCalls: number;
+  cacheReadCalls: number;
   input: number;
   cacheWrite: number;
   cacheRead: number;
@@ -71,6 +73,8 @@ const emptyStats = (): CallStats => ({
   calls: 0,
   errors: 0,
   usageCalls: 0,
+  cacheWriteCalls: 0,
+  cacheReadCalls: 0,
   input: 0,
   cacheWrite: 0,
   cacheRead: 0,
@@ -90,8 +94,14 @@ const usageOf = (value: unknown): Usage | undefined => {
   const cacheWrite = numberOf(value.cacheWrite);
   const cacheRead = numberOf(value.cacheRead);
   const output = numberOf(value.output);
-  if (input === undefined || cacheWrite === undefined || cacheRead === undefined || output === undefined) return undefined;
-  return { input, cacheWrite, cacheRead, output, ...(stringOf(value.model) === undefined ? {} : { model: stringOf(value.model) }) };
+  if (input === undefined || output === undefined) return undefined;
+  return {
+    input,
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    ...(cacheRead === undefined ? {} : { cacheRead }),
+    output,
+    ...(stringOf(value.model) === undefined ? {} : { model: stringOf(value.model) }),
+  };
 };
 
 export function parseTokenLog(text: string): LogLine[] {
@@ -110,8 +120,14 @@ const addUsage = (stats: CallStats, usage: Usage | undefined): void => {
   if (usage === undefined) return;
   stats.usageCalls += 1;
   stats.input += usage.input;
-  stats.cacheWrite += usage.cacheWrite;
-  stats.cacheRead += usage.cacheRead;
+  if (usage.cacheWrite !== undefined) {
+    stats.cacheWriteCalls += 1;
+    stats.cacheWrite += usage.cacheWrite;
+  }
+  if (usage.cacheRead !== undefined) {
+    stats.cacheReadCalls += 1;
+    stats.cacheRead += usage.cacheRead;
+  }
   stats.output += usage.output;
 };
 
@@ -248,10 +264,13 @@ export function formatSession(s: SessionTokenStats): string {
 
 const perHour = (tokens: number, seconds: number) => seconds <= 0 ? "-" : String(Math.round((tokens / seconds) * 3600));
 
+const measured = (sum: number, calls: number, usageCalls: number): string =>
+  calls === 0 ? "-" : calls === usageCalls ? String(sum) : `${sum}（${calls}/${usageCalls}）`;
+
 export function formatRow(row: TokenRow): string {
   const successful = row.calls - row.errors;
   const inputTotal = row.input + row.cacheWrite + row.cacheRead;
-  return `| ${row.session} | ${row.route} | ${row.screen} | ${row.callType} | ${row.model} | ${row.calls} | ${row.errors} | ${row.noop}（${pct(row.noop, successful)}） | ${row.imageAttachments} | ${row.usageCalls} | ${row.input} | ${row.cacheWrite} | ${row.cacheRead} | ${row.output} | ${inputTotal} | ${perHour(inputTotal, row.seconds)} | ${perHour(row.output, row.seconds)} |`;
+  return `| ${row.session} | ${row.route} | ${row.screen} | ${row.callType} | ${row.model} | ${row.calls} | ${row.errors} | ${row.noop}（${pct(row.noop, successful)}） | ${row.imageAttachments} | ${row.usageCalls} | ${row.input} | ${measured(row.cacheWrite, row.cacheWriteCalls, row.usageCalls)} | ${measured(row.cacheRead, row.cacheReadCalls, row.usageCalls)} | ${row.output} | ${inputTotal} | ${perHour(inputTotal, row.seconds)} | ${perHour(row.output, row.seconds)} |`;
 }
 
 export function formatTables(sessions: readonly SessionTokenStats[]): string {

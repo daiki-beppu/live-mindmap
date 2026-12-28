@@ -85,6 +85,17 @@ describe("tokenStats", () => {
     expect(stats.rows[0]).toMatchObject({ screen: "なし", calls: 2, errors: 1, usageCalls: 0 });
   });
 
+  it("cache の内訳が無い usage は入力と出力だけを集計する", () => {
+    const stats = tokenStats("run-1", parseTokenLog([
+      JSON.stringify({ type: "start", title: "会議", model: { name: "devin", route: "devin", local: false } }),
+      JSON.stringify({ type: "diff", input: { fresh: [] }, ops: [], usage: { input: 100, output: 20, model: "swe" } }),
+    ].join("\n")));
+
+    const row = stats.rows.find((r) => r.callType === "diff");
+    expect(row).toMatchObject({ usageCalls: 1, cacheWriteCalls: 0, cacheReadCalls: 0, input: 100, output: 20 });
+    expect(row && formatRow(row)).toContain("| 100 | - | - | 20 | 100 |");
+  });
+
   it("壊れた行とオブジェクトでない行は飛ばす", () => {
     expect(parseTokenLog(['{"type":"diff"', "42", "null", JSON.stringify({ type: "diff", ops: [{ op: "noop", reason: "x" }] })].join("\n"))).toEqual([{ type: "diff", ops: [{ op: "noop", reason: "x" }] }]);
   });

@@ -184,11 +184,19 @@ describe("diff の行の usage", () => {
       assert.deepStrictEqual(decoded.type === "diff" ? decoded.usage : undefined, valid);
     }));
 
+  it.effect("cache の内訳が無い usage も decode でき、未計測のまま残る", () =>
+    Effect.gen(function* () {
+      const partial = { input: 10, output: 40, model: "swe" };
+      const decoded = yield* Schema.decodeUnknownEffect(LogEvent)(diff(partial));
+      assert.deepStrictEqual(decoded.type === "diff" ? decoded.usage : undefined, partial);
+    }));
+
   for (const [title, usage] of [
     ["小数のトークン数", { ...valid, output: 1.5 }],
     ["文字列のトークン数", { ...valid, input: "10" }],
     ["model が無い", { input: 1, cacheWrite: 1, cacheRead: 1, output: 1 }],
-    ["cacheRead が無い", { input: 1, cacheWrite: 1, output: 1, model: "m" }],
+    ["input が無い", { cacheWrite: 1, cacheRead: 1, output: 1, model: "m" }],
+    ["output が無い", { input: 1, cacheWrite: 1, cacheRead: 1, model: "m" }],
   ] as const) {
     it.effect(`${title}の usage は decode に失敗する`, () => expectDecodeFailure(Schema.decodeUnknownEffect(LogEvent)(diff(usage))));
   }

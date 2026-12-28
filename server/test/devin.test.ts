@@ -338,7 +338,7 @@ describe("Devin CLI ルート", () => {
     expect(secondPrompt).not.toContain("## 現在のマップ");
   }));
 
-  it.effect("ACP usage に cache の内訳が無いときは usage を付けない", () => Effect.gen(function* () {
+  it.effect("ACP usage に cache の内訳が無いときは総入力だけを usage に付ける", () => Effect.gen(function* () {
     const fake = scriptedSpawner([okModels, {
       kind: "acp",
       onPrompt: (_content, _turn, proc, id) => Effect.gen(function* () {
@@ -350,7 +350,7 @@ describe("Devin CLI ルート", () => {
     const updater = Context.get(yield* Layer.build(layer), DiffUpdater);
 
     const result = yield* updater.update(diffInput(emptyMap("定例"), [remark("r1", "はい")]));
-    expect(result.usage).toBeUndefined();
+    expect(result.usage).toEqual({ input: 100, output: 20, model: "swe" });
   }));
 
   it.effect("コードフェンスの JSON を読み、criteria なしでは criteria 付き操作を拒む", () => Effect.gen(function* () {
