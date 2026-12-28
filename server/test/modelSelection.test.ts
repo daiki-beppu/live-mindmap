@@ -290,12 +290,16 @@ describe("モデル選択（Issue #663）", () => {
     }
   });
 
-  it("Devin は model 必須で、images・maxTokens・extraBody・url・apiKeyEnv・effort を拒む", () => {
+  it("Devin は model 必須で、stateless を受け、images・maxTokens・extraBody・url・apiKeyEnv・effort を拒む", () => {
     const valid = { models: { devin: { route: "devin", model: "swe" } } };
     expect(select({ model: "devin" }, undefined, valid)).toEqual({
       ok: true,
       model: { name: "devin", route: "devin", model: "swe", local: false },
       local: false,
+    });
+    expect(select({ model: "devin-stateless" }, undefined, { models: { "devin-stateless": { route: "devin", model: "swe", stateless: true } } })).toMatchObject({
+      ok: true,
+      model: { name: "devin-stateless", route: "devin", model: "swe", stateless: true, local: false },
     });
     expect(select({ local: true, model: "devin" }, undefined, valid).ok).toBe(false);
     expect(supportsImages({ name: "devin", route: "devin", model: "swe", local: false })).toBe(false);
