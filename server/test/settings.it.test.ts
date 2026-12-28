@@ -256,7 +256,13 @@ describe("設定ファイルの読み書き", () => {
       models: { "my-runtime": { route: "openai-compatible", model: "qwen2", url: "http://127.0.0.1:11434/v1", images: true, extraBody: { seed: 17 } } },
     });
 
-    const removed = yield* saveSettings({ models: { remove: ["my-runtime"] } }).pipe(Effect.provide(layer));
+    yield* Effect.tryPromise(() => writeFile(configPath, JSON.stringify({ models: { "my-devin": { route: "devin", model: "swe", stateless: true } } })));
+    yield* saveSettings({ models: { upsert: [{ name: "my-devin", route: "devin", model: "swe" }] } }).pipe(Effect.provide(layer));
+    expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({
+      models: { "my-devin": { route: "devin", model: "swe", stateless: true } },
+    });
+
+    const removed = yield* saveSettings({ models: { remove: ["my-runtime", "my-devin"] } }).pipe(Effect.provide(layer));
     expect(removed.modelDefinitions.map((definition) => definition.name)).toEqual(["claude", "claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5", "claude-fable-5-2", "apple", "chatgpt", "chatgpt-astra", "chatgpt-astra-6-2", "chatgpt-sol", "chatgpt-terra", "antigravity", "antigravity-carbon", "antigravity-helium", "antigravity-hydrogen", "antigravity-claude-sonnet", "antigravity-claude-opus", "devin", "devin-opus", "devin-gpt"]);
     expect(JSON.parse(yield* Effect.tryPromise(() => readFile(configPath, "utf8")))).toEqual({});
   })));
