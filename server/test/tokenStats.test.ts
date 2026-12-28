@@ -98,6 +98,16 @@ describe("tokenStats", () => {
     expect(rows[0] && formatRow(rows[0])).toContain("| 100 | - | - | 20 | 100 |");
   });
 
+  it("usage の無い model-call は行のモデルで集計し、開始時モデルに混ぜない", () => {
+    const stats = tokenStats("run-1", parseTokenLog([
+      JSON.stringify({ type: "start", title: "会議", model: { name: "claude", route: "claude", local: false, model: "claude-sonnet-5-5" } }),
+      JSON.stringify({ type: "model-call", call: "summary", model: "swe" }),
+    ].join("\n")));
+
+    expect(stats.rows).toHaveLength(1);
+    expect(stats.rows[0]).toMatchObject({ callType: "summary", model: "swe", usageCalls: 0 });
+  });
+
   it("壊れた行とオブジェクトでない行は飛ばす", () => {
     expect(parseTokenLog(['{"type":"diff"', "42", "null", JSON.stringify({ type: "diff", ops: [{ op: "noop", reason: "x" }] })].join("\n"))).toEqual([{ type: "diff", ops: [{ op: "noop", reason: "x" }] }]);
   });

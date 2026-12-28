@@ -225,7 +225,7 @@ const countReflectionDelays = (acc: Accumulator, event: LogLine): void => {
 
 const modelOf = (event: LogLine, usage: Usage | undefined, fallback: string): string => {
   const judgeModel = isObject(event.judge) ? stringOf(event.judge.model) : undefined;
-  return usage?.model ?? judgeModel ?? fallback;
+  return usage?.model ?? judgeModel ?? stringOf(event.model) ?? fallback;
 };
 
 const statsAt = (acc: Accumulator, callType: CallType, model: string): CallStats => {

@@ -209,6 +209,7 @@ export type WriteExportsOptions = {
   readonly summarizeVisual?: MeetingSummaryVisualAsk;
   readonly summaryVisualImages?: boolean;
   readonly onlySummary?: boolean;
+  readonly model?: string;
   readonly logUsage?: (line: Extract<LogEvent, { type: "model-call" }>) => Effect.Effect<void, SessionWriteFailed>;
 };
 
@@ -439,7 +440,7 @@ const writeSummaryFiles = Effect.fnUntraced(function* (
     const criteria = options.summaryCriteria ?? configuredSummary?.criteria;
     const record = (line: Extract<LogEvent, { type: "model-call" }>) => options.logUsage === undefined
       ? Effect.void
-      : orWarn(options.logUsage(line), (reason) => `要約の呼び出しを記録できません: ${reason}`).pipe(Effect.asVoid, Effect.orElseSucceed(() => undefined));
+      : orWarn(options.logUsage(options.model === undefined ? line : { ...line, model: options.model }), (reason) => `要約の呼び出しを記録できません: ${reason}`).pipe(Effect.asVoid, Effect.orElseSucceed(() => undefined));
     const contextRemarks = yield* readSummaryContext(dir, snapshot);
     const summary = yield* askMeetingSummary(options, record)({
       style: summaryStyle,

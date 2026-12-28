@@ -289,6 +289,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
                   Effect.all([session.snapshot, session.exportJson]),
                   ([snapshot, json]) => writeExportsAndCapture(dir, snapshot, errorMessage, new Map(Object.entries(json.speakerNames ?? {})), {
                     ...(writeOptions ?? {}),
+                    ...("model" in args.model ? { model: args.model.model } : {}),
                     ...(baseUpdater?.summarize === undefined ? {} : { summarize: baseUpdater.summarize }),
                     ...(baseUpdater?.summarizeVisual === undefined ? {} : { summarizeVisual: baseUpdater.summarizeVisual }),
                     ...(baseUpdater?.summaryVisualImages === undefined ? {} : { summaryVisualImages: baseUpdater.summaryVisualImages }),

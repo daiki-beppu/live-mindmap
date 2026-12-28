@@ -278,7 +278,7 @@ describe("会議の要約", () => {
     const format = (error: unknown) => error instanceof Error ? error.message : String(error);
 
     const configured = yield* writeExportsAndCapture(dir, snapshot, format, new Map(), { summarize, logUsage }).pipe(Effect.provide(layer));
-    const explicit = yield* writeExportsAndCapture(dir, snapshot, format, new Map(), { summarize, logUsage, summary: "brief", summaryNote: "" }).pipe(Effect.provide(layer));
+    const explicit = yield* writeExportsAndCapture(dir, snapshot, format, new Map(), { summarize, logUsage, summary: "brief", summaryNote: "", model: "swe" }).pipe(Effect.provide(layer));
 
     for (const written of [configured, explicit]) {
       expect(written.paths.map((path) => path.split("/").pop())).toEqual(["map.md", "map.json", "map.drawnix", "map.png", "map-summary.svg", "map-summary.png", "map.html"]);
@@ -295,7 +295,7 @@ describe("会議の要約", () => {
     expect(asked).toEqual([{ style: "alerts", note: "やることを上に" }, { style: "brief", note: "" }]);
     expect(usageLines).toEqual([
       { type: "model-call", call: "summary", usage },
-      { type: "model-call", call: "summary" },
+      { type: "model-call", call: "summary", model: "swe" },
     ]);
   })));
 
