@@ -200,10 +200,11 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .timeline__entries, .timeline__evidence { margin: 0; padding: 0; list-style: none; }
 .timeline__entries { border-left: 2px solid var(--color-gray-200); }
 .timeline__item { position: relative; padding: 0 0 10px 14px; }
-.timeline__item::before { content: ""; position: absolute; left: -5px; top: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--color-gray-400); }
 .timeline__entry { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 3px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .timeline__entry:hover, .timeline__entry:focus-visible, .timeline__evidence-button:hover, .timeline__evidence-button:focus-visible { background: var(--color-gray-100); outline: none; }
 .timeline__time, .timeline__evidence-time { flex: none; color: var(--color-gray-500); font-size: 12px; font-variant-numeric: tabular-nums; }
+.timeline__time { position: relative; }
+.timeline__time::before { content: ""; position: absolute; right: calc(100% + 19px); top: calc(50% - 4px); width: 8px; height: 8px; border-radius: 50%; background: var(--color-gray-400); pointer-events: none; }
 .timeline__change { flex: none; color: var(--color-gray-600); font-size: 12px; }
 .timeline__kind { flex: none; color: var(--kind-color); font-size: 12px; font-weight: 600; }
 .timeline__kind::before { content: "●"; margin-right: 3px; font-size: 9px; vertical-align: 1px; }
