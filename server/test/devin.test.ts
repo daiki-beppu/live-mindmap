@@ -26,6 +26,7 @@ type DevinModel = {
   readonly route: "devin";
   readonly model: string;
   readonly local: false;
+  readonly stateless?: boolean;
 };
 
 type FakeProc = {
@@ -468,6 +469,24 @@ describe("Devin CLI ルート", () => {
     const acp = fake.spawned.find((proc) => proc.args.includes("acp"))!;
     expect(acp.messages.map((message) => message.method)).toContain("session/cancel");
     expect(acp.closed).toBe(true);
+  }));
+
+  it.effect("stateless な Devin モデルは呼び出しごとに新しい ACP プロセスへ現在のマップを送る", () => Effect.gen(function* () {
+    const fake = scriptedSpawner([okModels, { kind: "acp" }]);
+    const layer = yield* prepareDevin({ ...defaultModel, stateless: true }).pipe(Effect.provide(fake.layer));
+    const updater = Context.get(yield* Layer.build(layer), DiffUpdater);
+
+    yield* updater.update(diffInput(emptyMap("定例"), [remark("r1", "1")]));
+    expect(fake.spawned.filter((proc) => proc.args.includes("acp"))).toHaveLength(1);
+    yield* updater.update(diffInput(emptyMap("定例"), [remark("r2", "2")]));
+
+    const acp = fake.spawned.filter((proc) => proc.args.includes("acp"));
+    expect(acp).toHaveLength(2);
+    expect(acp[0]!.closed).toBe(true);
+    const prompts = acp.map((proc) => (proc.messages.find((message) => message.method === "session/prompt")!.params as { prompt: Array<{ text: string }> }).prompt[0]!.text);
+    expect(prompts[0]).toContain("## 現在のマップ");
+    expect(prompts[1]).toContain("## 現在のマップ");
+    expect(prompts[1]).not.toContain("## 前回からのマップの変更");
   }));
 
   it.effect("14 回の呼び出し後に新しい ACP プロセスへ切り替える", () => Effect.gen(function* () {

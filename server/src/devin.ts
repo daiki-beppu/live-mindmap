@@ -567,6 +567,7 @@ export const prepareDevin: (
   return yield* persistentCliLayerEffect({
     acquire: (scope) => acquireProcess(spawner, binary, model, scope),
     acquireError: (error) => new DevinQueryFailed({ message: error.message, cause: error }),
+    ...(model.stateless === true ? { renewEveryCall: true } : {}),
     run: ({ proc, input, prompt }) => Effect.gen(function* () {
       const result = yield* promptOnce(proc, prompt, "差分更新");
       const decoded = yield* decodeTextPayload(Boolean(input.criteria?.length) ? DiffOperations : PlainDiffOperations, result.text, "差分更新");

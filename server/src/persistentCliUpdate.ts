@@ -17,6 +17,7 @@ type PersistentCliOptions<P extends PersistentCliProcess, E> = {
   readonly handoff: Ref.Ref<Option.Option<P>>;
   readonly acquire: (scope: Scope.Scope) => Effect.Effect<P, UpdaterUnavailable>;
   readonly acquireError: (error: UpdaterUnavailable) => E;
+  readonly renewEveryCall?: boolean;
   readonly run: (args: {
     readonly proc: P;
     readonly input: DiffInput;
@@ -60,6 +61,7 @@ export const makePersistentCliUpdate = Effect.fnUntraced(function* <P extends Pe
     );
 
   const shouldRenew = Effect.fnUntraced(function* (proc: P, hasCriteria: boolean, usage: SessionUsage) {
+    if (options.renewEveryCall === true && proc.sent !== undefined) return true;
     if (proc.calls >= QUERY_RENEW_CALLS) return true;
     if (proc.sent !== undefined && (proc.hasCriteria !== hasCriteria || proc.usage !== usage)) return true;
     return yield* proc.isExited;
@@ -121,6 +123,7 @@ export const persistentCliLayerEffect = Effect.fnUntraced(function* <P extends P
     handoff,
     acquire: options.acquire,
     acquireError: options.acquireError,
+    ...(options.renewEveryCall === undefined ? {} : { renewEveryCall: options.renewEveryCall }),
     run: options.run,
     service: options.service,
   });
