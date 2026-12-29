@@ -1,7 +1,8 @@
+import type { CorrectionJudgeAsk } from "../src/core/index.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { makeSession, type CorrectionJudgeAsk, type DiffInput, type LogEvent, type Remark, type Session } from "../src/core/index.ts";
+import { makeSession, type DiffInput, type LogEvent, type Remark, type Session } from "../src/core/index.ts";
 import { logReadings, withReplayCorrection } from "../src/replayCorrection.ts";
 import { fakeReadings } from "./fixtures/readings.ts";
 import { collectLog, updaterLayer } from "./fixtures/sessionLayers.ts";

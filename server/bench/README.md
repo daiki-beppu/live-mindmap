@@ -416,6 +416,8 @@ node bench/vocabImprovement.ts
 
 ## vocabCorrectionJudge（語彙変換の文脈判定）
 
+実際のセッションの語彙判定は、`tokenStats.ts` で `model-call` 行の `vocabulary-judge` として集計する。
+
 語彙変換へ入れる文脈判定を、「じゃん」が語彙の JAN を指す場合と口語の語尾の場合の 2 件の制御素材で before/after 計測する。実会議の素材は使わない。`before` はルールだけの置換件数、`after` は判定を通した後の置換件数。判定が失敗したときは本番と同じく従来の置換を残し、その列に理由を出す。
 
 ```sh
@@ -594,7 +596,7 @@ node bench/skillEval.ts --help
 ## eval ではないもの
 
 - `sessionStats.ts` は数えるだけで、eval ではない。
-- `tokenStats.ts` は保存済みログのモデル呼び出しを件数とトークン数だけで集計する。発言本文・ノード本文・画面 OCR の行は集計にも出力にも使わない。`diff` と `supplement` の `usage`、diff の noop・画像添付・振り分け先・query の代を数える。`katakana`・`vocabulary-judge`・`summary`・`summary-visual` は `model-call` 行の `usage` を数える（未計測・失敗も呼び出しに含め、入出力がそろった分だけ `usageあり` に数える）。入力計と入力/時・出力/時も出す。金額は出さないので、費用は公式の単価を掛けて出す。
+- `tokenStats.ts` は保存済みログのモデル呼び出しを件数とトークン数だけで集計する。発言本文・ノード本文・画面 OCR の行は集計にも出力にも使わない。`diff` と `supplement` の `usage`、diff の noop・画像添付・振り分け先・query の代を数える。`katakana`・`summary`・`summary-visual` は `model-call` 行の `usage` を数える（未計測・失敗も呼び出しに含め、入出力がそろった分だけ `usageあり` に数える）。入力計と入力/時・出力/時も出す。金額は出さないので、費用は公式の単価を掛けて出す。
 
 ```sh
 pnpm --filter @live-mindmap/server exec node bench/tokenStats.ts <セッションのフォルダ>...

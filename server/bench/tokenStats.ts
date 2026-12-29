@@ -178,7 +178,7 @@ const countDiffDetails = (acc: Accumulator, stats: CallStats, event: LogLine, mo
 
 const modelOf = (event: LogLine, usage: Usage | undefined, fallback: string): string => {
   const judgeModel = isObject(event.judge) ? stringOf(event.judge.model) : undefined;
-  return usage?.model ?? stringOf(event.model) ?? judgeModel ?? fallback;
+  return usage?.model ?? judgeModel ?? stringOf(event.model) ?? fallback;
 };
 
 const statsAt = (acc: Accumulator, callType: CallType, model: string): CallStats => {
