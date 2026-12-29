@@ -117,7 +117,7 @@ describe("Antigravity CLI 実プロセス境界（heavy IT）", () => {
     yield* session.pushScreen({ start: 0, image: { id: "s1.jpg", bytes: new Uint8Array([0xff, 0xd8, 0xff]) } }, ["共有画面テキスト"]);
     yield* session.push({ id: "r1", track: "相手", start: 1, end: 5, text: "パイプ経由の議題を話します。" });
     yield* session.idle;
-    yield* session.push({ id: "r2", track: "自分", start: 6, end: 8, text: "なるほど。" });
+    yield* session.push({ id: "r2", track: "自分", start: 6, end: 8, text: "次の確認へ進めます。" });
     yield* session.flush;
 
     yield* Scope.close(sessionScope, Exit.void);
