@@ -94,6 +94,10 @@ describe("ログの行（LogEvent）（CT-4DATA）", () => {
       event: { type: "remark", remark: { id: "r2", track: "自分", start: 1, end: 2, text: "あ" }, noContent: true },
     },
     {
+      title: "remark（noopFiltered つき）",
+      event: { type: "remark", remark: { id: "r3", track: "自分", start: 2, end: 3, text: "助かります" }, noopFiltered: true },
+    },
+    {
       title: "diff（成功）",
       event: {
         type: "diff",

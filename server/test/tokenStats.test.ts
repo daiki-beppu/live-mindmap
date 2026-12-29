@@ -55,6 +55,20 @@ describe("tokenStats", () => {
     expect(output).toContain("cacheWrite");
   });
 
+  it("noopFiltered の remark は本文を出さず件数だけ数える", () => {
+    const secret = "非公開の相槌";
+    const stats = tokenStats("run-1", parseTokenLog([
+      JSON.stringify({ type: "remark", remark: { id: "r1", end: 1, text: secret }, noopFiltered: true }),
+      JSON.stringify({ type: "remark", remark: { id: "r2", end: 2, text: "通常" } }),
+    ].join("\n")));
+
+    expect(stats).toMatchObject({ remarks: 2, noopFiltered: 1 });
+    const output = formatTables([stats]);
+    expect(output).toContain("noop除外");
+    expect(output).toContain("| run-1 | 不明 | meeting | 2 | 2 | 1 |");
+    expect(output).not.toContain(secret);
+  });
+
   it("query の開き直しはモデルごとの 2 代目以降だけ数える", () => {
     const diff = (model: string, generation: number) => JSON.stringify({ type: "diff", input: { fresh: [] }, ops: [{ op: "noop", reason: "x" }], usage: usage(1, 0, 0, 1, model), query: { generation, call: 1 } });
     const stats = tokenStats("run-1", parseTokenLog([
