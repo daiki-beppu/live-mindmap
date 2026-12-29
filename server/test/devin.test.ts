@@ -1,4 +1,5 @@
 import { tmpdir } from "node:os";
+import { makeDevinJudge } from "../bench/devinJudge.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -17,7 +18,6 @@ import {
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { DevinBinary, prepareDevin } from "../src/devin.ts";
-import { makeDevinJudge } from "../bench/devinJudge.ts";
 import { DiffUpdater, applyOps, emptyMap, type DiffInput, type MeetingMap, type Remark } from "../src/core/index.ts";
 import { plainArgs } from "./fixtures/fakeSpawner.ts";
 

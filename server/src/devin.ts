@@ -520,31 +520,6 @@ const promptOnce = Effect.fnUntraced(function* (
   return { text: chunks.join(""), stopReason: result.stopReason };
 });
 
-const promptInFreshSession = Effect.fnUntraced(function* (
-  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
-  binary: string,
-  model: DevinModel,
-  prompt: string,
-  label: string,
-) {
-  const scope = yield* Scope.Scope;
-  const proc = yield* acquireProcess(spawner, binary, model, scope).pipe(
-    Effect.mapError((error) => new DevinQueryFailed({ message: error.message, cause: error })),
-  );
-  const result = yield* promptOnce(proc, prompt, label);
-  return result.text;
-});
-
-export const askDevinOnce = Effect.fnUntraced(function* (
-  model: DevinModel,
-  prompt: string,
-  label: string,
-): Effect.fn.Return<string, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused, ChildProcessSpawner.ChildProcessSpawner> {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const binary = yield* DevinBinary;
-  return yield* Effect.scoped(promptInFreshSession(spawner, binary, model, prompt, label));
-});
-
 export const prepareDevin: (
   model: DevinModel,
 ) => Effect.Effect<
@@ -571,8 +546,12 @@ export const prepareDevin: (
         label: string,
         decode: (text: string) => Effect.Effect<A, DevinOutputInvalid>,
       ): Effect.fn.Return<A, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused, Scope.Scope> {
-        const text = yield* promptInFreshSession(spawner, binary, model, prompt, label);
-        return yield* decode(text);
+        const scope = yield* Scope.Scope;
+        const proc = yield* acquireProcess(spawner, binary, model, scope).pipe(
+          Effect.mapError((error) => new DevinQueryFailed({ message: error.message, cause: error })),
+        );
+        const result = yield* promptOnce(proc, prompt, label);
+        return yield* decode(result.text);
       });
 
       const katakana = Effect.fn("DiffUpdater.katakana")(function* (words: ReadonlyArray<string>): Effect.fn.Return<KatakanaAnswer[], DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused> {
@@ -609,4 +588,21 @@ export const prepareDevin: (
       return DiffUpdater.of({ update, katakana, reframe, summarize, summarizeVisual });
     }),
   });
+});
+
+export const askDevinOnce = Effect.fnUntraced(function* (
+  model: DevinModel,
+  prompt: string,
+  label: string,
+): Effect.fn.Return<string, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused, ChildProcessSpawner.ChildProcessSpawner> {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const binary = yield* DevinBinary;
+  return yield* Effect.scoped(Effect.gen(function* () {
+    const scope = yield* Scope.Scope;
+    const proc = yield* acquireProcess(spawner, binary, model, scope).pipe(
+      Effect.mapError((error) => new DevinQueryFailed({ message: error.message, cause: error })),
+    );
+    const result = yield* promptOnce(proc, prompt, label);
+    return result.text;
+  }));
 });
