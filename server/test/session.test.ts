@@ -226,6 +226,20 @@ describe("ログ", () => {
       expect(row).toMatchObject({ noopFiltered: true });
     }));
 
+  it.effect("noop 発言は字幕用には次の本文発言まで残し、差分更新の未反映には入れない", () =>
+    Effect.gen(function* () {
+      const gate = manual();
+      const session = yield* open(gate.update);
+      const noop = remark("助かります");
+      yield* session.push(noop);
+      expect((yield* session.captionRemarks).map((r) => r.id)).toEqual([noop.id]);
+      expect(yield* session.unreflectedRemarks).toEqual([]);
+
+      const next = remark("採用計画を話します");
+      yield* session.push(next);
+      expect((yield* session.captionRemarks).map((r) => r.id)).toEqual([next.id]);
+    }));
+
   it.effect("noopFiltered の remark は restore しても差分更新へ送り直さない", () =>
     Effect.gen(function* () {
       const state = yield* restoreState([

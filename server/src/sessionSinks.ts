@@ -184,7 +184,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
               push: (remark, original, wordTimes) => Effect.andThen(applyInheritedNames, session.push(remark, original, wordTimes)),
               pushScreen: session.pushScreen,
               pushScreenOff: session.pushScreenOff,
-              unreflectedRemarks: session.unreflectedRemarks,
+              captionRemarks: session.captionRemarks,
             },
             correct: vocabulary.correct, speak: send,
             captions,

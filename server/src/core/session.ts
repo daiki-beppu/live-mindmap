@@ -424,6 +424,7 @@ export type Session = {
   readonly nextRetryAt: Effect.Effect<number | undefined>;
   readonly diffUpdateStatus: Effect.Effect<DiffUpdateStatusReport>;
   readonly unreflectedRemarks: Effect.Effect<Remark[]>;
+  readonly captionRemarks: Effect.Effect<Remark[]>;
   readonly exportJson: Effect.Effect<JsonExport>;
 };
 
@@ -439,6 +440,7 @@ type Runtime = {
   readonly nextCall: number;
   readonly reflecting: readonly Remark[];
   readonly catchUpUntil: string | undefined;
+  readonly captionNoops: readonly Remark[];
   readonly screenQueue: ScreenQueue.ScreenQueue;
   readonly screenFiles: ReadonlySet<string>;
 };
@@ -487,7 +489,7 @@ const conservativeNoop = (remark: Remark, remarks: readonly Remark[]): boolean =
 const openSession = Effect.fnUntraced(function* (initial: SessionState, screens: RestoredScreens, logShiftMs: number, carriedTerms: readonly string[], updater?: DiffUpdater["Service"]): Effect.fn.Return<Session, SessionWriteFailed, Scope.Scope | SessionLog> {
   const scope = yield* Effect.scope;
   const targetLog = yield* SessionLog;
-  const ref = yield* Ref.make<SessionState & Runtime>({ ...initial, lastDiffFailure: initial.lastDiffFailure, previousResponse: undefined, retryEnabled: true, nextRetryAt: undefined, inFlight: undefined, nextCall: 0, reflecting: [], catchUpUntil: undefined, screenQueue: screens.queue, screenFiles: screens.files });
+  const ref = yield* Ref.make<SessionState & Runtime>({ ...initial, lastDiffFailure: initial.lastDiffFailure, previousResponse: undefined, retryEnabled: true, nextRetryAt: undefined, inFlight: undefined, nextCall: 0, reflecting: [], catchUpUntil: undefined, captionNoops: [], screenQueue: screens.queue, screenFiles: screens.files });
   const log: SessionLog["Service"] = {
     ...targetLog,
     write: (event) => targetLog.write(event).pipe(Effect.tapError(() =>
@@ -757,9 +759,11 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
   });
 
   const writeRemark = Effect.fnUntraced(function* (r: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) {
-    const noopFiltered = yield* Ref.modify(ref, (s): [boolean, SessionState & Runtime] =>
-      [conservativeNoop(r, s.remarks), { ...s, remarks: [...s.remarks, r] }],
-    );
+    const noopFiltered = yield* Ref.modify(ref, (s): [boolean, SessionState & Runtime] => {
+      const filtered = conservativeNoop(r, s.remarks);
+      const captionNoops = filtered ? [...s.captionNoops, r] : !r.duplicate && hasContent(r.text) ? [] : s.captionNoops;
+      return [filtered, { ...s, remarks: [...s.remarks, r], captionNoops }];
+    });
     const extra = { ...(original === undefined ? {} : { raw: original.raw, words: original.words }), ...(wordTimes === undefined ? {} : { wordTimes }) };
     const noContent = !r.duplicate && !hasContent(r.text);
     yield* log.write({ type: "remark", remark: r, ...(noContent ? { noContent: true } : {}), ...(noopFiltered ? { noopFiltered: true } : {}), ...extra });
@@ -805,6 +809,11 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
     }),
     wouldSkipDiff: (remark, preceding = []) => Effect.map(Ref.get(ref), (s) => conservativeNoop(remark, [...s.remarks, ...preceding])),
     unreflectedRemarks: Effect.map(Ref.get(ref), (s) => [...s.reflecting, ...s.pending].map((r) => ({ ...r }))),
+    captionRemarks: Effect.map(Ref.get(ref), (s) =>
+      [...s.captionNoops, ...s.reflecting, ...s.pending]
+        .sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id))
+        .map((r) => ({ ...r })),
+    ),
     nameSpeaker,
     retitle,
     exportJson: Effect.map(Ref.get(ref), (s) => toJsonExport(snapshotOf(s), [...s.remarks], speakerNameMap(s.speakerNames))),
