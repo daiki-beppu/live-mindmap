@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Console, Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { DiffUpdatePaused, DiffUpdater, REVIEW_LOG_ELEMENT_ID, type DiffInput, type Snapshot, type CaptionsFrame, type MeetingSummary, type MeetingSummaryAsk, type SupplementInput } from "../src/core/index.ts";
+import { DiffUpdatePaused, DiffUpdater, REVIEW_LOG_ELEMENT_ID, type CorrectionJudgeAsk, type DiffInput, type Snapshot, type CaptionsFrame, type MeetingSummary, type MeetingSummaryAsk, type SupplementInput } from "../src/core/index.ts";
 import { SessionSinks } from "../src/sessionSinks.ts";
 import type { SessionWriteFailed } from "../src/core/index.ts";
 import type { ExportFilesFailed } from "../src/sessionFiles.ts";
@@ -589,7 +589,7 @@ const openRecordingSink = Effect.fn("openRecordingSink")(function* ({ speakerOff
   return { sink, dir, speaks, published };
 });
 
-const makeRecordingUpdater = (table: Record<string, string> = {}) => {
+const makeRecordingUpdater = (table: Record<string, string> = {}, extra: Partial<DiffUpdater["Service"]> = {}) => {
   const calls: DiffInput[] = [];
   const updateGate: { gate: Deferred.Deferred<void> | null } = { gate: null };
   const updaterLayer = Layer.succeed(
@@ -602,6 +602,7 @@ const makeRecordingUpdater = (table: Record<string, string> = {}) => {
           return { ops: [] };
         }),
       katakana: (words) => Effect.succeed(words.flatMap((surface) => (table[surface] === undefined ? [] : [{ surface, katakana: table[surface]! }]))),
+      ...extra,
     }),
   );
   return { calls, updateGate, updaterLayer };
@@ -785,6 +786,31 @@ describe("SessionSinks（実物 Layer）: 利用者が足した語で発言を�
   const READINGS = { 港南店: "kounanten", ゼンデスク: "zendesuku" };
   const vocabLines = (dir: string) => logEvents(dir).filter((e) => e.type === "vocab");
   const remarkLines = (dir: string) => logEvents(dir).filter((e) => e.type === "remark");
+
+  it.effect("置き換え候補だけ文脈判定へ渡し、確信した no なら「じゃん」を JAN にしない（Issue #2314）", () => {
+    const jan = utterance(["だった", "datta"], ["じゃん", "jan"]);
+    const judged: Parameters<CorrectionJudgeAsk>[0][] = [];
+    const judgeCorrection: CorrectionJudgeAsk = (input) => Effect.sync(() => {
+      judged.push(input);
+      return { ok: true, judgments: [{ keep: false, confidence: 0.95 }] };
+    });
+    const readings = fakeReadings({ ...READINGS, JAN: "jan" });
+    const { updaterLayer } = makeRecordingUpdater(KATAKANA, { judgeCorrection });
+    return Effect.gen(function* () {
+      const { sink, dir, speaks } = yield* openRecordingSink({ vocab: ["JAN"] });
+      yield* waitUntil("vocabLines(dir).length === 1", () => vocabLines(dir).length === 1);
+      yield* settle;
+      yield* sink.final({ track: "相手", start: 2, end: 4, text: jan.text, words: jan.words });
+      yield* waitUntil("補正判定した発言のログ", () => remarkLines(dir).length === 1);
+
+      expect(remarkLines(dir)[0].remark.text).toBe("だったじゃん");
+      expect(remarkLines(dir)[0].raw).toBe("だったじゃん");
+      expect(judged).toHaveLength(1);
+      expect(judged[0]!.replacements).toEqual([{ location: 3, length: 3, span: "じゃん", surface: "JAN", score: 1, source: "user" }]);
+      expect(logEvents(dir).filter((e) => e.type === "model-call" && e.call === "vocabulary-judge")).toHaveLength(1);
+      expect(speaks.flatMap((frame) => frame.bubbles).some((bubble) => bubble.text.includes("JAN"))).toBe(false);
+    }).pipe(Effect.provide(sinksLayer({ updaterLayer, readings })));
+  });
 
   it.effect("語の読みができる前に締めた発言は直し直さない。読みができた後の発言は直り、先の発言の行は変わらない", () => {
     const readings = fakeReadings(READINGS);

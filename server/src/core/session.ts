@@ -22,6 +22,7 @@ import { isConservativeNoop } from "./noopFilter.ts";
 import { acceptInferredNames, nameSpeaker as updateSpeakerName, restoreSpeakerName, speakerNameMap, SpeakerNameLogEvent, type SpeakerNameChange, type SpeakerNameTable } from "./speakerNames.ts";
 import type { ChangeEntry, Snapshot, SnapshotNode } from "./snapshot.ts";
 import { Word, WordTime } from "./words.ts";
+import type { Replacement } from "./correction.ts";
 import type { ReframeAsk } from "./reframe.ts";
 import type { MeetingSummaryAsk, MeetingSummaryVisualAsk } from "./summary.ts";
 import { DiffUsage } from "./usage.ts";
@@ -69,10 +70,21 @@ export type DiffUpdateFailure = DiffUpdateError & { readonly judge?: JudgeRecord
 export type KatakanaAnswers = ReadonlyArray<KatakanaAnswer> & { readonly usage?: DiffUsage };
 export type KatakanaAsk = (words: ReadonlyArray<string>) => Effect.Effect<KatakanaAnswers, DiffUpdateError>;
 
+export type CorrectionReplacement = Replacement & { readonly source?: "user" | "screen" | "carried" };
+export type CorrectionJudgment = { readonly keep: boolean; readonly confidence?: number };
+export type CorrectionJudgeResult =
+  | { readonly ok: true; readonly judgments: readonly CorrectionJudgment[]; readonly model?: string; readonly usage?: DiffUsage }
+  | { readonly ok: false; readonly reason: string; readonly model?: string };
+export type CorrectionJudgeAsk = (input: {
+  readonly text: string;
+  readonly replacements: readonly CorrectionReplacement[];
+}) => Effect.Effect<CorrectionJudgeResult>;
+
 export class DiffUpdater extends Context.Service<DiffUpdater, {
   readonly update: (input: DiffInput) => Effect.Effect<DiffResult, DiffUpdateFailure>;
   readonly freshLimit?: number | ((criteria: readonly string[] | undefined) => number | undefined);
   readonly katakana?: KatakanaAsk;
+  readonly judgeCorrection?: CorrectionJudgeAsk;
   readonly supplement?: SupplementAsk;
   readonly reframe?: ReframeAsk;
   readonly summarize?: MeetingSummaryAsk;
@@ -139,7 +151,7 @@ export const VocabEvent = Schema.Struct({
 export const VocabPoolEvent = Schema.Struct({ type: Schema.Literal("vocab-pool"), session: Schema.Int });
 export const ModelCallEvent = Schema.Struct({
   type: Schema.Literal("model-call"),
-  call: Schema.Literals(["katakana", "summary", "summary-visual"]),
+  call: Schema.Literals(["katakana", "vocabulary-judge", "summary", "summary-visual"]),
   usage: Schema.optionalKey(DiffUsage),
   model: Schema.optionalKey(Schema.String),
   error: Schema.optionalKey(Schema.Literal(true)),

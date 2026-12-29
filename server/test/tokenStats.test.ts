@@ -30,6 +30,7 @@ describe("tokenStats", () => {
       }),
       JSON.stringify({ type: "supplement", op: null, category: null, usage: usage(50, 0, 40, 5, "claude-sonnet-5-5"), ms: 1, reflectedAt: 1 }),
       JSON.stringify({ type: "model-call", call: "katakana", usage: usage(10, 0, 0, 2, "claude-sonnet-5-5") }),
+      JSON.stringify({ type: "model-call", call: "vocabulary-judge", model: "jev", usage: usage(5, 0, 0, 1, "jev") }),
       JSON.stringify({ type: "model-call", call: "summary", usage: usage(70, 0, 60, 9, "claude-sonnet-5-5") }),
       JSON.stringify({ type: "model-call", call: "summary-visual", usage: usage(90, 0, 70, 30, "claude-sonnet-5-5") }),
     ].join("\n")));
@@ -47,6 +48,7 @@ describe("tokenStats", () => {
     expect(diffSonnet).toMatchObject({ calls: 1, noop: 0, imageAttachments: 0, input: 200 });
     expect(stats.rows.find((row) => row.callType === "supplement")).toMatchObject({ input: 50, cacheRead: 40 });
     expect(stats.rows.find((row) => row.callType === "katakana")).toMatchObject({ input: 10, output: 2 });
+    expect(stats.rows.find((row) => row.callType === "vocabulary-judge")).toMatchObject({ calls: 1, input: 5, output: 1, model: "jev" });
     expect(stats.rows.find((row) => row.callType === "summary")).toMatchObject({ input: 70, output: 9 });
     expect(stats.rows.find((row) => row.callType === "summary-visual")).toMatchObject({ input: 90, output: 30 });
 

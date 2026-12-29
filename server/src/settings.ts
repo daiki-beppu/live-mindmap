@@ -278,6 +278,7 @@ const hiddenModelFields = (existing: Record<string, unknown>, definition: ModelP
     ...(definition.images === undefined && definition.route !== "claude" && typeof existing.images === "boolean" ? { images: existing.images } : {}),
     ...(definition.maxTokens === undefined && definition.route !== "openai-compatible" && typeof existing.maxTokens === "number" ? { maxTokens: existing.maxTokens } : {}),
     ...(Predicate.isObject(existing.extraBody) ? { extraBody: existing.extraBody } : {}),
+    ...(definition.route === "devin" && typeof existing.stateless === "boolean" ? { stateless: existing.stateless } : {}),
     ...(sameModel && typeof existing.label === "string" ? { label: existing.label } : {}),
     ...(sameModel && Array.isArray(existing.efforts) ? { efforts: existing.efforts } : {}),
   };

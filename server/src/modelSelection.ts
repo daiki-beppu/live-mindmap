@@ -29,6 +29,7 @@ const AntigravityDefinition = Schema.Struct({
 const DevinDefinition = Schema.Struct({
   route: Schema.Literal("devin"),
   model: Schema.NonEmptyString,
+  stateless: Schema.optionalKey(Schema.Boolean),
   ...displayOptions,
 });
 const CatalogMetadataDefinition = {

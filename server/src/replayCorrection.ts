@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { SessionWriteFailed, LogEvent, Session, SessionPushInput } from "./core/index.ts";
+import type { CorrectionJudgeAsk, SessionWriteFailed, LogEvent, Session, SessionPushInput } from "./core/index.ts";
 import { makeSessionVocabulary, type ReadingSource } from "./sessionVocabulary.ts";
 
 type VocabLine = Extract<LogEvent, { type: "vocab" }>;
@@ -23,6 +23,7 @@ export const withReplayCorrection = Effect.fnUntraced(function* (
     readonly vocab: ReadonlyArray<VocabLine>;
     readonly commonWords: ReadonlySet<string>;
     readonly appendLog: (event: LogEvent) => Effect.Effect<void, SessionWriteFailed>;
+    readonly judgeCorrection?: CorrectionJudgeAsk;
   },
 ) {
   const { vocab, commonWords, appendLog } = options;
@@ -31,7 +32,8 @@ export const withReplayCorrection = Effect.fnUntraced(function* (
   const carriedSurfaces = [...new Set(words.filter((word) => word.source === "carried").map((word) => word.surface))];
   const carriedReadings = yield* read(carriedSurfaces);
   const vocabulary = yield* makeSessionVocabulary({
-    read, commonWords, log: appendLog,
+    read, commonWords, log: appendLog, logUsage: appendLog,
+    ...(options.judgeCorrection === undefined ? {} : { judgeCorrection: options.judgeCorrection }),
     carried: carriedSurfaces.map((surface) => ({ surface, romaji: carriedReadings.get(surface) ?? null })),
   });
   const userAdded = yield* vocabulary.addUser(words.filter((word) => word.source === "user").map((word) => word.surface));

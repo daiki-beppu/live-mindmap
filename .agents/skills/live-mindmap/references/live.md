@@ -39,6 +39,8 @@ Run `live-mindmap status` after starting a browser meeting and whenever checking
 
 If `start` fails or is rejected, do not retry by changing `--local`, `--model`, or `--judge`. Report the reason and ask how to proceed.
 
+Vocabulary correction can add judge-model calls during the meeting in the routed Claude path: only settled remarks with a replacement candidate are sent, together with the candidate span and vocabulary source. Remarks without candidates do not cause these calls. If the judge is off, unavailable, or times out, correction falls back to the rule-based replacement; do not treat that fallback as a failure or change the model flags without asking.
+
 ## Renaming
 
 When the user wants a different title after `start`, for example because the meeting started without one, run `live-mindmap title` on the running session. Do not stop and start again to change the title; that splits one meeting across two session folders.

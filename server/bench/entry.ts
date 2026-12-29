@@ -12,6 +12,11 @@ export class InvalidInputFile extends Schema.TaggedError<InvalidInputFile>()("In
   reason: Schema.String,
 }) {}
 
+export class MissingCredential extends Schema.TaggedError<MissingCredential>()("MissingCredential", {
+  env: Schema.String,
+  reason: Schema.String,
+}) {}
+
 export class MissingSessionDir extends Schema.TaggedError<MissingSessionDir>()("MissingSessionDir", {
   path: Schema.String,
   reason: Schema.String,
@@ -22,7 +27,7 @@ export class ReplaySessionFailed extends Schema.TaggedError<ReplaySessionFailed>
   reason: Schema.String,
 }) {}
 
-const BenchFailure = Schema.Union([InvalidInputFile, InvalidTruthFile, MissingSessionDir, ReplaySessionFailed]);
+const BenchFailure = Schema.Union([InvalidInputFile, InvalidTruthFile, MissingCredential, MissingSessionDir, ReplaySessionFailed]);
 type BenchFailure = typeof BenchFailure.Type;
 
 const isBenchFailure = Schema.is(BenchFailure);
@@ -35,6 +40,8 @@ const failureLine = (failure: BenchFailure): string => {
       return `${failure.path}: セッションのフォルダが無いか、読めません（${failure.reason}）`;
     case "InvalidTruthFile":
       return `${failure.path}: 正解ファイルが不正です（${failure.reason}）`;
+    case "MissingCredential":
+      return `${failure.env}: ${failure.reason}`;
     case "ReplaySessionFailed":
       return `${failure.path}: 再生のセッションを作れないか、そのログを読めません（${failure.reason}）`;
   }

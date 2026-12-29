@@ -35,7 +35,7 @@ export const prepareRoutedLayer = Effect.fnUntraced(function* (judge: JudgeModel
   return Layer.effect(DiffUpdater, Effect.gen(function* () {
     const sonnet = Context.get(yield* Layer.build(claude(SONNET)), DiffUpdater);
     const haiku = Context.get(yield* Layer.build(claude(HAIKU)), DiffUpdater);
-    return yield* routedUpdater({ ask, sonnet, haiku });
+    return yield* routedUpdater({ ask, sonnet, haiku, judgeName: judge.name });
   }));
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { type DiffUpdater, type LogEvent, type SettledRemark } from "../src/core/index.ts";
+import { type CorrectionJudgeAsk, type CorrectionJudgeResult, type DiffUpdater, type LogEvent, type SettledRemark } from "../src/core/index.ts";
 import { Readings, ReadingsFailed } from "../src/readings.ts";
 import { createRemarkSettling } from "../src/remarkSettling.ts";
 import { makeSessionVocabulary, modelReadings, readingCandidateSource, RemarkCorrection, type ReadingSource } from "../src/sessionVocabulary.ts";
@@ -513,5 +513,71 @@ describe("modelReadings", () => {
     ]);
     const nippa = utterance(["にっぱ", "nippa"], ["駅", "eki"]);
     expect((yield* vocabulary.correct({ track: "相手", start: 1, end: 2, ...nippa })).rest.text).toBe("新羽駅");
+  }));
+});
+
+
+describe("sessionVocabulary: 置き換えの文脈判定", () => {
+  const jan = utterance(["だった", "datta"], ["じゃん", "jan"]);
+  const janRemark = (end = 2): SettledRemark => ({ track: "相手", start: end - 1, end, ...jan });
+  const judgeWith = (result: CorrectionJudgeResult) => {
+    const calls: Parameters<CorrectionJudgeAsk>[0][] = [];
+    const judgeCorrection: CorrectionJudgeAsk = (input) => Effect.sync(() => {
+      calls.push(input);
+      return result;
+    });
+    return { calls, judgeCorrection };
+  };
+  const openWithJudge = (judgment: CorrectionJudgeResult) => {
+    const usageLines: Extract<LogEvent, { type: "model-call" }>[] = [];
+    const judge = judgeWith(judgment);
+    return Effect.map(open(source({ JAN: "jan", 港南店: "kounanten" }).read, {
+      judgeCorrection: judge.judgeCorrection,
+      logUsage: (line) => Effect.sync(() => { usageLines.push(line); }),
+    }), (opened) => ({ ...opened, judge, usageLines }));
+  };
+
+  it.effect("確信した no なら置き換えを取り消し、候補・出どころ・発言本文を判定へ渡す", () => Effect.gen(function* () {
+    const { vocabulary, judge, usageLines } = yield* openWithJudge({ ok: true, model: "jev", usage: { input: 10, cacheWrite: 0, cacheRead: 3, output: 2, model: "jev" }, judgments: [{ keep: false, confidence: 0.95 }] });
+    yield* vocabulary.addUser(["JAN"]).pipe(Effect.asVoid);
+    yield* vocabulary.settled;
+    const corrected = yield* vocabulary.correct(janRemark());
+    expect(corrected.rest.text).toBe(jan.text);
+    expect(corrected.replacements).toEqual([]);
+    expect(judge.calls).toEqual([{
+      text: jan.text,
+      replacements: [{ location: 3, length: 3, span: "じゃん", surface: "JAN", score: 1, source: "user" }],
+    }]);
+    expect(usageLines).toEqual([{ type: "model-call", call: "vocabulary-judge", model: "jev", usage: { input: 10, cacheWrite: 0, cacheRead: 3, output: 2, model: "jev" } }]);
+  }));
+
+  it.effect("候補ごとの判定だけを外し、残した置き換えは元の位置で適用する", () => Effect.gen(function* () {
+    const both = utterance(["江南", "kounan"], ["店", "ten"], ["だった", "datta"], ["じゃん", "jan"]);
+    const { vocabulary } = yield* openWithJudge({ ok: true, judgments: [{ keep: true, confidence: 0.9 }, { keep: false, confidence: 0.95 }] });
+    yield* vocabulary.addUser(["港南店", "JAN"]).pipe(Effect.asVoid);
+    yield* vocabulary.settled;
+    const corrected = yield* vocabulary.correct({ track: "相手", start: 1, end: 2, ...both });
+    expect(corrected.rest.text).toBe("港南店だったじゃん");
+    expect(corrected.replacements).toEqual([{ location: 0, length: 3, span: "江南店", surface: "港南店", score: 1 }]);
+  }));
+
+  it.effect("判定できないときは従来どおり置き換え、失敗を model-call に記録する", () => Effect.gen(function* () {
+    const { vocabulary, usageLines } = yield* openWithJudge({ ok: false, reason: "時間切れ" });
+    yield* vocabulary.addUser(["JAN"]).pipe(Effect.asVoid);
+    yield* vocabulary.settled;
+    const corrected = yield* vocabulary.correct(janRemark());
+    expect(corrected.rest.text).toBe("だったJAN");
+    expect(corrected.replacements).toHaveLength(1);
+    expect(usageLines).toEqual([{ type: "model-call", call: "vocabulary-judge", error: true }]);
+  }));
+
+  it.effect("置き換え候補がない発言では判定を呼ばない", () => Effect.gen(function* () {
+    const { vocabulary, judge, usageLines } = yield* openWithJudge({ ok: true, judgments: [] });
+    yield* vocabulary.addUser(["JAN"]).pipe(Effect.asVoid);
+    yield* vocabulary.settled;
+    const corrected = yield* vocabulary.correct({ track: "相手", start: 1, end: 2, text: "語彙に合わない発言", words: [{ surface: "語彙に合わない発言", romaji: "goi", location: 0, length: 9 }] });
+    expect(corrected.rest.text).toBe("語彙に合わない発言");
+    expect(judge.calls).toEqual([]);
+    expect(usageLines).toEqual([]);
   }));
 });

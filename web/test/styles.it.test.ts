@@ -162,6 +162,15 @@ describe("styles.css: 人が開いたノードの小さな丸と、畳んだノ�
   });
 });
 
+describe("styles.css: タイムラインの点", () => {
+  it("点は行の上端からの固定位置ではなく、時刻の上下中央に付ける（Issue #2313）", () => {
+    expect(rule(".timeline__item::before")).toBe("");
+    const r = rule(".timeline__time::before");
+    expect(r).toMatch(/top\s*:\s*calc\(\s*50%\s*-\s*4px\s*\)/);
+    expect(r).toMatch(/right\s*:\s*calc\(\s*100%\s*\+\s*19px\s*\)/);
+  });
+});
+
 describe("styles.css: 狭い幅", () => {
   it("狭い幅: 会議中の画面を並べ替える @media の条件は NARROW_QUERY と同じ（Issue #1470）", () => {
     expect([...css.matchAll(/@media\s*([^{]+?)\s*\{\s*\.meeting \.layout\s*\{/g)].map((m) => m[1])).toEqual([NARROW_QUERY]);

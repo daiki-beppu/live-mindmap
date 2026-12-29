@@ -567,6 +567,7 @@ export const prepareDevin: (
   return yield* persistentCliLayerEffect({
     acquire: (scope) => acquireProcess(spawner, binary, model, scope),
     acquireError: (error) => new DevinQueryFailed({ message: error.message, cause: error }),
+    ...(model.stateless === true ? { renewEveryCall: true } : {}),
     run: ({ proc, input, prompt }) => Effect.gen(function* () {
       const result = yield* promptOnce(proc, prompt, "差分更新");
       const decoded = yield* decodeTextPayload(Boolean(input.criteria?.length) ? DiffOperations : PlainDiffOperations, result.text, "差分更新");
@@ -626,4 +627,20 @@ export const prepareDevin: (
       return DiffUpdater.of({ update, katakana, reframe, summarize, summarizeVisual });
     }),
   });
+});
+
+export const askDevinOnce = Effect.fnUntraced(function* (
+  model: DevinModel,
+  prompt: string,
+  label: string,
+): Effect.fn.Return<string, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused, ChildProcessSpawner.ChildProcessSpawner> {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const binary = yield* DevinBinary;
+  return yield* Effect.scopedWith((scope) =>
+    acquireProcess(spawner, binary, model, scope).pipe(
+      Effect.mapError((error) => new DevinQueryFailed({ message: error.message, cause: error })),
+      Effect.flatMap((proc) => promptOnce(proc, prompt, label)),
+      Effect.map((result) => result.text),
+    ),
+  );
 });

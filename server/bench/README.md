@@ -1,6 +1,6 @@
 # bench: eval の道具
 
-eval は、本物のモデル・音声認識の出力を数字で測るもので、合否は出さず、手で回す。CI のチェックには含まれない。ここには `cli eval`・`chatgptAblation`・`edgeJudge`・`siblingJudge`・`supplementJudge`・`mapShape`・`sttAccuracy`・`sttLatency`・`sttReplay`・`vocabImprovement`・`speechEnds`・`speakerReplay`・`speakerAccuracy`・`timelineReplay`・`peopleAccuracy`・`skillEval` の手順と入出力の形を書く。使い方の細部（フラグの説明）は各コマンドの `--help` が正本。
+eval は、本物のモデル・音声認識の出力を数字で測るもので、合否は出さず、手で回す。CI のチェックには含まれない。ここには `cli eval`・`chatgptAblation`・`edgeJudge`・`siblingJudge`・`supplementJudge`・`mapShape`・`sttAccuracy`・`sttLatency`・`sttReplay`・`vocabImprovement`・`vocabCorrectionJudge`・`speechEnds`・`speakerReplay`・`speakerAccuracy`・`timelineReplay`・`peopleAccuracy`・`skillEval` の手順と入出力の形を書く。使い方の細部（フラグの説明）は各コマンドの `--help` が正本。
 
 実会議の録音・文字起こしなどの素材はリポジトリの外にある。置き場所と中身は `~/live-mindmap-samples/README.md` を参照。リポジトリ内には `server/bench/meetings/`（正解・文字起こしの JSON と `lecture.timeline.tsv`）がある。
 
@@ -25,7 +25,7 @@ node src/cli.ts eval [--model <設定名>] [--truth <正解.json>] [--screen-tru
 - `play` は終わると、`map.md`・`map.json`・`map.drawnix`・`map.png`・`map.html` のパスを 1 行ずつ出す。
 - `--screen` は共有画面の `slides.tsv`（1 行目は見出し、列は `start end slide image`）。
 - `eval` の入力: セッションのフォルダを 1 つ以上。各フォルダの `export.json` は必須、`log.jsonl` は任意。
-- `eval` は `--model` なしでは、環境変数や設定のdefaultに関係なく保存済み結果を集計するだけで、モデルを呼ばない。`--model` を明示すると、元の `log.jsonl`（共有画面があれば `screens/` も）をそのモデルで待ち時間なしに再生し、新しいランを作って評価する。待ち時間なしの再生では、画面の変化を挟まない連続した発言をライブの追いつきと同じ 2 件ずつ差分更新へ渡す（発言単位の項目抽出で動くモデルでは 1 件ずつのまま）。再生中に差分更新が利用上限で一時停止したときは、欠けたマップを採点せず exit 1 で終わる。`eval --model apple` は使えるが `eval --local` は無い。この再評価は等速再生の遅れの測定には使わない。
+- `eval` は `--model` なしでは、環境変数や設定のdefaultに関係なく保存済み結果を集計するだけで、モデルを呼ばない。`--model` を明示すると、元の `log.jsonl`（共有画面があれば `screens/` も）をそのモデルで待ち時間なしに再生し、新しいランを作って評価する。`--model devin` を選ぶと差分更新に Devin CLI を使う。待ち時間なしの再生では、画面の変化を挟まない連続した発言をライブの追いつきと同じ 2 件ずつ差分更新へ渡す（発言単位の項目抽出で動くモデルでは 1 件ずつのまま）。再生中に差分更新が利用上限で一時停止したときは、欠けたマップを採点せず exit 1 で終わる。`eval --model apple` は使えるが `eval --local` は無い。この再評価は等速再生の遅れの測定には使わない。
 - 正解ファイルの形の正本は `server/src/core/evaluate.ts` の `Truth`（必須キーは `決定`・`TODO`、任意キーは `補足`）と `ScreenTruth`（キーは `指す発言`・`話だけ`・`出てはいけない`）。
 - `eval` の出力: 1 ラン 1 行の Markdown の表。
   - 基本の列: ラン・会議・ノード・深さ・種別ごとの数・ログの指標（`log.jsonl` が無いランは `-`）。
@@ -117,8 +117,22 @@ pnpm cli eval --truth <対応する正解.truth.json> <Claudeのラン> <Apple�
 
 ```sh
 cd server
-node bench/chatgptAblation.ts <source> --truth <正解.json> [--screen <slides.tsv>] [--screen-truth <画面の正解.json>] --model <モデル1> --model <モデル2> [--dry-run]
+node bench/chatgptAblation.ts <source> --truth <正解.json> [--screen <slides.tsv>] [--screen-truth <画面の正解.json>] --model <モデル1> --model <モデル2> [--judge claude|devin] [--judge-model <Devinモデル>] [--dry-run]
 ```
+
+### Devin を意味判定に使う
+
+`edgeJudge`・`siblingJudge`・`supplementJudge` は `--judge devin` で判定器を Devin CLI に変えられる。`--judge-model` は Devin CLI が受け付ける family slug・alias・partial name で、既定は `swe`（最新の SWE family の短縮名）を指す。送信先の取り違えを防ぐため、`--judge devin` なしで `--judge-model` を指定すると実行前にエラーになる。無料対象のモデルはプランと時期で変わるため、実行前に `devin models list` または Devin CLI の model selector で、選んだモデルが自分のプランで無料かを確かめる。
+
+```sh
+cd server
+node bench/edgeJudge.ts --judge devin --judge-model swe <合成セッションのフォルダ>
+node bench/siblingJudge.ts --judge devin <セッションのフォルダ>
+node bench/supplementJudge.ts --judge devin <合成セッションのフォルダ>
+node bench/chatgptAblation.ts bench/meetings/deciding.transcript.json --truth bench/meetings/deciding.truth.json --model devin --judge devin
+```
+
+差分更新と意味判定の両方を Devin に寄せるときは、play / eval のモデルに `devin`（`swe`）を、意味判定に `--judge devin` を指定する。`mapShape` はモデルを呼ばない。Devin 判定も差分更新の Devin 経路と同じく、1 回ごとの独立した `in-process` ACP 子プロセス・Ask モード・tool 無効化・隔離した一時領域で実行し、認証ファイルだけをリンクする。`siblingJudge` を実会議の再生へ使うときは、判定対象の本文が Devin アカウント側の設定した保持・分析の対象になることを利用者へ伝えてから選ぶ。
 
 ## edgeJudge（親子の意味のつながり）
 
@@ -130,10 +144,11 @@ node bench/chatgptAblation.ts <source> --truth <正解.json> [--screen <slides.t
 
 ```sh
 pnpm --filter @live-mindmap/server exec node bench/edgeJudge.ts <合成セッションのフォルダ>...
+pnpm --filter @live-mindmap/server exec node bench/edgeJudge.ts --judge devin <合成セッションのフォルダ>...
 pnpm --filter @live-mindmap/server exec node bench/edgeJudge.ts --help
 ```
 
-既定判定器は認証済みのClaude CLIを使い、`claude -p --model claude-sonnet-5-5` を呼ぶ。子プロセスへ `ANTHROPIC_API_KEY` を継承しない。指定の外部スクリプトと同じプロンプト・行形式で40辺ずつ判定し、各バッチの番号は1から始める。補足ノードとルート直下（会議→議題）の辺は除き、済みのノードも含む最終状態を判定する。
+既定判定器は認証済みのClaude CLIを使い、`claude -p --model claude-sonnet-5-5` を呼ぶ。`--judge devin` では Devin CLI を使う。子プロセスへ `ANTHROPIC_API_KEY` を継承しない。指定の外部スクリプトと同じプロンプト・行形式で40辺ずつ判定し、各バッチの番号は1から始める。補足ノードとルート直下（会議→議題）の辺は除き、済みのノードも含む最終状態を判定する。
 
 | ラベル | 意味 |
 | --- | --- |
@@ -148,7 +163,7 @@ pnpm --filter @live-mindmap/server exec node bench/edgeJudge.ts --help
 
 目標は親子の関係を一言で言えることであり、「なし」の増減を同じ素材で比較する。数値の合格閾値は設けない。テストとTAKTでは偽判定器だけを使い、実モデルの判断品質は証明しない。マージ後に人が合成セッション1つをClaudeで判定し、出力が数だけであることを確認して、数をPRに記録する。
 
-辺判定の `judgeEdges(events, judge)` は `edges`（id・parent・label）、`total`、`counts`、`none`、`noneRatio`（0〜1）を返す。`createEdgeJudgeCommand(judge)` はCLIへの注入入口であり、既定判定器は実行入口で渡す。判定器の型は `Judge<E, R> = (prompt: string) => Effect.Effect<string, E, R>`（`claudeJudge.ts`）で、ラベルの検証・集計は判定処理側が所有する。
+辺判定の `judgeEdges(events, judge)` は `edges`（id・parent・label）、`total`、`counts`、`none`、`noneRatio`（0〜1）を返す。`createEdgeJudgeCommand(judge)` はテスト用の注入入口で、省略時は `--judge` に従って既定のClaudeまたはDevinを選ぶ。判定器の型は `Judge<E, R> = (prompt: string) => Effect.Effect<string, E, R>`（`claudeJudge.ts`）で、注入する偽判定器は外部サービスを必要としない `Judge<E, never>` に限る。ラベルの検証・集計は判定処理側が所有する。
 
 ## supplementJudge（補足1件ずつの質）
 
@@ -160,10 +175,11 @@ pnpm --filter @live-mindmap/server exec node bench/edgeJudge.ts --help
 
 ```sh
 pnpm --filter @live-mindmap/server exec node bench/supplementJudge.ts <合成セッションのフォルダ>...
+pnpm --filter @live-mindmap/server exec node bench/supplementJudge.ts --judge devin <合成セッションのフォルダ>...
 pnpm --filter @live-mindmap/server exec node bench/supplementJudge.ts --help
 ```
 
-既定判定器は認証済みのClaude CLIで、`claude -p --model claude-sonnet-5-5` を使い、子プロセスへ `ANTHROPIC_API_KEY` を継承しない。判定入力はJSONで、親のID・種別・本文・根拠発言ID、補足のID・本文・出どころ・根拠発言ID、それらに対応する発言本文を含む。モデルはラベル1件のJSON配列（例: `["要る"]`）を返す。
+既定判定器は認証済みのClaude CLIで、`claude -p --model claude-sonnet-5-5` を使い、子プロセスへ `ANTHROPIC_API_KEY` を継承しない。`--judge devin` では Devin CLI を使う。判定入力はJSONで、親のID・種別・本文・根拠発言ID、補足のID・本文・出どころ・根拠発言ID、それらに対応する発言本文を含む。モデルはラベル1件のJSON配列（例: `["要る"]`）を返す。
 
 | ラベル | 意味 |
 | --- | --- |
@@ -186,7 +202,7 @@ pnpm --filter @live-mindmap/server exec node bench/supplementJudge.ts --help
 }
 ```
 
-結果ファイル・表・失敗診断には本文・生応答を含めない。判定途中で失敗したフォルダの既存結果は上書きしない。複数フォルダは順次処理し、先に成功したフォルダの結果は残る。`createSupplementJudgeCommand(judge)` はCLIへの注入入口で、`Judge<E, R>` は既存の `claudeJudge.ts` の型を使う。テストとTAKTでは偽Judgeだけを使い、実モデルの判断品質は証明しない。
+結果ファイル・表・失敗診断には本文・生応答を含めない。判定途中で失敗したフォルダの既存結果は上書きしない。複数フォルダは順次処理し、先に成功したフォルダの結果は残る。`createSupplementJudgeCommand(judge)` はテスト用の注入入口で、外部サービスを必要としない `Judge<E, never>` を受け取る。テストとTAKTでは偽Judgeだけを使い、実モデルの判断品質は証明しない。
 
 ### 変更前後を各2回ずつ比べる
 
@@ -210,11 +226,11 @@ pnpm --filter @live-mindmap/server exec node bench/supplementJudge.ts --help
 **合成会議・実会議の再生のどちらにも使える。** 保存済みの `log.jsonl` から最終マップを復元し、親子の本文をモデルへ渡す。本文と生の応答はファイル・標準出力・エラーに出さず、id・ラベル・数だけを出す。
 
 ```sh
-pnpm --filter @live-mindmap/server exec node bench/siblingJudge.ts [--parent <ノード id>] <セッションのフォルダ>...
+pnpm --filter @live-mindmap/server exec node bench/siblingJudge.ts [--parent <ノード id>] [--judge claude|devin] <セッションのフォルダ>...
 pnpm --filter @live-mindmap/server exec node bench/siblingJudge.ts --help
 ```
 
-既定判定器は `edgeJudge` と同じ（`claude -p --model claude-sonnet-5-5`、`ANTHROPIC_API_KEY` は継承しない）。プロンプトとラベルは指定の外部スクリプト `siblingJudge.ts` と同じ。
+既定判定器は `edgeJudge` と同じ（`claude -p --model claude-sonnet-5-5`、`ANTHROPIC_API_KEY` は継承しない）。`--judge devin` では Devin CLI を使う。プロンプトとラベルは指定の外部スクリプト `siblingJudge.ts` と同じ。
 
 - 補足ノードを除いてから、子の数・最大のまとまり・指定した親を決める。補足IDは`--parent`に指定できない。
 - 全体: ルートでない親のうち、直下の子（済みを含む）が5以上のものごとに、各子を1つずつ判定する。ルートの子は判定しない。
@@ -413,6 +429,20 @@ node bench/vocabImprovement.ts
 自動修正は次回のセッションから効く。利用者が登録した語は読み候補の照会と自動修正から除く。今の読みと異なるモデル候補について、正しい表記に付いた読みの一致、または候補に近い音声認識のどちらかが 2 セッション以上あれば更新する。正しい表記の読みが競合するときや音声の支持数が首位で並ぶときは保留する。自動修正した漢字だけの語は、同音の人名などを守るため、漢字だけの区間を置換しない。カナからは引き続き補正する。結果は `cli vocab list` で確認し、不要な語は `cli vocab forget` で消せる。
 
 誤置換は、各セッション開始時の語彙で別人の「美和さん」を補正し、置換件数を合計する。この対照発言は学習と正解率の集計には含めない。自動停止は未実装のため停止数は常に 0。
+
+## vocabCorrectionJudge（語彙変換の文脈判定）
+
+実際のセッションの語彙判定は、`tokenStats.ts` で `model-call` 行の `vocabulary-judge` として集計する。
+
+語彙変換へ入れる文脈判定を、「じゃん」が語彙の JAN を指す場合と口語の語尾の場合の 2 件の制御素材で before/after 計測する。実会議の素材は使わない。`before` はルールだけの置換件数、`after` は判定を通した後の置換件数。判定が失敗したときは本番と同じく従来の置換を残し、その列に理由を出す。
+
+```sh
+cd server
+TYPESAFE_AI_API_KEY=... node bench/vocabCorrectionJudge.ts
+node bench/vocabCorrectionJudge.ts --help
+```
+
+既定は組み込みの jev と同じ System One API・モデル・1 秒の時間切れ。`--api-key-env`・`--model`・`--url` で計測先を変えられる。品質の合否は出さず、変更前後で同じ表を残して比べる。
 
 ## mapShape（マップの形の物差し）
 

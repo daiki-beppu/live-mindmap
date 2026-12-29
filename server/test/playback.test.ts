@@ -29,8 +29,9 @@ describe("再生", () => {
     Effect.gen(function* () {
       const order: string[] = [];
       const sleep = (ms: number) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
           order.push(`sleep:${Math.round(ms)}`);
+          yield* TestClock.adjust(ms);
         });
       yield* playback(yield* setup(order), remarks, { sleep });
       const sleeps = order.filter((s) => s.startsWith("sleep:"));
@@ -38,6 +39,24 @@ describe("再生", () => {
       expect(order.filter((s) => !s.startsWith("diff:"))).toEqual([
         "sleep:9800", "push:r1", "sleep:9400", "push:r2", "sleep:8800", "push:r3",
       ]);
+    }));
+
+  it.effect("等速: 発言を入れる処理に使った時間を次の待ちから引く", () =>
+    Effect.gen(function* () {
+      const sleeps: number[] = [];
+      const update = (): Effect.Effect<DiffOutput, UpdateFailure> => Effect.succeed({ ops: [] });
+      const log = logLayer((event) => event.type === "remark" ? Effect.asVoid(TestClock.adjust(500)) : Effect.void);
+      const session = yield* makeSession({ title: "定例" }).pipe(Effect.provide(Layer.merge(updaterLayer(update), log)));
+      const sleep = (ms: number) =>
+        Effect.gen(function* () {
+          sleeps.push(Math.round(ms));
+          yield* TestClock.adjust(ms);
+        });
+      yield* playback(session, [
+        { id: "r1", track: "相手", start: 0, end: 2, text: "a" },
+        { id: "r2", track: "相手", start: 2, end: 6, text: "b" },
+      ], { sleep });
+      expect(sleeps).toEqual([2000, 3500]);
     }));
 
   it.effect("等速: 流した発言は最後の flush で取りこぼさず差分更新に渡る", () =>
@@ -331,8 +350,9 @@ describe("再生", () => {
       { id: "r2", track: "相手", start: 10, end: 12, text: "b" },
     ];
     const sleeper = (order: string[]) => (ms: number) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         order.push(`sleep:${Math.round(ms)}`);
+        yield* TestClock.adjust(ms);
       });
     const withoutDiff = (order: string[]) => order.filter((s) => !s.startsWith("diff:"));
 
