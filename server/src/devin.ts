@@ -597,12 +597,11 @@ export const askDevinOnce = Effect.fnUntraced(function* (
 ): Effect.fn.Return<string, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused, ChildProcessSpawner.ChildProcessSpawner> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const binary = yield* DevinBinary;
-  return yield* Effect.scoped(Effect.gen(function* () {
-    const scope = yield* Scope.Scope;
-    const proc = yield* acquireProcess(spawner, binary, model, scope).pipe(
+  return yield* Effect.scopedWith((scope) =>
+    acquireProcess(spawner, binary, model, scope).pipe(
       Effect.mapError((error) => new DevinQueryFailed({ message: error.message, cause: error })),
-    );
-    const result = yield* promptOnce(proc, prompt, label);
-    return result.text;
-  }));
+      Effect.flatMap((proc) => promptOnce(proc, prompt, label)),
+      Effect.map((result) => result.text),
+    ),
+  );
 });
