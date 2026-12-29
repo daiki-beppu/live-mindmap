@@ -414,7 +414,7 @@ export type Session = {
   readonly retitle: (title: string) => Effect.Effect<void, EmptyTitle | SessionWriteFailed>;
   readonly push: (remark: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) => Effect.Effect<void, SessionWriteFailed>;
   readonly pushMany: (remarks: ReadonlyArray<SessionPushInput>) => Effect.Effect<void, SessionWriteFailed>;
-  readonly wouldSkipDiff: (input: SessionPushInput, preceding?: readonly SessionPushInput[]) => Effect.Effect<boolean>;
+  readonly wouldSkipDiff: (remark: Remark, preceding?: readonly Remark[]) => Effect.Effect<boolean>;
   readonly idle: Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreen: (change: ScreenChange & Pick<typeof ScreenEvent.Type, "ocrFailed">, lines?: ReadonlyArray<string>) => Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreenOff: (off: Pick<typeof ScreenOffEvent["Type"], "start" | "reason">) => Effect.Effect<void, SessionWriteFailed>;
@@ -803,7 +803,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
         ? { ...s.diffUpdate, nextRetryAt: s.nextRetryAt!, ...failure }
         : { status: s.diffUpdate.status === "stopped" ? "stopped" : "running", ...failure };
     }),
-    wouldSkipDiff: (input, preceding = []) => Effect.map(Ref.get(ref), (s) => conservativeNoop(input.remark, [...s.remarks, ...preceding.map((p) => p.remark)])),
+    wouldSkipDiff: (remark, preceding = []) => Effect.map(Ref.get(ref), (s) => conservativeNoop(remark, [...s.remarks, ...preceding])),
     unreflectedRemarks: Effect.map(Ref.get(ref), (s) => [...s.reflecting, ...s.pending].map((r) => ({ ...r }))),
     nameSpeaker,
     retitle,

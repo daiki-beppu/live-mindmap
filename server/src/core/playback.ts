@@ -107,7 +107,7 @@ export const playback = Effect.fnUntraced(function* <E = never>(
       const { raw, words, ...r } = item;
       if (!sleep) {
         const input = { remark: r, ...(raw !== undefined && words !== undefined ? { original: { raw, words } } : {}) };
-        if (!(yield* session.wouldSkipDiff(input, batch))) diffRemarks += 1;
+        if (!(yield* session.wouldSkipDiff(r, batch.map((p) => p.remark)))) diffRemarks += 1;
         batch.push(input);
         if (diffRemarks >= PACED_CALL_REMARKS) yield* pushBatch;
       } else {
