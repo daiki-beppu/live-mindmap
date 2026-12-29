@@ -15,6 +15,10 @@ describe("isConservativeNoop", () => {
     expect(isConservativeNoop("悪くない感じ", previous)).toBe(false);
   });
 
+  it("曜日や名前だけが変わる訂正は言い直しとして捨てない", () => {
+    expect(isConservativeNoop("作業は木曜にしよう", ["作業は金曜にしよう"])).toBe(false);
+  });
+
   it("決定・数値・質問・画面共有への言及を含む発言は似ていても残す", () => {
     expect(isConservativeNoop("3件に決めます", ["3件に決めます"])).toBe(false);
     expect(isConservativeNoop("画面の数字はどう読みますか", ["画面の数字はどう読みますか"])).toBe(false);
