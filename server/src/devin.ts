@@ -589,3 +589,19 @@ export const prepareDevin: (
     }),
   });
 });
+
+export const askDevinOnce = Effect.fnUntraced(function* (
+  model: DevinModel,
+  prompt: string,
+  label: string,
+): Effect.fn.Return<string, DevinQueryFailed | DevinResultFailed | DevinOutputInvalid | DiffUpdatePaused, ChildProcessSpawner.ChildProcessSpawner> {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const binary = yield* DevinBinary;
+  return yield* Effect.scopedWith((scope) =>
+    acquireProcess(spawner, binary, model, scope).pipe(
+      Effect.mapError((error) => new DevinQueryFailed({ message: error.message, cause: error })),
+      Effect.flatMap((proc) => promptOnce(proc, prompt, label)),
+      Effect.map((result) => result.text),
+    ),
+  );
+});

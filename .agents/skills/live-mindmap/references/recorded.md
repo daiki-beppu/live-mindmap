@@ -14,3 +14,7 @@ Run `live-mindmap check --for recorded` (with `--no-map` when skipping map gener
 - Ask before proposing a re-run or a model comparison, because it adds model calls.
 - If `recorded` fails and the CLI message notes that you can rebuild from the start by running `recorded` again, treat that as a fact and ask the user before re-running.
 - If a run fails or is rejected, do not retry by changing `--local`, `--model`, or `--judge`. Report the reason and ask how to proceed.
+
+## Bench judges on past sessions
+
+The semantic judges under `server/bench` are manual evaluation tools, not part of reviewing or restoring a meeting. Do not run them just because a past session exists. When the user asks for semantic evaluation of a real meeting replay, use only the judge documented for real meetings; the judges documented as synthetic-only must not see real meeting content. Treat a judge-backend change as a model-destination change and ask first. In particular, a Devin judge sends the evaluated node text to the user's Devin account, so confirm that destination before using it on a real meeting.
