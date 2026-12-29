@@ -18,5 +18,6 @@ describe("isConservativeNoop", () => {
   it("決定・数値・質問・画面共有への言及を含む発言は似ていても残す", () => {
     expect(isConservativeNoop("3件に決めます", ["3件に決めます"])).toBe(false);
     expect(isConservativeNoop("画面の数字はどう読みますか", ["画面の数字はどう読みますか"])).toBe(false);
+    expect(isConservativeNoop("これでいいの？", ["これでいいの？"])).toBe(false);
   });
 });

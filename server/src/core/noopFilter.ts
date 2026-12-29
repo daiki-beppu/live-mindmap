@@ -20,7 +20,6 @@ const EXACT_NOOP = new Set([
   "いいなあ",
   "なるほどほう",
   "それは大きいですね",
-  "半分は大きいですね",
 ]);
 
 const IMPORTANT = /(?:決定|決め|todo|やります|やる|します|しましょう|にする|依頼|頼|必要|思います|考え|ますか|\?|？|おすすめ|特徴|理由|大変|課題|懸念|質問|問題|提案|画面|共有|映|見え|(?:ます|ました|でした|です)$|[0-9０-９])/i;
@@ -43,12 +42,14 @@ const editSimilarity = (a: string, b: string): number => {
   return 1 - previous[b.length]! / Math.max(a.length, b.length);
 };
 
+const important = (raw: string, normalized: string): boolean => /[?？]/.test(raw) || IMPORTANT.test(normalized);
+
 const restatement = (text: string, previous: readonly string[]): boolean => {
   const normalized = normalizeNoopText(text);
-  if (normalized.length < 8 || IMPORTANT.test(normalized)) return false;
+  if (normalized.length < 8 || important(text, normalized)) return false;
   return previous.slice(-3).some((candidate) => {
     const other = normalizeNoopText(candidate);
-    if (other.length < 8 || IMPORTANT.test(other)) return false;
+    if (other.length < 8 || important(candidate, other)) return false;
     const shorter = Math.min(normalized.length, other.length);
     const longer = Math.max(normalized.length, other.length);
     if ((normalized.includes(other) || other.includes(normalized)) && shorter / longer >= 0.8) return true;

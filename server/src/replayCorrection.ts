@@ -53,6 +53,9 @@ export const withReplayCorrection = Effect.fnUntraced(function* (
     pushMany: Effect.fnUntraced(function* (remarks) {
       yield* session.pushMany(yield* Effect.forEach(remarks, correctPush));
     }),
+    wouldSkipDiff: Effect.fnUntraced(function* (input, preceding = []) {
+      return yield* session.wouldSkipDiff(yield* correctPush(input), yield* Effect.forEach(preceding, correctPush));
+    }),
     pushScreen: Effect.fnUntraced(function* (change, lines) {
       yield* session.pushScreen(change, lines);
       const screenAdded = yield* vocabulary.addScreen(lines);

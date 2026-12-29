@@ -414,6 +414,7 @@ export type Session = {
   readonly retitle: (title: string) => Effect.Effect<void, EmptyTitle | SessionWriteFailed>;
   readonly push: (remark: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) => Effect.Effect<void, SessionWriteFailed>;
   readonly pushMany: (remarks: ReadonlyArray<SessionPushInput>) => Effect.Effect<void, SessionWriteFailed>;
+  readonly wouldSkipDiff: (input: SessionPushInput, preceding?: readonly SessionPushInput[]) => Effect.Effect<boolean>;
   readonly idle: Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreen: (change: ScreenChange & Pick<typeof ScreenEvent.Type, "ocrFailed">, lines?: ReadonlyArray<string>) => Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreenOff: (off: Pick<typeof ScreenOffEvent["Type"], "start" | "reason">) => Effect.Effect<void, SessionWriteFailed>;
@@ -477,6 +478,11 @@ function takeFresh(pending: readonly Remark[], catchUpUntil: string | undefined,
   const limit = catchingUp ? Math.min(PACED_CALL_REMARKS, size) : size;
   return { fresh: pending.slice(0, limit), rest: pending.slice(limit), catchUpUntil: catchingUp ? catchUpUntil : undefined };
 }
+
+const conservativeNoop = (remark: Remark, remarks: readonly Remark[]): boolean => {
+  const previous = remarks.filter((r) => !r.duplicate && hasContent(r.text)).map((r) => r.text);
+  return !remark.duplicate && hasContent(remark.text) && isConservativeNoop(remark.text, previous);
+};
 
 const openSession = Effect.fnUntraced(function* (initial: SessionState, screens: RestoredScreens, logShiftMs: number, carriedTerms: readonly string[], updater?: DiffUpdater["Service"]): Effect.fn.Return<Session, SessionWriteFailed, Scope.Scope | SessionLog> {
   const scope = yield* Effect.scope;
@@ -751,11 +757,9 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
   });
 
   const writeRemark = Effect.fnUntraced(function* (r: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) {
-    const noopFiltered = yield* Ref.modify(ref, (s): [boolean, SessionState & Runtime] => {
-      const previous = s.remarks.filter((remark) => !remark.duplicate && hasContent(remark.text)).map((remark) => remark.text);
-      const filtered = !r.duplicate && hasContent(r.text) && isConservativeNoop(r.text, previous);
-      return [filtered, { ...s, remarks: [...s.remarks, r] }];
-    });
+    const noopFiltered = yield* Ref.modify(ref, (s): [boolean, SessionState & Runtime] =>
+      [conservativeNoop(r, s.remarks), { ...s, remarks: [...s.remarks, r] }],
+    );
     const extra = { ...(original === undefined ? {} : { raw: original.raw, words: original.words }), ...(wordTimes === undefined ? {} : { wordTimes }) };
     const noContent = !r.duplicate && !hasContent(r.text);
     yield* log.write({ type: "remark", remark: r, ...(noContent ? { noContent: true } : {}), ...(noopFiltered ? { noopFiltered: true } : {}), ...extra });
@@ -799,6 +803,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
         ? { ...s.diffUpdate, nextRetryAt: s.nextRetryAt!, ...failure }
         : { status: s.diffUpdate.status === "stopped" ? "stopped" : "running", ...failure };
     }),
+    wouldSkipDiff: (input, preceding = []) => Effect.map(Ref.get(ref), (s) => conservativeNoop(input.remark, [...s.remarks, ...preceding.map((p) => p.remark)])),
     unreflectedRemarks: Effect.map(Ref.get(ref), (s) => [...s.reflecting, ...s.pending].map((r) => ({ ...r }))),
     nameSpeaker,
     retitle,
