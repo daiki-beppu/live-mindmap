@@ -209,6 +209,7 @@ export type WriteExportsOptions = {
   readonly summarizeVisual?: MeetingSummaryVisualAsk;
   readonly summaryVisualImages?: boolean;
   readonly onlySummary?: boolean;
+  readonly model?: string;
   readonly logUsage?: (line: Extract<LogEvent, { type: "model-call" }>) => Effect.Effect<void, SessionWriteFailed>;
 };
 
@@ -439,7 +440,7 @@ const writeSummaryFiles = Effect.fnUntraced(function* (
     const criteria = options.summaryCriteria ?? configuredSummary?.criteria;
     const record = (line: Extract<LogEvent, { type: "model-call" }>) => options.logUsage === undefined
       ? Effect.void
-      : orWarn(options.logUsage(line), (reason) => `要約の呼び出しを記録できません: ${reason}`).pipe(Effect.asVoid, Effect.orElseSucceed(() => undefined));
+      : orWarn(options.logUsage(options.model === undefined ? line : { ...line, model: options.model }), (reason) => `要約の呼び出しを記録できません: ${reason}`).pipe(Effect.asVoid, Effect.orElseSucceed(() => undefined));
     const contextRemarks = yield* readSummaryContext(dir, snapshot);
     const summary = yield* askMeetingSummary(options, record)({
       style: summaryStyle,
@@ -532,6 +533,13 @@ export type LoggedSessionOptions = {
 };
 
 
+const loggedModel = (model: ExecutableModel) => ({
+  name: model.name,
+  route: model.route,
+  local: model.local,
+  ...("model" in model ? { model: model.model } : {}),
+});
+
 const isDisplayNotice = (event: LogEvent) => event.type === "discussion-notice" || event.type === "agenda-notice";
 
 const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, usage, agenda, carryover, logShiftMs = 0, carriedTerms, send, onDiff, onSpeakerName, model }: Omit<LoggedSessionOptions, "model"> & { model: ExecutableModel | undefined }, updater: DiffUpdater["Service"] | undefined) {
@@ -562,7 +570,7 @@ const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, usage, a
     SessionLog.of({
       write: (event) =>
         serialized(Effect.gen(function* () {
-          yield* writeLogLine(event.type === "start" && model !== undefined ? { ...event, model: { name: model.name, route: model.route, local: model.local } } : event);
+          yield* writeLogLine(event.type === "start" && model !== undefined ? { ...event, model: loggedModel(model) } : event);
           const session = yield* Ref.get(current);
           if (!session) return;
           yield* writeExport(session);

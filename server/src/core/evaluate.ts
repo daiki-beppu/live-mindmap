@@ -228,7 +228,9 @@ function formatUsage(log: readonly LogEvent[] | undefined, type: "diff" | "suppl
   const usages = (log ?? []).flatMap((e) => (e.type === type && e.usage ? [e.usage] : []));
   if (usages.length === 0) return USAGE_HEADERS.map(() => "-");
   const sum = (pick: (u: (typeof usages)[number]) => number) => String(usages.reduce((a, u) => a + pick(u), 0));
-  return [sum((u) => u.input), sum((u) => u.cacheWrite), sum((u) => u.cacheRead), sum((u) => u.output)];
+  const measured = (pick: (u: (typeof usages)[number]) => number | undefined) =>
+    usages.every((u) => pick(u) !== undefined) ? String(usages.reduce((a, u) => a + (pick(u) ?? 0), 0)) : "-";
+  return [sum((u) => u.input), measured((u) => u.cacheWrite), measured((u) => u.cacheRead), sum((u) => u.output)];
 }
 
 const SUPPLEMENT_HEADERS = [

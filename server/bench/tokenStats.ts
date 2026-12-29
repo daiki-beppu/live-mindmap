@@ -12,8 +12,8 @@ type CallType = (typeof CALL_TYPES)[number];
 
 type Usage = {
   readonly input: number;
-  readonly cacheWrite: number;
-  readonly cacheRead: number;
+  readonly cacheWrite?: number;
+  readonly cacheRead?: number;
   readonly output: number;
   readonly model?: string;
 };
@@ -31,12 +31,16 @@ type LogLine = {
   readonly model?: unknown;
   readonly call?: unknown;
   readonly start?: unknown;
+  readonly at?: unknown;
+  readonly processedRemarks?: unknown;
 };
 
 export type CallStats = {
   calls: number;
   errors: number;
   usageCalls: number;
+  cacheWriteCalls: number;
+  cacheReadCalls: number;
   input: number;
   cacheWrite: number;
   cacheRead: number;
@@ -64,6 +68,9 @@ export type SessionTokenStats = {
   readonly screenEvents: number;
   readonly screenImages: number;
   readonly queryRenewals: number | undefined;
+  readonly reflectionCount: number;
+  readonly reflectionP50: number | undefined;
+  readonly reflectionP90: number | undefined;
   readonly rows: readonly TokenRow[];
 };
 
@@ -71,6 +78,8 @@ const emptyStats = (): CallStats => ({
   calls: 0,
   errors: 0,
   usageCalls: 0,
+  cacheWriteCalls: 0,
+  cacheReadCalls: 0,
   input: 0,
   cacheWrite: 0,
   cacheRead: 0,
@@ -90,8 +99,14 @@ const usageOf = (value: unknown): Usage | undefined => {
   const cacheWrite = numberOf(value.cacheWrite);
   const cacheRead = numberOf(value.cacheRead);
   const output = numberOf(value.output);
-  if (input === undefined || cacheWrite === undefined || cacheRead === undefined || output === undefined) return undefined;
-  return { input, cacheWrite, cacheRead, output, ...(stringOf(value.model) === undefined ? {} : { model: stringOf(value.model) }) };
+  if (input === undefined || output === undefined) return undefined;
+  return {
+    input,
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    ...(cacheRead === undefined ? {} : { cacheRead }),
+    output,
+    ...(stringOf(value.model) === undefined ? {} : { model: stringOf(value.model) }),
+  };
 };
 
 export function parseTokenLog(text: string): LogLine[] {
@@ -110,8 +125,14 @@ const addUsage = (stats: CallStats, usage: Usage | undefined): void => {
   if (usage === undefined) return;
   stats.usageCalls += 1;
   stats.input += usage.input;
-  stats.cacheWrite += usage.cacheWrite;
-  stats.cacheRead += usage.cacheRead;
+  if (usage.cacheWrite !== undefined) {
+    stats.cacheWriteCalls += 1;
+    stats.cacheWrite += usage.cacheWrite;
+  }
+  if (usage.cacheRead !== undefined) {
+    stats.cacheReadCalls += 1;
+    stats.cacheRead += usage.cacheRead;
+  }
   stats.output += usage.output;
 };
 
@@ -119,7 +140,8 @@ const modelRoute = (startModel: unknown): { route: string; model: string } => {
   if (!isObject(startModel)) return { route: "不明", model: "不明" };
   const route = stringOf(startModel.route) ?? "不明";
   const name = stringOf(startModel.name);
-  return { route: name === undefined || name === route ? route : `${route}/${name}`, model: name ?? route };
+  const exact = stringOf(startModel.model);
+  return { route: name === undefined || name === route ? route : `${route}/${name}`, model: exact ?? name ?? route };
 };
 
 const screensIn = (input: unknown): readonly unknown[] => {
@@ -135,6 +157,8 @@ const generationOf = (query: unknown): number | undefined => {
 type Accumulator = {
   readonly byKey: Map<string, { stats: CallStats; callType: CallType; model: string }>;
   readonly queryGenerations: Map<string, Set<number>>;
+  readonly remarkAt: Map<string, number>;
+  readonly reflectionDelays: number[];
   remarks: number;
   seconds: number;
   screenEvents: number;
@@ -146,9 +170,19 @@ const callTypeOf = (event: LogLine): CallType | undefined => {
   return CALL_TYPES.find((callType) => callType === event.type);
 };
 
-const countRemark = (acc: Accumulator, remark: unknown): void => {
+const epochOf = (value: unknown): number | undefined => {
+  if (typeof value !== "string") return undefined;
+  const epoch = Date.parse(value);
+  return Number.isFinite(epoch) ? epoch : undefined;
+};
+
+const countRemark = (acc: Accumulator, event: LogLine): void => {
   acc.remarks += 1;
-  if (isObject(remark)) acc.seconds = Math.max(acc.seconds, numberOf(remark.end) ?? 0);
+  if (!isObject(event.remark)) return;
+  acc.seconds = Math.max(acc.seconds, numberOf(event.remark.end) ?? 0);
+  const id = stringOf(event.remark.id);
+  const at = epochOf(event.at);
+  if (id !== undefined && at !== undefined) acc.remarkAt.set(id, at);
 };
 
 const countScreen = (acc: Accumulator, event: LogLine): void => {
@@ -176,6 +210,19 @@ const countDiffDetails = (acc: Accumulator, stats: CallStats, event: LogLine, mo
   addGeneration(acc.queryGenerations, model, event.query);
 };
 
+const countReflectionDelays = (acc: Accumulator, event: LogLine): void => {
+  if (event.error !== undefined || !isObject(event.input) || !Array.isArray(event.input.fresh)) return;
+  const reflectedAt = epochOf(event.at);
+  if (reflectedAt === undefined) return;
+  const fresh = event.input.fresh.filter((id): id is string => typeof id === "string");
+  const processed = numberOf(event.processedRemarks);
+  const count = processed === undefined ? fresh.length : Math.max(0, Math.min(fresh.length, Math.trunc(processed)));
+  for (const id of fresh.slice(0, count)) {
+    const receivedAt = acc.remarkAt.get(id);
+    if (receivedAt !== undefined) acc.reflectionDelays.push((reflectedAt - receivedAt) / 1000);
+  }
+};
+
 const modelOf = (event: LogLine, usage: Usage | undefined, fallback: string): string => {
   const judgeModel = isObject(event.judge) ? stringOf(event.judge.model) : undefined;
   return usage?.model ?? judgeModel ?? stringOf(event.model) ?? fallback;
@@ -195,11 +242,14 @@ const countCall = (acc: Accumulator, event: LogLine, callType: CallType, fallbac
   stats.calls += 1;
   if (event.error !== undefined) stats.errors += 1;
   addUsage(stats, usage);
-  if (callType === "diff") countDiffDetails(acc, stats, event, model);
+  if (callType === "diff") {
+    countDiffDetails(acc, stats, event, model);
+    countReflectionDelays(acc, event);
+  }
 };
 
 const countEvent = (acc: Accumulator, event: LogLine, fallbackModel: string): void => {
-  if (event.type === "remark") countRemark(acc, event.remark);
+  if (event.type === "remark") countRemark(acc, event);
   if (event.type === "screen") countScreen(acc, event);
   const callType = callTypeOf(event);
   if (callType !== undefined) countCall(acc, event, callType, fallbackModel);
@@ -207,6 +257,12 @@ const countEvent = (acc: Accumulator, event: LogLine, fallbackModel: string): vo
 
 const renewalCount = (generations: ReadonlyMap<string, Set<number>>): number | undefined =>
   generations.size === 0 ? undefined : [...generations.values()].reduce((sum, ids) => sum + Math.max(0, ids.size - 1), 0);
+
+const percentileRank = (values: readonly number[], p: number): number | undefined => {
+  if (values.length === 0) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
+};
 
 const rowsOf = (name: string, route: string, screen: "あり" | "なし", seconds: number, byKey: Accumulator["byKey"]): TokenRow[] =>
   [...byKey.values()]
@@ -217,7 +273,7 @@ export function tokenStats(name: string, events: readonly LogLine[]): SessionTok
   const start = events.find((event) => event.type === "start");
   const routeInfo = modelRoute(isObject(start) ? start.model : undefined);
   const usageKind = isObject(start) ? stringOf(start.usage) ?? "meeting" : "meeting";
-  const acc: Accumulator = { byKey: new Map(), queryGenerations: new Map(), remarks: 0, seconds: 0, screenEvents: 0, screenImages: 0 };
+  const acc: Accumulator = { byKey: new Map(), queryGenerations: new Map(), remarkAt: new Map(), reflectionDelays: [], remarks: 0, seconds: 0, screenEvents: 0, screenImages: 0 };
   for (const event of events) countEvent(acc, event, routeInfo.model);
   const screen = acc.screenImages > 0 ? "あり" as const : "なし" as const;
   return {
@@ -229,12 +285,17 @@ export function tokenStats(name: string, events: readonly LogLine[]): SessionTok
     screenEvents: acc.screenEvents,
     screenImages: acc.screenImages,
     queryRenewals: renewalCount(acc.queryGenerations),
+    reflectionCount: acc.reflectionDelays.length,
+    reflectionP50: percentileRank(acc.reflectionDelays, 0.5),
+    reflectionP90: percentileRank(acc.reflectionDelays, 0.9),
     rows: rowsOf(name, routeInfo.route, screen, acc.seconds, acc.byKey),
   };
 }
 
 const pct = (part: number, whole: number) => whole === 0 ? "-" : `${Math.round((part / whole) * 100)}%`;
 const optional = (value: number | undefined) => value === undefined ? "-" : String(value);
+
+const delayOf = (value: number | undefined) => value === undefined ? "-" : value.toFixed(1);
 
 export function formatSession(s: SessionTokenStats): string {
   const diff = s.rows.filter((row) => row.callType === "diff").reduce((sum, row) => ({
@@ -243,15 +304,18 @@ export function formatSession(s: SessionTokenStats): string {
     noop: sum.noop + row.noop,
     images: sum.images + row.imageAttachments,
   }), { calls: 0, errors: 0, noop: 0, images: 0 });
-  return `| ${s.session} | ${s.route} | ${s.usageKind} | ${Math.round(s.seconds)} | ${s.remarks} | ${s.screenEvents} | ${diff.calls} | ${diff.noop}（${pct(diff.noop, diff.calls - diff.errors)}） | ${diff.images} | ${optional(s.queryRenewals)} |`;
+  return `| ${s.session} | ${s.route} | ${s.usageKind} | ${Math.round(s.seconds)} | ${s.remarks} | ${s.screenEvents} | ${diff.calls} | ${diff.noop}（${pct(diff.noop, diff.calls - diff.errors)}） | ${diff.images} | ${optional(s.queryRenewals)} | ${s.reflectionCount} | ${delayOf(s.reflectionP50)} | ${delayOf(s.reflectionP90)} |`;
 }
 
 const perHour = (tokens: number, seconds: number) => seconds <= 0 ? "-" : String(Math.round((tokens / seconds) * 3600));
 
+const measured = (sum: number, calls: number, usageCalls: number): string =>
+  calls === 0 ? "-" : calls === usageCalls ? String(sum) : `${sum}（${calls}/${usageCalls}）`;
+
 export function formatRow(row: TokenRow): string {
   const successful = row.calls - row.errors;
   const inputTotal = row.input + row.cacheWrite + row.cacheRead;
-  return `| ${row.session} | ${row.route} | ${row.screen} | ${row.callType} | ${row.model} | ${row.calls} | ${row.errors} | ${row.noop}（${pct(row.noop, successful)}） | ${row.imageAttachments} | ${row.usageCalls} | ${row.input} | ${row.cacheWrite} | ${row.cacheRead} | ${row.output} | ${inputTotal} | ${perHour(inputTotal, row.seconds)} | ${perHour(row.output, row.seconds)} |`;
+  return `| ${row.session} | ${row.route} | ${row.screen} | ${row.callType} | ${row.model} | ${row.calls} | ${row.errors} | ${row.noop}（${pct(row.noop, successful)}） | ${row.imageAttachments} | ${row.usageCalls} | ${row.input} | ${measured(row.cacheWrite, row.cacheWriteCalls, row.usageCalls)} | ${measured(row.cacheRead, row.cacheReadCalls, row.usageCalls)} | ${row.output} | ${inputTotal} | ${perHour(inputTotal, row.seconds)} | ${perHour(row.output, row.seconds)} |`;
 }
 
 export function formatTables(sessions: readonly SessionTokenStats[]): string {
@@ -260,8 +324,8 @@ export function formatTables(sessions: readonly SessionTokenStats[]): string {
   return [
     "## ランごと",
     "",
-    "| ラン | モデル経路 | 用途 | 長さ秒 | 発言 | 画面変化 | diff | noop | 画像添付 | query開き直し |",
-    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| ラン | モデル経路 | 用途 | 長さ秒 | 発言 | 画面変化 | diff | noop | 画像添付 | query開き直し | 反映遅れ件数 | 反映遅れp50秒 | 反映遅れp90秒 |",
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...sessionRows,
     "",
     "## 呼び出し種別・モデルごと",

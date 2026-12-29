@@ -166,7 +166,7 @@ describe("選択したモデルの実行と記録（Issue #663）", () => {
     expect(sdk.created.map((query) => query.model)).toEqual(["claude-haiku-5-5", "claude-haiku-5-5"]);
     expect(sdk.created.map((query) => query.messages)).toEqual([[expect.anything()], [expect.anything()]]);
     expect(sdk.created.map((query) => query.closed)).toEqual([1, 1]);
-    expect(starts(session)).toEqual([expect.objectContaining({ model: { name: "fast", route: "claude", local: false } })]);
+    expect(starts(session)).toEqual([expect.objectContaining({ model: { name: "fast", route: "claude", local: false, model: "claude-haiku-5-5" } })]);
     expect(existsSync(join(session, "map-summary.svg"))).toBe(true);
 
     const beforeSecond = deps.stdout.join("");
@@ -217,7 +217,7 @@ describe("選択したモデルの実行と記録（Issue #663）", () => {
     expect(sdk.created.map((query) => query.model)).toEqual(["claude-haiku-5-5"]);
     expect(sdk.created[0]!.messages).toHaveLength(2);
     const session = dirname(deps.stdout.join("").trim().split("\n")[0]!);
-    expect(starts(session)).toEqual([expect.objectContaining({ type: "start", model: { name: "fast", route: "claude", local: false } })]);
+    expect(starts(session)).toEqual([expect.objectContaining({ type: "start", model: { name: "fast", route: "claude", local: false, model: "claude-haiku-5-5" } })]);
     expect(sdk.created.map((query) => query.closed)).toEqual([1]);
   }));
 
@@ -255,7 +255,7 @@ describe("選択したモデルの実行と記録（Issue #663）", () => {
     yield* runCli(["play", fixture]).pipe(Effect.provide(deps.layer));
     expect(sdk.created.map((query) => query.model)).toEqual(["claude-sonnet-5-5"]);
     const session = dirname(deps.stdout.join("").trim().split("\n")[0]!);
-    expect(starts(session)).toEqual([expect.objectContaining({ model: { name: "claude", route: "claude", local: false } })]);
+    expect(starts(session)).toEqual([expect.objectContaining({ model: { name: "claude", route: "claude", local: false, model: "claude-sonnet-5-5" } })]);
   }));
 
   it.effect("invModelFixed: 同じ再生中に設定ファイルを変えても query の開き直し後までモデルは固定", () => Effect.gen(function* () {
@@ -307,7 +307,7 @@ describe("選択したモデルの実行と記録（Issue #663）", () => {
     expect(after).toEqual(before);
     const newSessions = readdirSync(deps.sessions).map((name) => join(deps.sessions, name)).filter((dir) => dir !== source);
     expect(newSessions).toHaveLength(1);
-    expect(starts(newSessions[0]!)).toEqual([expect.objectContaining({ model: { name: "fast", route: "claude", local: false } })]);
+    expect(starts(newSessions[0]!)).toEqual([expect.objectContaining({ model: { name: "fast", route: "claude", local: false, model: "claude-haiku-5-5" } })]);
     const lines = deps.stdout.join("").trim().split("\n");
     expect(lines.length).toBeGreaterThan(2);
     expect(lines.every((line) => line.startsWith("|") && line.endsWith("|"))).toBe(true);

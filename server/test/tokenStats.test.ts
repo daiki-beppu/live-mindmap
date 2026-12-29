@@ -87,8 +87,45 @@ describe("tokenStats", () => {
     expect(stats.rows[0]).toMatchObject({ screen: "なし", calls: 2, errors: 1, usageCalls: 0 });
   });
 
+  it("cache の内訳が無い usage は入力と出力だけを集計し、usage の無い呼び出しと同じモデル行にする", () => {
+    const stats = tokenStats("run-1", parseTokenLog([
+      JSON.stringify({ type: "start", title: "会議", model: { name: "devin", route: "devin", local: false, model: "swe" } }),
+      JSON.stringify({ type: "diff", input: { fresh: [] }, ops: [] }),
+      JSON.stringify({ type: "diff", input: { fresh: [] }, ops: [], usage: { input: 100, output: 20, model: "swe" } }),
+    ].join("\n")));
+
+    const rows = stats.rows.filter((r) => r.callType === "diff");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ model: "swe", calls: 2, usageCalls: 1, cacheWriteCalls: 0, cacheReadCalls: 0, input: 100, output: 20 });
+    expect(rows[0] && formatRow(rows[0])).toContain("| 100 | - | - | 20 | 100 |");
+  });
+
+  it("usage の無い model-call は行のモデルで集計し、開始時モデルに混ぜない", () => {
+    const stats = tokenStats("run-1", parseTokenLog([
+      JSON.stringify({ type: "start", title: "会議", model: { name: "claude", route: "claude", local: false, model: "claude-sonnet-5-5" } }),
+      JSON.stringify({ type: "model-call", call: "summary", model: "swe" }),
+    ].join("\n")));
+
+    expect(stats.rows).toHaveLength(1);
+    expect(stats.rows[0]).toMatchObject({ callType: "summary", model: "swe", usageCalls: 0 });
+  });
+
   it("壊れた行とオブジェクトでない行は飛ばす", () => {
     expect(parseTokenLog(['{"type":"diff"', "42", "null", JSON.stringify({ type: "diff", ops: [{ op: "noop", reason: "x" }] })].join("\n"))).toEqual([{ type: "diff", ops: [{ op: "noop", reason: "x" }] }]);
+  });
+
+  it("成功した diff までの反映遅れを processedRemarks までで数える", () => {
+    const stats = tokenStats("run-1", parseTokenLog([
+      JSON.stringify({ at: "2026-01-01T00:00:10.000Z", type: "remark", remark: { id: "r1", end: 10 } }),
+      JSON.stringify({ at: "2026-01-01T00:00:15.000Z", type: "diff", input: { fresh: ["r1"] }, ops: [], usage: usage(1, 0, 0, 1, "m") }),
+      JSON.stringify({ at: "2026-01-01T00:00:20.000Z", type: "remark", remark: { id: "r2", end: 20 } }),
+      JSON.stringify({ at: "2026-01-01T00:00:25.000Z", type: "diff", input: { fresh: ["r2"] }, ops: [], error: "timeout" }),
+      JSON.stringify({ at: "2026-01-01T00:00:28.000Z", type: "remark", remark: { id: "r3", end: 28 } }),
+      JSON.stringify({ at: "2026-01-01T00:00:29.000Z", type: "diff", input: { fresh: ["r2", "r3"] }, ops: [], processedRemarks: 1, usage: usage(1, 0, 0, 1, "m") }),
+    ].join("\n")));
+
+    expect(stats).toMatchObject({ reflectionCount: 2, reflectionP50: 5, reflectionP90: 9 });
+    expect(formatSession(stats)).toContain("| 2 | 5.0 | 9.0 |");
   });
 
   it("model や画面の無いログでも空でない表を作れる", () => {

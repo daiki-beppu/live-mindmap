@@ -98,7 +98,7 @@ export const StartEvent = Schema.Struct({
   criteria: Schema.optionalKey(Schema.Array(Schema.String)),
   agenda: Schema.optionalKey(Agenda),
   carryover: Schema.optionalKey(Carryover),
-  model: Schema.optionalKey(Schema.Struct({ name: Schema.String, route: Schema.String, local: Schema.Boolean })),
+  model: Schema.optionalKey(Schema.Struct({ name: Schema.String, route: Schema.String, local: Schema.Boolean, model: Schema.optionalKey(Schema.String) })),
 });
 export const TitleEvent = Schema.Struct({ type: Schema.Literal("title"), title: Schema.String });
 export const RemarkEvent = Schema.Struct({ type: Schema.Literal("remark"), remark: Remark, noContent: Schema.optionalKey(Schema.Literal(true)),

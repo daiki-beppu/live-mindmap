@@ -1152,6 +1152,7 @@ const summaryCommand = Command.make(
       const loggedModel = start.model?.name;
       const requestedModel = Option.isSome(model) ? model.value : local ? undefined : loggedModel;
       const plan = yield* resolvePlan({ ...(requestedModel === undefined ? {} : { model: requestedModel }), judge: "off", local });
+      const summaryModel = planModel(plan);
       const updaterLayer = yield* preparePlaybackUpdater(plan);
       return yield* Effect.gen(function* () {
         const state = yield* restoreState(log.events).pipe(
@@ -1166,6 +1167,7 @@ const summaryCommand = Command.make(
           ...(updater.summarize === undefined ? {} : { summarize: updater.summarize }),
           ...(updater.summarizeVisual === undefined ? {} : { summarizeVisual: updater.summarizeVisual }),
           ...(updater.summaryVisualImages === undefined ? {} : { summaryVisualImages: updater.summaryVisualImages }),
+          ...("model" in summaryModel ? { model: summaryModel.model } : {}),
           onlySummary: true,
           logUsage: (line) => fs.writeFileString(logPath, `${JSON.stringify({ at: logTimestamp(), ...line })}\n`, { flag: "a" }).pipe(
             Effect.mapError((cause) => new SessionWriteFailed({ path: logPath, cause })),
