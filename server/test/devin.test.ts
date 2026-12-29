@@ -353,6 +353,21 @@ describe("Devin CLI ルート", () => {
     expect(result.usage).toEqual({ input: 100, output: 20, model: "swe" });
   }));
 
+  it.effect("ACP usage に cache 合計が総入力を超えるときは総入力だけを usage に付ける", () => Effect.gen(function* () {
+    const fake = scriptedSpawner([okModels, {
+      kind: "acp",
+      onPrompt: (_content, _turn, proc, id) => Effect.gen(function* () {
+        yield* proc.emit(chunkLine(`session-${proc.index}`, JSON.stringify({ ops: [{ op: "noop", reason: "ok" }] })));
+        yield* proc.emit(responseLine(id, { stopReason: "end_turn", usage: { totalTokens: 120, inputTokens: 100, outputTokens: 20, cachedWriteTokens: 70, cachedReadTokens: 50 } }));
+      }),
+    }]);
+    const layer = yield* prepareDevin(defaultModel).pipe(Effect.provide(fake.layer));
+    const updater = Context.get(yield* Layer.build(layer), DiffUpdater);
+
+    const result = yield* updater.update(diffInput(emptyMap("定例"), [remark("r1", "はい")]));
+    expect(result.usage).toEqual({ input: 100, output: 20, model: "swe" });
+  }));
+
   it.effect("コードフェンスの JSON を読み、criteria なしでは criteria 付き操作を拒む", () => Effect.gen(function* () {
     const opWithCriteria = { op: "add", ref: "a1", parent: "root", kind: "論点", text: "選定", evidence: ["r1"], criteria: ["コスト"] };
     const fake = scriptedSpawner([okModels, {
