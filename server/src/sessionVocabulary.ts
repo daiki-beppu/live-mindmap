@@ -2,8 +2,9 @@ import { Context, Effect, Fiber, FiberSet, Ref, type Scope } from "effect";
 import {
   correctRemark, katakanaTable, parseVocabEntry, requestScreenWords, wordsForKatakana,
   type SessionWriteFailed, type DiffUpdater, type LogEvent, type PoolWord, type Replacement,
-  type ScreenVocabularyState, type SettledRemark, type VocabularyWord, type KatakanaAnswers,
+  type ScreenVocabularyState, type SettledRemark, type VocabularyWord, type KatakanaAnswers, type CorrectionJudgeAsk, type CorrectionReplacement,
 } from "./core/index.ts";
+import { applyCorrectionJudgment } from "./replacementJudge.ts";
 import type { Readings } from "./readings.ts";
 
 export type ReadingResult = ReadonlyMap<string, string> & { readonly modelCall?: ModelCallLogLine };
@@ -97,11 +98,29 @@ export type SessionVocabulary = {
   settled: Effect.Effect<void>;
 };
 
+const correctionCandidates = (
+  vocabulary: ReadonlyArray<VocabularyWord & { readonly from?: number }>,
+  replacements: readonly Replacement[],
+): CorrectionReplacement[] => {
+  const sourceRank = { user: 0, screen: 1, carried: 2 } as const;
+  const sourceOf = new Map<string, NonNullable<VocabularyWord["source"]>>();
+  for (const word of vocabulary) {
+    if (word.source === undefined) continue;
+    const current = sourceOf.get(word.surface);
+    if (current === undefined || sourceRank[word.source] < sourceRank[current]) sourceOf.set(word.surface, word.source);
+  }
+  return replacements.map((replacement) => ({
+    ...replacement,
+    ...(sourceOf.get(replacement.surface) === undefined ? {} : { source: sourceOf.get(replacement.surface) }),
+  }));
+};
+
 export const makeSessionVocabulary = Effect.fnUntraced(function* (options: {
   read: ReadingSource;
   commonWords: ReadonlySet<string>;
   log: (line: VocabLogLine) => Effect.Effect<void, SessionWriteFailed>;
   logUsage?: (line: ModelCallLogLine) => Effect.Effect<void, SessionWriteFailed>;
+  judgeCorrection?: CorrectionJudgeAsk;
   carried: ReadonlyArray<Pick<PoolWord, "surface" | "romaji" | "autoRead">>;
   excluded?: (surfaces: ReadonlyArray<string>) => Effect.Effect<void>;
 }): Effect.fn.Return<SessionVocabulary, SessionWriteFailed, Scope.Scope> {
@@ -142,8 +161,23 @@ export const makeSessionVocabulary = Effect.fnUntraced(function* (options: {
     if (words === undefined) return { rest, original: undefined, wordTimes, replacements: [] } satisfies CorrectedRemark;
     const effective = (yield* Ref.get(vocabulary)).filter((w) => w.from === undefined || w.from < rest.end);
     const correction = yield* RemarkCorrection;
-    const { text, replacements } = correction(effective, rest.text, words, commonWords);
-    return { rest: { ...rest, text }, original: { raw: rest.text, words }, wordTimes, replacements } satisfies CorrectedRemark;
+    const corrected = correction(effective, rest.text, words, commonWords);
+    if (corrected.replacements.length === 0 || options.judgeCorrection === undefined) {
+      return { rest: { ...rest, text: corrected.text }, original: { raw: rest.text, words }, wordTimes, replacements: corrected.replacements } satisfies CorrectedRemark;
+    }
+
+    const candidates = correctionCandidates(effective, corrected.replacements);
+    const judgment = yield* options.judgeCorrection({ text: rest.text, replacements: candidates });
+    if (options.logUsage !== undefined) {
+      yield* options.logUsage({
+        type: "model-call", call: "vocabulary-judge",
+        ...(judgment.model === undefined ? {} : { model: judgment.model }),
+        ...(judgment.ok && judgment.usage !== undefined ? { usage: judgment.usage } : {}),
+        ...(judgment.ok ? {} : { error: true as const }),
+      }).pipe(Effect.ignore({ log: "Debug", message: "語彙変換の判定のモデル呼び出しを記録できない" }));
+    }
+    const judged = applyCorrectionJudgment(rest.text, corrected, judgment);
+    return { rest: { ...rest, text: judged.text }, original: { raw: rest.text, words }, wordTimes, replacements: judged.replacements } satisfies CorrectedRemark;
   });
 
   return {

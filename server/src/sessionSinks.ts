@@ -149,6 +149,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
             commonWords,
             log: appendRecordedLog,
             logUsage: appendRecordedLog,
+            ...(baseUpdater?.judgeCorrection === undefined ? {} : { judgeCorrection: baseUpdater.judgeCorrection }),
             carried: started?.words ?? [],
             ...(args.noMap === true && excluded !== undefined ? { excluded: (surfaces: ReadonlyArray<string>) => {
               const words = wordsForKatakana(surfaces);

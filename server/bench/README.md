@@ -1,6 +1,6 @@
 # bench: eval の道具
 
-eval は、本物のモデル・音声認識の出力を数字で測るもので、合否は出さず、手で回す。CI のチェックには含まれない。ここには `cli eval`・`chatgptAblation`・`edgeJudge`・`siblingJudge`・`supplementJudge`・`mapShape`・`sttAccuracy`・`sttLatency`・`sttReplay`・`vocabImprovement`・`speechEnds`・`speakerReplay`・`speakerAccuracy`・`timelineReplay`・`peopleAccuracy`・`skillEval` の手順と入出力の形を書く。使い方の細部（フラグの説明）は各コマンドの `--help` が正本。
+eval は、本物のモデル・音声認識の出力を数字で測るもので、合否は出さず、手で回す。CI のチェックには含まれない。ここには `cli eval`・`chatgptAblation`・`edgeJudge`・`siblingJudge`・`supplementJudge`・`mapShape`・`sttAccuracy`・`sttLatency`・`sttReplay`・`vocabImprovement`・`vocabCorrectionJudge`・`speechEnds`・`speakerReplay`・`speakerAccuracy`・`timelineReplay`・`peopleAccuracy`・`skillEval` の手順と入出力の形を書く。使い方の細部（フラグの説明）は各コマンドの `--help` が正本。
 
 実会議の録音・文字起こしなどの素材はリポジトリの外にある。置き場所と中身は `~/live-mindmap-samples/README.md` を参照。リポジトリ内には `server/bench/meetings/`（正解・文字起こしの JSON と `lecture.timeline.tsv`）がある。
 
@@ -414,6 +414,18 @@ node bench/vocabImprovement.ts
 
 誤置換は、各セッション開始時の語彙で別人の「美和さん」を補正し、置換件数を合計する。この対照発言は学習と正解率の集計には含めない。自動停止は未実装のため停止数は常に 0。
 
+## vocabCorrectionJudge（語彙変換の文脈判定）
+
+語彙変換へ入れる文脈判定を、「じゃん」が語彙の JAN を指す場合と口語の語尾の場合の 2 件の制御素材で before/after 計測する。実会議の素材は使わない。`before` はルールだけの置換件数、`after` は判定を通した後の置換件数。判定が失敗したときは本番と同じく従来の置換を残し、その列に理由を出す。
+
+```sh
+cd server
+TYPESAFE_AI_API_KEY=... node bench/vocabCorrectionJudge.ts
+node bench/vocabCorrectionJudge.ts --help
+```
+
+既定は組み込みの jev と同じ System One API・モデル・1 秒の時間切れ。`--api-key-env`・`--model`・`--url` で計測先を変えられる。品質の合否は出さず、変更前後で同じ表を残して比べる。
+
 ## mapShape（マップの形の物差し）
 
 差分更新のプロンプトを変えたら、同じ素材の変更前後のセッションで形も比べる。合否は出さず、最大のまとまりなどの数を判断材料にする。兄弟や辺の意味を判定する道具（`siblingJudge`・`edgeJudge`）は、この CLI には含まれない。
@@ -582,7 +594,7 @@ node bench/skillEval.ts --help
 ## eval ではないもの
 
 - `sessionStats.ts` は数えるだけで、eval ではない。
-- `tokenStats.ts` は保存済みログのモデル呼び出しを件数とトークン数だけで集計する。発言本文・ノード本文・画面 OCR の行は集計にも出力にも使わない。`diff` と `supplement` の `usage`、diff の noop・画像添付・振り分け先・query の代を数える。`katakana`・`summary`・`summary-visual` は `model-call` 行の `usage` を数える（未計測・失敗も呼び出しに含め、入出力がそろった分だけ `usageあり` に数える）。入力計と入力/時・出力/時も出す。金額は出さないので、費用は公式の単価を掛けて出す。
+- `tokenStats.ts` は保存済みログのモデル呼び出しを件数とトークン数だけで集計する。発言本文・ノード本文・画面 OCR の行は集計にも出力にも使わない。`diff` と `supplement` の `usage`、diff の noop・画像添付・振り分け先・query の代を数える。`katakana`・`vocabulary-judge`・`summary`・`summary-visual` は `model-call` 行の `usage` を数える（未計測・失敗も呼び出しに含め、入出力がそろった分だけ `usageあり` に数える）。入力計と入力/時・出力/時も出す。金額は出さないので、費用は公式の単価を掛けて出す。
 
 ```sh
 pnpm --filter @live-mindmap/server exec node bench/tokenStats.ts <セッションのフォルダ>...

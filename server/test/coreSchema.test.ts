@@ -130,6 +130,10 @@ describe("ログの行（LogEvent）（CT-4DATA）", () => {
       title: "model-call",
       event: { type: "model-call", call: "katakana", usage: { input: 10, cacheWrite: 20, cacheRead: 30, output: 40, model: "claude-sonnet-5-5" } },
     },
+    {
+      title: "model-call（語彙変換の判定）",
+      event: { type: "model-call", call: "vocabulary-judge", model: "jev", usage: { input: 10, cacheWrite: 0, cacheRead: 0, output: 2, model: "jev" } },
+    },
   ];
 
   for (const { title, event } of examples) {

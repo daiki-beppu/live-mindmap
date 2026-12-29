@@ -43,12 +43,12 @@ const fakeUpdater = (label: string, failures: ReadonlySet<number> = new Set()) =
   return { inputs, service: DiffUpdater.of({ update }) };
 };
 
-const setup = (script: readonly Scripted[], options: { sonnetFails?: Set<number>; haikuFails?: Set<number>; delay?: number } = {}) =>
+const setup = (script: readonly Scripted[], options: { sonnetFails?: Set<number>; haikuFails?: Set<number>; delay?: number; judgeName?: string } = {}) =>
   Effect.gen(function* () {
     const judge = fakeAsk(script, options.delay);
     const sonnet = fakeUpdater("sonnet", options.sonnetFails);
     const haiku = fakeUpdater("haiku", options.haikuFails);
-    const router = yield* routedUpdater({ ask: judge.ask, sonnet: sonnet.service, haiku: haiku.service });
+    const router = yield* routedUpdater({ ask: judge.ask, sonnet: sonnet.service, haiku: haiku.service, ...(options.judgeName === undefined ? {} : { judgeName: options.judgeName }) });
     return { router, judge, sonnet, haiku };
   });
 
@@ -155,6 +155,18 @@ describe("振り分け: 行き先（しきい値 0.3）", () => {
     expect(asked).toEqual([["API"]]);
     expect(answers).toEqual(answer);
     expect(judge.calls).toHaveLength(0);
+  }));
+
+  it.effect("judgeCorrection は語彙変換の候補を同じ判定の口へ渡し、確信した no を外す", () => Effect.gen(function* () {
+    const { router, judge } = yield* setup([0.1], { judgeName: "jev" });
+    const result = yield* router.judgeCorrection!({
+      text: "結果は良かったじゃん",
+      replacements: [{ location: 7, length: 3, span: "じゃん", surface: "JAN", score: 1, source: "screen" }],
+    });
+    expect(result).toEqual({ ok: true, model: "jev", judgments: [{ keep: false, confidence: 0.9 }] });
+    expect(judge.calls).toHaveLength(1);
+    expect(judge.calls[0]!.state).toContain("結果は良かったじゃん");
+    expect(Object.keys(judge.calls[0]!.questions)).toEqual(["replacement-0"]);
   }));
 
   it.effect("reframe は判定を呼ばず Sonnet 側の口へ入力を渡し、その結果を返す", () => Effect.gen(function* () {

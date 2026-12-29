@@ -9,19 +9,7 @@ import { exitNaturally } from "../src/exitNaturally.ts";
 import { updatePoolFromLog, vocabularyPoolPath } from "../src/vocabularyPool.ts";
 import { benchProgram, write } from "./entry.ts";
 import { score } from "./sttAccuracy.ts";
-
-type Token = readonly [surface: string, romaji: string];
-type Utterance = { readonly text: string; readonly words: ReadonlyArray<{ surface: string; romaji: string; location: number; length: number }> };
-
-const utterance = (...tokens: Token[]): Utterance => {
-  let location = 0;
-  const words = tokens.map(([surface, romaji]) => {
-    const word = { surface, romaji, location, length: surface.length };
-    location += surface.length;
-    return word;
-  });
-  return { text: tokens.map(([surface]) => surface).join(""), words };
-};
+import { utterance, type Utterance } from "./utterance.ts";
 
 const misheardMiwa = utterance(["ミワ", "miwa"], ["さん", "san"]);
 const heardSanrin = utterance(["サンリン", "sanrin"], ["さん", "san"]);
