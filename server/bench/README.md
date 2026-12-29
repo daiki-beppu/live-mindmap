@@ -582,7 +582,7 @@ node bench/skillEval.ts --help
 ## eval ではないもの
 
 - `sessionStats.ts` は数えるだけで、eval ではない。
-- `tokenStats.ts` は保存済みログのモデル呼び出しを件数とトークン数だけで集計する。発言本文・ノード本文・画面 OCR の行は集計にも出力にも使わない。`diff` と `supplement` の `usage`、diff の noop・画像添付・振り分け先・query の代を数える。`katakana`・`summary`・`summary-visual` は `model-call` 行の `usage` を数える（未計測・失敗も呼び出しに含め、入出力がそろった分だけ `usageあり` に数える）。入力計と入力/時・出力/時に加え、等速再生用の反映遅れ（`remark` 行の `at` から成功 `diff` 行の `at` まで）の件数・p50・p90も出す。金額は出さないので、費用は公式の単価を掛けて出す。
+- `tokenStats.ts` は保存済みログのモデル呼び出しを件数とトークン数だけで集計する。発言本文・ノード本文・画面 OCR の行は集計にも出力にも使わない。`diff` と `supplement` の `usage`、発言の noop 除外・diff へ送った発言・diff の noop・画像添付・振り分け先・query の代を数える。`katakana`・`summary`・`summary-visual` は `model-call` 行の `usage` を数える（未計測・失敗も呼び出しに含め、入出力がそろった分だけ `usageあり` に数える）。入力計と入力/時・出力/時に加え、等速再生用の反映遅れ（`remark` 行の `at` から成功 `diff` 行の `at` まで）の件数・p50・p90も出す。金額は出さないので、費用は公式の単価を掛けて出す。
 
 ```sh
 pnpm --filter @live-mindmap/server exec node bench/tokenStats.ts <セッションのフォルダ>...

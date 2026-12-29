@@ -35,6 +35,7 @@ describe("tokenStats", () => {
     ].join("\n")));
 
     expect(stats.remarks).toBe(1);
+    expect(stats.sentRemarks).toBe(1);
     expect(stats.seconds).toBe(10);
     expect(stats.screenEvents).toBe(1);
     expect(stats.screenImages).toBe(1);
@@ -62,10 +63,11 @@ describe("tokenStats", () => {
       JSON.stringify({ type: "remark", remark: { id: "r2", end: 2, text: "通常" } }),
     ].join("\n")));
 
-    expect(stats).toMatchObject({ remarks: 2, noopFiltered: 1 });
+    expect(stats).toMatchObject({ remarks: 2, noopFiltered: 1, sentRemarks: 0 });
     const output = formatTables([stats]);
     expect(output).toContain("noop除外");
-    expect(output).toContain("| run-1 | 不明 | meeting | 2 | 2 | 1 |");
+    expect(output).toContain("送信発言");
+    expect(output).toContain("| run-1 | 不明 | meeting | 2 | 2 | 1 | 0 |");
     expect(output).not.toContain(secret);
   });
 

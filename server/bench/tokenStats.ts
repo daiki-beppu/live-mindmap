@@ -67,6 +67,7 @@ export type SessionTokenStats = {
   readonly seconds: number;
   readonly remarks: number;
   readonly noopFiltered: number;
+  readonly sentRemarks: number;
   readonly screenEvents: number;
   readonly screenImages: number;
   readonly queryRenewals: number | undefined;
@@ -163,6 +164,7 @@ type Accumulator = {
   readonly reflectionDelays: number[];
   remarks: number;
   noopFiltered: number;
+  readonly sentFresh: Set<string>;
   seconds: number;
   screenEvents: number;
   screenImages: number;
@@ -207,6 +209,9 @@ const addGeneration = (generations: Map<string, Set<number>>, model: string, que
 };
 
 const countDiffDetails = (acc: Accumulator, stats: CallStats, event: LogLine, model: string): void => {
+  if (isObject(event.input) && Array.isArray(event.input.fresh)) {
+    for (const id of event.input.fresh) if (typeof id === "string") acc.sentFresh.add(id);
+  }
   if (event.error === undefined && noopOps(event.ops)) stats.noop += 1;
   const images = imageScreens(event.input);
   stats.imageAttachments += images.length;
@@ -277,7 +282,7 @@ export function tokenStats(name: string, events: readonly LogLine[]): SessionTok
   const start = events.find((event) => event.type === "start");
   const routeInfo = modelRoute(isObject(start) ? start.model : undefined);
   const usageKind = isObject(start) ? stringOf(start.usage) ?? "meeting" : "meeting";
-  const acc: Accumulator = { byKey: new Map(), queryGenerations: new Map(), remarkAt: new Map(), reflectionDelays: [], remarks: 0, noopFiltered: 0, seconds: 0, screenEvents: 0, screenImages: 0 };
+  const acc: Accumulator = { byKey: new Map(), queryGenerations: new Map(), remarkAt: new Map(), reflectionDelays: [], remarks: 0, noopFiltered: 0, sentFresh: new Set(), seconds: 0, screenEvents: 0, screenImages: 0 };
   for (const event of events) countEvent(acc, event, routeInfo.model);
   const screen = acc.screenImages > 0 ? "あり" as const : "なし" as const;
   return {
@@ -287,6 +292,7 @@ export function tokenStats(name: string, events: readonly LogLine[]): SessionTok
     seconds: acc.seconds,
     remarks: acc.remarks,
     noopFiltered: acc.noopFiltered,
+    sentRemarks: acc.sentFresh.size,
     screenEvents: acc.screenEvents,
     screenImages: acc.screenImages,
     queryRenewals: renewalCount(acc.queryGenerations),
@@ -309,7 +315,7 @@ export function formatSession(s: SessionTokenStats): string {
     noop: sum.noop + row.noop,
     images: sum.images + row.imageAttachments,
   }), { calls: 0, errors: 0, noop: 0, images: 0 });
-  return `| ${s.session} | ${s.route} | ${s.usageKind} | ${Math.round(s.seconds)} | ${s.remarks} | ${s.noopFiltered} | ${s.screenEvents} | ${diff.calls} | ${diff.noop}（${pct(diff.noop, diff.calls - diff.errors)}） | ${diff.images} | ${optional(s.queryRenewals)} | ${s.reflectionCount} | ${delayOf(s.reflectionP50)} | ${delayOf(s.reflectionP90)} |`;
+  return `| ${s.session} | ${s.route} | ${s.usageKind} | ${Math.round(s.seconds)} | ${s.remarks} | ${s.noopFiltered} | ${s.sentRemarks} | ${s.screenEvents} | ${diff.calls} | ${diff.noop}（${pct(diff.noop, diff.calls - diff.errors)}） | ${diff.images} | ${optional(s.queryRenewals)} | ${s.reflectionCount} | ${delayOf(s.reflectionP50)} | ${delayOf(s.reflectionP90)} |`;
 }
 
 const perHour = (tokens: number, seconds: number) => seconds <= 0 ? "-" : String(Math.round((tokens / seconds) * 3600));
@@ -329,8 +335,8 @@ export function formatTables(sessions: readonly SessionTokenStats[]): string {
   return [
     "## ランごと",
     "",
-    "| ラン | モデル経路 | 用途 | 長さ秒 | 発言 | noop除外 | 画面変化 | diff | noop | 画像添付 | query開き直し | 反映遅れ件数 | 反映遅れp50秒 | 反映遅れp90秒 |",
-    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| ラン | モデル経路 | 用途 | 長さ秒 | 発言 | noop除外 | 送信発言 | 画面変化 | diff | noop | 画像添付 | query開き直し | 反映遅れ件数 | 反映遅れp50秒 | 反映遅れp90秒 |",
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...sessionRows,
     "",
     "## 呼び出し種別・モデルごと",
