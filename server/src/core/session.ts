@@ -414,7 +414,11 @@ export type Session = {
   readonly retitle: (title: string) => Effect.Effect<void, EmptyTitle | SessionWriteFailed>;
   readonly push: (remark: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) => Effect.Effect<void, SessionWriteFailed>;
   readonly pushMany: (remarks: ReadonlyArray<SessionPushInput>) => Effect.Effect<void, SessionWriteFailed>;
-  readonly wouldSkipDiff: (remark: Remark, preceding?: readonly Remark[]) => Effect.Effect<boolean>;
+  readonly replayBatch?: {
+    readonly prepare: (input: SessionPushInput) => Effect.Effect<SessionPushInput, SessionWriteFailed>;
+    readonly push: Session["pushMany"];
+  };
+  readonly wouldSkipDiff: (remark: Remark, preceding: readonly SessionPushInput[]) => Effect.Effect<boolean>;
   readonly idle: Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreen: (change: ScreenChange & Pick<typeof ScreenEvent.Type, "ocrFailed">, lines?: ReadonlyArray<string>) => Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreenOff: (off: Pick<typeof ScreenOffEvent["Type"], "start" | "reason">) => Effect.Effect<void, SessionWriteFailed>;
@@ -481,9 +485,15 @@ function takeFresh(pending: readonly Remark[], catchUpUntil: string | undefined,
   return { fresh: pending.slice(0, limit), rest: pending.slice(limit), catchUpUntil: catchingUp ? catchUpUntil : undefined };
 }
 
-const conservativeNoop = (remark: Remark, remarks: readonly Remark[]): boolean => {
-  const previous = remarks.filter((r) => !r.duplicate && hasContent(r.text)).map((r) => r.text);
-  return !remark.duplicate && hasContent(remark.text) && isConservativeNoop(remark.text, previous);
+const skipDiff = (r: Remark, remarks: readonly Remark[], preceding: readonly SessionPushInput[] = []): boolean => {
+  if (r.duplicate || !hasContent(r.text)) return true;
+  const previous: string[] = [];
+  const collect = (item: Remark) => {
+    if (!item.duplicate && hasContent(item.text)) previous.push(item.text);
+  };
+  for (let i = preceding.length - 1; i >= 0 && previous.length < 3; i--) collect(preceding[i]!.remark);
+  for (let i = remarks.length - 1; i >= 0 && previous.length < 3; i--) collect(remarks[i]!);
+  return isConservativeNoop(r.text, previous);
 };
 
 const openSession = Effect.fnUntraced(function* (initial: SessionState, screens: RestoredScreens, logShiftMs: number, carriedTerms: readonly string[], updater?: DiffUpdater["Service"]): Effect.fn.Return<Session, SessionWriteFailed, Scope.Scope | SessionLog> {
@@ -759,13 +769,14 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
   });
 
   const writeRemark = Effect.fnUntraced(function* (r: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) {
+    const eligible = !r.duplicate && hasContent(r.text);
     const noopFiltered = yield* Ref.modify(ref, (s): [boolean, SessionState & Runtime] => {
-      const filtered = conservativeNoop(r, s.remarks);
-      const captionNoops = filtered ? [...s.captionNoops, r] : !r.duplicate && hasContent(r.text) ? [] : s.captionNoops;
+      const filtered = eligible && skipDiff(r, s.remarks);
+      const captionNoops = filtered ? [...s.captionNoops, r] : eligible ? [] : s.captionNoops;
       return [filtered, { ...s, remarks: [...s.remarks, r], captionNoops }];
     });
     const extra = { ...(original === undefined ? {} : { raw: original.raw, words: original.words }), ...(wordTimes === undefined ? {} : { wordTimes }) };
-    const noContent = !r.duplicate && !hasContent(r.text);
+    const noContent = !r.duplicate && !eligible;
     yield* log.write({ type: "remark", remark: r, ...(noContent ? { noContent: true } : {}), ...(noopFiltered ? { noopFiltered: true } : {}), ...extra });
     yield* notifyDiscussionIfIdle;
     if (r.duplicate || noContent || noopFiltered) return;
@@ -807,7 +818,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
         ? { ...s.diffUpdate, nextRetryAt: s.nextRetryAt!, ...failure }
         : { status: s.diffUpdate.status === "stopped" ? "stopped" : "running", ...failure };
     }),
-    wouldSkipDiff: (remark, preceding = []) => Effect.map(Ref.get(ref), (s) => conservativeNoop(remark, [...s.remarks, ...preceding])),
+    wouldSkipDiff: (remark, preceding) => Effect.map(Ref.get(ref), (s) => skipDiff(remark, s.remarks, preceding)),
     unreflectedRemarks: Effect.map(Ref.get(ref), (s) => [...s.reflecting, ...s.pending].map((r) => ({ ...r }))),
     captionRemarks: Effect.map(Ref.get(ref), (s) =>
       [...s.captionNoops, ...s.reflecting, ...s.pending]

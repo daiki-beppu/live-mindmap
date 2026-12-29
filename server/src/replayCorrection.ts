@@ -46,6 +46,7 @@ export const withReplayCorrection = Effect.fnUntraced(function* (
 
   return {
     ...session,
+    replayBatch: { prepare: correctPush, push: session.pushMany },
     push: Effect.fnUntraced(function* (remark, original, wordTimes?) {
       const corrected = yield* correctPush({ remark, ...(original === undefined ? {} : { original }), ...(wordTimes === undefined ? {} : { wordTimes }) });
       yield* session.push(corrected.remark, corrected.original, corrected.wordTimes);

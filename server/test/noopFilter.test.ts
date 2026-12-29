@@ -18,6 +18,7 @@ describe("isConservativeNoop", () => {
   });
 
   it("曜日や名前だけが変わる訂正は言い直しとして捨てない", () => {
+    expect(isConservativeNoop("話題は駅前のビール", ["話題は駅前のビル"])).toBe(false);
     expect(isConservativeNoop("作業は木曜にしよう", ["作業は金曜にしよう"])).toBe(false);
   });
 

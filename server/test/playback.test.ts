@@ -85,11 +85,13 @@ describe("再生", () => {
       const input: Remark[] = [
         { id: "r1", track: "相手", start: 0, end: 1, text: "進め方を相談する" },
         { id: "r2", track: "相手", start: 1, end: 2, text: "助かります" },
+        { id: "f", track: "相手", start: 2, end: 2, text: "はい" },
+        { id: "d", track: "相手", start: 2, end: 2, text: "重複", duplicate: true },
         { id: "r3", track: "相手", start: 2, end: 3, text: "次の対応を確認する" },
         { id: "r4", track: "相手", start: 3, end: 4, text: "残りを整理する" },
       ];
       yield* playback(yield* setup(order), input);
-      expect(order).toEqual(["push:r1", "push:r2", "push:r3", "diff:r1+r3", "push:r4", "diff:r4"]);
+      expect(order).toEqual(["push:r1", "push:r2", "push:f", "push:d", "push:r3", "diff:r1+r3", "push:r4", "diff:r4"]);
     }));
 
   it.effect("待ち時間なし: 同じまとめの中の言い直しも件数に入れない", () =>

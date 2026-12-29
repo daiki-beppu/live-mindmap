@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { makeSession, type DiffInput, type LogEvent, type Remark, type Session } from "../src/core/index.ts";
+import { playback, makeSession, type DiffInput, type LogEvent, type Remark, type Session } from "../src/core/index.ts";
 import { logReadings, withReplayCorrection } from "../src/replayCorrection.ts";
 import { fakeReadings } from "./fixtures/readings.ts";
 import { collectLog, updaterLayer } from "./fixtures/sessionLayers.ts";
@@ -189,3 +189,15 @@ describe("replayCorrection", () => {
     expect(h.calls.flatMap((call) => call.fresh)).toEqual([expected]);
   }));
 });
+
+it.effect("待ち時間なしの再生は元ログの表示ではなく再補正した本文で件数を数える", () => Effect.gen(function* () {
+  const h = yield* setup([]);
+  const replay = yield* h.wrap(h.appendLog);
+  const original = utterance(["助かります", "tasukarimasu"]);
+  yield* playback(replay, [
+    remark("a", 0, 1, zendesk),
+    { ...remark("b", 1, 2, original), ...original, text: "別の表記" },
+    remark("c", 2, 3, notion),
+  ]);
+  expect(h.calls.map((call) => call.fresh.map((r) => r.id))).toEqual([["a", "c"]]);
+}));

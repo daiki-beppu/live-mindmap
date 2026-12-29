@@ -91,7 +91,7 @@ export const playback = Effect.fnUntraced(function* <E = never>(
       if (batch.length === 0) return;
       const items = batch.splice(0, batch.length);
       diffRemarks = 0;
-      yield* session.pushMany(items);
+      yield* (session.replayBatch?.push ?? session.pushMany)(items);
       yield* session.idle;
       yield* ensureUnpaused;
     });
@@ -106,8 +106,9 @@ export const playback = Effect.fnUntraced(function* <E = never>(
     const pushRemark = Effect.fnUntraced(function* (item: PlaybackRemark) {
       const { raw, words, ...r } = item;
       if (!sleep) {
-        const input = { remark: r, ...(raw !== undefined && words !== undefined ? { original: { raw, words } } : {}) };
-        if (!(yield* session.wouldSkipDiff(r, batch.map((p) => p.remark)))) diffRemarks += 1;
+        const source = { remark: r, ...(raw !== undefined && words !== undefined ? { original: { raw, words } } : {}) };
+        const input = session.replayBatch ? yield* session.replayBatch.prepare(source) : source;
+        if (!(yield* session.wouldSkipDiff(input.remark, batch))) diffRemarks += 1;
         batch.push(input);
         if (diffRemarks >= PACED_CALL_REMARKS) yield* pushBatch;
       } else {

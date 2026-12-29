@@ -1,5 +1,5 @@
 const normalizeNoopText = (text: string): string =>
-  text.normalize("NFKC").toLowerCase().replace(/[\s、。,.!！?？ー～…]+/g, "");
+  text.normalize("NFKC").toLowerCase().replace(/[\s、。,.!！?？～…]+/g, "");
 
 const EXACT_NOOP = new Set([
   "はい",
