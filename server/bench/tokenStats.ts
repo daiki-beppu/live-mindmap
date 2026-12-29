@@ -7,7 +7,7 @@ import { describe } from "../src/truthFile.ts";
 import { benchProgram, MissingSessionDir, readInputText, write } from "./entry.ts";
 import { sessionDirs } from "./sessionStats.ts";
 
-const CALL_TYPES = ["diff", "supplement", "katakana", "summary", "summary-visual"] as const;
+const CALL_TYPES = ["diff", "supplement", "katakana", "vocabulary-judge", "summary", "summary-visual"] as const;
 type CallType = (typeof CALL_TYPES)[number];
 
 type Usage = {
@@ -178,7 +178,7 @@ const countDiffDetails = (acc: Accumulator, stats: CallStats, event: LogLine, mo
 
 const modelOf = (event: LogLine, usage: Usage | undefined, fallback: string): string => {
   const judgeModel = isObject(event.judge) ? stringOf(event.judge.model) : undefined;
-  return usage?.model ?? judgeModel ?? fallback;
+  return usage?.model ?? judgeModel ?? stringOf(event.model) ?? fallback;
 };
 
 const statsAt = (acc: Accumulator, callType: CallType, model: string): CallStats => {

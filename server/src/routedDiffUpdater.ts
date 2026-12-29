@@ -1,6 +1,7 @@
 import { Cause, Clock, Effect, Exit, Result, Schema } from "effect";
 import { DiffUpdatePaused, DiffUpdater, type DiffInput, type PreviousResponse, type Remark, type ScreenChange } from "./core/index.ts";
 import type { JudgeAsk, JudgeQuestion } from "./systemOne.ts";
+import { systemOneCorrectionJudge } from "./replacementJudge.ts";
 
 export const SONNET = "claude-sonnet-5-5";
 export const HAIKU = "claude-haiku-5-5";
@@ -22,7 +23,7 @@ const dedupById = (remarks: readonly Remark[]) => {
 };
 
 type Destination = typeof SONNET | typeof HAIKU;
-type Parts = { readonly ask: JudgeAsk; readonly sonnet: DiffUpdater["Service"]; readonly haiku: DiffUpdater["Service"] };
+type Parts = { readonly ask: JudgeAsk; readonly sonnet: DiffUpdater["Service"]; readonly haiku: DiffUpdater["Service"]; readonly judgeName?: string };
 
 const routeScreens = (unseen: Readonly<Record<Destination, readonly ScreenChange[]>>, to: Destination, arrived: readonly ScreenChange[]) => {
   const other = to === SONNET ? HAIKU : SONNET;
@@ -80,6 +81,7 @@ export const routedUpdater = (parts: Parts) => Effect.sync(() => {
 
   return DiffUpdater.of({
     update,
+    judgeCorrection: systemOneCorrectionJudge(parts.ask, parts.judgeName),
     ...(parts.sonnet.katakana ? { katakana: parts.sonnet.katakana } : {}),
     ...(parts.sonnet.reframe ? { reframe: parts.sonnet.reframe } : {}),
     ...(parts.sonnet.summarize ? { summarize: parts.sonnet.summarize } : {}),
