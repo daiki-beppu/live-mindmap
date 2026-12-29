@@ -89,6 +89,15 @@ describe("remarkFlow", () => {
     expect(bubbles(h.frames).every((b) => b.label !== "仮")).toBe(true);
   }));
 
+  it.effect("差分更新から外した noop 発言も入れた発言だけの字幕へ出す", () => Effect.gen(function* () {
+    const h = yield* setup({ captions: "入れた発言だけ", speakerOff: false });
+    yield* h.flow.final(final("相手", 1, 2, "助かります"));
+    yield* h.flow.settle({ kind: "入れ切る" });
+    yield* h.session.idle;
+    expect(h.fresh()).toEqual([]);
+    expect(bubbles(h.frames).map((b) => b.text)).toEqual(["助かります"]);
+  }));
+
   it.effect("締めた時点の補正をfeed待ちで変えない", () => Effect.gen(function* () {
     const feed = bufferedFeed();
     const h = yield* setup({ captions: "入れた発言だけ", feed: feed.factory });

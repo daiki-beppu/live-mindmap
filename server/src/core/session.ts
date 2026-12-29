@@ -18,6 +18,7 @@ import type { SupplementAsk } from "./supplement.ts";
 import { forkSupplementWorker, SupplementInvalid, validateSupplement } from "./sessionSupplement.ts";
 import * as ScreenQueue from "./screenQueue.ts";
 import { hasContent, Remark } from "./remark.ts";
+import { isConservativeNoop } from "./noopFilter.ts";
 import { acceptInferredNames, nameSpeaker as updateSpeakerName, restoreSpeakerName, speakerNameMap, SpeakerNameLogEvent, type SpeakerNameChange, type SpeakerNameTable } from "./speakerNames.ts";
 import type { ChangeEntry, Snapshot, SnapshotNode } from "./snapshot.ts";
 import { Word, WordTime } from "./words.ts";
@@ -101,7 +102,7 @@ export const StartEvent = Schema.Struct({
   model: Schema.optionalKey(Schema.Struct({ name: Schema.String, route: Schema.String, local: Schema.Boolean, model: Schema.optionalKey(Schema.String) })),
 });
 export const TitleEvent = Schema.Struct({ type: Schema.Literal("title"), title: Schema.String });
-export const RemarkEvent = Schema.Struct({ type: Schema.Literal("remark"), remark: Remark, noContent: Schema.optionalKey(Schema.Literal(true)),
+export const RemarkEvent = Schema.Struct({ type: Schema.Literal("remark"), remark: Remark, noContent: Schema.optionalKey(Schema.Literal(true)), noopFiltered: Schema.optionalKey(Schema.Literal(true)),
   raw: Schema.optionalKey(Schema.String), words: Schema.optionalKey(Schema.Array(Word)),
   wordTimes: Schema.optionalKey(Schema.Array(WordTime)) });
 const ScreenRef = Schema.Struct({ start: Schema.Finite, image: Schema.NullOr(Schema.String) });
@@ -231,6 +232,7 @@ type Ledger = {
   processed: readonly Remark[];
   known: ReadonlySet<string>;
   readonly files: Set<string>;
+  readonly noopFiltered: Set<string>;
 };
 type Replay = {
   readonly explainedTerms: ReflectionState["explainedTerms"];
@@ -272,7 +274,7 @@ export const restoreState = Effect.fnUntraced(function* (
 ): Effect.fn.Return<SessionState & { readonly screens: RestoredScreens }, InvalidLogEvent> {
   let discussion = createDiscussionNoticeState();
   let agendaNotice = createAgendaNoticeState();
-  const ledger: Ledger = { remarks: [], byId: new Map(), processed: [], known: new Set(), files: new Set() };
+  const ledger: Ledger = { remarks: [], byId: new Map(), processed: [], known: new Set(), files: new Set(), noopFiltered: new Set() };
   let speakerNames: SpeakerNameTable = new Map();
   let replay: Replay = {
     explainedTerms: new Map(),
@@ -311,6 +313,7 @@ export const restoreState = Effect.fnUntraced(function* (
         const e = yield* decodeRemark(event).pipe(failed);
         ledger.remarks.push(e.remark);
         ledger.byId.set(e.remark.id, e.remark);
+        if (e.noopFiltered === true) ledger.noopFiltered.add(e.remark.id);
         end = Math.max(end, e.remark.end);
         break;
       }
@@ -374,7 +377,7 @@ export const restoreState = Effect.fnUntraced(function* (
   const { remarks, processed, known, files } = ledger;
   const { map, history, queue, diffUpdate } = replay;
   const restoredMap = yield* Effect.fromNullishOr(map).pipe(Effect.mapError(() => new InvalidLogEvent({ index: 0, reason: "ログに start がありません" })));
-  const pending = remarks.filter((r) => !r.duplicate && !known.has(r.id) && hasContent(r.text));
+  const pending = remarks.filter((r) => !r.duplicate && !known.has(r.id) && !ledger.noopFiltered.has(r.id) && hasContent(r.text));
   return { discussion, agendaNotice, explainedTerms: replay.explainedTerms, ...(replay.criteria?.length ? { criteria: replay.criteria } : {}), usage: replay.usage, map: restoredMap, speakerNames, pending, processed, remarks, known, ...history, diffUpdate, ...lastFailureField(replay.lastDiffFailure), screens: { queue, files } };
 });
 
@@ -423,6 +426,11 @@ export type Session = {
   readonly retitle: (title: string) => Effect.Effect<void, EmptyTitle | SessionWriteFailed>;
   readonly push: (remark: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) => Effect.Effect<void, SessionWriteFailed>;
   readonly pushMany: (remarks: ReadonlyArray<SessionPushInput>) => Effect.Effect<void, SessionWriteFailed>;
+  readonly replayBatch?: {
+    readonly prepare: (input: SessionPushInput) => Effect.Effect<SessionPushInput, SessionWriteFailed>;
+    readonly push: Session["pushMany"];
+  };
+  readonly wouldSkipDiff: (remark: Remark, preceding: readonly SessionPushInput[]) => Effect.Effect<boolean>;
   readonly idle: Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreen: (change: ScreenChange & Pick<typeof ScreenEvent.Type, "ocrFailed">, lines?: ReadonlyArray<string>) => Effect.Effect<void, SessionWriteFailed>;
   readonly pushScreenOff: (off: Pick<typeof ScreenOffEvent["Type"], "start" | "reason">) => Effect.Effect<void, SessionWriteFailed>;
@@ -432,6 +440,7 @@ export type Session = {
   readonly nextRetryAt: Effect.Effect<number | undefined>;
   readonly diffUpdateStatus: Effect.Effect<DiffUpdateStatusReport>;
   readonly unreflectedRemarks: Effect.Effect<Remark[]>;
+  readonly captionRemarks: Effect.Effect<Remark[]>;
   readonly exportJson: Effect.Effect<JsonExport>;
 };
 
@@ -447,6 +456,7 @@ type Runtime = {
   readonly nextCall: number;
   readonly reflecting: readonly Remark[];
   readonly catchUpUntil: string | undefined;
+  readonly captionNoops: readonly Remark[];
   readonly screenQueue: ScreenQueue.ScreenQueue;
   readonly screenFiles: ReadonlySet<string>;
 };
@@ -487,10 +497,21 @@ function takeFresh(pending: readonly Remark[], catchUpUntil: string | undefined,
   return { fresh: pending.slice(0, limit), rest: pending.slice(limit), catchUpUntil: catchingUp ? catchUpUntil : undefined };
 }
 
+const skipDiff = (r: Remark, remarks: readonly Remark[], preceding: readonly SessionPushInput[] = []): boolean => {
+  if (r.duplicate || !hasContent(r.text)) return true;
+  const previous: string[] = [];
+  const collect = (item: Remark) => {
+    if (!item.duplicate && hasContent(item.text)) previous.push(item.text);
+  };
+  for (let i = preceding.length - 1; i >= 0 && previous.length < 3; i--) collect(preceding[i]!.remark);
+  for (let i = remarks.length - 1; i >= 0 && previous.length < 3; i--) collect(remarks[i]!);
+  return isConservativeNoop(r.text, previous);
+};
+
 const openSession = Effect.fnUntraced(function* (initial: SessionState, screens: RestoredScreens, logShiftMs: number, carriedTerms: readonly string[], updater?: DiffUpdater["Service"]): Effect.fn.Return<Session, SessionWriteFailed, Scope.Scope | SessionLog> {
   const scope = yield* Effect.scope;
   const targetLog = yield* SessionLog;
-  const ref = yield* Ref.make<SessionState & Runtime>({ ...initial, lastDiffFailure: initial.lastDiffFailure, previousResponse: undefined, retryEnabled: true, nextRetryAt: undefined, inFlight: undefined, nextCall: 0, reflecting: [], catchUpUntil: undefined, screenQueue: screens.queue, screenFiles: screens.files });
+  const ref = yield* Ref.make<SessionState & Runtime>({ ...initial, lastDiffFailure: initial.lastDiffFailure, previousResponse: undefined, retryEnabled: true, nextRetryAt: undefined, inFlight: undefined, nextCall: 0, reflecting: [], catchUpUntil: undefined, captionNoops: [], screenQueue: screens.queue, screenFiles: screens.files });
   const log: SessionLog["Service"] = {
     ...targetLog,
     write: (event) => targetLog.write(event).pipe(Effect.tapError(() =>
@@ -760,12 +781,17 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
   });
 
   const writeRemark = Effect.fnUntraced(function* (r: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) {
-    yield* Ref.update(ref, (s) => ({ ...s, remarks: [...s.remarks, r] }));
+    const eligible = !r.duplicate && hasContent(r.text);
+    const noopFiltered = yield* Ref.modify(ref, (s): [boolean, SessionState & Runtime] => {
+      const filtered = eligible && skipDiff(r, s.remarks);
+      const captionNoops = filtered ? [...s.captionNoops, r] : eligible ? [] : s.captionNoops;
+      return [filtered, { ...s, remarks: [...s.remarks, r], captionNoops }];
+    });
     const extra = { ...(original === undefined ? {} : { raw: original.raw, words: original.words }), ...(wordTimes === undefined ? {} : { wordTimes }) };
-    const noContent = !r.duplicate && !hasContent(r.text);
-    yield* log.write({ type: "remark", remark: r, ...(noContent ? { noContent: true } : {}), ...extra });
+    const noContent = !r.duplicate && !eligible;
+    yield* log.write({ type: "remark", remark: r, ...(noContent ? { noContent: true } : {}), ...(noopFiltered ? { noopFiltered: true } : {}), ...extra });
     yield* notifyDiscussionIfIdle;
-    if (r.duplicate || noContent) return;
+    if (r.duplicate || noContent || noopFiltered) return;
     yield* Ref.update(ref, (s) => ({ ...s, pending: [...s.pending, r], catchUpUntil: s.diffUpdate.status === "paused" ? r.id : s.catchUpUntil }));
   });
 
@@ -804,7 +830,13 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
         ? { ...s.diffUpdate, nextRetryAt: s.nextRetryAt!, ...failure }
         : { status: s.diffUpdate.status === "stopped" ? "stopped" : "running", ...failure };
     }),
+    wouldSkipDiff: (remark, preceding) => Effect.map(Ref.get(ref), (s) => skipDiff(remark, s.remarks, preceding)),
     unreflectedRemarks: Effect.map(Ref.get(ref), (s) => [...s.reflecting, ...s.pending].map((r) => ({ ...r }))),
+    captionRemarks: Effect.map(Ref.get(ref), (s) =>
+      [...s.captionNoops, ...s.reflecting, ...s.pending]
+        .sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id))
+        .map((r) => ({ ...r })),
+    ),
     nameSpeaker,
     retitle,
     exportJson: Effect.map(Ref.get(ref), (s) => toJsonExport(snapshotOf(s), [...s.remarks], speakerNameMap(s.speakerNames))),

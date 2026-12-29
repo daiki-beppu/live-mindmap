@@ -36,6 +36,7 @@ describe("tokenStats", () => {
     ].join("\n")));
 
     expect(stats.remarks).toBe(1);
+    expect(stats.sentRemarks).toBe(1);
     expect(stats.seconds).toBe(10);
     expect(stats.screenEvents).toBe(1);
     expect(stats.screenImages).toBe(1);
@@ -55,6 +56,21 @@ describe("tokenStats", () => {
     expect(output).not.toContain(secret);
     expect(output).toContain("query開き直し");
     expect(output).toContain("cacheWrite");
+  });
+
+  it("noopFiltered の remark は本文を出さず件数だけ数える", () => {
+    const secret = "非公開の相槌";
+    const stats = tokenStats("run-1", parseTokenLog([
+      JSON.stringify({ type: "remark", remark: { id: "r1", end: 1, text: secret }, noopFiltered: true }),
+      JSON.stringify({ type: "remark", remark: { id: "r2", end: 2, text: "通常" } }),
+    ].join("\n")));
+
+    expect(stats).toMatchObject({ remarks: 2, noopFiltered: 1, sentRemarks: 0 });
+    const output = formatTables([stats]);
+    expect(output).toContain("noop除外");
+    expect(output).toContain("送信発言");
+    expect(output).toContain("| run-1 | 不明 | meeting | 2 | 2 | 1 | 0 |");
+    expect(output).not.toContain(secret);
   });
 
   it("query の開き直しはモデルごとの 2 代目以降だけ数える", () => {

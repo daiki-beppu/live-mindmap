@@ -20,7 +20,7 @@ export const directFeed = (inlet: Inlet): Effect.Effect<Feed> =>
   Effect.succeed({ ...inlet, finish: Effect.void, discard: Effect.void });
 
 export const makeRemarkFlow = Effect.fnUntraced(function* <F extends Feed>(options: {
-  session: Pick<Session, "push" | "pushScreen" | "pushScreenOff" | "unreflectedRemarks">;
+  session: Pick<Session, "push" | "pushScreen" | "pushScreenOff" | "captionRemarks">;
   correct: SessionVocabulary["correct"];
   speak: (frame: CaptionsFrame) => Effect.Effect<void>;
   captions: "途中結果から" | "入れた発言だけ";
@@ -31,7 +31,7 @@ export const makeRemarkFlow = Effect.fnUntraced(function* <F extends Feed>(optio
   const captionTexts = yield* Ref.make<ReadonlyMap<string, { readonly text: string; readonly wordTimes: readonly WordTime[]; readonly replacements: readonly Replacement[] }>>(new Map());
   const { preview, emitTo } = yield* createRemarkSettling<SessionWriteFailed>({ ...(options.speakers === undefined ? {} : { speakers: options.speakers }) });
   const relay = yield* createSpeakingRelay({
-    context: Effect.zipWith(session.unreflectedRemarks, Ref.get(captionTexts), (remarks, texts): CaptionContext => ({
+    context: Effect.zipWith(session.captionRemarks, Ref.get(captionTexts), (remarks, texts): CaptionContext => ({
         unreflected: remarks.map(({ id, ...remark }) => {
           const caption = texts.get(id);
           return caption === undefined ? { id, remark } : { id, remark: { ...remark, text: caption.text, wordTimes: caption.wordTimes }, replacements: caption.replacements };
@@ -50,7 +50,7 @@ export const makeRemarkFlow = Effect.fnUntraced(function* <F extends Feed>(optio
       const n = yield* Ref.updateAndGet(count, (c) => c + 1);
       const id = `r${n}`;
       if (wordTimes !== undefined) {
-        const unreflected = new Set((yield* session.unreflectedRemarks).map((r) => r.id));
+        const unreflected = new Set((yield* session.captionRemarks).map((r) => r.id));
         const entry = { text: original?.raw ?? rest.text, wordTimes, replacements };
         yield* Ref.update(captionTexts, (table) => new Map([...table].filter(([key]) => unreflected.has(key)).concat([[id, entry]])));
       }

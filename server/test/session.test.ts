@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { DateTime, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { DiffUpdater, exportFiles, hasContent, makeSession, makeTranscriptSession, restoreSession, type DiffInput, type DiffResult, type InferredSpeakerName, type LogEvent, type Op, type Remark, type Session, type Snapshot, type SnapshotNode } from "../src/core/index.ts";
+import { DiffUpdater, exportFiles, hasContent, makeSession, makeTranscriptSession, restoreSession, restoreState, type DiffInput, type DiffResult, type InferredSpeakerName, type LogEvent, type Op, type Remark, type Session, type Snapshot, type SnapshotNode } from "../src/core/index.ts";
 import { playBatches } from "./fixtures/batches.ts";
 import { collectLog, logLayer, settleUntil, updaterLayer, type UpdateFailure } from "./fixtures/sessionLayers.ts";
 
@@ -208,6 +208,45 @@ describe("ログ", () => {
         dropped: [{ op: bad, reason: "対象が無い" }],
         call: { startedAt: expect.any(String), endedAt: expect.any(String) },
       });
+    }));
+
+  it.effect("保守的な noop 発言は差分更新へ送らず、件数だけ remark の行に残す", () =>
+    Effect.gen(function* () {
+      const { session, calls, events } = yield* setup([{ op: "noop", reason: "台本" }]);
+      const noop = remark("助かります");
+      yield* session.push(noop);
+      yield* session.idle;
+      expect(calls).toHaveLength(0);
+
+      yield* session.push(remark("採用計画を話します"));
+      yield* session.idle;
+      expect(calls).toHaveLength(1);
+      expect(freshIds(calls[0]!)).not.toContain(noop.id);
+      const row = events.find((event) => event.type === "remark" && event.remark.id === noop.id);
+      expect(row).toMatchObject({ noopFiltered: true });
+    }));
+
+  it.effect("noop 発言は字幕用には次の本文発言まで残し、差分更新の未反映には入れない", () =>
+    Effect.gen(function* () {
+      const gate = manual();
+      const session = yield* open(gate.update);
+      const noop = remark("助かります");
+      yield* session.push(noop);
+      expect((yield* session.captionRemarks).map((r) => r.id)).toEqual([noop.id]);
+      expect(yield* session.unreflectedRemarks).toEqual([]);
+
+      const next = remark("採用計画を話します");
+      yield* session.push(next);
+      expect((yield* session.captionRemarks).map((r) => r.id)).toEqual([next.id]);
+    }));
+
+  it.effect("noopFiltered の remark は restore しても差分更新へ送り直さない", () =>
+    Effect.gen(function* () {
+      const state = yield* restoreState([
+        { type: "start", title: "定例" },
+        { type: "remark", remark: { id: "r-noop", track: "相手", start: 0, end: 1, text: "助かります" }, noopFiltered: true },
+      ]);
+      expect(state.pending).toEqual([]);
     }));
 
   it.effect("差分更新がトークン数を返すと、diff の行の usage にそのまま入り、返さない回の行には usage のキー自体が付かない", () =>
@@ -1947,7 +1986,7 @@ describe("話者の名前の確認", () => {
   it.effect("根拠の発言が無い・話者がラベルと合わない・自分の発言・ラベルの無い相手の発言を根拠にした名前は捨てる。通る名前だけが渡る", () =>
     Effect.gen(function* () {
       const warmup = spoken("始めます", "相手 A");
-      const a = spoken("お願いします", "相手 A");
+      const a = spoken("資料を確認します", "相手 A");
       const b = spoken("田中です", "相手 B");
       const mine = spoken("田中さんですね", "自分", "自分");
       const bare = spoken("それは来週にしましょう", undefined);
@@ -2001,8 +2040,8 @@ describe("話者の名前の確認", () => {
 
   it.effect("名前が無い回・通る名前が無い回には、名前行と export のキーを出さない", () =>
     Effect.gen(function* () {
-      const a = spoken("お願いします", "相手 A");
-      const b = spoken("はい", "相手 B");
+      const a = spoken("資料を確認します", "相手 A");
+      const b = spoken("進めます", "相手 B");
       const { update } = withNames({}, { names: [name("相手 B", a.id)] });
       const events: LogEvent[] = [];
       const session = yield* open(update, events);
