@@ -381,12 +381,14 @@ const recordPlayback = Effect.fn("recordPlayback")(function* (
   const carriedTerms = input.vocabulary?.flatMap((line) => line.words.filter((word) => word.source === "carried").map((word) => word.surface)) ?? [];
   const { session, appendLog } = yield* openLoggedSession({ dir, title: input.title, criteria: input.criteria, usage: input.usage, agenda: input.agenda, carryover: input.carryover, send, model, carriedTerms });
   if (send !== undefined) yield* send({ type: "session-mode", local: model.local, session: basename(dir) });
+  const updater = yield* DiffUpdater;
   const replaying = input.vocabulary === undefined
     ? session
     : yield* withReplayCorrection(session, {
         vocab: input.vocabulary,
         commonWords: yield* loadCommonWords(COMMON_WORDS_PATH).pipe(Effect.orDie),
         appendLog,
+        ...(updater.judgeCorrection === undefined ? {} : { judgeCorrection: updater.judgeCorrection }),
       });
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
@@ -423,7 +425,7 @@ const play = Command.make(
       Argument.withDescription(
         "再生する文字起こしファイル（kanary transcribe の JSON）、または過去のセッションのフォルダ（log.jsonl を持つフォルダ）。"
           + "フォルダのときは、ログの発言と共有画面の変化（screen・screen-off）を元の時刻のまま流し、画像は元のフォルダの screens/ から読む。題名は元のログの最後の題名（start の行か、あとから変えた title の行）を使う。"
-          + "発言は、ログの vocab の行（読み）・screen の lines・発言の raw と words から今の補正の規則で直し直す（読みのサブコマンドもモデルも呼ばない。raw と words の無い古い発言は直さない）",
+          + "発言は、ログの vocab の行（読み）・screen の lines・発言の raw と words から今の補正の規則で直し直す（読みのサブコマンドは呼ばない。判定による振り分けを使うときは、置き換え候補のある発言だけ判定モデルへ送る。raw と words の無い古い発言は直さない）",
       ),
     ),
     realtime: Flag.Boolean("realtime").pipe(

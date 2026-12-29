@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { makeSession, type DiffInput, type LogEvent, type Remark, type Session } from "../src/core/index.ts";
+import { makeSession, type CorrectionJudgeAsk, type DiffInput, type LogEvent, type Remark, type Session } from "../src/core/index.ts";
 import { logReadings, withReplayCorrection } from "../src/replayCorrection.ts";
 import { fakeReadings } from "./fixtures/readings.ts";
 import { collectLog, updaterLayer } from "./fixtures/sessionLayers.ts";
@@ -23,7 +23,7 @@ const notion = utterance(["ノー", "nō"], ["ション", "shon"], ["を", "wo"]
 const corrected = "今日はZendeskで確認します。";
 const remark = (id: string, start: number, end: number, original: Original): Remark => ({ id, track: "相手", start, end, text: original.raw });
 
-const setup = Effect.fnUntraced(function* (vocab: ReadonlyArray<VocabLine>) {
+const setup = Effect.fnUntraced(function* (vocab: ReadonlyArray<VocabLine>, judgeCorrection?: CorrectionJudgeAsk) {
   const events: LogEvent[] = [];
   const calls: DiffInput[] = [];
   const readings = fakeReadings({ Zendesk: "zendesuku", Notion: "nōshon", 葛西: "kasai" });
@@ -33,7 +33,12 @@ const setup = Effect.fnUntraced(function* (vocab: ReadonlyArray<VocabLine>) {
   })));
   const base = yield* makeSession({ title: "再生" }).pipe(Effect.provide(layer));
   const appendLog = (event: LogEvent) => Effect.sync(() => { events.push(event); });
-  const wrap = (log: typeof appendLog) => withReplayCorrection(base, { vocab, commonWords: new Set(), appendLog: log }).pipe(Effect.provide(layer));
+  const wrap = (log: typeof appendLog) => withReplayCorrection(base, {
+    vocab,
+    commonWords: new Set(),
+    appendLog: log,
+    ...(judgeCorrection === undefined ? {} : { judgeCorrection }),
+  }).pipe(Effect.provide(layer));
   const remarks = () => events.filter((event): event is Extract<LogEvent, { type: "remark" }> => event.type === "remark");
   const vocabWords = () => events.flatMap((event) => event.type === "vocab" ? event.words : []);
   return { base, wrap, appendLog, events, calls, readings, remarks, vocabWords };
@@ -151,6 +156,27 @@ describe("replayCorrection", () => {
     expect(h.readings.calls).toEqual([]);
   }));
 
+
+  it.effect("置き換え候補を文脈判定へ渡し、確信した no なら再生でも誤変換を復活させない（Issue #2314）", () => Effect.gen(function* () {
+    const judged = utterance(["結果", "kekka"], ["は", "ha"], ["だった", "datta"], ["じゃん", "jan"]);
+    const inputs: Parameters<CorrectionJudgeAsk>[0][] = [];
+    const h = yield* setup(
+      [{ type: "vocab", words: [{ surface: "JAN", romaji: "jan", source: "user" }] }],
+      (input) => Effect.sync(() => {
+        inputs.push(input);
+        return { ok: true as const, model: "test-judge", judgments: [{ keep: false, confidence: 0.95 }] };
+      }),
+    );
+    const replay = yield* h.wrap(h.appendLog);
+    yield* replay.push(remark("r1", 0, 5, judged), judged);
+    yield* replay.flush;
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]!.text).toBe(judged.raw);
+    expect(inputs[0]!.replacements).toEqual([{ location: 6, length: 3, span: "じゃん", surface: "JAN", score: 1, source: "user" }]);
+    expect(h.remarks().map((line) => line.remark.text)).toEqual([judged.raw]);
+    expect(h.calls.flatMap((input) => input.fresh).map((r) => r.text)).toEqual([judged.raw]);
+    expect(h.events.filter((event) => event.type === "model-call")).toEqual([{ type: "model-call", call: "vocabulary-judge", model: "test-judge" }]);
+  }));
 
   it.effect("pushMany も各発言を raw から直し、まとめて差分更新へ渡す", () => Effect.gen(function* () {
     const h = yield* setup([{ type: "vocab", words: [{ surface: "Zendesk", romaji: "zendesuku", source: "user" }] }]);

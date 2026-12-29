@@ -822,6 +822,43 @@ describe("CLI", () => {
       expect(external.openClaudeUpdater).toHaveBeenCalledTimes(2);
     }));
 
+    it.effect("過去のセッションを再生するときも、置き換え候補を判定して確信した no なら誤変換を復活させない（Issue #2314）", () => Effect.gen(function* () {
+      const root = yield* temporaryDirectory;
+      const sessions = join(root, "sessions");
+      const source = join(root, "saved");
+      mkdirSync(source);
+      const original = {
+        raw: "結果はだったじゃん",
+        words: [
+          { surface: "結果", romaji: "kekka", location: 0, length: 2 },
+          { surface: "は", romaji: "ha", location: 2, length: 1 },
+          { surface: "だった", romaji: "datta", location: 3, length: 3 },
+          { surface: "じゃん", romaji: "jan", location: 6, length: 3 },
+        ],
+      };
+      writeFileSync(join(source, "log.jsonl"), [
+        { type: "start", title: "合成会議" },
+        { type: "vocab", words: [{ surface: "JAN", romaji: "jan", source: "user" }] },
+        { type: "remark", remark: { id: "r1", track: "相手", start: 0, end: 1, text: "結果はだったJAN" }, ...original },
+      ].map((line) => JSON.stringify(line)).join("\n") + "\n");
+      const deps = dependencies(sessions, "0", judging);
+      scripted();
+      const questionNames: string[][] = [];
+      const client = HttpClient.make((request) => Effect.sync(() => {
+        const body = request.body._tag === "Uint8Array" ? JSON.parse(new TextDecoder().decode(request.body.body)) : { questions: {} };
+        const names = Object.keys(body.questions);
+        questionNames.push(names);
+        const answers = Object.fromEntries(names.map((name) => [name, { type: "noul", noul: name.startsWith("replacement-") ? 0.05 : 0.9 }]));
+        return HttpClientResponse.fromWeb(request, new Response(JSON.stringify({ answers }), { headers: { "content-type": "application/json" } }));
+      }));
+      yield* runCli(["play", source]).pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.provide(deps.layer));
+      expect(questionNames).toContainEqual(["replacement-0"]);
+      const played = join(sessions, readdirSync(sessions)[0]!);
+      const log = readFileSync(join(played, "log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { type: string; remark?: { text: string }; call?: string });
+      expect(log.filter((line) => line.type === "remark").map((line) => line.remark!.text)).toEqual([original.raw]);
+      expect(log.filter((line) => line.type === "model-call").map((line) => line.call)).toEqual(["vocabulary-judge"]);
+    }));
+
     it.effect("--model で claude を名指しすると判定を呼ばず、updater は 1 本だけ準備する", () => Effect.gen(function* () {
       const root = yield* temporaryDirectory;
       const deps = dependencies(join(root, "sessions"), "0", judging);
