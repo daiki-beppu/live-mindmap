@@ -7,6 +7,8 @@ describe("isConservativeNoop", () => {
     expect(isConservativeNoop("はい、わかりました", [])).toBe(true);
     expect(isConservativeNoop("お疲れさまでした", [])).toBe(true);
     expect(isConservativeNoop("見えてます", [])).toBe(false);
+    expect(isConservativeNoop("お願いします", [])).toBe(false);
+    expect(isConservativeNoop("それで合ってます？", [])).toBe(false);
   });
 
   it("直前とほぼ同じ長い言い直しだけを除外し、短い部分一致は残す", () => {

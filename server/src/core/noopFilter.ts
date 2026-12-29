@@ -8,7 +8,6 @@ const EXACT_NOOP = new Set([
   "なるほど",
   "そうですね",
   "了解です",
-  "お願いします",
   "ありがとうございます",
   "お疲れさまでした",
   "お疲れさまです",
@@ -38,6 +37,6 @@ const restatement = (text: string, previous: readonly string[]): boolean => {
 
 export const isConservativeNoop = (text: string, previous: readonly string[]): boolean => {
   const normalized = normalizeNoopText(text);
-  if (EXACT_NOOP.has(normalized)) return true;
+  if (!/[?？]/.test(text) && EXACT_NOOP.has(normalized)) return true;
   return restatement(text, previous);
 };
