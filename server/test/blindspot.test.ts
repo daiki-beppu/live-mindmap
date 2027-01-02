@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { embedReviewLog, makeSession, mapOnlyReviewEvents, restoreSession, type LogEvent, type Op, type Remark, type Session } from "../src/core/index.ts";
+import { createBlindspotState, embedReviewLog, makeSession, mapOnlyReviewEvents, mapWithAgenda, observeBlindspots, restoreSession, type LogEvent, type Op, type Remark, type Session } from "../src/core/index.ts";
 import { collectLog, updaterLayer } from "./fixtures/sessionLayers.ts";
 
 const spoken = (end: number): Remark => ({ id: `r${end}`, track: "相手", start: end - 1, end, text: "合成の発言です。" });
@@ -94,4 +94,18 @@ describe("議論の死角の AI 提案", () => {
     expect(exported).toContain("撤退基準");
     expect(exported).not.toContain("撤退・中止の基準");
   }));
+
+  it("会議外の補足に観点の言葉が入っても提案を昇格させない", () => {
+    const map = mapWithAgenda("新サービス会議", agenda);
+    const first = observeBlindspots(createBlindspotState(), map, 1, 1);
+    expect([...first.state.active.values()].some((proposal) => proposal.key === "withdrawal")).toBe(true);
+
+    const id = `n${map.nextId++}`;
+    map.nodes[id] = { id, parent: "root", kind: "補足", text: "撤退基準の一般的な例", origin: "会議の外", evidence: ["r1"] };
+    map.order.push(id);
+    const second = observeBlindspots(first.state, map, 2, 2);
+
+    expect(second.events.filter((event) => event.type === "blindspot-promoted")).toEqual([]);
+    expect([...second.state.active.values()].some((proposal) => proposal.key === "withdrawal")).toBe(true);
+  });
 });

@@ -135,7 +135,7 @@ const coverage = (map: MeetingMap): ReadonlyMap<string, string> => {
   const covered = new Map<string, string>();
   for (const id of map.order) {
     const node = map.nodes[id]!;
-    if (node.id === ROOT_ID) continue;
+    if (node.id === ROOT_ID || (node.kind === "補足" && node.origin === "会議の外")) continue;
     for (const dimension of DIMENSIONS) {
       if (!covered.has(dimension.key) && includesKeyword(node.text, dimension)) covered.set(dimension.key, node.id);
     }
