@@ -171,6 +171,23 @@ describe("補足の書き出し", () => {
     expect(rows.filter((row: { type: string }) => row.type === "supplement").every((row: { category?: unknown }) => row.category === null)).toBe(true);
   }));
 
+  it.effect("map.html は親に無い1件の根拠で言い直した確認の問いも復元する", () => Effect.gen(function* () {
+    const log = supplementLog("SLO", ["r2"]).map((row) => {
+      if (row.type === "diff") return { ...row, ops: row.ops.map((op) => op.op === "add" && op.ref === "a" ? { ...op, evidence: ["r1"] } : op) };
+      if (row.type === "supplement" && row.op?.op === "add" && row.op.parent === "n1") {
+        const { term: _term, ...withoutTerm } = row;
+        return { ...withoutTerm, category: "認知のズレ" as const, op: { ...row.op, evidence: ["r1", "r2"], origin: "会議の中" as const } };
+      }
+      if (row.type === "supplement" && row.op?.op === "update") {
+        const { term: _term, ...withoutTerm } = row;
+        return { ...withoutTerm, category: "認知のズレ" as const, op: { ...row.op, node: "n3", evidence: ["r2"], origin: "会議の中" as const } };
+      }
+      return row;
+    });
+    const rows = JSON.parse(embeddedText(embedReviewLog(TEMPLATE, yield* prepareReviewEvents(log))));
+    expect(reviewSnapshot(rows)).toEqual(reviewSnapshot(log));
+  }));
+
   it.effect("map.html の埋め込みは追加・更新の補足を種別と出どころ付きで持ち、最後のマップに復元できる", () => Effect.gen(function* () {
     const log = supplementLog("SLO", ["r2"]);
     const rows = JSON.parse(embeddedText(embedReviewLog(TEMPLATE, yield* prepareReviewEvents(log))));
