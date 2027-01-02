@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { ROOT_ID, type MeetingMap } from "./map.ts";
+import { ROOT_ID, type MapNode, type MeetingMap } from "./map.ts";
 
 export const BLINDSPOT_LIMIT = 3;
 
@@ -53,7 +53,7 @@ type Dimension = {
 };
 
 const DIMENSIONS: readonly Dimension[] = [
-  { key: "withdrawal", text: "撤退・中止の基準", keywords: ["撤退", "中止", "停止条件", "やめる", "終了条件", "撤退基準"] },
+  { key: "withdrawal", text: "撤退・中止の基準", keywords: ["撤退", "中止", "停止条件", "やめる", "終了条件", "撤退基準", "打ち切"] },
   { key: "success", text: "成功指標と測り方", keywords: ["成功指標", "KPI", "測り方", "効果測定", "達成条件", "成功条件", "うまくい"] },
   { key: "scope", text: "対象範囲と除外条件", keywords: ["対象範囲", "除外条件", "対象外", "範囲"] },
   { key: "risk", text: "失敗時のリスクと対策", keywords: ["リスク", "失敗", "対策", "懸念", "心配", "障害"] },
@@ -131,16 +131,24 @@ export function rejectBlindspot(state: BlindspotState, id: string, at: number): 
 const includesKeyword = (text: string, dimension: Dimension): boolean =>
   dimension.keywords.some((keyword) => text.toLowerCase().includes(keyword.toLowerCase()));
 
+const matchingDimensions = (text: string): readonly Dimension[] =>
+  DIMENSIONS.filter((dimension) => includesKeyword(text, dimension));
+
+const coverageText = (node: MapNode, map: MeetingMap): string => {
+  if (node.kind !== "決定" || node.parent === null) return node.text;
+  const parent = map.nodes[node.parent];
+  if (parent?.kind !== "論点") return node.text;
+  // 事前論点には根拠がなくても、直下の決定がその問いへの答えになる。
+  // 複数観点を含む論点名をそのまま足すと、一部だけの決定で別観点まで消える。
+  return matchingDimensions(parent.text).length === 1 ? `${parent.text}\n${node.text}` : node.text;
+};
+
 const coverage = (map: MeetingMap): ReadonlyMap<string, string> => {
   const covered = new Map<string, string>();
   for (const id of map.order) {
     const node = map.nodes[id]!;
     if (node.id === ROOT_ID || node.kind === "補足" || node.evidence.length === 0) continue;
-    // 事前論点には根拠がなくても、直下の決定がその問いへの答えになる。
-    // 複数観点を含む論点名をそのまま足すと、一部だけの決定で別観点まで消える。
-    const parent = node.kind === "決定" && node.parent !== null ? map.nodes[node.parent] : undefined;
-    const parentDimensions = parent?.kind === "論点" ? DIMENSIONS.filter((dimension) => includesKeyword(parent.text, dimension)) : [];
-    const text = parent?.kind === "論点" && parentDimensions.length === 1 ? `${parent.text}\n${node.text}` : node.text;
+    const text = coverageText(node, map);
     for (const dimension of DIMENSIONS) {
       if (!covered.has(dimension.key) && includesKeyword(text, dimension)) covered.set(dimension.key, node.id);
     }
