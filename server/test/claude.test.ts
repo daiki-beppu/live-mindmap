@@ -251,8 +251,8 @@ describe("差分更新の query の使い回し", () => {
 
       expect(created).toHaveLength(2);
       expect(created[0]!.messages).toHaveLength(2);
-      expect(created[0]!.options.systemPrompt).toBe(diffSystemFor("stateful", "solo"));
-      expect(created[1]!.options.systemPrompt).toBe(diffSystemFor("stateful", "meeting"));
+      expect(created[0]!.options.systemPrompt).toBe(diffSystemFor("stateful", "solo", { supplements: true }));
+      expect(created[1]!.options.systemPrompt).toBe(diffSystemFor("stateful", "meeting", { supplements: true }));
       expect(contents(created[1]!)).toEqual([buildPrompt(input(3))]);
     }));
 });

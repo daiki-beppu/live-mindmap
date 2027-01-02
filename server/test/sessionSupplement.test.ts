@@ -310,6 +310,25 @@ describe("セッションの補足", () => {
     yield* h.reply(1, none);
   }));
 
+  it.effect.each([
+    { origin: "会議の中", id: "r3" },
+    { origin: "会議の外", id: "r2" },
+  ] as const)("問い合わせ後の発言や会議外の説明を確認の問いに使わない ($origin / $id)", ({ origin, id }) => Effect.gen(function* () {
+    const h = yield* setup();
+    yield* h.step([{ op: "add", ref: "point", parent: "root", kind: "論点", text: "公開日", evidence: ["r1"] }]);
+    yield* h.reply(0, none);
+    yield* h.step([], "社内テスト開始の予定です", ["n1"]);
+    yield* waitFor(() => h.calls.length === 2, "確認の問い合わせ");
+    yield* h.step([], "別の話に移ります");
+    yield* h.reply(1, {
+      op: { op: "add", parent: "n1", text: "公開とテストのどちらですか", evidence: ["r1", id], origin },
+      category: "認知のズレ",
+    });
+    yield* h.step([]);
+    expect(lines(h.events)).toEqual([]);
+    expect((yield* h.session.snapshot).nodes.some((n) => n.kind === "補足")).toBe(false);
+  }));
+
   it.effect("確認の問いは対象に無い根拠発言も使って表示し、解消後のdeleteを消去待ち無しで反映する", () => Effect.gen(function* () {
     const h = yield* setup();
     yield* h.step([{ op: "add", ref: "point", parent: "root", kind: "論点", text: "6月末のリリース", evidence: ["r1"] }], "6月末にリリースします");

@@ -85,7 +85,7 @@ export const layerClaude = (model: string) => Layer.effect(
     const sdk = yield* AgentSdk;
     const tuning = claudeTuning(model);
     const diffSystem = (usage: SessionUsage) => {
-      const base = diffSystemFor("stateful", usage);
+      const base = diffSystemFor("stateful", usage, { supplements: true });
       return tuning.systemAppend ? `${base}\n\n${tuning.systemAppend}` : base;
     };
     const sessionScope = yield* Scope.Scope;

@@ -20,6 +20,8 @@ Stop and ask only when an action goes beyond what the user asked for:
 - Adding model calls beyond the documented behavior of the requested command
 - Changing the model destination
 
+When explaining model use, include automatic clarification questions. With supplements enabled, a possible difference in meaning or its resolution can trigger a supplement call with recent remarks beyond the node’s evidence. This is part of normal map generation and needs no separate confirmation.
+
 ## Action tiers
 
 | Tier | Operations |

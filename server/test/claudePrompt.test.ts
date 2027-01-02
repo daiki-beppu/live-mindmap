@@ -30,7 +30,10 @@ describe("Agent SDK を読み込めない環境でのプロンプト生成", () 
 
   it("会議用の system prompt は従来のままで、solo には壁打ちの重点を足す", async () => {
     const { DIFF_SYSTEM, STATELESS_DIFF_SYSTEM, diffSystemFor } = await import("../src/claudePrompt.ts");
-    expect(diffSystemFor("stateful", "meeting")).toBe(DIFF_SYSTEM);
+    expect(diffSystemFor("stateful", "meeting", { supplements: true })).toBe(DIFF_SYSTEM);
+    for (const mode of ["stateful", "stateless"] as const) {
+      expect(diffSystemFor(mode, "meeting")).not.toContain("divergence");
+    }
     expect(diffSystemFor("stateless", "meeting")).toBe(STATELESS_DIFF_SYSTEM);
     for (const mode of ["stateful", "stateless"] as const) {
       const solo = diffSystemFor(mode, "solo");
