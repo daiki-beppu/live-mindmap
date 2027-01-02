@@ -123,6 +123,7 @@ export const DiffEvent = Schema.Struct({
   }),
   ops: Schema.mutable(Schema.Array(Op)),
   dropped: Schema.mutable(Schema.Array(Dropped)),
+  divergence: Schema.optionalKey(Schema.mutable(Schema.Array(Schema.String))),
   error: Schema.optionalKey(Schema.String),
   processedRemarks: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   usage: Schema.optionalKey(DiffUsage),
@@ -689,11 +690,11 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
           ),
           Effect.flatMap(({ exit, call }) =>
             exit.pipe(
-              Effect.flatMap(({ ops, usage, judge, query, processedRemarks, names, supplement }) => {
+              Effect.flatMap(({ ops, usage, judge, query, processedRemarks, names, supplement, divergence }) => {
                 const count = processedRemarks ?? fresh.length;
                 return !Number.isInteger(count) || count <= 0 || count > fresh.length
                   ? Effect.fail({ _tag: "InvalidProcessedRemarks", message: "反映数が入力の発言数に対して不正です", ...(judge === undefined ? {} : { judge }) })
-                  : Effect.succeed({ ok: true as const, ops, names, usage, judge, query, processedRemarks, supplement, count, call: call as CallTimes | undefined });
+                  : Effect.succeed({ ok: true as const, ops, names, usage, judge, query, processedRemarks, supplement, divergence, count, call: call as CallTimes | undefined });
               }),
               Effect.catchCause((cause) => Effect.map(classifyUnlessInterrupt(cause), (failure) => ({ ...failure, call: call as CallTimes | undefined }))),
             ),
@@ -740,7 +741,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
           const { event, dropped, accepted, before, reflectedAt } = yield* Ref.modify(ref, (s) => {
             const byId = new Map(s.remarks.map((r) => [r.id, r]));
             const ops = attributePeople(outcome.ops, byId);
-            const event: typeof DiffEvent.Type = { type: "diff", input, ops, dropped: [], ...presentFields(outcome, ["processedRemarks", "usage", "judge", "query", "call"]) };
+            const event: typeof DiffEvent.Type = { type: "diff", input, ops, dropped: [], ...presentFields(outcome, ["processedRemarks", "usage", "judge", "query", "call", "divergence"]) };
             const applied = reflectDiff({ map: s.map, explainedTerms: s.explainedTerms, criteria: s.criteria, history: s, ledger: { byId, known: s.known, processed: s.processed } }, event);
             const screenQueue = ScreenQueue.consume(s.screenQueue, event, cutoff);
             const accepted = acceptInferredNames(outcome.names, applied.state.ledger.known, byId);
@@ -758,7 +759,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
         }));
         if (state.status === "paused") yield* log.write({ type: "diff-update-resumed" });
         yield* Effect.forEach(accepted, ({ label, name, basis }) => nameSpeaker({ label, name, source: "推定", basis }), { discard: true });
-        yield* transition(Effect.flatMap(Ref.get(ref), (current) => supplements.enqueue(before, current, outcome.supplement ?? updater.supplement)));
+        yield* transition(Effect.flatMap(Ref.get(ref), (current) => supplements.enqueue(before, current, outcome.supplement ?? updater.supplement, outcome.divergence)));
       }),
     );
   }

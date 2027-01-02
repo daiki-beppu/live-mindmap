@@ -102,7 +102,8 @@ const DiffOps = Op.mapMembers(([add, update, ...rest]) => [
   update.mapFields((fields) => ({ ...fields, evidence: fields.evidence.check(Schema.isMinLength(1)) })),
   ...rest,
 ] as const);
-export const DiffOperations = Schema.Struct({ ops: Schema.mutable(Schema.Array(DiffOps)), names: Schema.optionalKey(Schema.mutable(Schema.Array(InferredSpeakerName))) });
+const Divergence = Schema.mutable(Schema.Array(Schema.String)).annotate({ description: "同じ語・期限・対象範囲の意味や前提が発言どうしで食い違う可能性がある、既存の論点・決定の id。意見の相違や訂正だけでは入れない" });
+export const DiffOperations = Schema.Struct({ ops: Schema.mutable(Schema.Array(DiffOps)), names: Schema.optionalKey(Schema.mutable(Schema.Array(InferredSpeakerName))), divergence: Schema.optionalKey(Divergence) });
 export const PlainDiffOperations = Schema.Struct({
   ...DiffOperations.fields,
   ops: Schema.mutable(Schema.Array(DiffOps.mapMembers(([add, update, ...rest]) => [

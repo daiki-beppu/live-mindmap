@@ -1638,7 +1638,7 @@ describe("cli publish の中身の段と確認の終了コード 4（Issue #1252
       { op: "add", kind: "補足", origin: "会議の外", text },
       { op: "update", kind: "補足", origin: "会議の中", text },
     ]);
-    for (const row of supplements) expect(["用語", "背景", "案の違い", "理由", "前の決定とのつながり", "未確認", "推奨"]).not.toContain(row.category);
+    for (const row of supplements) expect(["用語", "背景", "案の違い", "理由", "前の決定とのつながり", "未確認", "認知のズレ", "推奨"]).not.toContain(row.category);
     expect(reviewSnapshot(rows).nodes.filter((n) => n.kind === "補足")).toMatchObject([
       { parent: "n1", kind: "補足", origin: "会議の外", text },
       { parent: "n2", kind: "補足", origin: "会議の中", text },

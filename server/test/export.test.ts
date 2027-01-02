@@ -141,7 +141,7 @@ describe("壁打ちから次の会議のアジェンダへの書き出し", () =
 });
 
 describe("補足の書き出し", () => {
-  const categories = ["用語", "背景", "案の違い", "理由", "前の決定とのつながり", "未確認", "推奨"] as const;
+  const categories = ["用語", "背景", "案の違い", "理由", "前の決定とのつながり", "未確認", "認知のズレ", "推奨"] as const;
 
   it.effect("map.json は復元した補足の種別・両方の出どころ・添える先と根拠を保持する", () => Effect.gen(function* () {
     const session = yield* restore(supplementLog("SLO", ["r2"]));
@@ -169,7 +169,10 @@ describe("補足の書き出し", () => {
   }));
 
   it.effect.each(categories)("map.html は補足行の区分「%s」を出さず、元ログを保持する", (category) => Effect.gen(function* () {
-    const log = supplementLog("SLO", ["r2"]).map((row) => row.type === "supplement" ? { ...row, category } : row);
+    const log = supplementLog("SLO", ["r2"]).map((row) => row.type === "supplement" ? {
+      ...row, category,
+      ...(category === "認知のズレ" && row.op?.op === "add" ? { op: { ...row.op, evidence: ["r1", "r2"] } } : {}),
+    } : row);
     const before = JSON.stringify(log);
     const rows = JSON.parse(embeddedText(embedReviewLog(TEMPLATE, yield* prepareReviewEvents(log))));
     const supplements = rows.filter((row: { type: string }) => row.type === "supplement");

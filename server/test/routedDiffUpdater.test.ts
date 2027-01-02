@@ -65,7 +65,7 @@ describe("振り分け: 行き先（しきい値 0.3）", () => {
     const router = yield* routedUpdater({ ask: judge.ask, sonnet: service(SONNET), haiku: service(HAIKU) });
     const first = yield* router.update(input([remark(1)]));
     const second = yield* router.update(input([remark(2)]));
-    const context = { targets: [], carriedTerms: [], explainedTerms: [] };
+    const context = { targets: [], recent: [], carriedTerms: [], explainedTerms: [] };
     yield* first.supplement!(context);
     yield* second.supplement!(context);
     expect(called).toEqual([HAIKU, SONNET]);

@@ -9,7 +9,7 @@ import { emptyMap, type DiffInput, type MeetingMap, type Op, type ScreenChange, 
 
 // 実際の SDK は 1 つの応答を内容のブロックごとに別の assistant として流し、同じ message.id・同じ入力とキャッシュの usage を持つ。
 // その output_tokens は仮の小さい値で、その turn の正しい usage は result が持つ。modelUsage・total_cost_usd は query 全体の累計
-type Behavior = "supplement" | "supplementMany" | "supplementNone" | "limit" | "limitNoReset" | "warned" | "readings" | "reframe" | "summary" | "ok" | "fail" | "throw" | "end" | "missing" | "invalid" | "extra" | "names" | "badBasis" | "hang" | "retried" | "nullcache";
+type Behavior = "supplement" | "supplementMany" | "supplementNone" | "limit" | "limitNoReset" | "warned" | "readings" | "reframe" | "summary" | "ok" | "fail" | "throw" | "end" | "missing" | "invalid" | "extra" | "names" | "badBasis" | "divergence" | "hang" | "retried" | "nullcache";
 type Message = { type: string; message?: { role?: string; content?: unknown }; parent_tool_use_id?: unknown };
 
 const assistant = (id: string, outputTokens: number, model = "claude-haiku-5-5") => ({
@@ -37,6 +37,7 @@ const structuredResponses = (behavior: Behavior, result: object, first: object, 
     invalid: { ops: [{ op: "add", evidence: [] }] },
     names: { ops: [{ op: "noop", reason: "名乗り" }], names: [NAME] },
     badBasis: { ops: [], names: [{ ...NAME, basis: "推測" }] },
+    divergence: { ops: [], divergence: ["n1"] },
     extra: { ops: [{ op: "noop", reason: "extra", unknown: 1 }], note: "x" },
   };
   const output = outputs[behavior];
@@ -339,6 +340,16 @@ describe("structured_output の検証（Schema で decode）", () => {
       expect(output.ops).toEqual(noop("extra"));
       expect(created[0]!.closeCalls).toBe(0);
     }));
+});
+
+describe("認知のズレの合図の出力", () => {
+  it.effect("structured_output の divergence は decode を通って update の結果に届く", () => Effect.gen(function* () {
+    const { updater } = yield* setup(() => "divergence");
+
+    const output = yield* updater.update(input(1));
+
+    expect(output.divergence).toEqual(["n1"]);
+  }));
 });
 
 describe("話者の名前の出力（Issue #1027）", () => {
@@ -2505,7 +2516,7 @@ describe("Claude の独立した補足問い合わせ", () => {
   const context = {
     targets: [{ node: { id: "n1", parent: "root", kind: "議題" as const, text: "SLA", evidence: ["r1"] }, ancestors: [], siblings: [], supplement: undefined,
       evidence: [{ id: "r1", track: "相手" as const, start: 0, end: 1, text: "SLAを決めます", speakerName: "田中" }] }],
-    carriedTerms: ["社内の語"], explainedTerms: ["KPI"],
+    recent: [], carriedTerms: ["社内の語"], explainedTerms: ["KPI"],
   };
   it.effect.each(["claude-sonnet-5-5", "claude-haiku-5-5"])("%sの補足を別queryで一度だけ呼び、文脈とusageを返して解放する", (model) => Effect.gen(function* () {
     const h = yield* setup((q) => q === 1 ? "supplement" : "ok", model);

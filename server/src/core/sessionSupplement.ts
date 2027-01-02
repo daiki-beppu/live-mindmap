@@ -21,6 +21,11 @@ export function supplementTargets(before: MeetingMap, after: MeetingMap): string
   });
 }
 
+const named = (remark: SessionState["remarks"][number], names: ReadonlyMap<string, string>) => {
+  const speakerName = names.get(remark.speaker ?? remark.track);
+  return { ...remark, ...(speakerName === undefined ? {} : { speakerName }) };
+};
+
 function contextOf(state: SessionState, id: string): SupplementContext {
   const node = state.map.nodes[id]!;
   const ancestors = [];
@@ -36,10 +41,7 @@ function contextOf(state: SessionState, id: string): SupplementContext {
     node: cloneNode(node), ancestors,
     siblings: state.map.order.map((id) => state.map.nodes[id]!).filter((n) => n.parent === node.parent && n.id !== id).map(cloneNode),
     supplement: supplement === undefined ? undefined : cloneNode(supplement),
-    evidence: state.remarks.filter((r) => node.evidence.includes(r.id)).map((r) => {
-      const name = names.get(r.speaker ?? r.track);
-      return { ...r, ...(name === undefined ? {} : { speakerName: name }) };
-    }),
+    evidence: state.remarks.filter((r) => node.evidence.includes(r.id)).map((r) => named(r, names)),
   };
 }
 
@@ -89,13 +91,21 @@ export const forkSupplementWorker = Effect.fnUntraced(function* (
   }));
   yield* Effect.forkIn(worker, scope);
   return {
-    enqueue: Effect.fnUntraced(function* (before: MeetingMap, state: SessionState, ask: SupplementAsk | undefined) {
+    enqueue: Effect.fnUntraced(function* (before: MeetingMap, state: SessionState, ask: SupplementAsk | undefined, divergence: readonly string[] = []) {
       if (ask === undefined) return;
-      const targets = supplementTargets(before, state.map).map((id) => contextOf(state, id));
+      const signaled = divergence.filter((id) => {
+        const node = state.map.nodes[id];
+        return node !== undefined && (node.kind === "論点" || node.kind === "決定");
+      });
+      const wanted = new Set([...supplementTargets(before, state.map), ...signaled]);
+      const targets = state.map.order.filter((id) => wanted.has(id)).map((id) => contextOf(state, id));
       if (targets.length === 0) return;
+      const names = speakerNameMap(state.speakerNames);
+      const attached = new Set(targets.flatMap((target) => target.evidence.map((remark) => remark.id)));
+      const recent = signaled.length === 0 ? [] : state.processed.slice(-8).filter((remark) => !attached.has(remark.id)).map((remark) => named(remark, names));
       const done = yield* Deferred.make<void>();
       yield* Ref.set(latest, done);
-      yield* Queue.offer(latestTrigger, { input: { targets, carriedTerms }, ask, done });
+      yield* Queue.offer(latestTrigger, { input: { targets, recent, carriedTerms }, ask, done });
     }),
     take: Effect.fnUntraced(function* (force: boolean) {
       const now = yield* Clock.currentTimeMillis;
