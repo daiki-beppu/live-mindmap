@@ -75,10 +75,10 @@ function supplementEvidenceError(before: ReflectionState, parent: MapNode, event
   if (event.category !== "認知のズレ") {
     if (op.evidence.every((id) => !unknown(id) && parent.evidence.includes(id))) return;
     // 見返し HTML は区分を null にして埋め込む。親に無い2件以上の根拠は、隠された認知のズレとして復元する。
-    const hiddenDivergence = event.category === null && op.evidence.length >= 2 && !op.evidence.some(unknown);
+    const hiddenDivergence = event.category === null && new Set(op.evidence).size >= 2 && !op.evidence.some(unknown);
     return hiddenDivergence ? undefined : "根拠は添える先の発言から選ぶ";
   }
-  const merged = op.op === "add" ? op.evidence : [...new Set([...before.map.nodes[op.node]!.evidence, ...op.evidence])];
+  const merged = op.op === "add" ? [...new Set(op.evidence)] : [...new Set([...before.map.nodes[op.node]!.evidence, ...op.evidence])];
   if (merged.length < 2) return "認知のズレの根拠は2件以上必要";
   return op.evidence.some(unknown) ? "根拠は会議の発言から選ぶ" : undefined;
 }
