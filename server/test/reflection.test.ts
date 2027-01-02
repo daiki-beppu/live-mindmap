@@ -120,6 +120,31 @@ describe("supplement の反映", () => {
     expect(before).toEqual(saved);
   });
 
+  it("認知のズレの確認は親に無い発言も根拠にでき、知らない発言は拒否する", () => {
+    const before = supplementState();
+    const question = supplementEvent({
+      category: "認知のズレ", term: undefined,
+      op: { op: "add", parent: "n2", text: "6月末は一般公開と社内テスト開始のどちらですか", evidence: ["r0", "r1"], origin: "会議の中" },
+    });
+    const accepted = supplemented(before, question);
+    expect(accepted.dropped).toEqual([]);
+    expect(accepted.state.map.nodes.n3!.evidence).toEqual(["r0", "r1"]);
+
+    const unknown = supplemented(before, { ...question, op: { op: "add", parent: "n2", text: "6月末は一般公開と社内テスト開始のどちらですか", evidence: ["r0", "r99"], origin: "会議の中" } });
+    expect(unknown.dropped).toHaveLength(1);
+    expect(unknown.dropped[0]!.reason).toBe("根拠は会議の発言から選ぶ");
+
+    for (const evidence of [["r0"], ["r0", "r0"]]) {
+      const single = supplemented(before, { ...question, op: { op: "add", parent: "n2", text: "6月末は一般公開と社内テスト開始のどちらですか", evidence, origin: "会議の中" } });
+      expect(single.dropped).toHaveLength(1);
+      expect(single.dropped[0]!.reason).toBe("認知のズレの根拠は2件以上必要");
+    }
+
+    const ordinary = supplemented(before, { ...question, category: "背景" });
+    expect(ordinary.dropped).toHaveLength(1);
+    expect(ordinary.dropped[0]!.reason).toBe("根拠は添える先の発言から選ぶ");
+  });
+
   it("n1への補足追加が、既存のn2の本文やIDを上書きしない", () => {
     const before = supplementState();
     const got = supplemented(before, supplementEvent({ op: { op: "add", parent: "n1", text: "締切の説明", evidence: ["r0"], origin: "会議の中" } }));

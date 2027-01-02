@@ -141,7 +141,7 @@ describe("壁打ちから次の会議のアジェンダへの書き出し", () =
 });
 
 describe("補足の書き出し", () => {
-  const categories = ["用語", "背景", "案の違い", "理由", "前の決定とのつながり", "未確認", "推奨"] as const;
+  const categories = ["用語", "背景", "案の違い", "理由", "前の決定とのつながり", "未確認", "認知のズレ", "推奨"] as const;
 
   it.effect("map.json は復元した補足の種別・両方の出どころ・添える先と根拠を保持する", () => Effect.gen(function* () {
     const session = yield* restore(supplementLog("SLO", ["r2"]));
@@ -157,6 +157,37 @@ describe("補足の書き出し", () => {
     for (const parent of raw.root.children) for (const supplement of parent.children) expect(supplement).not.toHaveProperty("category");
   }));
 
+  it.effect("map.html は区分を隠しても、親に無い2件の根拠を持つ確認の問いを復元する", () => Effect.gen(function* () {
+    const log = supplementLog("SLO", ["r2"]).map((row) => {
+      if (row.type === "diff") return { ...row, ops: row.ops.map((op) => op.op === "add" && op.ref === "a" ? { ...op, evidence: ["r1"] } : op) };
+      if (row.type === "supplement" && row.op?.op === "add" && row.op.parent === "n1") {
+        const { term: _term, ...withoutTerm } = row;
+        return { ...withoutTerm, category: "認知のズレ" as const, op: { ...row.op, evidence: ["r1", "r2"], origin: "会議の中" as const } };
+      }
+      return row;
+    });
+    const rows = JSON.parse(embeddedText(embedReviewLog(TEMPLATE, yield* prepareReviewEvents(log))));
+    expect(reviewSnapshot(rows)).toEqual(reviewSnapshot(log));
+    expect(rows.filter((row: { type: string }) => row.type === "supplement").every((row: { category?: unknown }) => row.category === null)).toBe(true);
+  }));
+
+  it.effect("map.html は親に無い1件の根拠で言い直した確認の問いも復元する", () => Effect.gen(function* () {
+    const log = supplementLog("SLO", ["r2"]).map((row) => {
+      if (row.type === "diff") return { ...row, ops: row.ops.map((op) => op.op === "add" && op.ref === "a" ? { ...op, evidence: ["r1"] } : op) };
+      if (row.type === "supplement" && row.op?.op === "add" && row.op.parent === "n1") {
+        const { term: _term, ...withoutTerm } = row;
+        return { ...withoutTerm, category: "認知のズレ" as const, op: { ...row.op, evidence: ["r1", "r2"], origin: "会議の中" as const } };
+      }
+      if (row.type === "supplement" && row.op?.op === "update") {
+        const { term: _term, ...withoutTerm } = row;
+        return { ...withoutTerm, category: "認知のズレ" as const, op: { ...row.op, node: "n3", evidence: ["r2"], origin: "会議の中" as const } };
+      }
+      return row;
+    });
+    const rows = JSON.parse(embeddedText(embedReviewLog(TEMPLATE, yield* prepareReviewEvents(log))));
+    expect(reviewSnapshot(rows)).toEqual(reviewSnapshot(log));
+  }));
+
   it.effect("map.html の埋め込みは追加・更新の補足を種別と出どころ付きで持ち、最後のマップに復元できる", () => Effect.gen(function* () {
     const log = supplementLog("SLO", ["r2"]);
     const rows = JSON.parse(embeddedText(embedReviewLog(TEMPLATE, yield* prepareReviewEvents(log))));
@@ -169,7 +200,10 @@ describe("補足の書き出し", () => {
   }));
 
   it.effect.each(categories)("map.html は補足行の区分「%s」を出さず、元ログを保持する", (category) => Effect.gen(function* () {
-    const log = supplementLog("SLO", ["r2"]).map((row) => row.type === "supplement" ? { ...row, category } : row);
+    const log = supplementLog("SLO", ["r2"]).map((row) => row.type === "supplement" ? {
+      ...row, category,
+      ...(category === "認知のズレ" && row.op?.op === "add" ? { op: { ...row.op, evidence: ["r1", "r2"] } } : {}),
+    } : row);
     const before = JSON.stringify(log);
     const rows = JSON.parse(embeddedText(embedReviewLog(TEMPLATE, yield* prepareReviewEvents(log))));
     const supplements = rows.filter((row: { type: string }) => row.type === "supplement");

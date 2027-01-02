@@ -22,6 +22,7 @@ const setup = Effect.fnUntraced(function* (carriedTerms: readonly string[] = [],
   let active = 0;
   let maxActive = 0;
   let ops: Op[] = [];
+  let divergence: readonly string[] | undefined;
   let seq = 0;
   let current: Session | undefined;
   const supplement = Effect.fnUntraced(function* (input: SupplementInput) {
@@ -31,7 +32,10 @@ const setup = Effect.fnUntraced(function* (carriedTerms: readonly string[] = [],
     calls.push({ input, reply: (answer) => Deferred.succeed(result, answer), fail: Deferred.fail(result, { _tag: "FakeSupplementFailed", message: "補足の失敗" }) });
     return yield* Deferred.await(result).pipe(Effect.ensuring(Effect.sync(() => { active--; })));
   });
-  const service = DiffUpdater.of({ update: (input) => Effect.sync(() => { diffs.push(input); return { ops, names }; }), supplement });
+  const service = DiffUpdater.of({ update: (input) => Effect.sync(() => {
+    diffs.push(input);
+    return { ops, names, ...(divergence === undefined ? {} : { divergence: [...divergence] }) };
+  }), supplement });
   const session = yield* makeSession({ title: "定例", carriedTerms }).pipe(Effect.provide(Layer.mergeAll(
     Layer.succeed(DiffUpdater, service),
     Layer.succeed(SessionLog, SessionLog.of({
@@ -43,8 +47,9 @@ const setup = Effect.fnUntraced(function* (carriedTerms: readonly string[] = [],
     })),
   )));
   current = session;
-  const step = Effect.fnUntraced(function* (next: Op[], text = "SLAと納期を検討します") {
+  const step = Effect.fnUntraced(function* (next: Op[], text = "SLAと納期を検討します", signaled?: readonly string[]) {
     ops = next;
+    divergence = signaled;
     seq++;
     yield* session.push({ id: `r${seq}`, track: "相手", speaker: "相手 A", start: seq, end: seq + 1, text });
     yield* session.idle;
@@ -60,7 +65,7 @@ const setup = Effect.fnUntraced(function* (carriedTerms: readonly string[] = [],
 const lines = (events: readonly LogEvent[]) => events.filter((e) => e.type === "supplement");
 
 describe("セッションの補足", () => {
-  it.effect.each(["議題", "論点", "決定"] as const)("受理された%sの追加でだけ対象を渡す", (kind) => Effect.gen(function* () {
+  it.effect.each(["議題", "論点", "決定"] as const)("受理された%sの追加を対象にし、落とした操作では再問い合わせしない", (kind) => Effect.gen(function* () {
     const h = yield* setup();
     const ops: Op[] = kind === "決定" ? [
       { op: "add", ref: "point", parent: "root", kind: "論点", text: "水準", evidence: ["r1"] },
@@ -286,6 +291,62 @@ describe("セッションの補足", () => {
     yield* h.reply(1, add("n2", "SLO"));
     yield* h.step([]);
     expect((yield* h.session.snapshot).nodes.filter((n) => n.kind === "補足").map((n) => n.text)).toEqual(["SLOの意味"]);
+  }));
+
+  it.effect("差分更新が合図した論点は、根拠に付かなかった発言と一緒に確認係へ渡す", () => Effect.gen(function* () {
+    const h = yield* setup();
+    yield* h.step([
+      { op: "add", ref: "point", parent: "root", kind: "論点", text: "6月末のリリース", evidence: ["r1"] },
+      { op: "add", ref: "task", parent: "root", kind: "課題", text: "関係ない課題", evidence: ["r1"] },
+    ], "6月末にリリースします");
+    yield* h.reply(0, none);
+    yield* h.step([], "社内テスト開始なら間に合います", ["n1", "missing", "n2"]);
+    yield* waitFor(() => h.calls.length === 2, "合図された論点の問い合わせ");
+    const input = h.calls[1]!.input;
+    expect(input.targets.map((t) => t.node.id)).toEqual(["n1"]);
+    expect(input.targets[0]!.evidence.map((r) => r.id)).toEqual(["r1"]);
+    expect(input.recent.map((r) => r.id)).toEqual(["r2"]);
+    expect(h.events.filter((event) => event.type === "diff").at(-1)).toMatchObject({ divergence: ["n1", "missing", "n2"] });
+    yield* h.reply(1, none);
+  }));
+
+  it.effect.each([
+    { origin: "会議の中", id: "r3" },
+    { origin: "会議の外", id: "r2" },
+  ] as const)("問い合わせ後の発言や会議外の説明を確認の問いに使わない ($origin / $id)", ({ origin, id }) => Effect.gen(function* () {
+    const h = yield* setup();
+    yield* h.step([{ op: "add", ref: "point", parent: "root", kind: "論点", text: "公開日", evidence: ["r1"] }]);
+    yield* h.reply(0, none);
+    yield* h.step([], "社内テスト開始の予定です", ["n1"]);
+    yield* waitFor(() => h.calls.length === 2, "確認の問い合わせ");
+    yield* h.step([], "別の話に移ります");
+    yield* h.reply(1, {
+      op: { op: "add", parent: "n1", text: "公開とテストのどちらですか", evidence: ["r1", id], origin },
+      category: "認知のズレ",
+    });
+    yield* h.step([]);
+    expect(lines(h.events)).toEqual([]);
+    expect((yield* h.session.snapshot).nodes.some((n) => n.kind === "補足")).toBe(false);
+  }));
+
+  it.effect("確認の問いは対象に無い根拠発言も使って表示し、解消後のdeleteを消去待ち無しで反映する", () => Effect.gen(function* () {
+    const h = yield* setup();
+    yield* h.step([{ op: "add", ref: "point", parent: "root", kind: "論点", text: "6月末のリリース", evidence: ["r1"] }], "6月末にリリースします");
+    yield* h.reply(0, none);
+    yield* h.step([], "一般公開として進めます");
+    yield* h.step([{ op: "update", node: "n1", evidence: ["r3"] }], "社内テスト開始なら間に合います", ["n1"]);
+    yield* h.reply(1, {
+      op: { op: "add", parent: "n1", text: "6月末は一般公開と社内テスト開始のどちらですか", evidence: ["r1", "r2"], origin: "会議の中" },
+      category: "認知のズレ",
+    });
+    yield* h.step([], "確認を進めます");
+    const question = (yield* h.session.snapshot).nodes.find((n) => n.kind === "補足");
+    expect(question).toMatchObject({ parent: "n1", text: "6月末は一般公開と社内テスト開始のどちらですか", evidence: ["r1", "r2"], origin: "会議の中" });
+
+    yield* h.step([{ op: "update", node: "n1", evidence: ["r5"] }], "一般公開の意味で確定です", ["n1"]);
+    yield* h.reply(2, { op: { op: "delete", node: question!.id }, category: null });
+    yield* h.step([], "次の話です");
+    expect((yield* h.session.snapshot).nodes.some((n) => n.kind === "補足")).toBe(false);
   }));
 
   it.effect("対象の祖先・兄弟・発言・名前と引き継ぎ語彙を渡す", () => Effect.gen(function* () {

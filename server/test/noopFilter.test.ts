@@ -8,6 +8,7 @@ describe("isConservativeNoop", () => {
     expect(isConservativeNoop("お疲れさまでした", [])).toBe(true);
     expect(isConservativeNoop("見えてます", [])).toBe(false);
     expect(isConservativeNoop("お願いします", [])).toBe(false);
+    expect(isConservativeNoop("それで合ってます", [])).toBe(false);
     expect(isConservativeNoop("それで合ってます？", [])).toBe(false);
   });
 

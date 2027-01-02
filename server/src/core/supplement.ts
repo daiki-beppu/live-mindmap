@@ -16,7 +16,7 @@ export const SupplementOperation = Schema.Union([
   Schema.Struct({ op: Schema.Literal("delete"), node: Schema.String }),
 ]);
 export type SupplementOperation = typeof SupplementOperation.Type;
-export const SupplementCategory = Schema.Literals(["用語", "背景", "案の違い", "理由", "前の決定とのつながり", "未確認", "推奨"]);
+export const SupplementCategory = Schema.Literals(["用語", "背景", "案の違い", "理由", "前の決定とのつながり", "未確認", "認知のズレ", "推奨"]);
 
 export const SupplementOutput = Schema.Struct({
   op: Schema.NullOr(SupplementOperation),
@@ -26,15 +26,17 @@ export const SupplementOutput = Schema.Struct({
   || (value.category !== null && (value.category !== "用語" || value.term !== undefined))
   || "補足の追加・言い直しには区分、用語には説明した語が必要"));
 export type SupplementResult = typeof SupplementOutput.Type & { readonly usage?: DiffUsage };
+export type SupplementRemark = Remark & { readonly speakerName?: string };
 export type SupplementContext = {
   readonly node: MapNode;
   readonly ancestors: readonly MapNode[];
   readonly siblings: readonly MapNode[];
   readonly supplement: MapNode | undefined;
-  readonly evidence: readonly (Remark & { readonly speakerName?: string })[];
+  readonly evidence: readonly SupplementRemark[];
 };
 export type SupplementInput = {
   readonly targets: readonly SupplementContext[];
+  readonly recent: readonly SupplementRemark[];
   readonly carriedTerms: readonly string[];
   readonly explainedTerms: readonly string[];
 };

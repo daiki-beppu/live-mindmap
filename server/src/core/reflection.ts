@@ -1,5 +1,5 @@
 import { diffMaps } from "./changes.ts";
-import { applyOps, cloneNode, type AppliedOps, type MeetingMap } from "./map.ts";
+import { applyOps, cloneNode, type AppliedOps, type MapNode, type MeetingMap } from "./map.ts";
 import { hasContent, type Remark } from "./remark.ts";
 import type { DiffEvent, SupplementEvent } from "./session.ts";
 import type { SupplementOperation } from "./supplement.ts";
@@ -69,6 +69,21 @@ function supplementAddError(before: ReflectionState, parent: string): string | u
   return;
 }
 
+function supplementEvidenceError(before: ReflectionState, parent: MapNode, event: typeof SupplementEvent.Type, op: Exclude<SupplementOperation, { op: "delete" }>): string | undefined {
+  if (op.evidence.length === 0) return "根拠が無い";
+  const unknown = (id: string) => !before.ledger.byId.has(id);
+  if (event.category !== "認知のズレ") {
+    if (op.evidence.every((id) => !unknown(id) && parent.evidence.includes(id))) return;
+    // 見返し HTML は区分を null にして埋め込む。親に無い根拠が、既存の根拠と合わせて2件以上なら隠れた認知のズレとして復元する。
+    const merged = op.op === "add" ? new Set(op.evidence) : new Set([...before.map.nodes[op.node]!.evidence, ...op.evidence]);
+    const hiddenDivergence = event.category === null && merged.size >= 2 && !op.evidence.some(unknown);
+    return hiddenDivergence ? undefined : "根拠は添える先の発言から選ぶ";
+  }
+  const merged = op.op === "add" ? [...new Set(op.evidence)] : [...new Set([...before.map.nodes[op.node]!.evidence, ...op.evidence])];
+  if (merged.length < 2) return "認知のズレの根拠は2件以上必要";
+  return op.evidence.some(unknown) ? "根拠は会議の発言から選ぶ" : undefined;
+}
+
 function supplementError(before: ReflectionState, event: typeof SupplementEvent.Type, op: SupplementOperation): string | undefined {
   const target = before.map.nodes[op.op === "add" ? op.parent : op.node];
   if (!target) return "添える先または補足が無い";
@@ -81,9 +96,7 @@ function supplementError(before: ReflectionState, event: typeof SupplementEvent.
   if (explainedBy !== undefined && (op.op === "add" || explainedBy !== target.id)) return "この語は説明済み";
   const parent = op.op === "add" ? target : before.map.nodes[target.parent!];
   if (!parent) return "添える先が無い";
-  if (op.evidence.length === 0) return "根拠が無い";
-  if (op.evidence.some((id) => !before.ledger.byId.has(id) || !parent.evidence.includes(id))) return "根拠は添える先の発言から選ぶ";
-  return;
+  return supplementEvidenceError(before, parent, event, op);
 }
 
 function supplementEvidence(map: MeetingMap, op: Exclude<SupplementOperation, { op: "delete" }>): string[] {
