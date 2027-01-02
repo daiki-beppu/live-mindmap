@@ -253,6 +253,24 @@ describe("ログ", () => {
       expect(freshIds(calls[1]!)).toContain(second.id);
     }));
 
+  it.effect("同じ話者でも、他の話者を挟んだ同じ賛否は言い直しとして捨てない", () =>
+    Effect.gen(function* () {
+      const { session, calls } = yield* setup(
+        [{ op: "noop", reason: "1人目" }],
+        [{ op: "noop", reason: "挟む発言" }],
+        [{ op: "noop", reason: "2回目" }],
+      );
+      yield* session.push(remark("その案には賛成できません", { speaker: "相手 A" }));
+      yield* session.idle;
+      yield* session.push(remark("進行について確認", { speaker: "相手 B" }));
+      yield* session.idle;
+      const repeated = remark("その案には賛成できません", { speaker: "相手 A" });
+      yield* session.push(repeated);
+      yield* session.idle;
+      expect(calls).toHaveLength(3);
+      expect(freshIds(calls[2]!)).toContain(repeated.id);
+    }));
+
   it.effect("同じ話者が同じ内容を言い直した発言は差分更新へ送らない", () =>
     Effect.gen(function* () {
       const { session, calls } = yield* setup([{ op: "noop", reason: "1回目" }]);

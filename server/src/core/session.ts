@@ -503,11 +503,14 @@ const skipDiff = (r: Remark, remarks: readonly Remark[], preceding: readonly Ses
   if (r.duplicate || !hasContent(r.text)) return true;
   const previous: string[] = [];
   const speaker = speakerOf(r);
-  const collect = (item: Remark) => {
-    if (!item.duplicate && hasContent(item.text) && speakerOf(item) === speaker) previous.push(item.text);
+  const collect = (item: Remark): boolean => {
+    if (item.duplicate || !hasContent(item.text) || isConservativeNoop(item.text, [])) return true;
+    if (speakerOf(item) !== speaker) return false;
+    previous.push(item.text);
+    return true;
   };
-  for (let i = preceding.length - 1; i >= 0 && previous.length < 3; i--) collect(preceding[i]!.remark);
-  for (let i = remarks.length - 1; i >= 0 && previous.length < 3; i--) collect(remarks[i]!);
+  for (let i = preceding.length - 1; i >= 0 && previous.length < 3; i--) if (!collect(preceding[i]!.remark)) break;
+  for (let i = remarks.length - 1; i >= 0 && previous.length < 3; i--) if (!collect(remarks[i]!)) break;
   return isConservativeNoop(r.text, previous);
 };
 
