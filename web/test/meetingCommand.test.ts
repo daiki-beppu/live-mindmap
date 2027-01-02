@@ -2,7 +2,7 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "@effect/vitest";
 import { collectLogs } from "./debugLogs.ts";
 import { fakeServerWritesLayer } from "./serverWritesFake.ts";
-import { RequestReframe, RequestReframeVoice, RequestSelfPause } from "../src/app/meeting/command.ts";
+import { RequestReframe, RequestReframeVoice, RequestRejectBlindspot, RequestSelfPause } from "../src/app/meeting/command.ts";
 import { MeetingMessage as Message } from "../src/app/meeting/message.ts";
 import { ServerRejected, ServerResponseInvalid, ServerUnreachable } from "../src/app/serverRequest.ts";
 
@@ -38,6 +38,26 @@ describe("RequestSelfPause の実行", () => {
   it.effect("成功では失敗のログを出さない", () => Effect.gen(function*() {
     const { logs } = yield* collectLogs(selfPause({}, false));
     expect(logs).not.toContainEqual(expect.objectContaining({ message: "自分の一時停止を server に送れない" }));
+  }));
+});
+
+describe("RequestRejectBlindspot の実行", () => {
+  it.effect("提案 id を domain service へ渡し、完了の Message を返す", () => Effect.gen(function*() {
+    const rejectBlindspot = vi.fn(() => Effect.void);
+    const result = yield* RequestRejectBlindspot.make({ id: "bp1" }).effect.pipe(
+      Effect.provide(RequestRejectBlindspot.layer.pipe(Layer.provideMerge(fakeServerWritesLayer({ rejectBlindspot })))),
+    );
+    expect(rejectBlindspot).toHaveBeenCalledWith("bp1");
+    expect(result).toEqual(Message.CompletedRequestRejectBlindspot());
+  }));
+
+  it.effect("失敗は Debug ログに残し、完了の Message を返す", () => Effect.gen(function*() {
+    const writes = fakeServerWritesLayer({ rejectBlindspot: () => Effect.fail(new ServerRejected({ status: 404 })) });
+    const { result, logs } = yield* collectLogs(RequestRejectBlindspot.make({ id: "bp1" }).effect.pipe(
+      Effect.provide(RequestRejectBlindspot.layer.pipe(Layer.provideMerge(writes))),
+    ));
+    expect(result).toEqual(Message.CompletedRequestRejectBlindspot());
+    expect(logs).toContainEqual({ level: "Debug", message: "AI提案の却下を server に送れない" });
   }));
 });
 

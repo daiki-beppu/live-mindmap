@@ -3,7 +3,10 @@ import { Change } from "./changes.ts";
 import { MapNode, PointStatus } from "./map.ts";
 import { Remark } from "./remark.ts";
 
-export const SnapshotNode = MapNode.mapMembers(Tuple.map(Schema.fieldsAssign({ pointStatus: Schema.optionalKey(Schema.mutableKey(PointStatus)) })));
+export const SnapshotNode = MapNode.mapMembers(Tuple.map(Schema.fieldsAssign({
+  pointStatus: Schema.optionalKey(Schema.mutableKey(PointStatus)),
+  aiProposal: Schema.optionalKey(Schema.mutableKey(Schema.Boolean)),
+})));
 export type SnapshotNode = typeof SnapshotNode["Type"];
 export const ChangeEntry = Change.mapMembers(Tuple.map(Schema.fieldsAssign({
   round: Schema.mutableKey(Schema.Finite),

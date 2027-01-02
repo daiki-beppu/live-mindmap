@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { agendaTextFromExport, logMetrics, makeSession, parseAgendaText, restoreSession, type Agenda, type LogEvent, type Op, type Remark } from "../src/core/index.ts";
+import { agendaTextFromExport, isBlindspotEvent, logMetrics, makeSession, parseAgendaText, restoreSession, type Agenda, type LogEvent, type Op, type Remark } from "../src/core/index.ts";
 import { supplementMetrics } from "../src/core/supplementMetrics.ts";
 import { buildPrompt } from "../src/claudePrompt.ts";
 import { embedReviewLog, mapOnlyReviewEvents, prepareReviewEvents, reviewSnapshot } from "../src/core/review.ts";
@@ -250,7 +250,7 @@ describe("事前の目的と議題", () => {
     yield* session.push(spoken(900));
     yield* session.idle;
     expect(agendaNotices(events)).toHaveLength(1);
-    const withoutNotice = events.filter((event) => event.type !== "agenda-notice");
+    const withoutNotice = events.filter((event) => event.type !== "agenda-notice" && !isBlindspotEvent(event));
     expect(JSON.parse(embeddedText(embedReviewLog(TEMPLATE, yield* prepareReviewEvents(events))))).toEqual(withoutNotice);
     expect(reviewSnapshot((yield* mapOnlyReviewEvents(events)))).toEqual(reviewSnapshot((yield* mapOnlyReviewEvents(withoutNotice))));
     expect((yield* mapOnlyReviewEvents(events))).toEqual((yield* mapOnlyReviewEvents(withoutNotice)));

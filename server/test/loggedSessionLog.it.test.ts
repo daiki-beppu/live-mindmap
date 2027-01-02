@@ -56,6 +56,35 @@ it.effect("題名なしで始めたセッションの題名を変えると、新
   expect(JSON.parse(readFileSync(join(dir, EXPORT_FILE), "utf8"))).toMatchObject({ root: { text: "2026-12-09 - 朝会" } });
 }));
 
+it.effect("AI提案はライブの snapshot だけに出し、却下の保存後すぐ消した snapshot を送る", () => Effect.gen(function* () {
+  const dir = yield* sessionsDir;
+  const frames: ViewerFrame[] = [];
+  const { session } = yield* openLoggedSession({
+    model: defaultClaude,
+    dir,
+    title: "新サービス会議",
+    agenda: { purpose: "新サービスの開始時期と料金を決める", items: [{ text: "開始時期を決める" }, { text: "料金を決める" }] },
+    send: (frame) => Effect.sync(() => { frames.push(frame); }),
+  }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, updaterLayer(() => Effect.succeed({ ops: [] })))));
+
+  yield* session.push(remark(1));
+  yield* session.idle;
+  const withProposals = frames.filter((frame) => frame.type === "snapshot").at(-1);
+  expect(withProposals?.type).toBe("snapshot");
+  if (withProposals?.type !== "snapshot") return;
+  const proposal = withProposals.snapshot.nodes.find((node) => node.aiProposal === true && node.text === "撤退・中止の基準");
+  expect(proposal).toMatchObject({ parent: "root", evidence: [] });
+  expect(JSON.parse(readFileSync(join(dir, EXPORT_FILE), "utf8"))).not.toMatchObject({ root: expect.objectContaining({ children: expect.arrayContaining([expect.objectContaining({ text: "撤退・中止の基準" })]) }) });
+
+  yield* session.rejectBlindspot(proposal!.id);
+  const afterReject = frames.filter((frame) => frame.type === "snapshot").at(-1);
+  expect(afterReject?.type).toBe("snapshot");
+  if (afterReject?.type !== "snapshot") return;
+  expect(afterReject.snapshot.nodes.some((node) => node.id === proposal!.id)).toBe(false);
+  const lines: { type: string }[] = readFileSync(join(dir, LOG_FILE), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  expect(lines).toContainEqual(expect.objectContaining({ type: "blindspot-rejected", id: proposal!.id, key: "withdrawal" }));
+}));
+
 it.effect("補足は次のdiffと同じsnapshotで送り、保存したログとexportにも同じ結果を残す", () => Effect.gen(function* () {
   const dir = yield* sessionsDir;
   const completed = yield* Deferred.make<void>();

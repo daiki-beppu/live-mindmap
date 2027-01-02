@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
-import { ServerRoutes, SessionRecordedBody, SessionStartBody } from "../src/serverProtocol.ts";
+import { BlindspotRejectBody, ServerRoutes, SessionRecordedBody, SessionStartBody } from "../src/serverProtocol.ts";
 
 const decodeStart = Schema.decodeUnknownSync(SessionStartBody);
 const decodeRecorded = Schema.decodeUnknownSync(SessionRecordedBody);
@@ -82,7 +82,7 @@ describe("/session/recorded の本文の decode", () => {
 describe("経路の記述", () => {
   const routes = Object.values(ServerRoutes);
 
-  it("23 本の method と path が、今の server の経路と一致する", () => {
+  it("24 本の method と path が、今の server の経路と一致する", () => {
     expect(routes.map(({ method, path }) => `${method} ${path}`).sort()).toEqual(
       [
         "GET /apps",
@@ -95,6 +95,7 @@ describe("経路の記述", () => {
         "POST /session/resume",
         "POST /session/self-pause",
         "POST /session/speaker-name",
+        "POST /session/blindspot-reject",
         "POST /session/title",
         "POST /session/reframe",
         "POST /session/reframe-voice",
@@ -112,6 +113,14 @@ describe("経路の記述", () => {
         "GET /ws",
       ].sort(),
     );
+  });
+});
+
+describe("/session/blindspot-reject の本文の decode", () => {
+  it("空でない id は残し、空や欠けた id は断る", () => {
+    expect(Schema.decodeUnknownSync(BlindspotRejectBody)({ id: "bp1" })).toEqual({ id: "bp1" });
+    expect(() => Schema.decodeUnknownSync(BlindspotRejectBody)({ id: "" })).toThrow();
+    expect(() => Schema.decodeUnknownSync(BlindspotRejectBody)({})).toThrow();
   });
 });
 

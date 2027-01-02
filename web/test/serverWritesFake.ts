@@ -7,5 +7,6 @@ export const fakeServerWritesLayer = (overrides: Partial<typeof ServerWrites.Ser
     reframeVoice: () => Effect.void,
     reframe: () => Effect.die(new Error("reframe の fake が未定義です")),
     speakerName: () => Effect.void,
+    rejectBlindspot: () => Effect.void,
     ...overrides,
   });

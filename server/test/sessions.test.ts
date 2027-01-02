@@ -89,6 +89,7 @@ function makeFakeSessionSinks(options: { reframeGate?: Deferred.Deferred<void>; 
           speakersRenumbered: Effect.sync(() => { speakerCalls.push("renumbered"); }),
           nameSpeaker: () => Effect.void,
           retitle: () => Effect.void,
+          rejectBlindspot: () => Effect.void,
           reframe: (instruction: string) => Effect.sync(() => {
             reframeCalls.push(instruction);
             return { title: "観点", lines: [{ indent: 0, text: "案" }, { indent: 1, text: "利点" }, { indent: 1, text: "欠点" }] };

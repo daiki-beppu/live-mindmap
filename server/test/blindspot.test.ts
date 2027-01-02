@@ -1,0 +1,97 @@
+import { describe, expect, it } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { embedReviewLog, makeSession, mapOnlyReviewEvents, restoreSession, type LogEvent, type Op, type Remark, type Session } from "../src/core/index.ts";
+import { collectLog, updaterLayer } from "./fixtures/sessionLayers.ts";
+
+const spoken = (end: number): Remark => ({ id: `r${end}`, track: "相手", start: end - 1, end, text: "合成の発言です。" });
+
+const agenda = {
+  purpose: "新サービスの開始時期と料金を決める",
+  items: [{ text: "開始時期を決める" }, { text: "料金を決める" }],
+};
+
+const proposalRows = (events: readonly LogEvent[]) => events.filter((event) => event.type === "blindspot-proposals");
+const rejectedRows = (events: readonly LogEvent[]) => events.filter((event) => event.type === "blindspot-rejected");
+const promotedRows = (events: readonly LogEvent[]) => events.filter((event) => event.type === "blindspot-promoted");
+
+const open = Effect.fnUntraced(function* (options: { readonly withAgenda?: boolean } = {}) {
+  const events: LogEvent[] = [];
+  let nextOps: Op[] = [];
+  const layer = Layer.merge(collectLog(events), updaterLayer(() => Effect.succeed({ ops: nextOps })));
+  const session = yield* makeSession({ title: "新サービス会議", ...(options.withAgenda === false ? {} : { agenda }) }).pipe(Effect.provide(layer));
+  const advance = Effect.fnUntraced(function* (target: Session, end: number, ops: Op[]) {
+    nextOps = ops;
+    yield* target.push(spoken(end));
+    yield* target.idle;
+    const diff = events.filter((event) => event.type === "diff").at(-1);
+    expect(diff).toMatchObject({ dropped: [] });
+    expect(diff).not.toHaveProperty("error");
+  });
+  return { session, events, advance, layer };
+});
+
+describe("議論の死角の AI 提案", () => {
+  it.effect("目的つきの議題で未検討の観点を最大3件、AI提案としてライブのマップだけに出す", () => Effect.gen(function* () {
+    const { session, events, advance } = yield* open();
+    yield* advance(session, 1, []);
+
+    expect(proposalRows(events)).toHaveLength(1);
+    expect(proposalRows(events)[0]!.proposals.map((proposal) => proposal.key)).toEqual(["withdrawal", "success", "scope"]);
+    const aiNodes = (yield* session.displaySnapshot).nodes.filter((node) => node.aiProposal === true);
+    expect(aiNodes).toHaveLength(3);
+    expect(aiNodes.map((node) => node.text)).toEqual(["撤退・中止の基準", "成功指標と測り方", "対象範囲と除外条件"]);
+    expect(aiNodes.every((node) => node.parent === "root" && node.evidence.length === 0)).toBe(true);
+
+    expect((yield* session.snapshot).nodes.some((node) => node.aiProposal === true)).toBe(false);
+    const exported = JSON.stringify(yield* session.exportJson);
+    expect(exported).not.toContain("撤退・中止の基準");
+    expect(exported).not.toContain("AI提案");
+
+    const reviewRows = yield* mapOnlyReviewEvents(events);
+    expect(reviewRows.some((event) => typeof event === "object" && event !== null && "type" in event && String(event.type).startsWith("blindspot-"))).toBe(false);
+    expect(embedReviewLog("<html><body></body></html>", events)).not.toContain("blindspot-proposals");
+  }));
+
+  it.effect("目的のない会議では提案しない", () => Effect.gen(function* () {
+    const { session, events, advance } = yield* open({ withAgenda: false });
+    yield* advance(session, 1, []);
+    expect(proposalRows(events)).toHaveLength(0);
+    expect((yield* session.displaySnapshot).nodes.some((node) => node.aiProposal === true)).toBe(false);
+  }));
+
+  it.effect("却下した提案はライブのマップと復元後のマップから消え、同じ観点を出し直さない", () => Effect.gen(function* () {
+    const { session, events, advance, layer } = yield* open();
+    yield* advance(session, 1, []);
+    const first = proposalRows(events)[0]!.proposals[0]!;
+
+    yield* session.rejectBlindspot(first.id);
+    expect(rejectedRows(events)).toEqual([{ type: "blindspot-rejected", id: first.id, key: first.key, text: first.text, at: 1 }]);
+    expect((yield* session.displaySnapshot).nodes.some((node) => node.id === first.id)).toBe(false);
+
+    yield* advance(session, 2, []);
+    const keys = (yield* session.displaySnapshot).nodes.filter((node) => node.aiProposal === true).map((node) => node.text);
+    expect(keys).not.toContain(first.text);
+
+    const restoredEvents = events.map((event) => JSON.parse(JSON.stringify(event)));
+    const restored = yield* restoreSession(restoredEvents).pipe(Effect.provide(layer));
+    expect((yield* restored.displaySnapshot).nodes.filter((node) => node.aiProposal === true).map((node) => node.text)).toEqual(keys);
+  }));
+
+  it.effect("根拠つきの通常ノードができた提案は昇格して消え、議事録側には通常ノードだけが残る", () => Effect.gen(function* () {
+    const { session, events, advance } = yield* open();
+    yield* advance(session, 1, []);
+    const withdrawal = proposalRows(events)[0]!.proposals.find((proposal) => proposal.key === "withdrawal")!;
+
+    yield* advance(session, 2, [{ op: "add", ref: "withdrawal", parent: "root", kind: "論点", text: "撤退基準", evidence: ["r2"] }]);
+
+    expect(promotedRows(events)).toEqual([{ type: "blindspot-promoted", id: withdrawal.id, key: withdrawal.key, text: withdrawal.text, node: "n3", at: 2 }]);
+    const snapshot = yield* session.displaySnapshot;
+    expect(snapshot.nodes.some((node) => node.id === withdrawal.id)).toBe(false);
+    expect(snapshot.nodes.find((node) => node.id === "n3")).toMatchObject({ kind: "論点", text: "撤退基準", evidence: ["r2"] });
+    expect(snapshot.nodes.find((node) => node.id === "n3")).not.toHaveProperty("aiProposal");
+
+    const exported = JSON.stringify(yield* session.exportJson);
+    expect(exported).toContain("撤退基準");
+    expect(exported).not.toContain("撤退・中止の基準");
+  }));
+});

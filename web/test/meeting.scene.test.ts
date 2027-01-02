@@ -5,6 +5,7 @@ import type { CaptionBubble, Snapshot } from "../../server/src/core/index.ts";
 import { keyListRows, type KeyId } from "../src/app/keys/table.ts";
 import { MapSurfaceMessage } from "../src/app/mapSurface/message.ts";
 import {
+  blindspotRejectRequests,
   commandNames,
   connected,
   DIFF,
@@ -57,6 +58,19 @@ import {
 } from "./meetingHarness.ts";
 import { spokenBubble, spokenFrame } from "./fixtures/captions.ts";
 import { one, renderedIds } from "./sceneTree.ts";
+
+it("AI提案を半透明の枝として示し、根拠パネルから却下の要求を出す", () => {
+  const proposal = { id: "bp1", parent: "root", kind: "論点" as const, text: "撤退・中止の基準", evidence: [], aiProposal: true as const };
+  meetingScene(init(false),
+    snapshotFrame({ ...FIRST, nodes: [...FIRST.nodes, proposal] }), settle,
+    expectScene(selector(".map-node--ai-proposal .map-node__ai")).toHaveText("AI提案"),
+    surface(MapSurfaceMessage.ClickedNodeButtonWithoutPointer({ nodeId: "bp1" })), settle,
+    expectScene(selector(".evidence__status")).toHaveText("AI提案"),
+    expectScene(selector(".evidence__reject")).toHaveText("この提案を却下"),
+    click(selector(".evidence__reject")),
+    tap((sim) => expect(blindspotRejectRequests(sim)).toEqual(["bp1"])),
+  );
+});
 
 it("同じ会議画面で判断軸の全件と通知を表示し、通知消去後も判断軸を保持する", () => {
   const criteria = ["採用のしやすさ", "運用負荷", "初期費用と継続費用"];

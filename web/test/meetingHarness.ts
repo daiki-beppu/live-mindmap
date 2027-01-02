@@ -14,7 +14,7 @@ import { RequestSpeakerName, WaitIntakeNoticeDismissal } from "../src/app/sessio
 import { SessionLayoutMessage } from "../src/app/sessionLayout/message.ts";
 import { SlideCaptions } from "../src/app/sessionLayout/mount.ts";
 import type { KeyId } from "../src/app/keys/table.ts";
-import { RequestReframe, RequestSelfPause } from "../src/app/meeting/command.ts";
+import { RequestReframe, RequestRejectBlindspot, RequestSelfPause } from "../src/app/meeting/command.ts";
 import { Component, init, update } from "../src/app/meeting/main.ts";
 import { MeetingMessage as Message } from "../src/app/meeting/message.ts";
 import { spokenFrame } from "./fixtures/captions.ts";
@@ -86,7 +86,7 @@ export const disconnected = () => Subscription.emit("liveFeed", disconnectedMess
 export const press = (key: KeyId, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) => Subscription.emit("keys", keyMessage(key, mods));
 export const surface = (message: MapSurfaceMessage) => interact((s) => {
   if (message._tag === "TickedAnimationFrame") s.frame(message.deltaMs);
-  else if (message._tag === "MeasuredMapSurface" || message._tag === "WheeledMapSurface") s.mounted(ObserveMapSurface, message);
+  else if (message._tag === "MeasuredMapSurface" || message._tag === "WheeledMapSurface" || message._tag === "ClickedNodeButtonWithoutPointer") s.mounted(ObserveMapSurface, message);
   else throw new Error(message._tag);
 });
 export const speak = (text: string, track: "相手" | "自分" = "相手") => frame(spokenFrame(text, track));
@@ -178,6 +178,7 @@ type Step = SceneStep<any, any, any>;
 const commandStep = (name: string): Step | undefined => {
   if (name === "RequestSelfPause") return Command.resolveAll([RequestSelfPause, Message.CompletedRequestSelfPause()]);
   if (name === "RequestReframe") return Command.resolveAll([RequestReframe, Message.ReceivedReframeResult({ requestId: 1, result: { title: "派ごとの整理", lines: [{ indent: 0, text: "A 派" }, { indent: 1, text: "利点" }, { indent: 2, text: "速い" }] } })]);
+  if (name === "RequestRejectBlindspot") return Command.resolveAll([RequestRejectBlindspot, Message.CompletedRequestRejectBlindspot()]);
   if (name === "RequestSpeakerName") return Command.resolveAll([RequestSpeakerName, SessionLayoutMessage.CompletedRequestSpeakerName()]);
   if (name === "HtmlCommand.focus") return Command.resolveAll([HtmlCommand.Focus, { found: true }]);
   if (name === "RestartBlink") return Command.resolveAll([RestartBlink, MapSurfaceMessage.CompletedRestartBlink()]);
@@ -209,6 +210,8 @@ export const speakerNameRequests = (simulation: { commands: ReadonlyArray<{ name
   simulation.commands.filter((c) => c.name === "RequestSpeakerName").map((c) => c.args as { label: string; name: string });
 export const reframeRequests = (simulation: { commands: ReadonlyArray<{ name: string; args?: unknown }> }): string[] =>
   simulation.commands.filter((c) => c.name === "RequestReframe").map((c) => (c.args as { instruction: string }).instruction);
+export const blindspotRejectRequests = (simulation: { commands: ReadonlyArray<{ name: string; args?: unknown }> }): string[] =>
+  simulation.commands.filter((c) => c.name === "RequestRejectBlindspot").map((c) => (c.args as { id: string }).id);
 export const timers = (simulation: { commands: ReadonlyArray<{ name: string; args?: unknown }> }) => simulation.commands.filter((c) => c.name === "WaitIntakeNoticeDismissal");
 export const expire = (simulation: Sim): Sim => {
   const { version } = timers(simulation)[0]!.args as { version: number };

@@ -69,6 +69,7 @@ export const ShareOpenBody = Schema.Union([
 export const SelfPauseBody = Schema.Struct({ paused: Schema.Boolean });
 
 export const SpeakerNameBody = Schema.Struct({ label: Schema.String, name: Schema.String });
+export const BlindspotRejectBody = Schema.Struct({ id: Schema.NonEmptyString });
 
 const TitleBody = Schema.Struct({ title: Schema.String });
 
@@ -108,6 +109,7 @@ export const ServerRoutes = {
   sessionResume: { method: "POST", path: "/session/resume", response: StartupWarnings },
   sessionSelfPause: { method: "POST", path: "/session/self-pause", body: SelfPauseBody, response: Schema.Void },
   sessionSpeakerName: { method: "POST", path: "/session/speaker-name", body: SpeakerNameBody, response: Schema.Void },
+  sessionBlindspotReject: { method: "POST", path: "/session/blindspot-reject", body: BlindspotRejectBody, response: Schema.Void },
   sessionTitle: { method: "POST", path: "/session/title", body: TitleBody, response: Schema.Void },
   sessionReframe: { method: "POST", path: "/session/reframe", body: ReframeBody, response: ReframeResult },
   sessionReframeVoice: { method: "POST", path: "/session/reframe-voice", body: ReframeVoiceBody, response: Schema.Void },

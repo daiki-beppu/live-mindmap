@@ -1,6 +1,6 @@
 import { Cause, Effect, Layer, Schema, Stream, type Scope } from "effect";
 import { HttpRouter, HttpServer, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { SHARE_OPEN_OUTCOME_HEADER, type EmptyTitle, type RecordedEvent } from "./core/index.ts";
+import { SHARE_OPEN_OUTCOME_HEADER, type BlindspotProposalMissing, type EmptyTitle, type RecordedEvent } from "./core/index.ts";
 import type { ReframeFailed, ReframeUnsupported, SessionFailure, SpeakerNameRejected } from "./sessionFailure.ts";
 import { Sessions, SessionsDir, type RecordedStart, type SessionStart } from "./sessions.ts";
 import { Viewers } from "./viewers.ts";
@@ -30,7 +30,7 @@ const toSessionStart = (body: typeof SessionStartBody["Type"], plan: UpdatePlan)
   return "solo" in body ? { ...common, solo: true } : { ...common, app: body.app, screen: body.screen, screenPicker: body.screen && body.screenPicker };
 };
 
-type HandledFailure = SessionFailure | SpeakerNameRejected | ReframeUnsupported | ReframeFailed | EmptyTitle | ShareOpenFailed | ShareRefusedLocalMode | ShareScopeEmpty | CloudflaredMissing | ForbiddenModelTransfer | InvalidBody | SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed | ModelRefused | BaseFailure;
+type HandledFailure = SessionFailure | SpeakerNameRejected | ReframeUnsupported | ReframeFailed | EmptyTitle | BlindspotProposalMissing | ShareOpenFailed | ShareRefusedLocalMode | ShareScopeEmpty | CloudflaredMissing | ForbiddenModelTransfer | InvalidBody | SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed | ModelRefused | BaseFailure;
 
 const STATUS: StatusTable<HandledFailure> = {
   ...BASE_STATUS,
@@ -43,6 +43,7 @@ const STATUS: StatusTable<HandledFailure> = {
   ReframeUnsupported: 409,
   ReframeFailed: 503,
   EmptyTitle: 400,
+  BlindspotProposalMissing: 404,
   ForbiddenModelTransfer: 403,
   SessionBusy: 409,
   SessionTransition: 409,
@@ -161,6 +162,12 @@ const SessionRoutes = HttpRouter.addAll([
     const body = yield* bodyOf(ServerRoutes.sessionSpeakerName.body, { onExcessProperty: "error" });
     const sessions = yield* Sessions;
     yield* sessions.setSpeakerName(body);
+    return HttpServerResponse.empty({ status: 204 });
+  })),
+  HttpRouter.route(ServerRoutes.sessionBlindspotReject.method, ServerRoutes.sessionBlindspotReject.path, Effect.gen(function* () {
+    const body = yield* bodyOf(ServerRoutes.sessionBlindspotReject.body, { onExcessProperty: "error" });
+    const sessions = yield* Sessions;
+    yield* sessions.rejectBlindspot(body.id);
     return HttpServerResponse.empty({ status: 204 });
   })),
   HttpRouter.route(ServerRoutes.sessionTitle.method, ServerRoutes.sessionTitle.path, Effect.gen(function* () {

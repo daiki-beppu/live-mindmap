@@ -8,6 +8,7 @@ import { Agenda } from "./agenda.ts";
 import { Carryover, mapWithAgendaAndCarryover } from "./carryover.ts";
 import { AgendaNoticeEvent, createAgendaNoticeState, nextAgendaNotice, observeAgendaNotice, recordAgendaNotice, type AgendaNoticeState } from "./agendaNotice.ts";
 import { createDiscussionNoticeState, DISCUSSION_NOTICE_INTERVAL, DiscussionNoticeEvent, nextDiscussionNotice, observeDiscussion, recordDiscussionNotice, type DiscussionNoticeState } from "./discussionNotice.ts";
+import { BlindspotPromotedEvent, BlindspotProposalMissing, BlindspotProposalsEvent, BlindspotRejectedEvent, createBlindspotState, isBlindspotEvent, observeBlindspots, recordBlindspotPromoted, recordBlindspotProposals, recordBlindspotRejected, rejectBlindspot as rejectBlindspotState, type BlindspotState } from "./blindspot.ts";
 import type { KatakanaAnswer } from "./latinWords.ts";
 import { toJsonExport, type JsonExport } from "./export.ts";
 import { attributePeople } from "./people.ts";
@@ -156,7 +157,7 @@ export const ModelCallEvent = Schema.Struct({
   model: Schema.optionalKey(Schema.String),
   error: Schema.optionalKey(Schema.Literal(true)),
 });
-export const LogEvent = Schema.Union([DiscussionNoticeEvent, AgendaNoticeEvent, StartEvent, TitleEvent, RemarkEvent, VocabEvent, VocabPoolEvent, ModelCallEvent, ScreenEvent, ScreenOffEvent, ScreenInputSkippedEvent, DiffEvent, SupplementEvent, DiffUpdatePausedEvent, DiffUpdateRetryEvent, DiffUpdateResumedEvent, DiffUpdateStateEvent, SpeakerNameLogEvent]);
+export const LogEvent = Schema.Union([DiscussionNoticeEvent, AgendaNoticeEvent, BlindspotProposalsEvent, BlindspotRejectedEvent, BlindspotPromotedEvent, StartEvent, TitleEvent, RemarkEvent, VocabEvent, VocabPoolEvent, ModelCallEvent, ScreenEvent, ScreenOffEvent, ScreenInputSkippedEvent, DiffEvent, SupplementEvent, DiffUpdatePausedEvent, DiffUpdateRetryEvent, DiffUpdateResumedEvent, DiffUpdateStateEvent, SpeakerNameLogEvent]);
 export type LogEvent = typeof LogEvent["Type"];
 
 export class SessionLog extends Context.Service<SessionLog, {
@@ -189,6 +190,7 @@ export type SessionState = {
   readonly explainedTerms: ReflectionState["explainedTerms"];
   readonly discussion: DiscussionNoticeState;
   readonly agendaNotice: AgendaNoticeState;
+  readonly blindspots: BlindspotState;
   readonly criteria?: readonly string[];
   readonly usage: SessionUsage;
   readonly speakerNames: SpeakerNameTable;
@@ -268,10 +270,33 @@ function observeNewChanges(observer: ChangeObserver | undefined, previousCount: 
   for (const change of state.history.changes.slice(previousCount)) observer(change, state.map);
 }
 
+const restoreBlindspots = Effect.fnUntraced(function* (events: readonly unknown[]): Effect.fn.Return<BlindspotState, InvalidLogEvent> {
+  let state = createBlindspotState();
+  let index = -1;
+  for (const event of events) {
+    index++;
+    if (!isBlindspotEvent(event)) continue;
+    const invalid = (error: { readonly message: string }) => new InvalidLogEvent({ index, reason: error.message });
+    switch (event.type) {
+      case BlindspotProposalsEvent.fields.type.literal:
+        state = recordBlindspotProposals(state, yield* Schema.decodeUnknownEffect(BlindspotProposalsEvent)(event).pipe(Effect.mapError(invalid)));
+        break;
+      case BlindspotRejectedEvent.fields.type.literal:
+        state = recordBlindspotRejected(state, yield* Schema.decodeUnknownEffect(BlindspotRejectedEvent)(event).pipe(Effect.mapError(invalid)));
+        break;
+      case BlindspotPromotedEvent.fields.type.literal:
+        state = recordBlindspotPromoted(state, yield* Schema.decodeUnknownEffect(BlindspotPromotedEvent)(event).pipe(Effect.mapError(invalid)));
+        break;
+    }
+  }
+  return state;
+});
+
 export const restoreState = Effect.fnUntraced(function* (
   events: Iterable<unknown>,
   onChange?: ChangeObserver,
 ): Effect.fn.Return<SessionState & { readonly screens: RestoredScreens }, InvalidLogEvent> {
+  const rows = [...events];
   let discussion = createDiscussionNoticeState();
   let agendaNotice = createAgendaNoticeState();
   const ledger: Ledger = { remarks: [], byId: new Map(), processed: [], known: new Set(), files: new Set(), noopFiltered: new Set() };
@@ -291,7 +316,7 @@ export const restoreState = Effect.fnUntraced(function* (
     observed = { map, remarks: ledger.remarks.length, at };
   };
   let index = -1;
-  for (const event of events) {
+  for (const event of rows) {
     index++;
     const invalid = (reason: string) => new InvalidLogEvent({ index, reason });
     const failed = Effect.mapError((error: { readonly message: string }) => invalid(error.message));
@@ -374,11 +399,12 @@ export const restoreState = Effect.fnUntraced(function* (
     }
     observeIfInputsMoved(replay.map, end);
   }
+  const blindspots = yield* restoreBlindspots(rows);
   const { remarks, processed, known, files } = ledger;
   const { map, history, queue, diffUpdate } = replay;
   const restoredMap = yield* Effect.fromNullishOr(map).pipe(Effect.mapError(() => new InvalidLogEvent({ index: 0, reason: "ログに start がありません" })));
   const pending = remarks.filter((r) => !r.duplicate && !known.has(r.id) && !ledger.noopFiltered.has(r.id) && hasContent(r.text));
-  return { discussion, agendaNotice, explainedTerms: replay.explainedTerms, ...(replay.criteria?.length ? { criteria: replay.criteria } : {}), usage: replay.usage, map: restoredMap, speakerNames, pending, processed, remarks, known, ...history, diffUpdate, ...lastFailureField(replay.lastDiffFailure), screens: { queue, files } };
+  return { discussion, agendaNotice, blindspots, explainedTerms: replay.explainedTerms, ...(replay.criteria?.length ? { criteria: replay.criteria } : {}), usage: replay.usage, map: restoredMap, speakerNames, pending, processed, remarks, known, ...history, diffUpdate, ...lastFailureField(replay.lastDiffFailure), screens: { queue, files } };
 });
 
 const restoreDiscussionNotice = Effect.fnUntraced(function* (state: DiscussionNoticeState, event: unknown, index: number) {
@@ -395,12 +421,26 @@ const restoreAgendaNotice = Effect.fnUntraced(function* (state: AgendaNoticeStat
 
 const latestEnd = (remarks: readonly Remark[]) => remarks.reduce((at, r) => Math.max(at, r.end), 0);
 
-export function snapshotOf(state: SessionState): Snapshot {
+export function snapshotOf(state: SessionState, options: { readonly includeBlindspots?: boolean } = {}): Snapshot {
   const { map } = state;
   const nodes = map.order.map((id): SnapshotNode => {
     const n = cloneNode(map.nodes[id]!);
     return n.kind === "論点" ? { ...n, pointStatus: pointStatus(map, id) } : n;
   });
+  if (options.includeBlindspots === true) {
+    const proposals = [...state.blindspots.active.values()].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    for (const proposal of proposals) {
+      if (map.nodes[proposal.parent] === undefined) continue;
+      nodes.push({
+        id: proposal.id,
+        parent: proposal.parent,
+        kind: "論点",
+        text: proposal.text,
+        evidence: [],
+        aiProposal: true,
+      });
+    }
+  }
   const cited = new Set(nodes.flatMap((n) => n.evidence));
   const last = state.remarks.at(-1);
   return {
@@ -424,6 +464,7 @@ export type SessionPushInput = {
 export type Session = {
   readonly nameSpeaker: (change: SpeakerNameChange) => Effect.Effect<void, SessionWriteFailed>;
   readonly retitle: (title: string) => Effect.Effect<void, EmptyTitle | SessionWriteFailed>;
+  readonly rejectBlindspot: (id: string) => Effect.Effect<void, BlindspotProposalMissing | SessionWriteFailed>;
   readonly push: (remark: Remark, original?: { readonly raw: string; readonly words: readonly Word[] }, wordTimes?: readonly WordTime[]) => Effect.Effect<void, SessionWriteFailed>;
   readonly pushMany: (remarks: ReadonlyArray<SessionPushInput>) => Effect.Effect<void, SessionWriteFailed>;
   readonly replayBatch?: {
@@ -436,6 +477,7 @@ export type Session = {
   readonly pushScreenOff: (off: Pick<typeof ScreenOffEvent["Type"], "start" | "reason">) => Effect.Effect<void, SessionWriteFailed>;
   readonly flush: Effect.Effect<void, SessionWriteFailed>;
   readonly snapshot: Effect.Effect<Snapshot>;
+  readonly displaySnapshot: Effect.Effect<Snapshot>;
   readonly diffUpdate: Effect.Effect<DiffUpdateState>;
   readonly nextRetryAt: Effect.Effect<number | undefined>;
   readonly diffUpdateStatus: Effect.Effect<DiffUpdateStatusReport>;
@@ -580,6 +622,17 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
       const changed = yield* Ref.modify(ref, (s): [boolean, SessionState & Runtime] =>
         s.map.nodes[ROOT_ID]!.text === trimmed ? [false, s] : [true, { ...s, map: withTitle(s.map, trimmed) }]);
       if (changed) yield* log.write({ type: "title", title: trimmed });
+    })));
+  });
+
+  const rejectBlindspot = Effect.fnUntraced(function* (id: string) {
+    yield* Effect.uninterruptible(transition(Effect.gen(function* () {
+      const rejected = yield* Ref.modify(ref, (s): [ReturnType<typeof rejectBlindspotState>, SessionState & Runtime] => {
+        const next = rejectBlindspotState(s.blindspots, id, latestEnd(s.remarks));
+        return [next, next === undefined ? s : { ...s, blindspots: next.state }];
+      });
+      if (rejected === undefined) return yield* new BlindspotProposalMissing({ id });
+      yield* log.write(rejected.event);
     })));
   });
 
@@ -737,21 +790,23 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
           return;
         }
         const { accepted, before } = yield* transition(Effect.gen(function* () {
-          const { event, dropped, accepted, before, reflectedAt } = yield* Ref.modify(ref, (s) => {
+          const { event, dropped, accepted, before, reflectedAt, blindspotEvents } = yield* Ref.modify(ref, (s) => {
             const byId = new Map(s.remarks.map((r) => [r.id, r]));
             const ops = attributePeople(outcome.ops, byId);
             const event: typeof DiffEvent.Type = { type: "diff", input, ops, dropped: [], ...presentFields(outcome, ["processedRemarks", "usage", "judge", "query", "call"]) };
             const applied = reflectDiff({ map: s.map, explainedTerms: s.explainedTerms, criteria: s.criteria, history: s, ledger: { byId, known: s.known, processed: s.processed } }, event);
             const screenQueue = ScreenQueue.consume(s.screenQueue, event, cutoff);
             const accepted = acceptInferredNames(outcome.names, applied.state.ledger.known, byId);
-            return [{ event, dropped: applied.dropped, accepted, before: s.map, reflectedAt: applied.reflectedAt }, {
-              ...s, ...applied.state.history, screenQueue, diffUpdate: s.diffUpdate.status === "paused" ? { status: "running" as const } : s.diffUpdate, nextRetryAt: undefined, map: applied.state.map, reflecting: [], previousResponse: previousResponseOf(applied),
+            const observed = observeBlindspots(s.blindspots, applied.state.map, applied.state.history.round, applied.reflectedAt, s.criteria ?? []);
+            return [{ event, dropped: applied.dropped, accepted, before: s.map, reflectedAt: applied.reflectedAt, blindspotEvents: observed.events }, {
+              ...s, ...applied.state.history, screenQueue, diffUpdate: s.diffUpdate.status === "paused" ? { status: "running" as const } : s.diffUpdate, nextRetryAt: undefined, map: applied.state.map, reflecting: [], previousResponse: previousResponseOf(applied), blindspots: observed.state,
               discussion: observeDiscussion(s.discussion, applied.state.map, byId, applied.reflectedAt),
               agendaNotice: observeAgendaNotice(s.agendaNotice, applied.state.map, applied.reflectedAt),
               known: applied.state.ledger.known, processed: applied.state.ledger.processed, pending: [...fresh.slice(outcome.count), ...s.pending],
             }];
           });
           yield* log.write({ ...event, dropped });
+          for (const blindspotEvent of blindspotEvents) yield* log.write(blindspotEvent);
           yield* reflectPending({ kind: "diff", reflectedAt });
           if (log.reflected) yield* log.reflected(true);
           return { accepted, before };
@@ -822,6 +877,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
       }));
     }),
     snapshot: Effect.map(Ref.get(ref), snapshotOf),
+    displaySnapshot: Effect.map(Ref.get(ref), (state) => snapshotOf(state, { includeBlindspots: true })),
     diffUpdate: Effect.map(Ref.get(ref), (s) => s.diffUpdate),
     nextRetryAt: Effect.map(Ref.get(ref), (s) => s.nextRetryAt),
     diffUpdateStatus: Effect.map(Ref.get(ref), (s): DiffUpdateStatusReport => {
@@ -839,6 +895,7 @@ const openSession = Effect.fnUntraced(function* (initial: SessionState, screens:
     ),
     nameSpeaker,
     retitle,
+    rejectBlindspot,
     exportJson: Effect.map(Ref.get(ref), (s) => toJsonExport(snapshotOf(s), [...s.remarks], speakerNameMap(s.speakerNames))),
   } satisfies Session;
 });
@@ -858,6 +915,7 @@ const createSession = Effect.fnUntraced(function* ({ title, usage = "meeting", c
     usage,
     discussion: createDiscussionNoticeState(),
     agendaNotice: createAgendaNoticeState(agenda),
+    blindspots: createBlindspotState(),
     map: mapWithAgendaAndCarryover(title, agenda, carryover),
     speakerNames: new Map(),
     pending: [],
