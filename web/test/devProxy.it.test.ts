@@ -11,6 +11,7 @@ const proxied = [
   { path: "/session/speaker-name", body: { label: "相手 B", name: "田中" } },
   { path: "/session/reframe", body: { instruction: "派ごとに" } },
   { path: "/session/reframe-voice", body: { active: true, at: 10 } },
+  { path: "/session/blindspot-reject", body: { id: "bp1" } },
 ] as const;
 
 describe("開発用サーバーの proxy", () => {
