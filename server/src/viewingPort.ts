@@ -26,7 +26,7 @@ export const openViewingPort = Effect.fn("openViewingPort")(function* (pingInter
     HttpRouter.route("GET", "/ws", Effect.gen(function* () {
       const { origin } = (yield* HttpServerRequest.HttpServerRequest).headers;
       if (origin === undefined || origin !== (yield* Ref.get(allowed))) return yield* new ForbiddenOrigin();
-      return yield* feed;
+      return yield* feed();
     })),
     HttpRouter.route("GET", "/", Effect.succeed(HttpServerResponse.text(page, { contentType: "text/html; charset=utf-8" }))),
   ]);

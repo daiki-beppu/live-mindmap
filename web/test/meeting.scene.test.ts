@@ -62,7 +62,7 @@ import { one, renderedIds } from "./sceneTree.ts";
 it("AI提案を半透明の枝として示し、根拠パネルから却下の要求を出す", () => {
   const proposal = { id: "bp1", parent: "root", kind: "論点" as const, text: "撤退・中止の基準", evidence: [], aiProposal: true as const };
   meetingScene(init(false),
-    frame({ type: "session-mode", local: false, session: "live-session" }),
+    frame({ type: "session-mode", local: false, session: "live-session", canRejectBlindspots: true }),
     snapshotFrame({ ...FIRST, nodes: [...FIRST.nodes, proposal] }), settle,
     expectScene(selector(".map-node--ai-proposal .map-node__ai")).toHaveText("AI提案"),
     surface(MapSurfaceMessage.ClickedNodeButtonWithoutPointer({ nodeId: "bp1" })), settle,
@@ -76,10 +76,13 @@ it("AI提案を半透明の枝として示し、根拠パネルから却下の�
 it("取り込みが止まった画面や終了後の画面では AI提案の却下ボタンを出さない", () => {
   const proposal = { id: "bp1", parent: "root", kind: "論点" as const, text: "撤退・中止の基準", evidence: [], aiProposal: true as const };
   meetingScene(init(false),
-    frame({ type: "session-mode", local: false, session: "live-session" }),
+    frame({ type: "session-mode", local: false, session: "live-session", canRejectBlindspots: true }),
     snapshotFrame({ ...FIRST, nodes: [...FIRST.nodes, proposal] }), settle,
     surface(MapSurfaceMessage.ClickedNodeButtonWithoutPointer({ nodeId: "bp1" })), settle,
     expectScene(selector(".evidence__reject")).toExist(),
+    frame({ type: "session-mode", local: false, session: "live-session" }), settle,
+    expectScene(selector(".evidence__reject")).toBeAbsent(),
+    frame({ type: "session-mode", local: false, session: "live-session", canRejectBlindspots: true }), settle,
     intake("stopped"), settle,
     expectScene(selector(".evidence__reject")).toBeAbsent(),
     intake("running"), settle,

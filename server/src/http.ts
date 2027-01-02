@@ -218,8 +218,8 @@ const serverIdentityRoutes = (shutdown: Effect.Effect<void>) => HttpRouter.addAl
   })),
 ]);
 
-const FeedRoutes = HttpRouter.addAll([
-  HttpRouter.route(ServerRoutes.feed.method, ServerRoutes.feed.path, feed),
+const feedRoutes = (interactive: boolean) => HttpRouter.addAll([
+  HttpRouter.route(ServerRoutes.feed.method, ServerRoutes.feed.path, feed(interactive)),
 ]);
 
 const depResponse = Effect.fnUntraced(function* <E>(source: Stream.Stream<typeof ServerRoutes.depsInstall.response.Type, E>) {
@@ -285,11 +285,11 @@ export const layerListener = (port: number, pingIntervalMs: number = FEED_PING_I
 export const openListener = (port: number, pingIntervalMs: number = FEED_PING_INTERVAL_MS) => Layer.build(layerListener(port, pingIntervalMs));
 
 export const serveFeed: Effect.Effect<void, never, HttpServer.HttpServer | Viewers | Scope.Scope> = Effect.flatMap(
-  HttpRouter.toHttpEffect(Layer.mergeAll(FeedRoutes, UnsupportedRoute, OriginRestriction)),
+  HttpRouter.toHttpEffect(Layer.mergeAll(feedRoutes(false), UnsupportedRoute, OriginRestriction)),
   (handler) => HttpServer.serveEffect(respond(handler)),
 );
 
 export const serveSessions = (token: string, shutdown: Effect.Effect<void>): Effect.Effect<void, never, HttpServer.HttpServer | Sessions | SessionsDir | ViewingShare | StartupChecks | Helpers | ManagedDeps | InstallDeps | Viewers | Scope.Scope | DynamicModelCatalog> => Effect.flatMap(
-  HttpRouter.toHttpEffect(Layer.mergeAll(SessionRoutes, ConfiguredSessionRoutes, serverIdentityRoutes(shutdown), DepRoutes, SettingsRoutes, FeedRoutes, UnsupportedRoute, OriginRestriction)),
+  HttpRouter.toHttpEffect(Layer.mergeAll(SessionRoutes, ConfiguredSessionRoutes, serverIdentityRoutes(shutdown), DepRoutes, SettingsRoutes, feedRoutes(true), UnsupportedRoute, OriginRestriction)),
   (handler) => HttpServer.serveEffect(respond(handler)),
 ).pipe(Effect.provideService(ModelTransferToken, token));

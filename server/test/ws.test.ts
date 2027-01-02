@@ -66,6 +66,23 @@ describe("Viewers の配信と保持（要件14〜18・25）", () => {
     { name: "speaker-names", first: { type: "speaker-names", names: [{ label: "相手 A", name: "佐藤" }] }, latest: { type: "speaker-names", names: [{ label: "相手 A", name: "鈴木" }] }, clear: "keep" },
   ] satisfies ReadonlyArray<{ name: string; first: ViewerFrame; latest: ViewerFrame; clear: ViewerFrame | "keep" }>;
 
+  it.effect("操作用の接続だけで保持中・配信中の提案を却下できる", () =>
+    Effect.gen(function* () {
+      const viewers = yield* Viewers;
+      const send = yield* viewers.forSession;
+      const mode = { type: "session-mode", local: false, session: "session-1" } as const;
+      yield* send(mode);
+      for (const interactive of [false, true]) {
+        const connected = yield* client(Effect.void);
+        yield* Effect.forkChild(viewers.connect(connected.socket, interactive));
+        yield* connected.ready;
+        const expected = interactive ? { ...mode, canRejectBlindspots: true } : mode;
+        expect(yield* Queue.take(connected.frames)).toEqual(expected);
+        yield* send(mode);
+        expect(yield* Queue.take(connected.frames)).toEqual(expected);
+      }
+    }).pipe(Effect.provide(Viewers.layer)));
+
   it.effect.each(cases)("$name は接続中と途中接続へ最新値を送り、Scope 終了後も最後の値を保持する", ({ first, latest, clear }) =>
     Effect.gen(function* () {
       const viewers = yield* Viewers;

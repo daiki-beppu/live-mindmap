@@ -28,6 +28,7 @@ const disconnected = () => Message.DisconnectedLiveFeed();
 describe("初期値", () => {
   it("まだ何も受けていない: スナップショット・知らせ・差分更新は None、字幕は空、取り込みは動いている、モード表示は出ない", () => {
     expect(init()).toEqual({
+      canRejectBlindspots: false,
       snapshot: Option.none(),
       captions: spoken("", ""),
       intake: "running",
@@ -205,6 +206,7 @@ describe("つないだときの値（server が、つないだら保持してい
       received({ type: "session-mode", local: true, room: true }),
       model((m) => {
         expect(m).toEqual({
+          canRejectBlindspots: false,
           snapshot: Option.some(snapshot),
           captions: spoken("", ""),
           intake: "interrupted",

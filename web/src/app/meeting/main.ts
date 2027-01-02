@@ -93,7 +93,7 @@ const surfaceOf = (feed: LiveFeedModel, session: SessionModel, isMac: boolean): 
 const activeCamera = (session: SessionModel): Camera =>
   Option.isSome(session.reframe.result) && Option.isSome(session.reframe.surface) ? session.reframe.surface.value.camera : session.mapSurface.camera;
 
-const canRejectBlindspots = (feed: LiveFeedModel): boolean => Option.isSome(feed.session) && feed.intake !== "stopped";
+const canRejectBlindspots = (feed: LiveFeedModel): boolean => feed.canRejectBlindspots && Option.isSome(feed.session) && feed.intake !== "stopped";
 
 export const meetingLayout = (feed: LiveFeedModel, session: SessionModel): SessionLayoutModel => ({
   ...session.sessionLayout,

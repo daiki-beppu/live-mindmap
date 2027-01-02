@@ -3,7 +3,8 @@ import { Socket } from "effect/socket";
 import type { ViewerFrame as ViewerFrameSchema } from "./core/index.ts";
 
 const FEED_END = Symbol("live-mindmap/server/Viewers/end");
-type Feed = string | typeof FEED_END;
+type Payload = { readonly data: string; readonly interactive?: string };
+type Feed = Payload | typeof FEED_END;
 
 export type ViewerFrame = ViewerFrameSchema;
 export type SendFrame<F extends ViewerFrame = ViewerFrame> = (frame: F) => Effect.Effect<void>;
@@ -25,23 +26,25 @@ const END_FRAMES: {
   reframe: { type: "reframe", status: "none" },
 };
 
-const retainedFrames = (retained: ReadonlyMap<string, string>): string[] => Object.keys(END_FRAMES).flatMap((kind) => {
+const retainedFrames = (retained: ReadonlyMap<string, Payload>): Payload[] => Object.keys(END_FRAMES).flatMap((kind) => {
   const data = retained.get(kind);
   return data === undefined ? [] : [data];
 });
 
 export class Viewers extends Context.Service<Viewers, {
   forSession: Effect.Effect<SendFrame, never, Scope.Scope>;
-  connect: (socket: Socket.Socket) => Effect.Effect<void, Socket.SocketError>;
+  connect: (socket: Socket.Socket, interactive?: boolean) => Effect.Effect<void, Socket.SocketError>;
   drained: Effect.Effect<void>;
 }>()("live-mindmap/server/Viewers") {
   static readonly layer: Layer.Layer<Viewers> = Layer.effect(Viewers)(Effect.gen(function* () {
-    const retained = new Map<string, string>();
+    const retained = new Map<string, Payload>();
     const updates = yield* PubSub.unbounded<Feed>();
     const connections = yield* FiberSet.make();
 
     const publish = (frame: ViewerFrame) => {
-      const data = JSON.stringify(frame);
+      const data: Payload = frame.type === "session-mode" && frame.session != null
+        ? { data: JSON.stringify(frame), interactive: JSON.stringify({ ...frame, canRejectBlindspots: true }) }
+        : { data: JSON.stringify(frame) };
       retained.set(frame.type, data);
       PubSub.publishUnsafe(updates, data);
     };
@@ -59,24 +62,25 @@ export class Viewers extends Context.Service<Viewers, {
       });
     });
 
-    const deliver = Effect.fnUntraced(function* (subscription: PubSub.Subscription<Feed>, writer: Socket.Writer) {
+    const deliver = Effect.fnUntraced(function* (subscription: PubSub.Subscription<Feed>, writer: Socket.Writer, encode: (frame: Payload) => string) {
       for (;;) {
         const taken = yield* PubSub.takeAll(subscription);
-        const frames = taken.filter((frame): frame is string => frame !== FEED_END);
+        const frames = taken.filter((frame): frame is Payload => frame !== FEED_END).map(encode);
         if (Arr.isArrayNonEmpty(frames)) yield* writer.writeAll(frames);
         if (frames.length < taken.length) return;
       }
     });
 
-    const connect = Effect.fnUntraced(function* (socket: Socket.Socket) {
+    const connect = Effect.fnUntraced(function* (socket: Socket.Socket, interactive = false) {
+      const encode = (frame: Payload) => interactive ? frame.interactive ?? frame.data : frame.data;
       // reader を取るところで upgrade が確定する。ブラウザ向けの配信は送信だけなので、
       // pull の値は使わず、切断（pull の失敗）を知るためだけに読む
       const reader = yield* socket.reader;
       const writer = yield* socket.writer;
       const subscription = yield* PubSub.subscribe(updates);
       yield* Effect.withFiber((fiber) => FiberSet.add(connections, fiber));
-      for (const data of retainedFrames(retained)) yield* writer.write(data);
-      return yield* Effect.raceFirst(deliver(subscription, writer), Effect.forever(reader.pull));
+      for (const data of retainedFrames(retained)) yield* writer.write(encode(data));
+      return yield* Effect.raceFirst(deliver(subscription, writer, encode), Effect.forever(reader.pull));
     }, Effect.scoped);
 
     const drained = Effect.andThen(PubSub.end(updates, FEED_END), FiberSet.awaitEmpty(connections));
