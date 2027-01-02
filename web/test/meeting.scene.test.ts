@@ -72,6 +72,17 @@ it("AI提案を半透明の枝として示し、根拠パネルから却下の�
   );
 });
 
+it("取り込みが止まった画面では AI提案の却下ボタンを出さない", () => {
+  const proposal = { id: "bp1", parent: "root", kind: "論点" as const, text: "撤退・中止の基準", evidence: [], aiProposal: true as const };
+  meetingScene(init(false),
+    snapshotFrame({ ...FIRST, nodes: [...FIRST.nodes, proposal] }), settle,
+    intake("stopped"), settle,
+    surface(MapSurfaceMessage.ClickedNodeButtonWithoutPointer({ nodeId: "bp1" })), settle,
+    expectScene(selector(".evidence__status")).toHaveText("AI提案"),
+    expectScene(selector(".evidence__reject")).toBeAbsent(),
+  );
+});
+
 it("同じ会議画面で判断軸の全件と通知を表示し、通知消去後も判断軸を保持する", () => {
   const criteria = ["採用のしやすさ", "運用負荷", "初期費用と継続費用"];
   const notice = "「進め方」が 10 分決まっていません。判断軸「採用のしやすさ」「運用負荷」「初期費用と継続費用」で決められそうですか";

@@ -288,7 +288,7 @@ export const view = (h: Html.H<MeetingMessage>, model: MeetingModel): View.Conte
           onDraft: (draft) => MeetingMessage.ChangedReframeDraft({ draft }),
           onSubmit: MeetingMessage.SubmittedReframe(),
           onClose: MeetingMessage.ClosedReframe(),
-        }, {
+        }, model.feed.intake === "stopped" ? undefined : {
           onReject: (id) => MeetingMessage.ClickedRejectBlindspot({ id }),
         }),
       };
