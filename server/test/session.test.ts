@@ -271,6 +271,17 @@ describe("ログ", () => {
       expect(freshIds(calls[2]!)).toContain(repeated.id);
     }));
 
+  it.effect("再生の未保存分に他の話者がいるとき、保存済みの同じ賛否と比べない", () =>
+    Effect.gen(function* () {
+      const { session } = yield* setup([{ op: "noop", reason: "1回目" }]);
+      const text = "その案には賛成できません";
+      yield* session.push(remark(text, { speaker: "相手 A" }));
+      yield* session.idle;
+      const intervening = remark("進行について確認", { speaker: "相手 B" });
+      const repeated = remark(text, { speaker: "相手 A" });
+      expect(yield* session.wouldSkipDiff(repeated, [{ remark: intervening }])).toBe(false);
+    }));
+
   it.effect("同じ話者が同じ内容を言い直した発言は差分更新へ送らない", () =>
     Effect.gen(function* () {
       const { session, calls } = yield* setup([{ op: "noop", reason: "1回目" }]);

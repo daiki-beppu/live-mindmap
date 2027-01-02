@@ -509,8 +509,14 @@ const skipDiff = (r: Remark, remarks: readonly Remark[], preceding: readonly Ses
     previous.push(item.text);
     return true;
   };
-  for (let i = preceding.length - 1; i >= 0 && previous.length < 3; i--) if (!collect(preceding[i]!.remark)) break;
-  for (let i = remarks.length - 1; i >= 0 && previous.length < 3; i--) if (!collect(remarks[i]!)) break;
+  let blocked = false;
+  for (let i = preceding.length - 1; i >= 0 && previous.length < 3; i--) {
+    if (!collect(preceding[i]!.remark)) {
+      blocked = true;
+      break;
+    }
+  }
+  if (!blocked) for (let i = remarks.length - 1; i >= 0 && previous.length < 3; i--) if (!collect(remarks[i]!)) break;
   return isConservativeNoop(r.text, previous);
 };
 
