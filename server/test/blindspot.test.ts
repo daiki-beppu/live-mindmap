@@ -95,14 +95,16 @@ describe("議論の死角の AI 提案", () => {
     expect(exported).not.toContain("撤退・中止の基準");
   }));
 
-  it("会議外の補足に観点の言葉が入っても提案を昇格させない", () => {
+  it("自動補足に観点の言葉が入っても提案を昇格させない", () => {
     const map = mapWithAgenda("新サービス会議", agenda);
     const first = observeBlindspots(createBlindspotState(), map, 1, 1);
     expect([...first.state.active.values()].some((proposal) => proposal.key === "withdrawal")).toBe(true);
 
-    const id = `n${map.nextId++}`;
-    map.nodes[id] = { id, parent: "root", kind: "補足", text: "撤退基準の一般的な例", origin: "会議の外", evidence: ["r1"] };
-    map.order.push(id);
+    for (const origin of ["会議の中", "会議の外"] as const) {
+      const id = `n${map.nextId++}`;
+      map.nodes[id] = { id, parent: "root", kind: "補足", text: "撤退基準の一般的な例", origin, evidence: ["r1"] };
+      map.order.push(id);
+    }
     const second = observeBlindspots(first.state, map, 2, 2);
 
     expect(second.events.filter((event) => event.type === "blindspot-promoted")).toEqual([]);
