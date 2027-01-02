@@ -53,7 +53,7 @@ type Dimension = {
 };
 
 const DIMENSIONS: readonly Dimension[] = [
-  { key: "withdrawal", text: "撤退・中止の基準", keywords: ["撤退", "中止", "停止条件", "やめる", "終了条件", "撤退基準", "打ち切"] },
+  { key: "withdrawal", text: "撤退・中止の基準", keywords: ["撤退", "中止", "停止条件", "やめる", "終了条件", "撤退基準"] },
   { key: "success", text: "成功指標と測り方", keywords: ["成功指標", "KPI", "測り方", "効果測定", "達成条件", "成功条件", "うまくい"] },
   { key: "scope", text: "対象範囲と除外条件", keywords: ["対象範囲", "除外条件", "対象外", "範囲"] },
   { key: "risk", text: "失敗時のリスクと対策", keywords: ["リスク", "失敗", "対策", "懸念", "心配", "障害"] },
