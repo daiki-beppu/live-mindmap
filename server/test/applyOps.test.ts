@@ -240,6 +240,24 @@ describe("検討観点の印", () => {
     expect(got.dropped).toEqual([]);
     expect(node(got.map, "n6")).not.toHaveProperty("perspectives");
   });
+
+  it.each([
+    { from: "n3", into: "n6" },
+    { from: "n6", into: "n3" },
+  ])("根拠のない事前論点側が未判定でも統合で判定を残す（$from -> $into）", ({ from, into }) => {
+    const before = base();
+    before.nodes.n6 = { id: "n6", parent: "n2", kind: "案", text: "統合先", evidence: from === "n3" ? ["r2"] : [] };
+    if (from === "n3") {
+      before.nodes.n3 = { ...before.nodes.n3!, evidence: [] };
+      before.nodes.n6!.perspectives = ["cost"];
+    } else {
+      before.nodes.n3!.perspectives = ["withdrawal"];
+    }
+    const judged = from === "n3" ? ["cost"] : ["withdrawal"];
+    const got = stamped(before, [{ op: "combine", from, into }]);
+    expect(got.dropped).toEqual([]);
+    expect(node(got.map, into)).toHaveProperty("perspectives", judged);
+  });
 });
 
 describe("applyOps: 入力のマップ", () => {

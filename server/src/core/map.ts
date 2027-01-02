@@ -412,11 +412,15 @@ function combineChildren(map: MeetingMap, from: string, into: string): void {
 }
 
 function mergePerspectives(src: MapNode, dst: MapNode): void {
-  if (src.perspectives === undefined || dst.perspectives === undefined) {
-    delete dst.perspectives;
+  if (src.perspectives !== undefined && dst.perspectives !== undefined) {
+    dst.perspectives = normalizedPerspectives([...dst.perspectives, ...src.perspectives]);
     return;
   }
-  dst.perspectives = normalizedPerspectives([...dst.perspectives, ...src.perspectives]);
+  const inherited = dst.perspectives ?? src.perspectives;
+  const unjudgedHasEvidence = (src.perspectives === undefined && src.evidence.length > 0)
+    || (dst.perspectives === undefined && dst.evidence.length > 0);
+  if (!unjudgedHasEvidence && inherited !== undefined) dst.perspectives = [...inherited];
+  else delete dst.perspectives;
 }
 
 function applyCombine(s: ApplyState, op: OpOf<"combine">): Applied {
