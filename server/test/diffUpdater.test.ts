@@ -1,11 +1,11 @@
 import { defaultClaude } from "../src/modelSelection.ts";
 import { it as effectIt } from "@effect/vitest";
 import { Console, Effect, FileSystem, Layer, Stream } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http";
 import { expect, vi } from "vitest";
 import { claudeUpdaterLayer, prepareUpdaterLayer } from "../src/diffUpdater.ts";
 import { AppleIntelligence } from "../src/appleIntelligence.ts";
-import { DiffUpdater, emptyMap } from "../src/core/index.ts";
+import { DiffUpdater, emptyMap, type Snapshot } from "../src/core/index.ts";
 import { ManagedDeps, ManagedDepsFailed } from "../src/managedDeps.ts";
 import type { AgentSdk } from "../src/claude.ts";
 import { unusedApple } from "./fixtures/appleIntelligence.ts";
@@ -57,22 +57,34 @@ effectIt.effect("Claude の準備で取得した SDK を再読込せず、更新
 }));
 
 const localModel = { name: "apple" as const, route: "apple" as const, local: true as const };
+type JsonSchemaNode = { readonly required?: string[]; readonly properties?: Record<string, JsonSchemaNode>; readonly items?: JsonSchemaNode };
+type CompatibleBody = { readonly response_format: { readonly json_schema: { readonly schema: JsonSchemaNode } } };
+const compatibleBody = (request: HttpClientRequest.HttpClientRequest): CompatibleBody => {
+  if (request.body._tag === "Uint8Array") return JSON.parse(new TextDecoder().decode(request.body.body));
+  if (request.body._tag === "Raw" && typeof request.body.body === "string") return JSON.parse(request.body.body);
+  throw new Error("偽HttpClientがJSON bodyを読み取れません");
+};
 const localPreparation = (status: number) => {
   const requests: string[] = [];
+  const bodies: CompatibleBody[] = [];
   const apple = Layer.succeed(AppleIntelligence, AppleIntelligence.of({
     availability: Effect.succeed({ osVersion: "27.0", availability: { status: "available" } }),
     launch: Effect.succeed({ url: "http://127.0.0.1:8766/v1", pid: 4242, exited: Effect.never }),
   }));
   const client = HttpClient.make((request) => Effect.sync(() => {
     requests.push(request.url);
-    const content = requests.length === 1
-      ? { 議題: { id: "新しい議題", 題: "採用" }, 文: [{ 種類: "説明", text: "面接官は3人" }], 済み: "なし", 名前: [] }
-      : { 議題: { id: "新しい議題", 題: "採用" }, 済み: "なし", 項目: [{ 本文: "面接官は3人", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "" }] };
+    const body = compatibleBody(request);
+    bodies.push(body);
+    const content = body.response_format.json_schema.schema.properties?.headline !== undefined
+      ? { headline: null, topics: [], omitted: null }
+      : requests.length === 1
+        ? { 議題: { id: "新しい議題", 題: "採用" }, 文: [{ 種類: "説明", text: "面接官は3人" }], 済み: "なし", 名前: [] }
+        : { 議題: { id: "新しい議題", 題: "採用" }, 済み: "なし", 項目: [{ 本文: "面接官は3人", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "" }] };
     return HttpClientResponse.fromWeb(request, new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status, headers: { "content-type": "application/json" } }));
   }));
   const prepare = prepareUpdaterLayer(localModel).pipe(Effect.provide(apple),
     Effect.provide(managedDeps), Effect.provide(unusedSpawner), Effect.provideService(HttpClient.HttpClient, client), Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})));
-  return { prepare, requests };
+  return { prepare, requests, bodies };
 };
 
 effectIt.effect("Apple の準備と差分更新が成功しても管理 SDK を読み込まない", () => Effect.gen(function* () {
@@ -86,6 +98,12 @@ effectIt.effect("Apple の準備と差分更新が成功しても管理 SDK を�
   expect(result.ops).toContainEqual(expect.objectContaining({ op: "add", text: "面接官は3人" }));
   expect(fake.requests).toEqual(["http://127.0.0.1:8766/v1/chat/completions", "http://127.0.0.1:8766/v1/chat/completions"]);
   expect(load.mock.calls.length).toBe(before);
+
+  const snapshot: Snapshot = { nodes: [{ id: "root", parent: null, kind: "会議", text: "朝会", evidence: [] }], round: 1, changes: [], remarks: [] };
+  const summary = yield* updater.summarize!({ style: "brief", snapshot });
+  expect(summary.topics).toEqual([]);
+  const todoItems = fake.bodies[2]!.response_format.json_schema.schema.properties?.topics?.items?.properties?.todos?.items;
+  expect(todoItems?.required).toEqual(["text"]);
 }));
 
 effectIt.effect("Apple の準備成功時に子の PID・宛先と試験的の二行を標準エラーへ一度出す", () => Effect.gen(function* () {
