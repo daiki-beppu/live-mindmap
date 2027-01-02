@@ -336,8 +336,13 @@ const samePosition = (a: ProposalPosition, b: ProposalPosition): boolean =>
   a.speaker === b.speaker && a.stance === b.stance && a.condition === b.condition && a.concern === b.concern
   && a.evidence.length === b.evidence.length && a.evidence.every((id, index) => id === b.evidence[index]);
 
+const sharesEvidence = (a: ProposalPosition, b: ProposalPosition): boolean => a.evidence.some((id) => b.evidence.includes(id));
+
+const positionIndex = (positions: readonly ProposalPosition[], next: ProposalPosition): number =>
+  positions.findIndex((position) => position.speaker === next.speaker && (next.speaker !== "相手" || sharesEvidence(position, next)));
+
 function upsertPosition(positions: ProposalPosition[], next: ProposalPosition): boolean {
-  const index = positions.findIndex((position) => position.speaker === next.speaker);
+  const index = positionIndex(positions, next);
   if (index < 0) {
     positions.push(next);
     return true;
@@ -527,7 +532,7 @@ function mergePositions(src: MapNode, dst: MapNode): void {
   const positions = (dst.positions ?? []).map(clonePosition);
   let changed = false;
   for (const source of src.positions.map(clonePosition)) {
-    const index = positions.findIndex((position) => position.speaker === source.speaker);
+    const index = positionIndex(positions, source);
     if (index < 0) {
       positions.push(source);
       changed = true;

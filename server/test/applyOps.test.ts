@@ -798,6 +798,22 @@ describe("applyOps: 案への立場", () => {
     expect(node(mixed.map, "n3")).not.toHaveProperty("positions");
   });
 
+  it("未特定の相手は同じ人と決め付けず、別の発言の立場を残す", () => {
+    const anonymousRemarks: ReadonlyMap<string, Remark> = new Map([
+      { ...remarkAt("r1", 10), text: "賛成です" },
+      { ...remarkAt("r2", 20), text: "反対です" },
+    ].map((r) => [r.id, r]));
+    const got = applyOps(base(), [
+      { op: "update", node: "n3", evidence: ["r1"], positions: [{ stance: "賛成", evidence: ["r1"] }] },
+      { op: "update", node: "n3", evidence: ["r2"], positions: [{ stance: "反対", evidence: ["r2"] }] },
+    ], known, { round: 2, at: 50 }, anonymousRemarks);
+    expect(got.dropped).toEqual([]);
+    expect(node(got.map, "n3").positions).toEqual([
+      { speaker: "相手", stance: "賛成", evidence: ["r1"], at: 11 },
+      { speaker: "相手", stance: "反対", evidence: ["r2"], at: 21 },
+    ]);
+  });
+
   it("案の統合では立場を引き継ぎ、同じ話者は新しい方を残す", () => {
     const first = stampLabeled(base(), [
       { op: "add", ref: "p1", parent: "n2", kind: "案", text: "統合元", evidence: ["r1"], proposer: "相手 A" },

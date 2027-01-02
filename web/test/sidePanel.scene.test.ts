@@ -288,6 +288,38 @@ describe("sidePanel の Scene: 根拠のパネル（選択と連動して今と�
     );
   });
 
+  it("未特定の相手の立場は同じ人にまとめず、発言ごとに並べる", () => {
+    const anonymousRemarks: Remark[] = [
+      { id: "r1", track: "相手", start: 65, end: 70, text: "賛成です" },
+      { id: "r2", track: "相手", start: 125, end: 130, text: "反対です" },
+    ];
+    const nodes: SnapshotNode[] = [
+      node("root", null, "会議"),
+      node("A", "root", "議題", { text: "導入", evidence: ["r1"] }),
+      node("P", "A", "案", {
+        text: "試験導入する",
+        evidence: ["r1", "r2"],
+        positions: [
+          { speaker: "相手", stance: "賛成", evidence: ["r1"] },
+          { speaker: "相手", stance: "反対", evidence: ["r2"] },
+        ],
+      }),
+    ];
+    const snapshot: Snapshot = { nodes, round: 1, changes: [], remarks: anonymousRemarks, speakers: ["相手"], now: 140 };
+    scene(
+      app,
+      given(modelOf(snapshot, { ...INITIAL_VIEWING, selection: Option.some({ id: "P", byKey: false }) })),
+      mounted,
+      tap((s) => {
+        const panel = Option.getOrThrow(find(".positions")(s.html));
+        expect(textOf(panel, ".positions__speaker")).toEqual(["相手（未特定）", "相手（未特定）"]);
+        expect(textOf(panel, ".positions__stance")).toEqual(["賛成", "反対"]);
+        expect(textOf(panel, ".positions__note")).toContain("相手（未特定）は話者を区別できないため、発言ごとに残します");
+        expect(findAll(".positions__item")(panel)).toHaveLength(2);
+      }),
+    );
+  });
+
   it("古いスナップショットの案では、出した人を賛成とみなし、発言者一覧は根拠発言から復元する", () => {
     const nodes: SnapshotNode[] = [
       node("root", null, "会議"),

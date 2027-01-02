@@ -112,19 +112,27 @@ function positionsPanel<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, node: Snaps
   const positions = [...(node.positions ?? []), ...fallbackPositions(node, model.snapshot.remarks)];
   const sessionSpeakers = model.snapshot.speakers ?? [...new Set(model.snapshot.remarks.map((remark) => speakerOf(remark)))];
   const speakers = [...new Set([...sessionSpeakers, ...(node.proposer === undefined ? [] : [node.proposer]), ...positions.map((position) => position.speaker)])];
+  const rows: readonly { readonly speaker: string; readonly position: ProposalPosition | undefined }[] = speakers.flatMap((speaker): { readonly speaker: string; readonly position: ProposalPosition | undefined }[] => {
+    const matching = positions.filter((position) => position.speaker === speaker);
+    return matching.length === 0
+      ? [{ speaker, position: undefined }]
+      : matching.map((position) => ({ speaker, position }));
+  });
   return [h.div.class("positions").children(
     h.h3.class("positions__heading").children("立場"),
     h.p.class("positions__note").children("沈黙や相づちだけでは未表明のままです"),
-    speakers.length === 0
+    positions.some((position) => position.speaker === "相手")
+      ? h.p.class("positions__note").children("相手（未特定）は話者を区別できないため、発言ごとに残します")
+      : null,
+    rows.length === 0
       ? h.p.class("positions__empty").children("話した人がまだいません")
       : h.ul.class("positions__list").children(
-          speakers.map((speaker) => {
-            const position = positions.find((candidate) => candidate.speaker === speaker);
+          rows.map(({ speaker, position }, index) => {
             const stance = position?.stance ?? "未表明";
             const remarks = position === undefined
               ? []
               : model.snapshot.remarks.filter((remark) => position.evidence.includes(remark.id)).sort((a, b) => a.start - b.start);
-            return h.li.key(speaker).class("positions__item").children(
+            return h.li.key(`${speaker}:${position?.evidence.join(":") ?? "unstated"}:${index}`).class("positions__item").children(
               h.div.class("positions__row").children(
                 h.span.class("positions__speaker").children(speakerLabel(speaker, model)),
                 h.span.class(stanceClass(stance)).children(stance),
