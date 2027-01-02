@@ -430,6 +430,13 @@ function resolveItemParent(
 
 const perspectiveFields = (item: ExtractItem) => item.観点 === undefined ? {} : { perspectives: [...item.観点] };
 
+// 根拠追記は本文全体の再判定ではないので、既存の判定を消さず足す。
+const mergedPerspectiveFields = (item: ExtractItem, current: readonly Perspective[] | undefined) => {
+  if (item.観点 === undefined) return {};
+  if (current === undefined) return { perspectives: [...item.観点] };
+  return { perspectives: [...new Set([...current, ...item.観点])] };
+};
+
 function itemToOps(
   item: ExtractItem,
   topic: string,
@@ -463,7 +470,7 @@ function itemToOps(
 function findSimilarNode(
   norm: string,
   kind: string,
-  existingNodes: readonly { id: string; kind: string; norm: string; open: boolean }[],
+  existingNodes: readonly { id: string; kind: string; norm: string; open: boolean; perspectives: readonly Perspective[] | undefined }[],
 ) {
   const exact = existingNodes.find((n) => n.norm === norm);
   if (exact) return exact;
@@ -474,7 +481,7 @@ function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidenc
   const existingNodes = map.order.flatMap((id) => {
     const node = map.nodes[id]!;
     const norm = normalizeText(node.text);
-    return norm ? [{ id, kind: node.kind, norm, open: !node.talkStatus }] : [];
+    return norm ? [{ id, kind: node.kind, norm, open: !node.talkStatus, perspectives: node.perspectives }] : [];
   });
   const seenNorms: string[] = [];
   const uniqueItems: ExtractItem[] = [];
@@ -495,7 +502,7 @@ function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidenc
     }
     if (existing.kind === kind && existing.open && !updatedIds.has(existing.id)) {
       updatedIds.add(existing.id);
-      evidenceUpdates.push({ op: "update", node: existing.id, evidence, ...perspectiveFields(item) });
+      evidenceUpdates.push({ op: "update", node: existing.id, evidence, ...mergedPerspectiveFields(item, existing.perspectives) });
     }
   }
   return { uniqueItems, evidenceUpdates };

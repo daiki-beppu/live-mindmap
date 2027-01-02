@@ -215,6 +215,28 @@ describe("toExtractOps", () => {
     ]);
   });
 
+  it("一部の言い直しでは既存の観点判定を消さず、新しい観点だけ足す", () => {
+    for (const judgment of [["withdrawal"], []] as const) {
+      const map: MeetingMap = {
+        nodes: {
+          ...emptyMap("定例").nodes,
+          n1: { id: "n1", parent: "root", kind: "議題", text: "新サービス", evidence: ["r1"] },
+          n2: { id: "n2", parent: "n1", kind: "要点", text: "KPIは80%、60%未満なら撤退する", evidence: ["r1"], perspectives: ["success", "withdrawal"] },
+        },
+        order: ["root", "n1", "n2"],
+        nextId: 3,
+      };
+      const raw: RemarkExtract = {
+        議題: { id: "n1", 題: "" },
+        済み: "なし",
+        項目: [{ 本文: "60%未満なら撤退する", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "", 観点: judgment }],
+      };
+      expect(toExtractOps(raw, remark({ id: "r2", start: 10, text: "撤退条件だけ言い直す" }), map)).toEqual([
+        { op: "update", node: "n2", evidence: ["r2"], perspectives: ["success", "withdrawal"] },
+      ]);
+    }
+  });
+
   it("同じ応答で子を追加した論点には close を出さない", () => {
     const map: MeetingMap = {
       nodes: {
