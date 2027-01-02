@@ -175,6 +175,46 @@ describe("toExtractOps", () => {
     ]);
   });
 
+  it("決定に付けた観点は自動生成した親論点にも写す", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "新サービス", evidence: ["r1"] },
+      },
+      order: ["root", "n1"],
+      nextId: 2,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      項目: [{ 本文: "受付は金曜で打ち切る", 種類: "決定", 論点: "撤退基準", 担当: "", 担当の話者: "", 期限: "", 観点: [] }],
+    };
+    expect(toExtractOps(raw, remark({ id: "r2", start: 10, text: "打ち切る" }), map)).toEqual([
+      { op: "add", ref: "新1", parent: "n1", kind: "論点", text: "撤退基準", evidence: ["r2"], perspectives: [] },
+      { op: "add", ref: "新2", parent: "新1", kind: "決定", text: "受付は金曜で打ち切る", evidence: ["r2"], perspectives: [] },
+    ]);
+  });
+
+  it("重複項目の根拠追記でも観点判定を写す", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "新サービス", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "要点", text: "継続率60%未満なら打ち切る", evidence: ["r1"] },
+      },
+      order: ["root", "n1", "n2"],
+      nextId: 3,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      項目: [{ 本文: "継続率60%未満なら打ち切る", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "", 観点: ["withdrawal"] }],
+    };
+    expect(toExtractOps(raw, remark({ id: "r2", start: 10, text: "同じ内容" }), map)).toEqual([
+      { op: "update", node: "n2", evidence: ["r2"], perspectives: ["withdrawal"] },
+    ]);
+  });
+
   it("同じ応答で子を追加した論点には close を出さない", () => {
     const map: MeetingMap = {
       nodes: {

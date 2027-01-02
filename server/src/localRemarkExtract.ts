@@ -428,6 +428,8 @@ function resolveItemParent(
   return topic;
 }
 
+const perspectiveFields = (item: ExtractItem) => item.観点 === undefined ? {} : { perspectives: [...item.観点] };
+
 function itemToOps(
   item: ExtractItem,
   topic: string,
@@ -445,17 +447,17 @@ function itemToOps(
     const pointId = matched ?? nextRef();
     const addedPoint: DiffOutput["ops"] = matched
       ? []
-      : [{ op: "add", ref: pointId, parent: topic, kind: "論点", text: target || body, evidence }];
+      : [{ op: "add", ref: pointId, parent: topic, kind: "論点", text: target || body, evidence, ...perspectiveFields(item) }];
     points.delete(pointId);
-    return [...addedPoint, { op: "add", ref: nextRef(), parent: pointId, kind: "決定", text: body, evidence, ...(item.観点 === undefined ? {} : { perspectives: [...item.観点] }) }];
+    return [...addedPoint, { op: "add", ref: nextRef(), parent: pointId, kind: "決定", text: body, evidence, ...perspectiveFields(item) }];
   }
   if (item.種類 === "TODO") {
-    return [{ op: "add", ref: nextRef(), parent: topic, kind: "TODO", text: body, evidence, ...workAssignment(item), ...(item.観点 === undefined ? {} : { perspectives: [...item.観点] }) }];
+    return [{ op: "add", ref: nextRef(), parent: topic, kind: "TODO", text: body, evidence, ...workAssignment(item), ...perspectiveFields(item) }];
   }
   const parent = resolveItemParent(item, topic, points, map);
   const ref = nextRef();
   if (item.種類 === "論点") points.set(ref, body);
-  return [{ op: "add", ref, parent, kind: item.種類, text: body, evidence, ...(item.観点 === undefined ? {} : { perspectives: [...item.観点] }) }];
+  return [{ op: "add", ref, parent, kind: item.種類, text: body, evidence, ...perspectiveFields(item) }];
 }
 
 function findSimilarNode(
@@ -493,7 +495,7 @@ function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidenc
     }
     if (existing.kind === kind && existing.open && !updatedIds.has(existing.id)) {
       updatedIds.add(existing.id);
-      evidenceUpdates.push({ op: "update", node: existing.id, evidence });
+      evidenceUpdates.push({ op: "update", node: existing.id, evidence, ...perspectiveFields(item) });
     }
   }
   return { uniqueItems, evidenceUpdates };
