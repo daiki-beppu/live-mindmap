@@ -169,6 +169,32 @@ describe("toExtractOps", () => {
     expect(ops).toEqual([{ op: "add", ref: "新1", parent: "n2", kind: "案", text: "2カ所に絞る案", evidence: ["r2"] }]);
   });
 
+  it("条件つきの新しい案には提案者の条件付き賛成を付ける", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "導入", evidence: ["r1"] },
+      },
+      order: ["root", "n1"],
+      nextId: 2,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      項目: [{ 本文: "予算内なら試験導入する", 種類: "案", 論点: "", 担当: "", 担当の話者: "", 期限: "", 提案の条件: "予算内なら", 提案の懸念: "残り予算が不明" }],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "予算内なら試験導入してはどうか" }), map);
+    expect(ops).toEqual([{
+      op: "add",
+      ref: "新1",
+      parent: "n1",
+      kind: "案",
+      text: "予算内なら試験導入する",
+      evidence: ["r2"],
+      positions: [{ stance: "条件付き賛成", evidence: ["r2"], condition: "予算内なら", concern: "残り予算が不明" }],
+    }]);
+  });
+
   it("空文字・相手/自分の担当を除外し、類似TODOは重複追加せず根拠追記し、未決表現の決定は論点・案へ落とす", () => {
     const map: MeetingMap = {
       nodes: {

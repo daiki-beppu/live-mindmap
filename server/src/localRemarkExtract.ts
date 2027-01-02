@@ -92,6 +92,7 @@ const BASE_SYSTEM = `あなたは会議のマインドマップを差分で更�
 4. 親: 既存の論点・案・課題・要点を具体化・補足・理由づけ・反論する項目なら、その親ノードIDを選ぶ（議題直下に並べすぎず階層化する）。独立した新しい論点やTODOは「議題直下」。
 5. 論点（決定のときだけ）: その決定が答えている既存の論点IDか短い問い。決定以外は ""。
 6. 担当の話者（TODOのときだけ）: 名前が出ないまま話し手が自分から引き受けたとき（「私がやります」）だけその発言の話者（例 相手 A / 自分）を書く（それ以外は ""）。
+7. 提案の条件・提案の懸念（種類が案のときだけ）: 提案自体に「予算内なら」のような条件があれば提案の条件へ、残っている懸念があれば提案の懸念へ短く書く。無ければ空文字か省略。案以外では使わない。
 
 議題と済み:
 - 既存の話し中の議題IDをそのまま使うのが基本。ただし1つの議題に子が8件以上たまり別の観点・店舗・テーマへ移ったら、詰め込まず「新しい議題」を選び、20字以内の議題名を「題」に書く。
@@ -124,6 +125,8 @@ type ExtractItem = {
   readonly 親?: string;
   readonly 論点: string;
   readonly 担当の話者: string;
+  readonly 提案の条件?: string;
+  readonly 提案の懸念?: string;
 };
 
 const makeItemSchema = (attachable: readonly string[]) => Schema.Struct({
@@ -134,6 +137,8 @@ const makeItemSchema = (attachable: readonly string[]) => Schema.Struct({
   ...(attachable.length > 0 ? { 親: Schema.Literals(["議題直下", ...attachable]) } : {}),
   論点: Schema.String.check(Schema.isMaxLength(30)),
   担当の話者: Schema.String.check(Schema.isMaxLength(15)),
+  提案の条件: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(90))),
+  提案の懸念: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(90))),
 });
 
 export type RemarkExtract = {
@@ -447,6 +452,24 @@ function resolveItemParent(
   return topic;
 }
 
+const optionalDetail = (value: string | undefined): string | undefined => {
+  if (value === undefined || blank(value)) return undefined;
+  return value.trim();
+};
+
+const proposalPosition = (item: ExtractItem, evidence: string[]) => {
+  if (item.種類 !== "案") return undefined;
+  const condition = optionalDetail(item.提案の条件);
+  const concern = optionalDetail(item.提案の懸念);
+  if (condition === undefined && concern === undefined) return undefined;
+  return {
+    stance: condition === undefined ? "賛成" as const : "条件付き賛成" as const,
+    evidence,
+    ...(condition === undefined ? {} : { condition }),
+    ...(concern === undefined ? {} : { concern }),
+  };
+};
+
 function itemToOps(
   item: ExtractItem,
   topic: string,
@@ -474,7 +497,8 @@ function itemToOps(
   const parent = resolveItemParent(item, topic, points, map);
   const ref = nextRef();
   if (item.種類 === "論点") points.set(ref, body);
-  return [{ op: "add", ref, parent, kind: item.種類, text: body, evidence }];
+  const position = proposalPosition(item, evidence);
+  return [{ op: "add", ref, parent, kind: item.種類, text: body, evidence, ...(position === undefined ? {} : { positions: [position] }) }];
 }
 
 function findSimilarNode(
