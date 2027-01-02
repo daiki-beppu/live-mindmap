@@ -106,6 +106,18 @@ describe("議論の死角の AI 提案", () => {
     expect([...second.state.active.values()].some((p) => p.key === "withdrawal")).toBe(true);
   });
 
+  it("事前論点の答えだけが子の決定に記録されたらその決定へ昇格する", () => {
+    const map = mapWithAgenda("定例", { purpose: "方針を決める", items: [{ text: "新サービス", points: ["成功指標", "撤退基準"] }] });
+    const first = observeBlindspots(createBlindspotState(), map, 1, 1);
+    const id = `n${map.nextId++}`;
+    map.nodes[id] = { id, parent: "n2", kind: "決定", text: "継続率80%を目標とする", evidence: ["r1"] };
+    map.order.push(id);
+
+    const second = observeBlindspots(first.state, map, 2, 2);
+    expect(second.events.filter((e) => e.type === "blindspot-promoted")).toMatchObject([{ key: "success", node: id }]);
+    expect([...second.state.active.values()].some((p) => p.key === "withdrawal")).toBe(true);
+  });
+
   it("自動補足に観点の言葉が入っても提案を昇格させない", () => {
     const map = mapWithAgenda("新サービス会議", agenda);
     const first = observeBlindspots(createBlindspotState(), map, 1, 1);

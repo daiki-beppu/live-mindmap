@@ -136,8 +136,11 @@ const coverage = (map: MeetingMap): ReadonlyMap<string, string> => {
   for (const id of map.order) {
     const node = map.nodes[id]!;
     if (node.id === ROOT_ID || node.kind === "補足" || node.evidence.length === 0) continue;
+    // 事前論点には根拠がなくても、直下の決定がその問いへの答えになる。
+    const parent = node.kind === "決定" && node.parent !== null ? map.nodes[node.parent] : undefined;
+    const text = parent?.kind === "論点" ? `${parent.text}\n${node.text}` : node.text;
     for (const dimension of DIMENSIONS) {
-      if (!covered.has(dimension.key) && includesKeyword(node.text, dimension)) covered.set(dimension.key, node.id);
+      if (!covered.has(dimension.key) && includesKeyword(text, dimension)) covered.set(dimension.key, node.id);
     }
   }
   return covered;
