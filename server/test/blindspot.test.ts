@@ -95,6 +95,17 @@ describe("議論の死角の AI 提案", () => {
     expect(exported).not.toContain("撤退・中止の基準");
   }));
 
+  it("事前の議題・論点に観点の語があっても、発言の根拠が付くまでは未検討とする", () => {
+    const map = mapWithAgenda("定例", { purpose: "方針を決める", items: [{ text: "新サービスの撤退基準", points: ["成功指標"] }] });
+    const first = observeBlindspots(createBlindspotState(), map, 1, 1);
+    expect([...first.state.active.values()].map((p) => p.key)).toEqual(["withdrawal", "success", "scope"]);
+
+    map.nodes.n2!.evidence.push("r2");
+    const second = observeBlindspots(first.state, map, 2, 2);
+    expect(second.events.filter((e) => e.type === "blindspot-promoted")).toMatchObject([{ key: "success", node: "n2" }]);
+    expect([...second.state.active.values()].some((p) => p.key === "withdrawal")).toBe(true);
+  });
+
   it("自動補足に観点の言葉が入っても提案を昇格させない", () => {
     const map = mapWithAgenda("新サービス会議", agenda);
     const first = observeBlindspots(createBlindspotState(), map, 1, 1);

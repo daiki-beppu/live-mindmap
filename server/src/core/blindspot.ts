@@ -135,7 +135,7 @@ const coverage = (map: MeetingMap): ReadonlyMap<string, string> => {
   const covered = new Map<string, string>();
   for (const id of map.order) {
     const node = map.nodes[id]!;
-    if (node.id === ROOT_ID || node.kind === "補足") continue;
+    if (node.id === ROOT_ID || node.kind === "補足" || node.evidence.length === 0) continue;
     for (const dimension of DIMENSIONS) {
       if (!covered.has(dimension.key) && includesKeyword(node.text, dimension)) covered.set(dimension.key, node.id);
     }
@@ -146,7 +146,8 @@ const coverage = (map: MeetingMap): ReadonlyMap<string, string> => {
 const rankedDimensions = (map: MeetingMap, criteria: readonly string[]): readonly Dimension[] => {
   const rootText = map.nodes[ROOT_ID]?.text ?? "";
   const purpose = map.nodes[ROOT_ID]?.purpose ?? "";
-  const order = BUSINESS_PATTERN.test(`${rootText}\n${purpose}`) ? BUSINESS_ORDER : GENERAL_ORDER;
+  const agenda = map.order.map((id) => map.nodes[id]!).filter((node) => node.agendaIndex !== undefined).map((node) => node.text);
+  const order = BUSINESS_PATTERN.test([rootText, purpose, ...agenda].join("\n")) ? BUSINESS_ORDER : GENERAL_ORDER;
   const criteriaText = criteria.join("\n");
   return [...DIMENSIONS].sort((a, b) => {
     const aCriteria = includesKeyword(criteriaText, a) ? 0 : 1;
