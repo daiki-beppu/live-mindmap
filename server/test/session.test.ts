@@ -240,6 +240,31 @@ describe("ログ", () => {
       expect((yield* session.captionRemarks).map((r) => r.id)).toEqual([next.id]);
     }));
 
+  it.effect("別の話者が同じ賛否を明示した発言は言い直しとして捨てない", () =>
+    Effect.gen(function* () {
+      const { session, calls } = yield* setup([{ op: "noop", reason: "1人目" }], [{ op: "noop", reason: "2人目" }]);
+      const first = remark("その案には賛成できません", { speaker: "相手 A" });
+      const second = remark("その案には賛成できません", { speaker: "相手 B" });
+      yield* session.push(first);
+      yield* session.idle;
+      yield* session.push(second);
+      yield* session.idle;
+      expect(calls).toHaveLength(2);
+      expect(freshIds(calls[1]!)).toContain(second.id);
+    }));
+
+  it.effect("同じ話者が同じ内容を言い直した発言は差分更新へ送らない", () =>
+    Effect.gen(function* () {
+      const { session, calls } = yield* setup([{ op: "noop", reason: "1回目" }]);
+      const first = remark("全体の雰囲気は悪くない感じ", { speaker: "相手 A" });
+      const repeated = remark("全体の雰囲気は、悪くない感じ。", { speaker: "相手 A" });
+      yield* session.push(first);
+      yield* session.idle;
+      yield* session.push(repeated);
+      yield* session.idle;
+      expect(calls).toHaveLength(1);
+    }));
+
   it.effect("noopFiltered の remark は restore しても差分更新へ送り直さない", () =>
     Effect.gen(function* () {
       const state = yield* restoreState([

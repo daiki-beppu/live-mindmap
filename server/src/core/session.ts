@@ -502,8 +502,9 @@ function takeFresh(pending: readonly Remark[], catchUpUntil: string | undefined,
 const skipDiff = (r: Remark, remarks: readonly Remark[], preceding: readonly SessionPushInput[] = []): boolean => {
   if (r.duplicate || !hasContent(r.text)) return true;
   const previous: string[] = [];
+  const speaker = speakerOf(r);
   const collect = (item: Remark) => {
-    if (!item.duplicate && hasContent(item.text)) previous.push(item.text);
+    if (!item.duplicate && hasContent(item.text) && speakerOf(item) === speaker) previous.push(item.text);
   };
   for (let i = preceding.length - 1; i >= 0 && previous.length < 3; i--) collect(preceding[i]!.remark);
   for (let i = remarks.length - 1; i >= 0 && previous.length < 3; i--) collect(remarks[i]!);
