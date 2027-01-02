@@ -30,7 +30,7 @@ const verifyOk = (body: Body) => body.response_format.json_schema.schema.propert
   ? { 根拠: "発言で合意している", 会議で合意済みか: true, 種類: "決定" }
   : { 根拠: "会議後の作業を引き受けた", 会議後の宿題か: true, 種類: "TODO" };
 const isVerify = (body: Body) => body.response_format.json_schema.schema.properties?.根拠 !== undefined;
-type SchemaNode = { enum?: string[]; properties?: Record<string, SchemaNode>; items?: SchemaNode; anyOf?: SchemaNode[]; minItems?: number; maxItems?: number };
+type SchemaNode = { enum?: string[]; properties?: Record<string, SchemaNode>; items?: SchemaNode; anyOf?: SchemaNode[]; minItems?: number; maxItems?: number; required?: string[] };
 type Body = {
   model: string; max_tokens: number; temperature?: number; chat_template_kwargs?: object;
   messages: { role: string; content: string }[];
@@ -152,6 +152,8 @@ describe("OpenAI互換の要求とv5変換（C02・C03）", () => {
     expect(body).toMatchObject({ model: "synthetic-model", max_tokens: 777, temperature: 0.1, chat_template_kwargs: { enable_thinking: false }, response_format: { type: "json_schema", json_schema: { strict: true } } });
     expect(body.messages.map((m) => m.role)).toEqual(["system", "user"]);
     expect(body.response_format.json_schema.schema.properties!.項目).toMatchObject({ maxItems: 3 });
+    assertStrictJsonSchema(body.response_format.json_schema.schema);
+    expect(body.response_format.json_schema.schema.properties!.項目!.items!.required).toEqual(expect.arrayContaining(["提案の条件", "提案の懸念"]));
     expect(result).toMatchObject({ processedRemarks: 1 });
     const applied = applyOps(emptyMap("定例"), result.ops, new Set(["r1"]), { round: 1, at: 10 }, new Map());
     expect(applied.dropped).toEqual([]);

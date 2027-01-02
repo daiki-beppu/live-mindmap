@@ -1,6 +1,7 @@
 import { buildPrompt, diffSystemFor } from "./claudePrompt.ts";
 import { ReframeResult, type DiffInput, type DiffUsage, type MeetingSummaryInput, type MeetingSummaryVisualInput, type ReframeInput, DiffUpdatePaused } from "./core/index.ts";
 import { httpDiffFormat } from "./httpDiffOutput.ts";
+import { toStrictJsonSchema } from "./strictJsonSchema.ts";
 import { Effect, Option, Predicate, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { accessToken, ChatgptEndpoints } from "./chatgptAuth.ts";
@@ -104,27 +105,6 @@ const streamFailure = (value: typeof Event.Type) => {
     auth: type === "authentication_error" || code === "authentication_error" || code === "invalid_api_key",
     message: `ChatGPT の応答が失敗しました（${details.join(", ")}）`,
   };
-};
-
-const mapSchemaRecord = (value: unknown): Record<string, unknown> | undefined =>
-  Predicate.isObject(value)
-    ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toStrictJsonSchema(v)]))
-    : undefined;
-
-const toStrictJsonSchema = (node: unknown): unknown => {
-  if (!Predicate.isObject(node)) return node;
-  const record: Record<string, unknown> = { ...node };
-  const properties = mapSchemaRecord(record.properties);
-  if (properties !== undefined) record.properties = properties;
-  const defs = mapSchemaRecord(record.$defs);
-  if (defs !== undefined) record.$defs = defs;
-  if (Array.isArray(record.anyOf)) record.anyOf = record.anyOf.map(toStrictJsonSchema);
-  if (record.items !== undefined) record.items = toStrictJsonSchema(record.items);
-  if (record.type === "object") {
-    record.required = Object.keys(properties ?? {});
-    record.additionalProperties = false;
-  }
-  return record;
 };
 
 const readSse = Effect.fnUntraced(function* (

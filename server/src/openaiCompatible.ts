@@ -1,6 +1,7 @@
 import { buildPrompt, diffSystemFor } from "./claudePrompt.ts";
 import { ReframeResult, type DiffInput, type DiffUsage, type MeetingSummaryInput, type MeetingSummaryVisualInput, type ReframeInput } from "./core/index.ts";
 import { decodeHttpDiffOutput, HTTP_DIFF_OUTPUT_SCHEMA } from "./httpDiffOutput.ts";
+import { toStrictJsonSchema } from "./strictJsonSchema.ts";
 import { Config, Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type { ExecutableModel } from "./modelSelection.ts";
@@ -60,7 +61,7 @@ export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<Exe
       temperature: 0.2, ...model.extraBody,
       model: model.model, max_tokens: outputTokens,
       messages: [{ role: "system", content: system }, { role: "user", content: prompt }],
-      response_format: { type: "json_schema", json_schema: { name: "diff", strict: true, schema: jsonSchema } },
+      response_format: { type: "json_schema", json_schema: { name: "diff", strict: true, schema: toStrictJsonSchema(jsonSchema) as object } },
     };
     const response = yield* HttpClientRequest.post(url).pipe(
       HttpClientRequest.bodyJson(body),
