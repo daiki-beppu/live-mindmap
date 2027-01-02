@@ -247,8 +247,21 @@ JSONL は次の二種類。全レコードに `candidate`、実行に使った `
 
 ## テスト
 
+GitHub Actions では macOS ランナーを使わない。CI は Linux で helper の静的検査（テスト層の命名と unit からの実資源利用）だけを行い、Swift の build / test は Mac 実機で確認する。helper を変えるときは、リポジトリのルートで次を通す。
+
 ```sh
-pnpm --filter @live-mindmap/helper test
+pnpm install
+pnpm --filter @live-mindmap/helper typecheck      # WebRTC APM と test target の build、静的検査
+pnpm --filter @live-mindmap/helper test           # unit
+pnpm --filter @live-mindmap/helper test:it        # IT
+pnpm --filter @live-mindmap/helper fetch-speaker-models
+pnpm --filter @live-mindmap/helper test:it:heavy  # heavy IT（話者分離モデルが要る）
+```
+
+録音のミックス処理を変更したときは、上の build 後に旧 Nightly と同じく IT を直列でも実行する。`test:it` は直列実行を指定していない。特に `MixITTests` でキャンセルと正常完了が競合するケースが、クラッシュやハングなしで完了することを確認する。
+
+```sh
+(cd helper && swift test --no-parallel --skip-build --filter 'ITTests/')
 ```
 
 Command Line Tools だけの環境では XCTest がないため、swift-testing のマクロ用に `-plugin-path` を付ける（`package.json` の typecheck script のビルドで渡す。test script はそれを通る）。

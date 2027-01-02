@@ -12,7 +12,7 @@ jobs:
     uses: ./.github/workflows/tests.yml
     with:
       run-ts: true
-      run-helper: true
+      run-helper-static: true
       run-external: true
       restore-caches: true
       save-shared-caches: false

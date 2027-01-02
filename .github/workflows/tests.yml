@@ -11,8 +11,8 @@ on:
         description: Run tests that fetch managed dependencies
         required: true
         type: boolean
-      run-helper:
-        description: Run helper tests
+      run-helper-static:
+        description: Run helper static checks
         required: true
         type: boolean
       restore-caches:
@@ -20,11 +20,11 @@ on:
         required: true
         type: boolean
       save-shared-caches:
-        description: Save Playwright, APM and speaker-model caches on success
+        description: Save Playwright cache on success
         required: true
         type: boolean
       save-main-caches:
-        description: Save heavy managed dependencies and helper build caches
+        description: Save heavy managed dependency caches
         required: true
         type: boolean
     outputs:
@@ -126,8 +126,7 @@ jobs:
     if: inputs.run-ts
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # server 0 は measureBootstrap 専用。件数の偏りはあるが、main CI の実測では heavy 全体が helper より十分短く、
-    # shard を増やす固定準備時間の方が critical path に響くのでこの配分を維持する（#2258）。
+    # server 0 は measureBootstrap 専用。件数の偏りはあるが、shard を増やす固定準備時間の方が critical path に響くのでこの配分を維持する（#2258）。
     strategy:
       fail-fast: false
       matrix:
@@ -301,133 +300,23 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: e2e-playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-  helper:
-    if: inputs.run-helper
-    # ヘルパーは SpeechAnalyzer を使うので macOS 26 の SDK が要る。macOS arm64 は起動前の待ちで
-    # 捨てられることがあるので、2 台を待たずに build も一度だけにして 1 本で流す
-    runs-on: macos-26
-    timeout-minutes: 20
+  helper-static:
+    if: inputs.run-helper-static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - id: apm
-        if: inputs.restore-caches && inputs.save-shared-caches
-        uses: actions/cache@v6
-        timeout-minutes: 5
+      - uses: actions/setup-node@v7
         with:
-          path: helper/.deps/webrtc-apm
-          key: webrtc-apm-${{ runner.os }}-${{ hashFiles('helper/scripts/build-webrtc-apm.sh', 'helper/Package.swift') }}
-      - id: apm-restore
-        if: inputs.restore-caches && !inputs.save-shared-caches
-        uses: actions/cache/restore@v6
-        timeout-minutes: 5
-        with:
-          path: helper/.deps/webrtc-apm
-          key: webrtc-apm-${{ runner.os }}-${{ hashFiles('helper/scripts/build-webrtc-apm.sh', 'helper/Package.swift') }}
-      - if: steps.apm.outputs.cache-hit != 'true' && steps.apm-restore.outputs.cache-hit != 'true'
-        uses: astral-sh/setup-uv@v10.3.3
-        timeout-minutes: 5
-        with:
-          enable-cache: false
-      - if: steps.apm.outputs.cache-hit != 'true' && steps.apm-restore.outputs.cache-hit != 'true'
-        run: bash helper/scripts/build-webrtc-apm.sh
-        timeout-minutes: 5
-      - id: swift
-        env:
-          PACKAGE_GRAPH: ${{ hashFiles('helper/Package.swift', 'helper/Package.resolved') }}
-        run: |
-          version=$(swift --version 2>&1 | shasum | cut -c1-12)
-          echo "build-key=helper-build-${RUNNER_OS}-${version}-${PACKAGE_GRAPH}" >> "$GITHUB_OUTPUT"
-      # PR で保存したキャッシュは他の PR から使えないので、保存は main の push だけ
-      # .build には依存の checkout も入るので、異なる依存構成のキャッシュにはフォールバックしない
-      - id: build-cache
-        if: inputs.restore-caches
-        uses: actions/cache/restore@v6
-        timeout-minutes: 5
-        with:
-          path: helper/.build
-          key: ${{ steps.swift.outputs.build-key }}-${{ hashFiles('helper/Sources/**', 'helper/Tests/**', 'helper/scripts/build-webrtc-apm.sh') }}
-          restore-keys: ${{ steps.swift.outputs.build-key }}-
-      # checkout で mtime が変わるので、中身のハッシュで比べて変わっていないファイルはコンパイルしない
-      - run: mkdir -p "$RUNNER_TEMP/test-artifacts"
-      - id: build
-        run: set -o pipefail; swift build --build-tests -Xswiftc -enable-incremental-file-hashing 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-build.log"
-        timeout-minutes: 10
+          node-version: 26
+      - run: node --test scripts/checkTestLayers.test.ts
         working-directory: helper
-      - name: unit
-        timeout-minutes: 5
-        run: set -o pipefail; swift test --skip-build --skip 'ITTests/|HeavyTests/' 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-unit.log"
+      - run: node scripts/checkTestLayers.ts
         working-directory: helper
-      - name: IT
-        timeout-minutes: 5
-        run: set -o pipefail; swift test --no-parallel --skip-build --filter 'ITTests/' 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-it.log"
-        working-directory: helper
-      - id: speaker-models
-        if: cancelled() == false && steps.build.outcome == 'success' && inputs.restore-caches && inputs.save-shared-caches
-        uses: actions/cache@v6
-        timeout-minutes: 5
-        with:
-          path: |
-            ~/Library/Application Support/FluidAudio/Models/nemotron-3-diarization
-            ~/Library/Application Support/FluidAudio/Models/speaker-diarization
-          key: speaker-models-${{ runner.os }}-${{ hashFiles('helper/Package.resolved', 'helper/scripts/fetch-speaker-models.sh') }}
-      - id: speaker-models-restore
-        if: cancelled() == false && steps.build.outcome == 'success' && inputs.restore-caches && !inputs.save-shared-caches
-        uses: actions/cache/restore@v6
-        timeout-minutes: 5
-        with:
-          path: |
-            ~/Library/Application Support/FluidAudio/Models/nemotron-3-diarization
-            ~/Library/Application Support/FluidAudio/Models/speaker-diarization
-          key: speaker-models-${{ runner.os }}-${{ hashFiles('helper/Package.resolved', 'helper/scripts/fetch-speaker-models.sh') }}
-      - id: setup-model-node
-        if: >-
-          cancelled() == false && steps.build.outcome == 'success' &&
-          steps.speaker-models.outputs.cache-hit != 'true' && steps.speaker-models-restore.outputs.cache-hit != 'true'
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - id: fetch-speaker-models
-        if: cancelled() == false && steps.setup-model-node.outcome == 'success'
-        run: bash helper/scripts/fetch-speaker-models.sh
-        timeout-minutes: 5
-      - name: heavy IT
-        if: >-
-          cancelled() == false && steps.build.outcome == 'success' &&
-          (steps.speaker-models.outputs.cache-hit == 'true' ||
-           steps.speaker-models-restore.outputs.cache-hit == 'true' ||
-           steps.fetch-speaker-models.outcome == 'success')
-        timeout-minutes: 5
-        run: set -o pipefail; swift test --skip-build --filter 'HeavyTests/' 2>&1 | tee "$RUNNER_TEMP/test-artifacts/helper-heavy.log"
-        working-directory: helper
-      - if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: helper-test-results
-          path: ${{ runner.temp }}/test-artifacts
-          if-no-files-found: warn
-      - if: inputs.save-main-caches && steps.build-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: helper/.build
-          key: ${{ steps.swift.outputs.build-key }}-${{ hashFiles('helper/Sources/**', 'helper/Tests/**', 'helper/scripts/build-webrtc-apm.sh') }}
-      - if: inputs.save-shared-caches && !inputs.restore-caches
-        uses: actions/cache/save@v6
-        timeout-minutes: 5
-        with:
-          path: helper/.deps/webrtc-apm
-          key: webrtc-apm-${{ runner.os }}-${{ hashFiles('helper/scripts/build-webrtc-apm.sh', 'helper/Package.swift') }}
-      - if: inputs.save-shared-caches && !inputs.restore-caches
-        uses: actions/cache/save@v6
-        timeout-minutes: 5
-        with:
-          path: |
-            ~/Library/Application Support/FluidAudio/Models/nemotron-3-diarization
-            ~/Library/Application Support/FluidAudio/Models/speaker-diarization
-          key: speaker-models-${{ runner.os }}-${{ hashFiles('helper/Package.resolved', 'helper/scripts/fetch-speaker-models.sh') }}
+
   results:
     if: always()
-    needs: [ts, unit, light, heavy, external, e2e, helper]
+    needs: [ts, unit, light, heavy, external, e2e, helper-static]
     runs-on: ubuntu-slim
     timeout-minutes: 5
     outputs:

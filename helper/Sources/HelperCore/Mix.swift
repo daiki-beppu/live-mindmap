@@ -145,8 +145,8 @@ func mixRecordings(
             }
             receiver.finish()
         } onCancel: {
+            // writer の cancel は進行中の append / finishWriting と競合し得るので、pump を抜けた後の catch に寄せる。
             reader.cancelReading()
-            writer.cancelWriting()
         }
         try Task.checkCancellation()
         if reader.status == .failed { throw MixError("録音を読み出せない: \(describe(reader.error))") }
