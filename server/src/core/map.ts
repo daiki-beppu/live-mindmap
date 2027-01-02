@@ -434,8 +434,8 @@ function applyCombine(s: ApplyState, op: OpOf<"combine">): Applied {
     const proposer = mergedProposer(s, src, dst);
     if (proposer === undefined) delete dst.proposer; else dst.proposer = proposer;
   }
-  for (const u of src.evidence) if (!dst.evidence.includes(u)) dst.evidence.push(u);
   mergePerspectives(src, dst);
+  for (const u of src.evidence) if (!dst.evidence.includes(u)) dst.evidence.push(u);
   const fromRound = src.evidenceRound;
   removeNode(s.map, src.id);
   s.combined.set(dst.id, [...(s.combined.get(dst.id) ?? []), ...(s.combined.get(src.id) ?? []), src.id]);

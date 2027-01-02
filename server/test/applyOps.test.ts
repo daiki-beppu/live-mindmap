@@ -241,6 +241,15 @@ describe("検討観点の印", () => {
     expect(node(got.map, "n6")).not.toHaveProperty("perspectives");
   });
 
+  it("根拠のない事前論点が統合先でも判定を残す", () => {
+    const before = base();
+    before.nodes.n3!.perspectives = ["withdrawal"];
+    before.nodes.n6 = { id: "n6", parent: "n2", kind: "案", text: "統合先", evidence: [] };
+    const got = stamped(before, [{ op: "combine", from: "n3", into: "n6" }]);
+    expect(got.dropped).toEqual([]);
+    expect(node(got.map, "n6")).toHaveProperty("perspectives", ["withdrawal"]);
+  });
+
   it.each([
     { from: "n3", into: "n6" },
     { from: "n6", into: "n3" },
