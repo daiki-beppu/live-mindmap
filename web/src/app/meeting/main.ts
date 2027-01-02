@@ -93,6 +93,8 @@ const surfaceOf = (feed: LiveFeedModel, session: SessionModel, isMac: boolean): 
 const activeCamera = (session: SessionModel): Camera =>
   Option.isSome(session.reframe.result) && Option.isSome(session.reframe.surface) ? session.reframe.surface.value.camera : session.mapSurface.camera;
 
+const canRejectBlindspots = (feed: LiveFeedModel): boolean => Option.isSome(feed.session) && feed.intake !== "stopped";
+
 export const meetingLayout = (feed: LiveFeedModel, session: SessionModel): SessionLayoutModel => ({
   ...session.sessionLayout,
   viewingNotice: session.viewMode === "timeline" ? Option.none() : sessionLayoutViewingText(activeCamera(session).mode),
@@ -264,6 +266,7 @@ export const view = (h: Html.H<MeetingMessage>, model: MeetingModel): View.Conte
         })
         .on("click", MeetingMessage.SelectedViewMode({ viewMode: nextViewMode }))
         .children(nextViewMode === "timeline" ? TimelineIcon(h) : MapIcon(h), h.span.children(nextViewMode === "timeline" ? "タイムライン" : "マップ"));
+      const blindspot = canRejectBlindspots(model.feed) ? { onReject: (id: string) => MeetingMessage.ClickedRejectBlindspot({ id }) } : undefined;
       const slots = {
         map: (notice: View.Input<MeetingMessage, Html.Host>) => [
           session.viewMode === "timeline"
@@ -288,9 +291,7 @@ export const view = (h: Html.H<MeetingMessage>, model: MeetingModel): View.Conte
           onDraft: (draft) => MeetingMessage.ChangedReframeDraft({ draft }),
           onSubmit: MeetingMessage.SubmittedReframe(),
           onClose: MeetingMessage.ClosedReframe(),
-        }, model.feed.intake === "stopped" ? undefined : {
-          onReject: (id) => MeetingMessage.ClickedRejectBlindspot({ id }),
-        }),
+        }, blindspot),
       };
       return sessionLayoutView(h, meetingLayout(model.feed, session), slots, (message) => message);
     },
