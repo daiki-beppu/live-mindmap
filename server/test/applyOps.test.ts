@@ -745,7 +745,7 @@ describe("applyOps: 案への立場", () => {
     expect(node(got.map, "n7").evidence).toEqual(["r2", "r1"]);
     expect(node(got.map, "n7")).toMatchObject({
       proposer: "相手 A",
-      positions: [{ speaker: "相手 A", stance: "賛成", evidence: ["r1"], at: 50 }],
+      positions: [{ speaker: "相手 A", stance: "賛成", evidence: ["r1"], at: 11 }],
     });
   });
 
@@ -755,7 +755,7 @@ describe("applyOps: 案への立場", () => {
     ]);
     expect(first.dropped).toEqual([]);
     expect(node(first.map, "n3").positions).toEqual([
-      { speaker: "相手 B", stance: "条件付き賛成", evidence: ["r2"], condition: "予算内なら", concern: "残り予算が不明", at: 50 },
+      { speaker: "相手 B", stance: "条件付き賛成", evidence: ["r2"], condition: "予算内なら", concern: "残り予算が不明", at: 21 },
     ]);
     expect(node(first.map, "n3").evidence).toEqual(["r1", "r2"]);
     expect(first.changeOrder).toEqual(["n3"]);
@@ -766,8 +766,8 @@ describe("applyOps: 案への立場", () => {
     ]);
     expect(second.dropped).toEqual([]);
     expect(node(second.map, "n3").positions).toEqual([
-      { speaker: "相手 B", stance: "反対", evidence: ["r3"], at: 50 },
-      { speaker: "相手 C", stance: "賛成", evidence: ["r4"], at: 50 },
+      { speaker: "相手 B", stance: "反対", evidence: ["r3"], at: 31 },
+      { speaker: "相手 C", stance: "賛成", evidence: ["r4"], at: 41 },
     ]);
   });
 
@@ -780,7 +780,7 @@ describe("applyOps: 案への立場", () => {
     ]);
     expect(got.dropped).toEqual([]);
     expect(node(got.map, "n7").positions).toEqual([
-      { speaker: "相手 A", stance: "条件付き賛成", evidence: ["r1"], condition: "予算内なら", at: 50 },
+      { speaker: "相手 A", stance: "条件付き賛成", evidence: ["r1"], condition: "予算内なら", at: 11 },
     ]);
   });
 
@@ -814,8 +814,21 @@ describe("applyOps: 案への立場", () => {
     const merged = stampLabeled(sourceUpdated.map, [{ op: "combine", from: sourceId, into: targetId }], { round: 5, at: 70 });
     expect(merged.dropped).toEqual([]);
     expect(node(merged.map, targetId).positions).toEqual([
-      { speaker: "相手 B", stance: "反対", evidence: ["r3"], at: 60 },
-      { speaker: "相手 A", stance: "賛成", evidence: ["r1"], at: 50 },
+      { speaker: "相手 B", stance: "反対", evidence: ["r3"], at: 31 },
+      { speaker: "相手 A", stance: "賛成", evidence: ["r1"], at: 11 },
+    ]);
+  });
+
+  it("同じ差分更新でできた立場は発言時刻で新しさを比べて統合する", () => {
+    const got = stampLabeled(base(), [
+      { op: "add", ref: "p1", parent: "n2", kind: "案", text: "先に出た案", evidence: ["r2"], proposer: "相手 B" },
+      { op: "add", ref: "p2", parent: "n2", kind: "案", text: "後で言い換えた案", evidence: ["r3"] },
+      { op: "update", node: "p2", evidence: ["r3"], positions: [{ stance: "反対", evidence: ["r3"] }] },
+      { op: "combine", from: "p2", into: "p1" },
+    ]);
+    expect(got.dropped).toEqual([]);
+    expect(node(got.map, got.refs.p1!).positions).toEqual([
+      { speaker: "相手 B", stance: "反対", evidence: ["r3"], at: 31 },
     ]);
   });
 });

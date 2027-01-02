@@ -298,6 +298,11 @@ const detailOf = (value: string | undefined): string | undefined => {
   return trimmed === "" ? undefined : trimmed;
 };
 
+const positionAt = (evidence: readonly string[], remarks: ReadonlyMap<string, Remark>, fallback: number): number => {
+  const latest = evidence.reduce((at, id) => Math.max(at, remarks.get(id)?.end ?? -Infinity), -Infinity);
+  return latest === -Infinity ? fallback : latest;
+};
+
 function materializePosition(input: PositionInput, remarks: ReadonlyMap<string, Remark>, at: number): ProposalPosition | string {
   const evidence = [...new Set(input.evidence)];
   const speakers = new Set(evidence.flatMap((id) => {
@@ -313,7 +318,7 @@ function materializePosition(input: PositionInput, remarks: ReadonlyMap<string, 
     evidence,
     ...(condition === undefined ? {} : { condition }),
     ...(concern === undefined ? {} : { concern }),
-    at,
+    at: positionAt(evidence, remarks, at),
   };
 }
 
@@ -349,7 +354,7 @@ function positionsForAdd(op: OpOf<"add">, remarks: ReadonlyMap<string, Remark>, 
       const remark = remarks.get(id);
       return remark !== undefined && speakerOf(remark) === op.proposer;
     }))];
-    if (evidence.length > 0) upsertPosition(positions, { speaker: op.proposer, stance: "賛成", evidence, at });
+    if (evidence.length > 0) upsertPosition(positions, { speaker: op.proposer, stance: "賛成", evidence, at: positionAt(evidence, remarks, at) });
   }
   for (const input of op.positions ?? []) {
     const position = materializePosition(input, remarks, at);
