@@ -196,6 +196,79 @@ describe("判断軸への関係づけ", () => {
   });
 });
 
+describe("検討観点の印", () => {
+  it("追加時に重複を取り除いて保存し、本文を変えない更新の省略では保持する", () => {
+    const first = stamped(base(), [
+      { op: "add", ref: "p", parent: "n2", kind: "決定", text: "継続率60%で継続", evidence: ["r1"], perspectives: ["success", "withdrawal", "success"] },
+    ]);
+    expect(first.dropped).toEqual([]);
+    expect(node(first.map, "n7")).toHaveProperty("perspectives", ["success", "withdrawal"]);
+
+    const next = stamped(first.map, [{ op: "update", node: "n7", evidence: ["r2"] }]);
+    expect(node(next.map, "n7")).toMatchObject({ text: "継続率60%で継続", perspectives: ["success", "withdrawal"] });
+  });
+
+  it("本文だけを未判定の更新で変えたときは古い判定を保持しない", () => {
+    const first = stamped(base(), [
+      { op: "add", ref: "p", parent: "n2", kind: "決定", text: "継続率60%で継続", evidence: ["r1"], perspectives: ["success"] },
+    ]);
+    const next = stamped(first.map, [{ op: "update", node: "n7", evidence: ["r2"], text: "受付は金曜で終える" }]);
+    expect(node(next.map, "n7")).toMatchObject({ text: "受付は金曜で終える" });
+    expect(node(next.map, "n7")).not.toHaveProperty("perspectives");
+  });
+
+  it("空配列の更新は未判定へ戻さず、どれでもない確定として残す", () => {
+    const first = stamped(base(), [
+      { op: "add", ref: "p", parent: "n2", kind: "決定", text: "継続率60%で継続", evidence: ["r1"], perspectives: ["success"] },
+    ]);
+    const next = stamped(first.map, [{ op: "update", node: "n7", evidence: ["r2"], perspectives: [] }]);
+    expect(next.dropped).toEqual([]);
+    expect(node(next.map, "n7")).toHaveProperty("perspectives", []);
+  });
+
+  it("統合では両方の判定済みの観点を残し、片方が未判定なら未判定へ戻す", () => {
+    const before = base();
+    before.nodes.n6 = { id: "n6", parent: "n2", kind: "案", text: "統合先", evidence: ["r2"], perspectives: ["cost"] };
+    before.nodes.n3!.perspectives = ["withdrawal"];
+    const bothJudged = stamped(before, [{ op: "combine", from: "n3", into: "n6" }]);
+    expect(bothJudged.dropped).toEqual([]);
+    expect(node(bothJudged.map, "n6")).toHaveProperty("perspectives", ["cost", "withdrawal"]);
+
+    const partlyUnjudged = base();
+    partlyUnjudged.nodes.n6 = { id: "n6", parent: "n2", kind: "案", text: "統合先", evidence: ["r2"], perspectives: ["cost"] };
+    const got = stamped(partlyUnjudged, [{ op: "combine", from: "n3", into: "n6" }]);
+    expect(got.dropped).toEqual([]);
+    expect(node(got.map, "n6")).not.toHaveProperty("perspectives");
+  });
+
+  it("根拠のない事前論点が統合先でも判定を残す", () => {
+    const before = base();
+    before.nodes.n3!.perspectives = ["withdrawal"];
+    before.nodes.n6 = { id: "n6", parent: "n2", kind: "案", text: "統合先", evidence: [] };
+    const got = stamped(before, [{ op: "combine", from: "n3", into: "n6" }]);
+    expect(got.dropped).toEqual([]);
+    expect(node(got.map, "n6")).toHaveProperty("perspectives", ["withdrawal"]);
+  });
+
+  it.each([
+    { from: "n3", into: "n6" },
+    { from: "n6", into: "n3" },
+  ])("根拠のない事前論点側が未判定でも統合で判定を残す（$from -> $into）", ({ from, into }) => {
+    const before = base();
+    before.nodes.n6 = { id: "n6", parent: "n2", kind: "案", text: "統合先", evidence: from === "n3" ? ["r2"] : [] };
+    if (from === "n3") {
+      before.nodes.n3 = { ...before.nodes.n3!, evidence: [] };
+      before.nodes.n6!.perspectives = ["cost"];
+    } else {
+      before.nodes.n3!.perspectives = ["withdrawal"];
+    }
+    const judged = from === "n3" ? ["cost"] : ["withdrawal"];
+    const got = stamped(before, [{ op: "combine", from, into }]);
+    expect(got.dropped).toEqual([]);
+    expect(node(got.map, into)).toHaveProperty("perspectives", judged);
+  });
+});
+
 describe("applyOps: 入力のマップ", () => {
   it("どの操作を当てても、渡したマップは書き換えない", () => {
     const input = base();

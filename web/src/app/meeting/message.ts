@@ -17,6 +17,8 @@ const controls = {
   StartedReframeVoice: { at: Schema.Finite },
   EndedReframeVoice: { at: Schema.Finite },
   CompletedRequestReframeVoice: {},
+  ClickedRejectBlindspot: { id: Schema.String },
+  CompletedRequestRejectBlindspot: {},
   ChangedReframeDraft: { draft: Schema.String },
   SubmittedReframe: {},
   ClosedReframe: {},

@@ -22,6 +22,7 @@ describe("extractRequest", () => {
     expect(JSON.stringify(itemSchema)).not.toContain("\"anyOf\"");
     const itemKeys = Object.keys(itemSchema.properties);
     expect(itemKeys.indexOf("本文")).toBeLessThan(itemKeys.indexOf("種類"));
+    expect(JSON.stringify(itemSchema.properties["観点"])).toContain("withdrawal");
   });
 
   it("solo では壁打ち向けの抽出条件を足し、会議では足さない", () => {
@@ -148,6 +149,92 @@ describe("toExtractOps", () => {
       { op: "add", ref: "新1", parent: "n2", kind: "決定", text: "2カ所に絞る", evidence: ["r2"] },
       { op: "add", ref: "新2", parent: "n1", kind: "TODO", text: "人通りを数える", evidence: ["r2"], assignee: "三輪", due: "今月中" },
     ]);
+  });
+
+  it("抽出された観点を追加操作へ写し、空配列も保持する", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "新サービス", evidence: ["r1"] },
+      },
+      order: ["root", "n1"],
+      nextId: 2,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      項目: [
+        { 本文: "継続率60%未満なら打ち切る", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "", 観点: ["withdrawal"] },
+        { 本文: "受付は金曜で終える", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "", 観点: [] },
+      ],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "観点を話す" }), map);
+    expect(ops).toEqual([
+      { op: "add", ref: "新1", parent: "n1", kind: "要点", text: "継続率60%未満なら打ち切る", evidence: ["r2"], perspectives: ["withdrawal"] },
+      { op: "add", ref: "新2", parent: "n1", kind: "要点", text: "受付は金曜で終える", evidence: ["r2"], perspectives: [] },
+    ]);
+  });
+
+  it("決定に付けた観点は自動生成した親論点にも写す", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "新サービス", evidence: ["r1"] },
+      },
+      order: ["root", "n1"],
+      nextId: 2,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      項目: [{ 本文: "受付は金曜で打ち切る", 種類: "決定", 論点: "撤退基準", 担当: "", 担当の話者: "", 期限: "", 観点: [] }],
+    };
+    expect(toExtractOps(raw, remark({ id: "r2", start: 10, text: "打ち切る" }), map)).toEqual([
+      { op: "add", ref: "新1", parent: "n1", kind: "論点", text: "撤退基準", evidence: ["r2"], perspectives: [] },
+      { op: "add", ref: "新2", parent: "新1", kind: "決定", text: "受付は金曜で打ち切る", evidence: ["r2"], perspectives: [] },
+    ]);
+  });
+
+  it("重複項目の根拠追記でも観点判定を写す", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "新サービス", evidence: ["r1"] },
+        n2: { id: "n2", parent: "n1", kind: "要点", text: "継続率60%未満なら打ち切る", evidence: ["r1"] },
+      },
+      order: ["root", "n1", "n2"],
+      nextId: 3,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      項目: [{ 本文: "継続率60%未満なら打ち切る", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "", 観点: ["withdrawal"] }],
+    };
+    expect(toExtractOps(raw, remark({ id: "r2", start: 10, text: "同じ内容" }), map)).toEqual([
+      { op: "update", node: "n2", evidence: ["r2"], perspectives: ["withdrawal"] },
+    ]);
+  });
+
+  it("一部の言い直しでは既存の観点判定を消さず、新しい観点だけ足す", () => {
+    for (const judgment of [["withdrawal"], []] as const) {
+      const map: MeetingMap = {
+        nodes: {
+          ...emptyMap("定例").nodes,
+          n1: { id: "n1", parent: "root", kind: "議題", text: "新サービス", evidence: ["r1"] },
+          n2: { id: "n2", parent: "n1", kind: "要点", text: "KPIは80%、60%未満なら撤退する", evidence: ["r1"], perspectives: ["success", "withdrawal"] },
+        },
+        order: ["root", "n1", "n2"],
+        nextId: 3,
+      };
+      const raw: RemarkExtract = {
+        議題: { id: "n1", 題: "" },
+        済み: "なし",
+        項目: [{ 本文: "60%未満なら撤退する", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "", 観点: judgment }],
+      };
+      expect(toExtractOps(raw, remark({ id: "r2", start: 10, text: "撤退条件だけ言い直す" }), map)).toEqual([
+        { op: "update", node: "n2", evidence: ["r2"], perspectives: ["success", "withdrawal"] },
+      ]);
+    }
   });
 
   it("同じ応答で子を追加した論点には close を出さない", () => {

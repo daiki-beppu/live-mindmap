@@ -5,7 +5,7 @@ import { COMMON_WORDS_PATH, loadCommonWords } from "./commonWords.ts";
 import type { UpdaterUnavailable } from "./updaterUnavailable.ts";
 import type { ExecutableModel } from "./modelSelection.ts";
 import { createSessionDir, ExportFilesFailed, openLoggedSession, openLoggedTranscriptSession, writeExportsAndCapture, type WriteExportsOptions } from "./sessionFiles.ts";
-import { type EmptyTitle, type ReframeResult, type SessionWriteFailed, DiffUpdater, DiffUpdateReason, emptySpeakerVoiceStore, type HelperPartial, type IntakeLogEvent, LINK_MIN_SIMILARITY, type SelfPauseLogEvent, type SettledRemark, type SpeakerLogEvent, type SpeakerNameLogEvent, uniqueSpeakerVoiceMatch, wordsForKatakana, type Track } from "./core/index.ts";
+import { type BlindspotProposalMissing, type EmptyTitle, type ReframeResult, type SessionWriteFailed, DiffUpdater, DiffUpdateReason, emptySpeakerVoiceStore, type HelperPartial, type IntakeLogEvent, LINK_MIN_SIMILARITY, type SelfPauseLogEvent, type SettledRemark, type SpeakerLogEvent, type SpeakerNameLogEvent, uniqueSpeakerVoiceMatch, wordsForKatakana, type Track } from "./core/index.ts";
 import { startPoolSession, updatePoolFromSession } from "./vocabularyPool.ts";
 import { AudioMix } from "./audioMix.ts";
 import { Readings } from "./readings.ts";
@@ -41,6 +41,7 @@ type SinkBase = {
   speakersRenumbered: Effect.Effect<void, SessionWriteFailed>;
   nameSpeaker: (speaker: { label: string; name: string }) => Effect.Effect<void, SpeakerNameRejected | SessionWriteFailed>;
   retitle: (title: string) => Effect.Effect<void, EmptyTitle | SessionWriteFailed>;
+  rejectBlindspot: (id: string) => Effect.Effect<void, BlindspotProposalMissing | SessionWriteFailed>;
   reframe: (instruction: string) => Effect.Effect<ReframeResult, ReframeUnsupported | ReframeFailed>;
   appendLog: (event: Exclude<IntakeLogEvent, SpeakerLogEvent> | SelfPauseLogEvent) => Effect.Effect<void, SessionWriteFailed>;
 };
@@ -261,6 +262,7 @@ export class SessionSinks extends Context.Service<SessionSinks, {
               yield* session.nameSpeaker({ label, name, source: "手入力" });
             }),
             retitle: session.retitle,
+            rejectBlindspot: session.rejectBlindspot,
             reframe: Effect.fn("sessionSinks.reframe")(function* (instruction: string) {
               const ask = baseUpdater?.reframe;
               if (ask === undefined) return yield* new ReframeUnsupported();

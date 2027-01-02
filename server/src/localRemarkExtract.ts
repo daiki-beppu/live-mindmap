@@ -6,6 +6,9 @@ import {
   InferredSpeakerName,
   pointStatus,
   ROOT_ID,
+  Perspective,
+  PERSPECTIVE_KEYS,
+  PERSPECTIVE_TEXT,
   type DiffInput,
   type DiffOutput,
   type DiffUpdateError,
@@ -91,6 +94,8 @@ const BASE_SYSTEM = `あなたは会議のマインドマップを差分で更�
 4. 親: 既存の論点・案・課題・要点を具体化・補足・理由づけ・反論する項目なら、その親ノードIDを選ぶ（議題直下に並べすぎず階層化する）。独立した新しい論点やTODOは「議題直下」。
 5. 論点（決定のときだけ）: その決定が答えている既存の論点IDか短い問い。決定以外は ""。
 6. 担当の話者（TODOのときだけ）: 名前が出ないまま話し手が自分から引き受けたとき（「私がやります」）だけその発言の話者（例 相手 A / 自分）を書く（それ以外は ""）。
+7. 観点: 会議の対象について実質的に検討・決定した観点だけ、次の key を配列に入れる。なければ []。単なる言及や無関係な対象には付けない。複数観点を含む問いへの決定では、実際に答えた観点だけ。
+${PERSPECTIVE_KEYS.map((key) => `   - ${key}: ${PERSPECTIVE_TEXT[key]}`).join("\n")}
 
 議題と済み:
 - 既存の話し中の議題IDをそのまま使うのが基本。ただし1つの議題に子が8件以上たまり別の観点・店舗・テーマへ移ったら、詰め込まず「新しい議題」を選び、20字以内の議題名を「題」に書く。
@@ -121,6 +126,7 @@ type ExtractItem = {
   readonly 親?: string;
   readonly 論点: string;
   readonly 担当の話者: string;
+  readonly 観点?: readonly (typeof PERSPECTIVE_KEYS)[number][];
 };
 
 const makeItemSchema = (attachable: readonly string[]) => Schema.Struct({
@@ -131,6 +137,7 @@ const makeItemSchema = (attachable: readonly string[]) => Schema.Struct({
   ...(attachable.length > 0 ? { 親: Schema.Literals(["議題直下", ...attachable]) } : {}),
   論点: Schema.String.check(Schema.isMaxLength(30)),
   担当の話者: Schema.String.check(Schema.isMaxLength(15)),
+  観点: Schema.optionalKey(Schema.Array(Perspective)),
 });
 
 export type RemarkExtract = {
@@ -421,6 +428,15 @@ function resolveItemParent(
   return topic;
 }
 
+const perspectiveFields = (item: ExtractItem) => item.観点 === undefined ? {} : { perspectives: [...item.観点] };
+
+// 根拠追記は本文全体の再判定ではないので、既存の判定を消さず足す。
+const mergedPerspectiveFields = (item: ExtractItem, current: readonly Perspective[] | undefined) => {
+  if (item.観点 === undefined) return {};
+  if (current === undefined) return { perspectives: [...item.観点] };
+  return { perspectives: [...new Set([...current, ...item.観点])] };
+};
+
 function itemToOps(
   item: ExtractItem,
   topic: string,
@@ -438,23 +454,23 @@ function itemToOps(
     const pointId = matched ?? nextRef();
     const addedPoint: DiffOutput["ops"] = matched
       ? []
-      : [{ op: "add", ref: pointId, parent: topic, kind: "論点", text: target || body, evidence }];
+      : [{ op: "add", ref: pointId, parent: topic, kind: "論点", text: target || body, evidence, ...perspectiveFields(item) }];
     points.delete(pointId);
-    return [...addedPoint, { op: "add", ref: nextRef(), parent: pointId, kind: "決定", text: body, evidence }];
+    return [...addedPoint, { op: "add", ref: nextRef(), parent: pointId, kind: "決定", text: body, evidence, ...perspectiveFields(item) }];
   }
   if (item.種類 === "TODO") {
-    return [{ op: "add", ref: nextRef(), parent: topic, kind: "TODO", text: body, evidence, ...workAssignment(item) }];
+    return [{ op: "add", ref: nextRef(), parent: topic, kind: "TODO", text: body, evidence, ...workAssignment(item), ...perspectiveFields(item) }];
   }
   const parent = resolveItemParent(item, topic, points, map);
   const ref = nextRef();
   if (item.種類 === "論点") points.set(ref, body);
-  return [{ op: "add", ref, parent, kind: item.種類, text: body, evidence }];
+  return [{ op: "add", ref, parent, kind: item.種類, text: body, evidence, ...perspectiveFields(item) }];
 }
 
 function findSimilarNode(
   norm: string,
   kind: string,
-  existingNodes: readonly { id: string; kind: string; norm: string; open: boolean }[],
+  existingNodes: readonly { id: string; kind: string; norm: string; open: boolean; perspectives: readonly Perspective[] | undefined }[],
 ) {
   const exact = existingNodes.find((n) => n.norm === norm);
   if (exact) return exact;
@@ -465,7 +481,7 @@ function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidenc
   const existingNodes = map.order.flatMap((id) => {
     const node = map.nodes[id]!;
     const norm = normalizeText(node.text);
-    return norm ? [{ id, kind: node.kind, norm, open: !node.talkStatus }] : [];
+    return norm ? [{ id, kind: node.kind, norm, open: !node.talkStatus, perspectives: node.perspectives }] : [];
   });
   const seenNorms: string[] = [];
   const uniqueItems: ExtractItem[] = [];
@@ -486,7 +502,7 @@ function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidenc
     }
     if (existing.kind === kind && existing.open && !updatedIds.has(existing.id)) {
       updatedIds.add(existing.id);
-      evidenceUpdates.push({ op: "update", node: existing.id, evidence });
+      evidenceUpdates.push({ op: "update", node: existing.id, evidence, ...mergedPerspectiveFields(item, existing.perspectives) });
     }
   }
   return { uniqueItems, evidenceUpdates };

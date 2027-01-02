@@ -59,13 +59,13 @@ export const BASE_STATUS: StatusTable<BaseFailure> = {
 const routeOf = (request: HttpServerRequest.HttpServerRequest): string =>
   `${request.method} ${new URL(request.url, "http://127.0.0.1").pathname}`;
 
-export const feed = Effect.gen(function* () {
+export const feed = (interactive = false) => Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const viewers = yield* Viewers;
   const socket = yield* request.upgrade.pipe(
     Effect.mapError(() => new UnsupportedRequest({ route: routeOf(request) })),
   );
-  yield* viewers.connect(socket).pipe(Effect.ignore({ log: "Debug", message: "閲覧の WebSocket が切れた" }));
+  yield* viewers.connect(socket, interactive).pipe(Effect.ignore({ log: "Debug", message: "閲覧の WebSocket が切れた" }));
   return HttpServerResponse.empty();
 });
 

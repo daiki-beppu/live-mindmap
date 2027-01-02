@@ -31,6 +31,8 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 
 - **Spot digressions.** The AI marks topics unrelated to the meeting's purpose and clears the mark when their relevance becomes clear; live and review maps use dashed, slightly faded borders.
 
+- **Show blind spots as AI proposals.** In agenda-driven meetings, up to three unexamined perspectives appear as translucent dashed branches. They disappear once discussed as evidence-backed nodes, unwanted proposals can be rejected, and unused proposals stay out of exports and carry-over.
+
 - **Map a meeting live** (`cli start`). Switch the live view between the map and a timeline of updates and evidence.
 - **Think alone with your own voice** (`cli solo`). Start a session without a meeting app. It transcribes only your microphone and does not capture a shared screen. It does not start without microphone permission.
 - **Record meetings without a web-meeting app** (`cli room`). Capture the room audio reaching the Mac's microphone as one 相手 track, diarize speakers, and build the normal meeting map; your own voice is one of the diarized speakers rather than a separate track.

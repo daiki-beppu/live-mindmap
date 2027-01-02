@@ -234,7 +234,7 @@ const reflectionOf = (before: PreviousSurface, after: MapSurfaceModel, surface: 
 };
 
 const sameSnapshot = Schema.toEquivalence(Snapshot);
-const NODE_DISPLAY_FIELDS = ["id", "parent", "kind", "text", "planStatus", "todoStatus", "assignee", "assigneeSpeaker", "proposer", "due", "pointStatus", "talkStatus", "touchedAt"] as const satisfies readonly (keyof SnapshotNode)[];
+const NODE_DISPLAY_FIELDS = ["id", "parent", "kind", "text", "planStatus", "todoStatus", "assignee", "assigneeSpeaker", "proposer", "due", "pointStatus", "talkStatus", "touchedAt", "aiProposal"] as const satisfies readonly (keyof SnapshotNode)[];
 
 function onlyDigressionChanged(before: Snapshot, after: Snapshot): boolean {
   if (before.currentTopic !== after.currentTopic || before.nodes.length !== after.nodes.length) return false;
@@ -429,6 +429,10 @@ const digressionDescription = (node: SnapshotNode, openness: FoldView["openness"
     : undefined;
 
 const supplementClasses = (node: SnapshotNode): string => node.kind === "補足" ? classes("map-node--supplement", node.origin === "会議の外" && "map-node--external") : "";
+const proposalClass = (node: SnapshotNode): string => node.aiProposal === true ? "map-node--ai-proposal" : "";
+const proposalEdgeAttrs = (node: SnapshotNode): Record<string, string> => node.aiProposal === true ? { opacity: "0.45", "stroke-dasharray": "5 4" } : {};
+const proposalBadge = <Msg>(h: Html.H<Msg>, node: SnapshotNode): View.Input<Msg> =>
+  node.aiProposal === true ? h.span.class("map-node__ai").children("AI提案") : null;
 
 function fixedInfoView<Msg>(h: Html.H<Msg>, node: SnapshotNode): View.Input<Msg> {
   if (node.purpose === undefined && node.plannedMinutes === undefined) return null;
@@ -446,7 +450,7 @@ function nodeBody<Msg>(h: Html.H<Msg>, node: SnapshotNode, view: FoldView | null
   const description = digressionDescription(node, openness);
   return h.div
     .class(
-      classes("map-node", supplementClasses(node), node.kind === "案" && node.planStatus === "却下" && "map-node--rejected", node.kind === "議題" && node.digression === true && "map-node--digression", fold !== null && "map-node--folded", selected && "map-node--selected", view?.blink.has(node.id) === true && "map-node--blink", "nopan"),
+      classes("map-node", supplementClasses(node), proposalClass(node), node.kind === "案" && node.planStatus === "却下" && "map-node--rejected", node.kind === "議題" && node.digression === true && "map-node--digression", fold !== null && "map-node--folded", selected && "map-node--selected", view?.blink.has(node.id) === true && "map-node--blink", "nopan"),
     )
     .style({ "--kind-color": KIND_COLOR[node.kind] })
     .children(
@@ -457,6 +461,7 @@ function nodeBody<Msg>(h: Html.H<Msg>, node: SnapshotNode, view: FoldView | null
         .attr("aria-description", description)
         .children(
           mark === null ? null : h.span.class("map-node__mark").children(mark),
+          proposalBadge(h, node),
           h.span.class("map-node__text").children(node.text),
           fixedInfoView(h, node),
           person === null ? null : h.span.class("map-node__person").children(person),
@@ -487,7 +492,13 @@ export function view<Msg, R = never>(
     if (parent === undefined) return [];
     const source = { x: positions[parent.id]!.x + NODE_WIDTH + HANDLE_OUTSET, y: edgeAnchorY(model, parent.id, positions[parent.id]!.y) };
     const target = { x: positions[child.id]!.x - HANDLE_OUTSET, y: edgeAnchorY(model, child.id, positions[child.id]!.y) };
-    return [h.path.key(`${parent.id}->${child.id}`).attrs({ d: bezier(source, target), stroke: KIND_COLOR[child.kind], "stroke-width": "2", fill: "none" })];
+    return [h.path.key(`${parent.id}->${child.id}`).attrs({
+      d: bezier(source, target),
+      stroke: KIND_COLOR[child.kind],
+      "stroke-width": "2",
+      fill: "none",
+      ...proposalEdgeAttrs(child),
+    })];
   });
   const nodes = shown.map((node) =>
     h.div

@@ -18,7 +18,7 @@ import { plainKey, surfaceKeys, type KeyHandler } from "../mapSurface/keys.ts";
 import { Flags, startingSurface, WIDE } from "../startFlags.ts";
 import { SessionLayoutModel, init as sessionLayoutInit, update as sessionLayoutUpdate, view as sessionLayoutView, viewingText as sessionLayoutViewingText } from "../sessionLayout/main.ts";
 import { view as sidePanelView } from "../sidePanel/main.ts";
-import { RequestReframe, RequestReframeVoice, RequestSelfPause } from "./command.ts";
+import { RequestReframe, RequestReframeVoice, RequestRejectBlindspot, RequestSelfPause } from "./command.ts";
 import { RequestSpeakerName } from "../sessionLayout/command.ts";
 import { ServerWrites } from "../serverWrites.ts";
 import { reframeSnapshot } from "./reframeMap.ts";
@@ -66,7 +66,7 @@ export type MeetingModel = typeof MeetingModel.Type;
 type SessionModel = typeof Session.Type;
 type Return = {
   readonly model: MeetingModel;
-  readonly commands?: ReadonlyArray<Command.Command<MeetingMessage | UiComponent.Noop, RequestReframe | RequestReframeVoice | RequestSelfPause | RequestSpeakerName>>;
+  readonly commands?: ReadonlyArray<Command.Command<MeetingMessage | UiComponent.Noop, RequestReframe | RequestReframeVoice | RequestRejectBlindspot | RequestSelfPause | RequestSpeakerName>>;
 };
 
 export const init = (isMac: boolean, { startsNarrow }: Flags = WIDE): MeetingModel => ({ feed: liveFeedInit(), isMac, startsNarrow, session: Option.none() });
@@ -92,6 +92,8 @@ const surfaceOf = (feed: LiveFeedModel, session: SessionModel, isMac: boolean): 
 
 const activeCamera = (session: SessionModel): Camera =>
   Option.isSome(session.reframe.result) && Option.isSome(session.reframe.surface) ? session.reframe.surface.value.camera : session.mapSurface.camera;
+
+const canRejectBlindspots = (feed: LiveFeedModel): boolean => feed.canRejectBlindspots && Option.isSome(feed.session) && feed.intake !== "stopped";
 
 export const meetingLayout = (feed: LiveFeedModel, session: SessionModel): SessionLayoutModel => ({
   ...session.sessionLayout,
@@ -229,6 +231,8 @@ export const update = (model: MeetingModel, message: MeetingMessage): Return => 
       return { model: withReframe(model, (state) => ({ ...state, voice: false })), commands: [RequestReframeVoice.make({ active: false, at })] };
     },
     CompletedRequestReframeVoice: () => ({ model }),
+    ClickedRejectBlindspot: ({ id }) => ({ model, commands: [RequestRejectBlindspot.make({ id })] }),
+    CompletedRequestRejectBlindspot: () => ({ model }),
     ChangedReframeDraft: ({ draft }) => ({ model: withReframe(model, (state) => ({ ...state, draft })) }),
     SubmittedReframe: () => submitReframe(model),
     ClosedReframe: () => ({ model: withReframe(model, (state) => ({ ...state, running: false, dismissedVoice: state.running ? state.instruction : state.dismissedVoice, instruction: Option.none(), result: Option.none(), surface: Option.none(), error: Option.none() })) }),
@@ -262,6 +266,7 @@ export const view = (h: Html.H<MeetingMessage>, model: MeetingModel): View.Conte
         })
         .on("click", MeetingMessage.SelectedViewMode({ viewMode: nextViewMode }))
         .children(nextViewMode === "timeline" ? TimelineIcon(h) : MapIcon(h), h.span.children(nextViewMode === "timeline" ? "タイムライン" : "マップ"));
+      const blindspot = canRejectBlindspots(model.feed) ? { onReject: (id: string) => MeetingMessage.ClickedRejectBlindspot({ id }) } : undefined;
       const slots = {
         map: (notice: View.Input<MeetingMessage, Html.Host>) => [
           session.viewMode === "timeline"
@@ -286,7 +291,7 @@ export const view = (h: Html.H<MeetingMessage>, model: MeetingModel): View.Conte
           onDraft: (draft) => MeetingMessage.ChangedReframeDraft({ draft }),
           onSubmit: MeetingMessage.SubmittedReframe(),
           onClose: MeetingMessage.ClosedReframe(),
-        }),
+        }, blindspot),
       };
       return sessionLayoutView(h, meetingLayout(model.feed, session), slots, (message) => message);
     },
@@ -311,6 +316,7 @@ const MeetingComponent = Html.component({
 const writeCommands = Layer.mergeAll(
   RequestReframe.layer,
   RequestReframeVoice.layer,
+  RequestRejectBlindspot.layer,
   RequestSelfPause.layer,
   RequestSpeakerName.layer,
 ).pipe(Layer.provide(ServerWrites.layer));

@@ -37,6 +37,20 @@ export class RequestReframeVoice extends Command.Service<RequestReframeVoice>()(
   }));
 }
 
+export class RequestRejectBlindspot extends Command.Service<RequestRejectBlindspot>()(
+  "RequestRejectBlindspot",
+  { args: { id: Schema.String }, success: MeetingMessage },
+) {
+  static readonly layer = this.toLayer(Effect.gen(function* () {
+    const writes = yield* ServerWrites;
+    return ({ id }: { readonly id: string }) =>
+      writes.rejectBlindspot(id).pipe(
+        Effect.ignore({ log: "Debug", message: "AI提案の却下を server に送れない" }),
+        Effect.as(MeetingMessage.CompletedRequestRejectBlindspot()),
+      );
+  }));
+}
+
 export class RequestReframe extends Command.Service<RequestReframe>()(
   "RequestReframe",
   { args: { requestId: Schema.Finite, instruction: Schema.String }, success: MeetingMessage },

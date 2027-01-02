@@ -541,6 +541,7 @@ const loggedModel = (model: ExecutableModel) => ({
 });
 
 const isDisplayNotice = (event: LogEvent) => event.type === "discussion-notice" || event.type === "agenda-notice";
+const sendsSnapshotFor = (event: LogEvent) => event.type === "title" || event.type === "blindspot-rejected";
 
 const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, usage, agenda, carryover, logShiftMs = 0, carriedTerms, send, onDiff, onSpeakerName, model }: Omit<LoggedSessionOptions, "model"> & { model: ExecutableModel | undefined }, updater: DiffUpdater["Service"] | undefined) {
   const fs = yield* FileSystem.FileSystem;
@@ -583,12 +584,12 @@ const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, usage, a
           }
           if (event.type === "speaker-name" && onSpeakerName !== undefined) yield* onSpeakerName(event);
           if (send && isDisplayNotice(event)) yield* send({ type: "discussion-notice", text: event.text });
-          if (send && event.type === "title") yield* Effect.flatMap(session.snapshot, (snapshot) => send({ type: "snapshot", snapshot }));
+          if (send && sendsSnapshotFor(event)) yield* Effect.flatMap(session.displaySnapshot, (snapshot) => send({ type: "snapshot", snapshot }));
         })),
       reflected: Effect.fnUntraced(function* (success: boolean) {
         const session = yield* Ref.get(current);
         if (session === undefined) return;
-        if (success && send) yield* Effect.flatMap(session.snapshot, (snapshot) => send({ type: "snapshot", snapshot }));
+        if (success && send) yield* Effect.flatMap(session.displaySnapshot, (snapshot) => send({ type: "snapshot", snapshot }));
         if (onDiff) yield* onDiff;
       }),
       writeScreen: Effect.fnUntraced(function* (file: string, bytes: Uint8Array) {
@@ -609,7 +610,7 @@ const openLogged = Effect.fnUntraced(function* ({ dir, title, criteria, usage, a
     }
     yield* writeExport(session);
   }));
-  if (send) yield* Effect.flatMap(session.snapshot, (snapshot) => send({ type: "snapshot", snapshot }));
+  if (send) yield* Effect.flatMap(session.displaySnapshot, (snapshot) => send({ type: "snapshot", snapshot }));
   return { session, appendLog, writeFailure, writeError };
 });
 

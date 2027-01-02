@@ -1,6 +1,6 @@
 import { Cause, Effect, Layer, Schema, Stream, type Scope } from "effect";
 import { HttpRouter, HttpServer, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { SHARE_OPEN_OUTCOME_HEADER, type EmptyTitle, type RecordedEvent } from "./core/index.ts";
+import { SHARE_OPEN_OUTCOME_HEADER, type BlindspotProposalMissing, type EmptyTitle, type RecordedEvent } from "./core/index.ts";
 import type { ReframeFailed, ReframeUnsupported, SessionFailure, SpeakerNameRejected } from "./sessionFailure.ts";
 import { Sessions, SessionsDir, type RecordedStart, type SessionStart } from "./sessions.ts";
 import { Viewers } from "./viewers.ts";
@@ -30,7 +30,7 @@ const toSessionStart = (body: typeof SessionStartBody["Type"], plan: UpdatePlan)
   return "solo" in body ? { ...common, solo: true } : { ...common, app: body.app, screen: body.screen, screenPicker: body.screen && body.screenPicker };
 };
 
-type HandledFailure = SessionFailure | SpeakerNameRejected | ReframeUnsupported | ReframeFailed | EmptyTitle | ShareOpenFailed | ShareRefusedLocalMode | ShareScopeEmpty | CloudflaredMissing | ForbiddenModelTransfer | InvalidBody | SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed | ModelRefused | BaseFailure;
+type HandledFailure = SessionFailure | SpeakerNameRejected | ReframeUnsupported | ReframeFailed | EmptyTitle | BlindspotProposalMissing | ShareOpenFailed | ShareRefusedLocalMode | ShareScopeEmpty | CloudflaredMissing | ForbiddenModelTransfer | InvalidBody | SettingsRefused | SettingsSelectionInvalid | SettingsWriteFailed | ModelRefused | BaseFailure;
 
 const STATUS: StatusTable<HandledFailure> = {
   ...BASE_STATUS,
@@ -43,6 +43,7 @@ const STATUS: StatusTable<HandledFailure> = {
   ReframeUnsupported: 409,
   ReframeFailed: 503,
   EmptyTitle: 400,
+  BlindspotProposalMissing: 404,
   ForbiddenModelTransfer: 403,
   SessionBusy: 409,
   SessionTransition: 409,
@@ -163,6 +164,12 @@ const SessionRoutes = HttpRouter.addAll([
     yield* sessions.setSpeakerName(body);
     return HttpServerResponse.empty({ status: 204 });
   })),
+  HttpRouter.route(ServerRoutes.sessionBlindspotReject.method, ServerRoutes.sessionBlindspotReject.path, Effect.gen(function* () {
+    const body = yield* bodyOf(ServerRoutes.sessionBlindspotReject.body, { onExcessProperty: "error" });
+    const sessions = yield* Sessions;
+    yield* sessions.rejectBlindspot(body.id);
+    return HttpServerResponse.empty({ status: 204 });
+  })),
   HttpRouter.route(ServerRoutes.sessionTitle.method, ServerRoutes.sessionTitle.path, Effect.gen(function* () {
     const body = yield* bodyOf(ServerRoutes.sessionTitle.body, { onExcessProperty: "error" });
     const sessions = yield* Sessions;
@@ -211,8 +218,8 @@ const serverIdentityRoutes = (shutdown: Effect.Effect<void>) => HttpRouter.addAl
   })),
 ]);
 
-const FeedRoutes = HttpRouter.addAll([
-  HttpRouter.route(ServerRoutes.feed.method, ServerRoutes.feed.path, feed),
+const feedRoutes = (interactive: boolean) => HttpRouter.addAll([
+  HttpRouter.route(ServerRoutes.feed.method, ServerRoutes.feed.path, feed(interactive)),
 ]);
 
 const depResponse = Effect.fnUntraced(function* <E>(source: Stream.Stream<typeof ServerRoutes.depsInstall.response.Type, E>) {
@@ -278,11 +285,11 @@ export const layerListener = (port: number, pingIntervalMs: number = FEED_PING_I
 export const openListener = (port: number, pingIntervalMs: number = FEED_PING_INTERVAL_MS) => Layer.build(layerListener(port, pingIntervalMs));
 
 export const serveFeed: Effect.Effect<void, never, HttpServer.HttpServer | Viewers | Scope.Scope> = Effect.flatMap(
-  HttpRouter.toHttpEffect(Layer.mergeAll(FeedRoutes, UnsupportedRoute, OriginRestriction)),
+  HttpRouter.toHttpEffect(Layer.mergeAll(feedRoutes(false), UnsupportedRoute, OriginRestriction)),
   (handler) => HttpServer.serveEffect(respond(handler)),
 );
 
 export const serveSessions = (token: string, shutdown: Effect.Effect<void>): Effect.Effect<void, never, HttpServer.HttpServer | Sessions | SessionsDir | ViewingShare | StartupChecks | Helpers | ManagedDeps | InstallDeps | Viewers | Scope.Scope | DynamicModelCatalog> => Effect.flatMap(
-  HttpRouter.toHttpEffect(Layer.mergeAll(SessionRoutes, ConfiguredSessionRoutes, serverIdentityRoutes(shutdown), DepRoutes, SettingsRoutes, FeedRoutes, UnsupportedRoute, OriginRestriction)),
+  HttpRouter.toHttpEffect(Layer.mergeAll(SessionRoutes, ConfiguredSessionRoutes, serverIdentityRoutes(shutdown), DepRoutes, SettingsRoutes, feedRoutes(true), UnsupportedRoute, OriginRestriction)),
   (handler) => HttpServer.serveEffect(respond(handler)),
 ).pipe(Effect.provideService(ModelTransferToken, token));

@@ -17,6 +17,10 @@ export type ReframePanelState = {
   readonly error: Option.Option<string>;
 };
 
+export type BlindspotPanelInput<Msg> = {
+  readonly onReject: (id: string) => Msg;
+};
+
 export type ReframePanelInput<Msg> = {
   readonly model: ReframePanelState;
   readonly room?: boolean;
@@ -63,11 +67,14 @@ function reframePanel<Msg>(h: Html.H<Msg>, input: ReframePanelInput<Msg>): View.
     );
 }
 
-function evidenceBody<Msg>(h: Html.H<Msg>, { node, remarks }: Evidence): View.Input<Msg> {
-  const status = node.kind === "論点" ? node.pointStatus : node.kind === "案" ? node.planStatus : node.kind === "TODO" ? node.todoStatus : undefined;
+function evidenceBody<Msg>(h: Html.H<Msg>, { node, remarks }: Evidence, blindspot?: BlindspotPanelInput<Msg>): View.Input<Msg> {
+  const status = node.aiProposal === true ? "AI提案" : node.kind === "論点" ? node.pointStatus : node.kind === "案" ? node.planStatus : node.kind === "TODO" ? node.todoStatus : undefined;
   return [
     h.p.class("evidence__meta").children(h.span.class("evidence__kind").children(node.kind), status ? h.span.class("evidence__status").children(status) : null),
     h.p.class("evidence__text").children(node.text),
+    node.aiProposal === true && blindspot !== undefined
+      ? h.button.attr("type", "button").class("evidence__reject").on("click", blindspot.onReject(node.id)).children("この提案を却下")
+      : null,
     remarks.length === 0
       ? h.p.class("evidence__empty").children("根拠の発言はありません")
       : h.ul.children(
@@ -85,7 +92,7 @@ function evidenceBody<Msg>(h: Html.H<Msg>, { node, remarks }: Evidence): View.In
   ];
 }
 
-function evidencePanel<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (m: MapSurfaceMessage) => Msg): View.Content<Msg> {
+function evidencePanel<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (m: MapSurfaceMessage) => Msg, blindspot?: BlindspotPanelInput<Msg>): View.Content<Msg> {
   const selectedId = Option.getOrUndefined(model.viewing.selection)?.id ?? null;
   const evidence = selectedId === null ? null : evidenceOf(model.snapshot, selectedId, Option.getOrUndefined(model.viewing.humanFolds));
   return h.section
@@ -98,7 +105,7 @@ function evidencePanel<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (m: M
         ? h.p.class("evidence__empty").children("ノードを選ぶと、根拠の発言が出ます")
         : evidence === null
           ? h.p.class("evidence__empty").children("選んだノードは今のマップにありません")
-          : evidenceBody(h, evidence),
+          : evidenceBody(h, evidence, blindspot),
     );
 }
 
@@ -163,9 +170,9 @@ function changeList<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (m: MapS
     );
 }
 
-export const view = <Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (message: MapSurfaceMessage) => Msg, reframe?: ReframePanelInput<Msg>): View.Input<Msg, Html.Host> => {
+export const view = <Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (message: MapSurfaceMessage) => Msg, reframe?: ReframePanelInput<Msg>, blindspot?: BlindspotPanelInput<Msg>): View.Input<Msg, Html.Host> => {
   const selected = Option.isSome(model.viewing.selection);
-  const children = () => [...(reframe === undefined ? [] : [reframePanel(h, reframe)]), evidencePanel(h, model, toMsg), todoList(h, model, toMsg), changeList(h, model, toMsg)];
+  const children = () => [...(reframe === undefined ? [] : [reframePanel(h, reframe)]), evidencePanel(h, model, toMsg, blindspot), todoList(h, model, toMsg), changeList(h, model, toMsg)];
   if (model.viewing.sideHidden) {
     return selected ? h.div.id("side-panel").class("side side--selected side--hidden").children(children()) : null;
   }

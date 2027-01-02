@@ -2,6 +2,7 @@ import { Cause, Clock, Console, Context, DateTime, Effect, Exit, Fiber, Layer, O
 import { basename, parse } from "node:path";
 import {
   type EmptyTitle,
+  type BlindspotProposalMissing,
   type SessionWriteFailed,
   type RecordedEvent,
   type RecordedProgress,
@@ -142,6 +143,7 @@ export class Sessions extends Context.Service<Sessions, {
   setReframeVoice: (input: { readonly active: boolean; readonly at: number }) => Effect.Effect<void, SessionFailure>;
   setSpeakerName: (speaker: { label: string; name: string }) => Effect.Effect<void, SessionFailure | SpeakerNameRejected>;
   setTitle: (title: string) => Effect.Effect<void, SessionFailure | EmptyTitle>;
+  rejectBlindspot: (id: string) => Effect.Effect<void, SessionFailure | BlindspotProposalMissing>;
   reframe: (instruction: string) => Effect.Effect<ReframeResult, SessionFailure | ReframeUnsupported | ReframeFailed>;
 }>()("live-mindmap/server/Sessions") {
   static readonly layer: Layer.Layer<Sessions, never, Helpers | SessionSinks | SessionsDir | Viewers | StartupChecks> = Layer.effect(Sessions)(
@@ -715,13 +717,19 @@ export class Sessions extends Context.Service<Sessions, {
         yield* sink.retitle(title);
       });
 
+      const rejectBlindspot = Effect.fn("sessions.rejectBlindspot")(function* (id: string): Effect.fn.Return<void, SessionFailure | BlindspotProposalMissing> {
+        const target = yield* current("any");
+        const sink = target.kind === "live" ? target.live.sink : target.recorded.sink;
+        yield* sink.rejectBlindspot(id);
+      });
+
       const reframe = Effect.fn("sessions.reframe")(function* (instruction: string): Effect.fn.Return<ReframeResult, SessionFailure | ReframeUnsupported | ReframeFailed> {
         const target = yield* current("any");
         const sink = target.kind === "live" ? target.live.sink : target.recorded.sink;
         return yield* sink.reframe(instruction);
       });
 
-      return Sessions.of({ apps: helpers.apps, start, startRecorded, stop: stop(), stopWithOptions: stop, status, resume, checkResume, reserveDeps, acceptServerStop, liveSession, setSelfPause, setReframeVoice, setSpeakerName, setTitle, reframe });
+      return Sessions.of({ apps: helpers.apps, start, startRecorded, stop: stop(), stopWithOptions: stop, status, resume, checkResume, reserveDeps, acceptServerStop, liveSession, setSelfPause, setReframeVoice, setSpeakerName, setTitle, rejectBlindspot, reframe });
     }),
   );
 }
