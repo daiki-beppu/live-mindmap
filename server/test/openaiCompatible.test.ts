@@ -120,11 +120,11 @@ describe("OpenAI互換の要求とv5変換（C02・C03）", () => {
 
   it.effect("判断軸がある通常モードは追加・更新の差分操作を受け取り、後続入力にも軸を渡す", () => Effect.gen(function* () {
     const criteria = ["採用のしやすさ", "運用負荷"];
-    const ops: Op[] = [{ op: "update", node: "n1", evidence: ["r1"], criteria: [criteria[1]!] }];
+    const ops: Op[] = [{ op: "update", node: "n1", evidence: ["r1"], perspectives: [], criteria: [criteria[1]!] }];
     const fake = fakeClient((body, call) => {
       if (call === 1) return none;
       assertStrictJsonSchema(body.response_format.json_schema.schema);
-      return { ops: ops.map((op) => ({ text: null, planStatus: null, todoStatus: null, assignee: null, assigneeSpeaker: null, digression: null, ...op })), names: null };
+      return { ops: ops.map((op) => ({ text: null, planStatus: null, todoStatus: null, assignee: null, assigneeSpeaker: null, perspectives: [], digression: null, ...op })), names: null };
     });
     const updater = yield* open(model).pipe(Effect.provideService(HttpClient.HttpClient, fake.client));
     const request = { ...input("試験導入を検討します"), criteria };

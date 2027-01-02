@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { children, DiffOperations, PlainDiffOperations, supportsCriteria, groupSize, type GroupNode, openChildCounts, pointStatus, ROOT_ID, type DiffInput, type MapNode, type MeetingMap, type PreviousResponse, type SessionUsage } from "./core/index.ts";
+import { children, DiffOperations, PlainDiffOperations, supportsCriteria, groupSize, type GroupNode, openChildCounts, PERSPECTIVE_KEYS, PERSPECTIVE_TEXT, pointStatus, ROOT_ID, type DiffInput, type MapNode, type MeetingMap, type PreviousResponse, type SessionUsage } from "./core/index.ts";
 import { nameOfSpeaker, remarkLine } from "./remarkLine.ts";
 
 export const NOOP_SCOPE = `noop にしてよいのは、新しい発言が次の 4 つだけでできているときに限る。
@@ -8,6 +8,13 @@ export const NOOP_SCOPE = `noop にしてよいのは、新しい発言が次の
 - 聞き取れない断片: 誤認識や途切れで、意味を復元できない発言。
 - 同じ内容の言い直し: 直前の発言やマップにすでにある内容を、新しい情報を足さずに繰り返す発言。
 これ以外（紹介、説明、体験談、おすすめ、質問と答え、脱線した話題など）は noop にせず、マップに残す。新しい発言に 4 つ以外の部分があれば、その部分を反映する。`;
+
+const PERSPECTIVE_GUIDE = `# 検討観点の印
+add・update では必ず perspectives を返す。付けるのは、会議の対象についてその観点を実質的に検討・決定したノードだけ。どれにも当たらなければ [] にする。update では状態や脱線だけを変えるときも、現在の本文と親の問いから判定し直す。
+${PERSPECTIVE_KEYS.map((key) => `- ${key}: ${PERSPECTIVE_TEXT[key]}`).join("\n")}
+- 語句の一致ではなく意味で判断する。単なる言及や、会議の対象ではないもの（アンケートの受付・資料の作成など）の終了・費用・時期には付けない。
+- 論点の子の決定では、親の問いに答える観点を本文に同じ語がなくても付ける。複数観点を含む問いでは、実際に答えた観点だけを付ける。
+- 判断軸 criteria とは別。perspectives はノードや枝にせず、上の key だけを使う。出力では省略せず、[] は「どれでもない」と確定する。`;
 
 const TOPIC_NODES = "15〜20";
 const TOPIC_NODES_MAX = 20;
@@ -55,6 +62,8 @@ ${usage === "solo" ? SOLO_FOCUS : ""}# 差分操作
 - delete: 誤認識や読み違いで作った、子を持たないノードを消す。却下された案は削除せず update で 却下 にする。
 - close: 議題か論点を「済み」にする。使うときは方針の「閉じるの出し方」に従う。根拠は持たない。済みの議題・論点やその子孫に add・update・combine・move をすると、自動で話し中に戻る（開き直す操作は無い）。話が戻ってきたら、畳まれていても見えている id にそのまま add・update する。
 - noop: 新しい発言を見たうえで、マップを変えないと判断したことを表す。
+
+${PERSPECTIVE_GUIDE}
 
 # 方針
 ## 種別「補足」の扱い
@@ -406,5 +415,13 @@ export function buildPrompt({ map, recent, fresh, previousResponse, speakerNames
   ].join("\n");
 }
 
-export const OUTPUT_SCHEMA = Schema.toJsonSchemaDocument(PlainDiffOperations, { onExcessProperty: "error" }).schema;
-export const CRITERIA_OUTPUT_SCHEMA = Schema.toJsonSchemaDocument(DiffOperations, { onExcessProperty: "error" }).schema;
+const requireOpPerspectives = (schema: object): Record<string, unknown> => {
+  const copy = structuredClone(schema) as { properties: { ops: { items: { anyOf: Array<{ required?: string[]; properties: { op: { enum: string[] } } }> } } } };
+  for (const member of copy.properties.ops.items.anyOf) {
+    if (member.properties.op.enum.some((op) => op === "add" || op === "update")) member.required = [...(member.required ?? []), "perspectives"];
+  }
+  return copy as Record<string, unknown>;
+};
+
+export const OUTPUT_SCHEMA = requireOpPerspectives(Schema.toJsonSchemaDocument(PlainDiffOperations, { onExcessProperty: "error" }).schema);
+export const CRITERIA_OUTPUT_SCHEMA = requireOpPerspectives(Schema.toJsonSchemaDocument(DiffOperations, { onExcessProperty: "error" }).schema);

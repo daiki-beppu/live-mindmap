@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { earliestRemark, type Remark } from "./remark.ts";
 import { InferredSpeakerName } from "./speakerNames.ts";
+import { Perspective } from "./perspective.ts";
 
 export const KINDS = ["議題", "論点", "案", "決定", "課題", "TODO", "要点", "補足"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -28,6 +29,7 @@ const NodeFields = {
   assigneeSpeaker: Schema.optionalKey(Schema.mutableKey(Schema.String)),
   proposer: Schema.optionalKey(Schema.mutableKey(Schema.String)),
   criteria: Schema.optionalKey(Schema.mutableKey(Schema.Array(Schema.String))),
+  perspectives: Schema.optionalKey(Schema.mutableKey(Schema.Array(Perspective))),
   due: Schema.optionalKey(Schema.String),
   evidence: Schema.mutable(Schema.Array(Schema.String)),
   touchedAt: Schema.optionalKey(Schema.mutableKey(Schema.Finite)),
@@ -67,6 +69,7 @@ export const Op = Schema.Union([
     assigneeSpeaker: Schema.optionalKey(AssigneeSpeaker),
     proposer: Schema.optionalKey(Schema.String),
     criteria: Schema.optionalKey(Schema.Array(Schema.String)),
+    perspectives: Schema.optionalKey(Schema.Array(Perspective)).annotate({ description: "実質的に検討・決定した観点。省略は未判定、[] はどれでもない" }),
     due: Schema.optionalKey(Schema.String),
     digression: Schema.optionalKey(Schema.Boolean),
   }),
@@ -78,6 +81,7 @@ export const Op = Schema.Union([
     planStatus: Schema.optionalKey(PlanStatusSchema),
     todoStatus: Schema.optionalKey(TodoStatus),
     criteria: Schema.optionalKey(Schema.Array(Schema.String)),
+    perspectives: Schema.optionalKey(Schema.Array(Perspective)).annotate({ description: "実質的に検討・決定した観点。省略は保持、[] はどれでもないと確定" }),
     assignee: Schema.optionalKey(Schema.String),
     assigneeSpeaker: Schema.optionalKey(AssigneeSpeaker),
     digression: Schema.optionalKey(Schema.Boolean),
@@ -125,12 +129,16 @@ export function emptyMap(title: string): MeetingMap {
 export const withTitle = (map: MeetingMap, title: string): MeetingMap =>
   ({ ...map, nodes: { ...map.nodes, [ROOT_ID]: { ...map.nodes[ROOT_ID]!, text: title } } });
 
-export const cloneNode = (n: MapNode): MapNode => ({ ...n, evidence: [...n.evidence], ...(n.criteria ? { criteria: [...n.criteria] } : {}) });
+export const cloneNode = (n: MapNode): MapNode => ({ ...n, evidence: [...n.evidence], ...(n.criteria ? { criteria: [...n.criteria] } : {}), ...(n.perspectives ? { perspectives: [...n.perspectives] } : {}) });
 
 export const supportsCriteria = (kind: MapNode["kind"]): boolean => kind === "案" || kind === "論点" || kind === "決定";
 
 function normalizedCriteria(kind: MapNode["kind"], names: readonly string[], allowed: readonly string[]): string[] {
   return supportsCriteria(kind) ? [...new Set(allowed)].filter((name) => names.includes(name)) : [];
+}
+
+function normalizedPerspectives(names: readonly Perspective[]): Perspective[] {
+  return [...new Set(names)];
 }
 
 function cloneMap(map: MeetingMap): MeetingMap {
@@ -260,6 +268,7 @@ function newNode(op: Omit<OpOf<"add">, "kind"> & { kind: Exclude<Kind, "補足">
     id, parent, kind: op.kind, text: op.text, evidence: [...op.evidence],
     evidenceRound: round,
     ...(criteria.length ? { criteria } : {}),
+    ...(op.perspectives === undefined ? {} : { perspectives: normalizedPerspectives(op.perspectives) }),
     ...(op.digression ? { digression: true } : {}),
     ...(op.kind === "案" ? { planStatus: "検討中" as const } : {}),
     ...(op.kind === "案" && op.proposer ? { proposer: op.proposer } : {}),
@@ -312,10 +321,19 @@ function updateCriteria(node: MapNode, requested: readonly string[] | undefined,
   return changed;
 }
 
+function updatePerspectives(node: MapNode, requested: readonly Perspective[] | undefined, textChanged: boolean): void {
+  if (requested !== undefined) {
+    node.perspectives = normalizedPerspectives(requested);
+    return;
+  }
+  if (textChanged) delete node.perspectives;
+}
+
 function updateFields(n: MapNode, op: OpOf<"update">, round: number, allowed: readonly string[]) {
   const evidenceAdded = op.evidence.some((u) => !n.evidence.includes(u));
   const assigned = assignmentOf(n, op);
   const criteriaChanged = updateCriteria(n, op.criteria, allowed);
+  updatePerspectives(n, op.perspectives, !!op.text && op.text !== n.text);
   const todoStatusChanged = n.kind === "TODO" && op.todoStatus !== undefined && op.todoStatus !== n.todoStatus;
   const contentChanged = (!!op.text && op.text !== n.text)
     || (!!op.planStatus && op.planStatus !== n.planStatus)
@@ -393,6 +411,14 @@ function combineChildren(map: MeetingMap, from: string, into: string): void {
   }
 }
 
+function mergePerspectives(src: MapNode, dst: MapNode): void {
+  if (src.perspectives === undefined || dst.perspectives === undefined) {
+    delete dst.perspectives;
+    return;
+  }
+  dst.perspectives = normalizedPerspectives([...dst.perspectives, ...src.perspectives]);
+}
+
 function applyCombine(s: ApplyState, op: OpOf<"combine">): Applied {
   const src = target(s, op.from), dst = target(s, op.into);
   if (!src || !dst || src.id === dst.id) return "対象が無い";
@@ -405,6 +431,7 @@ function applyCombine(s: ApplyState, op: OpOf<"combine">): Applied {
     if (proposer === undefined) delete dst.proposer; else dst.proposer = proposer;
   }
   for (const u of src.evidence) if (!dst.evidence.includes(u)) dst.evidence.push(u);
+  mergePerspectives(src, dst);
   const fromRound = src.evidenceRound;
   removeNode(s.map, src.id);
   s.combined.set(dst.id, [...(s.combined.get(dst.id) ?? []), ...(s.combined.get(src.id) ?? []), src.id]);

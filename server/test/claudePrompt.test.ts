@@ -68,6 +68,21 @@ describe("Agent SDK を読み込めない環境でのプロンプト生成", () 
     expect(sdkLoad).not.toHaveBeenCalled();
   });
 
+  it("検討観点の意味判定を system prompt と両方の出力スキーマに載せる", async () => {
+    const { DIFF_SYSTEM, OUTPUT_SCHEMA, CRITERIA_OUTPUT_SCHEMA } = await import("../src/claudePrompt.ts");
+    expect(DIFF_SYSTEM).toContain("# 検討観点の印");
+    expect(DIFF_SYSTEM).toContain("語句の一致ではなく意味で判断する");
+    expect(DIFF_SYSTEM).toContain("複数観点を含む問いでは、実際に答えた観点だけを付ける");
+    for (const schema of [OUTPUT_SCHEMA, CRITERIA_OUTPUT_SCHEMA]) {
+      const members = (schema as { properties: { ops: { items: { anyOf: Array<{ required: string[] }> } } } }).properties.ops.items.anyOf;
+      expect(members[0]!.required).toContain("perspectives");
+      expect(members[1]!.required).toContain("perspectives");
+      const json = JSON.stringify(schema);
+      expect(json).toContain("withdrawal");
+      expect(json).toContain("success");
+    }
+  });
+
   it("TODO の完了の出し方を system prompt・スキーマ・差分入力に載せる", async () => {
     const { buildPrompt, DIFF_SYSTEM, OUTPUT_SCHEMA } = await import("../src/claudePrompt.ts");
     expect(DIFF_SYSTEM).toContain("todoStatus: 完了");

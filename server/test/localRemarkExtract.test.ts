@@ -22,6 +22,7 @@ describe("extractRequest", () => {
     expect(JSON.stringify(itemSchema)).not.toContain("\"anyOf\"");
     const itemKeys = Object.keys(itemSchema.properties);
     expect(itemKeys.indexOf("本文")).toBeLessThan(itemKeys.indexOf("種類"));
+    expect(JSON.stringify(itemSchema.properties["観点"])).toContain("withdrawal");
   });
 
   it("solo では壁打ち向けの抽出条件を足し、会議では足さない", () => {
@@ -147,6 +148,30 @@ describe("toExtractOps", () => {
       { op: "update", node: "n3", evidence: ["r2"] },
       { op: "add", ref: "新1", parent: "n2", kind: "決定", text: "2カ所に絞る", evidence: ["r2"] },
       { op: "add", ref: "新2", parent: "n1", kind: "TODO", text: "人通りを数える", evidence: ["r2"], assignee: "三輪", due: "今月中" },
+    ]);
+  });
+
+  it("抽出された観点を追加操作へ写し、空配列も保持する", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "新サービス", evidence: ["r1"] },
+      },
+      order: ["root", "n1"],
+      nextId: 2,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      項目: [
+        { 本文: "継続率60%未満なら打ち切る", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "", 観点: ["withdrawal"] },
+        { 本文: "受付は金曜で終える", 種類: "要点", 論点: "", 担当: "", 担当の話者: "", 期限: "", 観点: [] },
+      ],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "観点を話す" }), map);
+    expect(ops).toEqual([
+      { op: "add", ref: "新1", parent: "n1", kind: "要点", text: "継続率60%未満なら打ち切る", evidence: ["r2"], perspectives: ["withdrawal"] },
+      { op: "add", ref: "新2", parent: "n1", kind: "要点", text: "受付は金曜で終える", evidence: ["r2"], perspectives: [] },
     ]);
   });
 

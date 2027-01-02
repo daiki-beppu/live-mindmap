@@ -160,6 +160,41 @@ describe("議論の死角の AI 提案", () => {
     expect([...second.state.active.values()].some((p) => p.key === "withdrawal")).toBe(true);
   });
 
+  it("意味判定された決定はキーワードがなくてもその観点へ昇格する", () => {
+    const map = mapWithAgenda("新サービス会議", agenda);
+    const first = observeBlindspots(createBlindspotState(), map, 1, 1);
+    const id = `n${map.nextId++}`;
+    map.nodes[id] = { id, parent: "n1", kind: "決定", text: "継続率60%未満ならサービスを打ち切る", evidence: ["r1"], perspectives: ["withdrawal"] };
+    map.order.push(id);
+
+    const second = observeBlindspots(first.state, map, 2, 2);
+    expect(second.events.filter((e) => e.type === "blindspot-promoted")).toMatchObject([{ key: "withdrawal", node: id }]);
+  });
+
+  it("意味判定で空とされたノードはキーワードがあっても昇格させない", () => {
+    const map = mapWithAgenda("新サービス会議", agenda);
+    const first = observeBlindspots(createBlindspotState(), map, 1, 1);
+    const id = `n${map.nextId++}`;
+    map.nodes[id] = { id, parent: "n1", kind: "決定", text: "アンケートの受付は金曜で中止する", evidence: ["r1"], perspectives: [] };
+    map.order.push(id);
+
+    const second = observeBlindspots(first.state, map, 2, 2);
+    expect(second.events.filter((e) => e.type === "blindspot-promoted").some((e) => e.key === "withdrawal")).toBe(false);
+    expect([...second.state.active.values()].some((p) => p.key === "withdrawal")).toBe(true);
+  });
+
+  it("複数観点の事前論点では意味判定された観点だけを昇格する", () => {
+    const map = mapWithAgenda("定例", { purpose: "方針を決める", items: [{ text: "新サービス", points: ["成功指標と撤退基準"] }] });
+    const first = observeBlindspots(createBlindspotState(), map, 1, 1);
+    const id = `n${map.nextId++}`;
+    map.nodes[id] = { id, parent: "n2", kind: "決定", text: "継続率60%未満なら終了する", evidence: ["r1"], perspectives: ["withdrawal"] };
+    map.order.push(id);
+
+    const second = observeBlindspots(first.state, map, 2, 2);
+    expect(second.events.filter((e) => e.type === "blindspot-promoted")).toMatchObject([{ key: "withdrawal", node: id }]);
+    expect([...second.state.active.values()].some((p) => p.key === "success")).toBe(true);
+  });
+
   it("自動補足に観点の言葉が入っても提案を昇格させない", () => {
     const map = mapWithAgenda("新サービス会議", agenda);
     const first = observeBlindspots(createBlindspotState(), map, 1, 1);

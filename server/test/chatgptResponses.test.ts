@@ -15,7 +15,7 @@ import { collectLog, forbiddenUpdater, silentLog } from "./fixtures/sessionLayer
 const input: DiffInput = { map: emptyMap("定例"), recent: [], fresh: [{ id: "r1", track: "相手", start: 0, end: 1, text: "面接官は3人です。求人票を直します！" }] };
 const probe = classification([{ 種類: "なし" }]);
 const addOp = (fields: { ref: string; parent: string; kind: string; text: string; evidence: string[]; assignee?: string | null; due?: string | null }) => ({
-  op: "add", assignee: null, assigneeSpeaker: null, due: null, digression: null, ...fields,
+  op: "add", assignee: null, assigneeSpeaker: null, due: null, perspectives: [], digression: null, ...fields,
 });
 const diffResponse = (ops: readonly object[]) => ({ ops, names: null });
 const open = Effect.fnUntraced(function* (extraBody: Record<string, unknown>) {
@@ -54,7 +54,7 @@ describe("ChatGPT の差分更新と通常失敗後の状態", () => {
   it.effect("判断軸があると Responses で関係づけ更新を受け取り、軸を記載順で送る", () => Effect.gen(function* () {
     const files = fakeChatgptFiles(chatgptCredentials((yield* Clock.currentTimeMillis) + 3_600_000));
     const criteria = ["採用のしやすさ", "運用負荷"];
-    const ops = [{ op: "update", node: "n1", evidence: ["r1"], criteria: [] }];
+    const ops = [{ op: "update", node: "n1", evidence: ["r1"], perspectives: [], criteria: [] }];
     const http = fakeChatgptHttp((request, call) => {
       if (call === 1) return response(completedSse(probe));
       const body = Schema.decodeUnknownSync(Schema.Struct({ text: Schema.Struct({ format: Schema.Struct({ schema: Schema.Unknown }) }) }))(jsonRequestBody(request));

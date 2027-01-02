@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { ROOT_ID, type MapNode, type MeetingMap } from "./map.ts";
+import { PERSPECTIVE_TEXT } from "./perspective.ts";
 
 export const BLINDSPOT_LIMIT = 3;
 
@@ -53,13 +54,13 @@ type Dimension = {
 };
 
 const DIMENSIONS: readonly Dimension[] = [
-  { key: "withdrawal", text: "撤退・中止の基準", keywords: ["撤退", "中止", "停止条件", "やめる", "終了条件", "撤退基準"] },
-  { key: "success", text: "成功指標と測り方", keywords: ["成功指標", "KPI", "測り方", "効果測定", "達成条件", "成功条件", "うまくい"] },
-  { key: "scope", text: "対象範囲と除外条件", keywords: ["対象範囲", "除外条件", "対象外", "範囲"] },
-  { key: "risk", text: "失敗時のリスクと対策", keywords: ["リスク", "失敗", "対策", "懸念", "心配", "障害"] },
-  { key: "owner", text: "運用の担当と判断者", keywords: ["運用", "担当", "判断者", "責任者", "持ち主", "オーナー"] },
-  { key: "cost", text: "費用・料金と予算の上限", keywords: ["費用", "料金", "予算", "コスト", "価格", "金額"] },
-  { key: "timing", text: "開始時期と判断期限", keywords: ["開始時期", "判断期限", "期限", "時期", "スケジュール", "いつ始"] },
+  { key: "withdrawal", text: PERSPECTIVE_TEXT.withdrawal, keywords: ["撤退", "中止", "停止条件", "やめる", "終了条件", "撤退基準"] },
+  { key: "success", text: PERSPECTIVE_TEXT.success, keywords: ["成功指標", "KPI", "測り方", "効果測定", "達成条件", "成功条件", "うまくい"] },
+  { key: "scope", text: PERSPECTIVE_TEXT.scope, keywords: ["対象範囲", "除外条件", "対象外", "範囲"] },
+  { key: "risk", text: PERSPECTIVE_TEXT.risk, keywords: ["リスク", "失敗", "対策", "懸念", "心配", "障害"] },
+  { key: "owner", text: PERSPECTIVE_TEXT.owner, keywords: ["運用", "担当", "判断者", "責任者", "持ち主", "オーナー"] },
+  { key: "cost", text: PERSPECTIVE_TEXT.cost, keywords: ["費用", "料金", "予算", "コスト", "価格", "金額"] },
+  { key: "timing", text: PERSPECTIVE_TEXT.timing, keywords: ["開始時期", "判断期限", "期限", "時期", "スケジュール", "いつ始"] },
 ];
 
 const BUSINESS_PATTERN = /サービス|プロダクト|製品|料金|価格|導入|開始|公開|販売|事業|収益|顧客/i;
@@ -143,15 +144,26 @@ const coverageText = (node: MapNode, map: MeetingMap): string => {
   return matchingDimensions(parent.text).length === 1 ? `${parent.text}\n${node.text}` : node.text;
 };
 
+const addKeywordCoverage = (node: MapNode, map: MeetingMap, covered: Map<string, string>): void => {
+  const text = coverageText(node, map);
+  for (const dimension of DIMENSIONS) {
+    if (!covered.has(dimension.key) && includesKeyword(text, dimension)) covered.set(dimension.key, node.id);
+  }
+};
+
+const addSemanticCoverage = (node: MapNode, covered: Map<string, string>): void => {
+  for (const key of node.perspectives ?? []) {
+    if (!covered.has(key)) covered.set(key, node.id);
+  }
+};
+
 const coverage = (map: MeetingMap): ReadonlyMap<string, string> => {
   const covered = new Map<string, string>();
   for (const id of map.order) {
     const node = map.nodes[id]!;
     if (node.id === ROOT_ID || node.kind === "補足" || node.evidence.length === 0) continue;
-    const text = coverageText(node, map);
-    for (const dimension of DIMENSIONS) {
-      if (!covered.has(dimension.key) && includesKeyword(text, dimension)) covered.set(dimension.key, node.id);
-    }
+    if (node.perspectives === undefined) addKeywordCoverage(node, map, covered);
+    else addSemanticCoverage(node, covered);
   }
   return covered;
 };
