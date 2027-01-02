@@ -28,7 +28,7 @@ describe.each([
 
 describe("HTTP の生成種別", () => {
   const wireAdd = (kind: string, text: string) => ({
-    ...add(kind, text), assignee: null, assigneeSpeaker: null, criteria: null, due: null, digression: null,
+    ...add(kind, text), assignee: null, assigneeSpeaker: null, criteria: null, due: null, digression: null, positions: null,
   });
 
   it.effect.each(bodies)("通常ノードの本文 %j は null の正規化後も保持する", (text) => Effect.gen(function* () {

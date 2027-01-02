@@ -1,6 +1,7 @@
 import { buildPrompt, diffSystemFor } from "./claudePrompt.ts";
 import { ReframeResult, type DiffInput, type DiffUsage, type MeetingSummaryInput, type MeetingSummaryVisualInput, type ReframeInput } from "./core/index.ts";
 import { decodeHttpDiffOutput, HTTP_DIFF_OUTPUT_SCHEMA } from "./httpDiffOutput.ts";
+import { toStrictJsonSchema } from "./strictJsonSchema.ts";
 import { Config, Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type { ExecutableModel } from "./modelSelection.ts";
@@ -41,7 +42,7 @@ const usageOf = (usage: typeof CompletionUsage.Type | null | undefined, model: s
 };
 const clean = (text: string) => text.replaceAll(/[\r\n]/g, " ");
 
-export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<ExecutableModel, { route: "openai-compatible" }>, options: { reframeJsonSchema?: object; summaryJsonSchema?: object } = {}) {
+export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<ExecutableModel, { route: "openai-compatible" }>, options: { reframeJsonSchema?: object; summaryJsonSchema?: object; strictJsonSchema?: boolean } = {}) {
   let key: string | undefined;
   if (model.apiKeyEnv !== undefined) {
     const value = yield* Config.option(Config.String(model.apiKeyEnv)).pipe(
@@ -56,11 +57,12 @@ export const prepareCompatible = Effect.fnUntraced(function* (model: Extract<Exe
   const url = `${model.url.replace(/\/$/, "")}/chat/completions`;
   const maxTokens = model.maxTokens ?? 600;
   const exchange = Effect.fnUntraced(function* (system: string, prompt: string, jsonSchema: object, outputTokens = maxTokens) {
+    const schema = options.strictJsonSchema === false ? jsonSchema : toStrictJsonSchema(jsonSchema) as object;
     const body = {
       temperature: 0.2, ...model.extraBody,
       model: model.model, max_tokens: outputTokens,
       messages: [{ role: "system", content: system }, { role: "user", content: prompt }],
-      response_format: { type: "json_schema", json_schema: { name: "diff", strict: true, schema: jsonSchema } },
+      response_format: { type: "json_schema", json_schema: { name: "diff", strict: true, schema } },
     };
     const response = yield* HttpClientRequest.post(url).pipe(
       HttpClientRequest.bodyJson(body),

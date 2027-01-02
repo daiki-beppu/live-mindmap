@@ -1,5 +1,13 @@
-import { Effect, Schema } from "effect";
-import { DiffOperations, PlainDiffOperations } from "./core/index.ts";
+import { Effect, Predicate, Schema } from "effect";
+import { DiffOperations, PlainDiffOperations, PositionInput } from "./core/index.ts";
+
+const HttpPositionInput = PositionInput.mapFields((fields) => ({
+  stance: fields.stance,
+  evidence: fields.evidence,
+  condition: Schema.NullOr(Schema.requiredKey(fields.condition)),
+  concern: Schema.NullOr(Schema.requiredKey(fields.concern)),
+}));
+const HttpPositions = Schema.NullOr(Schema.requiredKey(Schema.optionalKey(Schema.Array(HttpPositionInput)))).annotate({ description: "案への立場。null は指定なし" });
 
 const HttpOps = DiffOperations.fields.ops.schema.value.mapMembers(([add, update, ...rest]) => [
   add.mapFields((fields) => ({
@@ -9,6 +17,7 @@ const HttpOps = DiffOperations.fields.ops.schema.value.mapMembers(([add, update,
     criteria: Schema.NullOr(Schema.requiredKey(fields.criteria)).annotate({ description: "関係する軸。null は指定なし" }),
     due: Schema.NullOr(Schema.requiredKey(fields.due)),
     digression: Schema.NullOr(Schema.requiredKey(fields.digression)).annotate({ description: "議題の脱線。null は指定なし" }),
+    positions: HttpPositions,
   })),
   update.mapFields((fields) => ({
     ...fields,
@@ -19,6 +28,7 @@ const HttpOps = DiffOperations.fields.ops.schema.value.mapMembers(([add, update,
     assignee: Schema.NullOr(Schema.requiredKey(fields.assignee)),
     assigneeSpeaker: Schema.NullOr(Schema.requiredKey(fields.assigneeSpeaker)),
     digression: Schema.NullOr(Schema.requiredKey(fields.digression)).annotate({ description: "議題の脱線。null は保持、false は解除" }),
+    positions: HttpPositions,
   })),
   ...rest,
 ] as const);
@@ -42,9 +52,17 @@ const HttpPlainDiffOutput = httpDiffOutputOf(HttpPlainOps);
 export const HTTP_DIFF_OUTPUT_SCHEMA = Schema.toJsonSchemaDocument(HttpDiffOutput, { onExcessProperty: "error" }).schema;
 export const HTTP_PLAIN_DIFF_OUTPUT_SCHEMA = Schema.toJsonSchemaDocument(HttpPlainDiffOutput, { onExcessProperty: "error" }).schema;
 
+const stripNullValue = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(stripNullValue);
+  if (Predicate.isObject(value)) {
+    return Object.fromEntries(Object.entries(value).flatMap(([key, child]) => child === null ? [] : [[key, stripNullValue(child)]]));
+  }
+  return value;
+};
+
 const stripNulls = ({ ops, names }: { readonly ops: ReadonlyArray<Record<string, unknown>>; readonly names: unknown }) => ({
-  ops: ops.map((op) => Object.fromEntries(Object.entries(op).filter(([, value]) => value !== null))),
-  ...(names === null ? {} : { names }),
+  ops: ops.map((op) => stripNullValue(op)),
+  ...(names === null ? {} : { names: stripNullValue(names) }),
 });
 
 export const decodeHttpDiffOutput = (text: string) => Schema.decodeEffect(Schema.fromJsonString(HttpDiffOutput), { onExcessProperty: "error" })(text).pipe(

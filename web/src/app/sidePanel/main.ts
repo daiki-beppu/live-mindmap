@@ -4,7 +4,7 @@ import { Collapsible, Input } from "effect/ui/kit";
 import type { Html } from "effect/ui/html";
 import { formatClock } from "../../changes.ts";
 import { evidenceOf, type Evidence } from "../../evidence.ts";
-import { todoAssignee, type ReframeResult } from "../../../../server/src/core/index.ts";
+import { speakerName, speakerOf, todoAssignee, type ProposalPosition, type ReframeResult, type Remark, type SnapshotNode } from "../../../../server/src/core/index.ts";
 import type { MapSurfaceModel } from "../mapSurface/main.ts";
 import { MapSurfaceMessage } from "../mapSurface/message.ts";
 
@@ -63,7 +63,7 @@ function reframePanel<Msg>(h: Html.H<Msg>, input: ReframePanelInput<Msg>): View.
     );
 }
 
-function evidenceBody<Msg>(h: Html.H<Msg>, { node, remarks }: Evidence): View.Input<Msg> {
+function evidenceBody<Msg>(h: Html.H<Msg>, { node, remarks }: Evidence): View.Children<Msg, never> {
   const status = node.kind === "論点" ? node.pointStatus : node.kind === "案" ? node.planStatus : node.kind === "TODO" ? node.todoStatus : undefined;
   return [
     h.p.class("evidence__meta").children(h.span.class("evidence__kind").children(node.kind), status ? h.span.class("evidence__status").children(status) : null),
@@ -85,6 +85,83 @@ function evidenceBody<Msg>(h: Html.H<Msg>, { node, remarks }: Evidence): View.In
   ];
 }
 
+const stanceClass = (stance: ProposalPosition["stance"] | "未表明"): string =>
+  stance === "賛成"
+    ? "positions__stance positions__stance--agree"
+    : stance === "条件付き賛成"
+      ? "positions__stance positions__stance--conditional"
+      : stance === "反対"
+        ? "positions__stance positions__stance--disagree"
+        : "positions__stance positions__stance--unknown";
+
+const fallbackPositions = (node: SnapshotNode, remarks: readonly Remark[]): ProposalPosition[] => {
+  if (node.kind !== "案" || node.proposer === undefined || node.positions?.some((position) => position.speaker === node.proposer)) return [];
+  const byId = new Map(remarks.map((remark) => [remark.id, remark]));
+  const evidence = node.evidence.filter((id) => {
+    const remark = byId.get(id);
+    return remark !== undefined && speakerOf(remark) === node.proposer;
+  });
+  return evidence.length === 0 ? [] : [{ speaker: node.proposer, stance: "賛成", evidence }];
+};
+
+const speakerLabel = (speaker: string, model: MapSurfaceModel): string =>
+  speakerName(speaker, model.speakerNames) ?? `${speaker}（未特定）`;
+
+function positionsPanel<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, node: SnapshotNode): View.Children<Msg, never> {
+  if (node.kind !== "案") return [];
+  const positions = [...(node.positions ?? []), ...fallbackPositions(node, model.snapshot.remarks)];
+  const sessionSpeakers = model.snapshot.speakers ?? [...new Set(model.snapshot.remarks.map((remark) => speakerOf(remark)))];
+  const speakers = [...new Set([...sessionSpeakers, ...(node.proposer === undefined ? [] : [node.proposer]), ...positions.map((position) => position.speaker)])];
+  const rows: readonly { readonly speaker: string; readonly position: ProposalPosition | undefined }[] = speakers.flatMap((speaker): { readonly speaker: string; readonly position: ProposalPosition | undefined }[] => {
+    const matching = positions.filter((position) => position.speaker === speaker);
+    return matching.length === 0
+      ? [{ speaker, position: undefined }]
+      : matching.map((position) => ({ speaker, position }));
+  });
+  return [h.div.class("positions").children(
+    h.h3.class("positions__heading").children("立場"),
+    h.p.class("positions__note").children("沈黙や相づちだけでは未表明のままです"),
+    positions.some((position) => position.speaker === "相手")
+      ? h.p.class("positions__note").children("相手（未特定）は話者を区別できないため、発言ごとに残します")
+      : null,
+    rows.length === 0
+      ? h.p.class("positions__empty").children("話した人がまだいません")
+      : h.ul.class("positions__list").children(
+          rows.map(({ speaker, position }, index) => {
+            const stance = position?.stance ?? "未表明";
+            const remarks = position === undefined
+              ? []
+              : model.snapshot.remarks.filter((remark) => position.evidence.includes(remark.id)).sort((a, b) => a.start - b.start);
+            return h.li.key(`${speaker}:${position?.evidence.join(":") ?? "unstated"}:${index}`).class("positions__item").children(
+              h.div.class("positions__row").children(
+                h.span.class("positions__speaker").children(speakerLabel(speaker, model)),
+                h.span.class(stanceClass(stance)).children(stance),
+              ),
+              position?.condition === undefined ? null : h.p.class("positions__detail").children(`条件: ${position.condition}`),
+              position?.concern === undefined ? null : h.p.class("positions__detail").children(`残っている懸念: ${position.concern}`),
+              position === undefined
+                ? null
+                : remarks.length === 0
+                  ? h.p.class("positions__missing").children("根拠の発言を特定できません")
+                  : h.ul.class("positions__quotes").children(
+                      remarks.map((remark) =>
+                        h.li.key(remark.id).class("positions__quote").children(
+                          h.span.class("positions__quote-time").children(formatClock(remark.start)),
+                          h.span.class("positions__quote-text").children(remark.text),
+                        ),
+                      ),
+                    ),
+            );
+          }),
+        ),
+  )];
+}
+
+function evidenceContent<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, evidence: Evidence): View.Children<Msg, never> {
+  const body = evidenceBody(h, evidence);
+  return [...body.slice(0, 2), ...positionsPanel(h, model, evidence.node), ...body.slice(2)];
+}
+
 function evidencePanel<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (m: MapSurfaceMessage) => Msg): View.Content<Msg> {
   const selectedId = Option.getOrUndefined(model.viewing.selection)?.id ?? null;
   const evidence = selectedId === null ? null : evidenceOf(model.snapshot, selectedId, Option.getOrUndefined(model.viewing.humanFolds));
@@ -98,7 +175,7 @@ function evidencePanel<Msg>(h: Html.H<Msg>, model: MapSurfaceModel, toMsg: (m: M
         ? h.p.class("evidence__empty").children("ノードを選ぶと、根拠の発言が出ます")
         : evidence === null
           ? h.p.class("evidence__empty").children("選んだノードは今のマップにありません")
-          : evidenceBody(h, evidence),
+          : evidenceContent(h, model, evidence),
     );
 }
 

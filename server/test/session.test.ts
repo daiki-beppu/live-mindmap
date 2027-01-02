@@ -240,6 +240,60 @@ describe("ログ", () => {
       expect((yield* session.captionRemarks).map((r) => r.id)).toEqual([next.id]);
     }));
 
+  it.effect("別の話者が同じ賛否を明示した発言は言い直しとして捨てない", () =>
+    Effect.gen(function* () {
+      const { session, calls } = yield* setup([{ op: "noop", reason: "1人目" }], [{ op: "noop", reason: "2人目" }]);
+      const first = remark("その案には賛成できません", { speaker: "相手 A" });
+      const second = remark("その案には賛成できません", { speaker: "相手 B" });
+      yield* session.push(first);
+      yield* session.idle;
+      yield* session.push(second);
+      yield* session.idle;
+      expect(calls).toHaveLength(2);
+      expect(freshIds(calls[1]!)).toContain(second.id);
+    }));
+
+  it.effect("同じ話者でも、他の話者を挟んだ同じ賛否は言い直しとして捨てない", () =>
+    Effect.gen(function* () {
+      const { session, calls } = yield* setup(
+        [{ op: "noop", reason: "1人目" }],
+        [{ op: "noop", reason: "挟む発言" }],
+        [{ op: "noop", reason: "2回目" }],
+      );
+      yield* session.push(remark("その案には賛成できません", { speaker: "相手 A" }));
+      yield* session.idle;
+      yield* session.push(remark("進行について確認", { speaker: "相手 B" }));
+      yield* session.idle;
+      const repeated = remark("その案には賛成できません", { speaker: "相手 A" });
+      yield* session.push(repeated);
+      yield* session.idle;
+      expect(calls).toHaveLength(3);
+      expect(freshIds(calls[2]!)).toContain(repeated.id);
+    }));
+
+  it.effect("再生の未保存分に他の話者がいるとき、保存済みの同じ賛否と比べない", () =>
+    Effect.gen(function* () {
+      const { session } = yield* setup([{ op: "noop", reason: "1回目" }]);
+      const text = "その案には賛成できません";
+      yield* session.push(remark(text, { speaker: "相手 A" }));
+      yield* session.idle;
+      const intervening = remark("進行について確認", { speaker: "相手 B" });
+      const repeated = remark(text, { speaker: "相手 A" });
+      expect(yield* session.wouldSkipDiff(repeated, [{ remark: intervening }])).toBe(false);
+    }));
+
+  it.effect("同じ話者が同じ内容を言い直した発言は差分更新へ送らない", () =>
+    Effect.gen(function* () {
+      const { session, calls } = yield* setup([{ op: "noop", reason: "1回目" }]);
+      const first = remark("全体の雰囲気は悪くない感じ", { speaker: "相手 A" });
+      const repeated = remark("全体の雰囲気は、悪くない感じ。", { speaker: "相手 A" });
+      yield* session.push(first);
+      yield* session.idle;
+      yield* session.push(repeated);
+      yield* session.idle;
+      expect(calls).toHaveLength(1);
+    }));
+
   it.effect("noopFiltered の remark は restore しても差分更新へ送り直さない", () =>
     Effect.gen(function* () {
       const state = yield* restoreState([
@@ -1849,8 +1903,18 @@ describe("議題・論点の済みと閉じる（close）", () => {
         const open = yield* replay(tree, noopHand, noopHand);
         expect(closedIds(closed.snap)).toEqual(ALL);
         const json = yield* closed.session.exportJson;
-        const norm = <T extends { evidence: readonly { text: string; track: "自分" | "相手" }[]; children: T[] }>(n: T): T =>
-          ({ ...n, evidence: n.evidence.map((e) => ({ id: "r", start: 0, end: 0, text: e.text, track: e.track })), children: n.children.map(norm) });
+        const norm = <T extends { evidence: readonly { text: string; track: "自分" | "相手" }[]; children: T[] }>(n: T): T => {
+          const positions = "positions" in n && Array.isArray(n.positions)
+            ? {
+              positions: (n.positions as readonly { evidence: readonly string[]; at?: number }[]).map((position) => ({
+                ...position,
+                evidence: position.evidence.map(() => "r"),
+                ...(position.at === undefined ? {} : { at: 0 }),
+              })),
+            }
+            : {};
+          return { ...n, ...positions, evidence: n.evidence.map((e) => ({ id: "r", start: 0, end: 0, text: e.text, track: e.track })), children: n.children.map(norm) };
+        };
         const files = exportFiles({ root: norm(json.root) });
         const openJson = yield* open.session.exportJson;
         const openFiles = exportFiles({ root: norm(openJson.root) });

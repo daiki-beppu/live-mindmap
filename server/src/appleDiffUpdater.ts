@@ -22,7 +22,7 @@ export const prepareAppleUpdater = Effect.fnUntraced(function* (model: Extract<E
     const scope = yield* Scope.fork(meetingScope, "sequential");
     return yield* Effect.gen(function* () {
       const child = yield* apple.launch;
-      const local = yield* prepareCompatible({ name: model.name, route: "openai-compatible", model: "apple", local: false, url: child.url }, { reframeJsonSchema: REFRAME_APPLE_JSON_SCHEMA, summaryJsonSchema: SUMMARY_APPLE_JSON_SCHEMA });
+      const local = yield* prepareCompatible({ name: model.name, route: "openai-compatible", model: "apple", local: false, url: child.url }, { reframeJsonSchema: REFRAME_APPLE_JSON_SCHEMA, summaryJsonSchema: SUMMARY_APPLE_JSON_SCHEMA, strictJsonSchema: false });
       return { child, local, scope };
     }).pipe(Scope.provide(scope), Effect.onExit((exit) => Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void));
   });

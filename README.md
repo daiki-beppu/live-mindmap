@@ -45,6 +45,7 @@ Read the [full descriptions in Japanese](README.ja.md#できること).
 - **See what changed.** Press F during a meeting or review to switch between the whole map and the latest changes; Esc returns.
 - **Reframe the map by a chosen lens** (prototype). Enter an instruction such as “group by faction, with pros and cons” in the meeting side panel, or hold R while the map window is focused and speak it, to switch the central map to a separate structure without changing the original map data. The original map keeps updating underneath and can be brought back; the instruction and result are not saved in the session log or exports.
 - **Trace the evidence.** Select a node to see its source remarks, speakers and times.
+- **See positions on each proposal.** Select a proposal to show each speaker as for, conditionally for, against, or unstated, with conditions, remaining concerns, and evidence remarks; silence and backchannels stay unstated, and later remarks update the position.
 - **Read automatic supplements.** Claude adds explanations alongside the next map update. See [できること](README.ja.md#できること).
 - **Track TODOs.** A side panel lists TODOs with owner and due date; select one to see it on the map with its evidence.
 - **Share the live view** (`cli share`). Limit access by email or domain.

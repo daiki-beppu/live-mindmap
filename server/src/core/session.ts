@@ -17,7 +17,7 @@ import { SupplementCategory, SupplementOperation } from "./supplement.ts";
 import type { SupplementAsk } from "./supplement.ts";
 import { forkSupplementWorker, SupplementInvalid, validateSupplement } from "./sessionSupplement.ts";
 import * as ScreenQueue from "./screenQueue.ts";
-import { hasContent, Remark } from "./remark.ts";
+import { hasContent, Remark, speakerOf } from "./remark.ts";
 import { isConservativeNoop } from "./noopFilter.ts";
 import { acceptInferredNames, nameSpeaker as updateSpeakerName, restoreSpeakerName, speakerNameMap, SpeakerNameLogEvent, type SpeakerNameChange, type SpeakerNameTable } from "./speakerNames.ts";
 import type { ChangeEntry, Snapshot, SnapshotNode } from "./snapshot.ts";
@@ -401,14 +401,16 @@ export function snapshotOf(state: SessionState): Snapshot {
     const n = cloneNode(map.nodes[id]!);
     return n.kind === "論点" ? { ...n, pointStatus: pointStatus(map, id) } : n;
   });
-  const cited = new Set(nodes.flatMap((n) => n.evidence));
+  const cited = new Set(nodes.flatMap((n) => [...n.evidence, ...(n.positions ?? []).flatMap((position) => position.evidence)]));
   const last = state.remarks.at(-1);
+  const speakers = [...new Set(state.remarks.map((remark) => speakerOf(remark)))];
   return {
     ...(state.criteria?.length ? { criteria: [...state.criteria] } : {}),
     nodes,
     round: state.round,
     changes: state.changes.map((c) => ({ ...c })),
     remarks: state.remarks.filter((r) => cited.has(r.id)).map((r) => ({ ...r })),
+    ...(speakers.length > 0 ? { speakers } : {}),
     ...(state.currentTopic !== undefined ? { currentTopic: state.currentTopic } : {}),
     ...(state.lastChanged !== undefined ? { lastChanged: state.lastChanged } : {}),
     ...(last ? { now: last.end } : {}),
@@ -500,11 +502,21 @@ function takeFresh(pending: readonly Remark[], catchUpUntil: string | undefined,
 const skipDiff = (r: Remark, remarks: readonly Remark[], preceding: readonly SessionPushInput[] = []): boolean => {
   if (r.duplicate || !hasContent(r.text)) return true;
   const previous: string[] = [];
-  const collect = (item: Remark) => {
-    if (!item.duplicate && hasContent(item.text)) previous.push(item.text);
+  const speaker = speakerOf(r);
+  const collect = (item: Remark): boolean => {
+    if (item.duplicate || !hasContent(item.text) || isConservativeNoop(item.text, [])) return true;
+    if (speakerOf(item) !== speaker) return false;
+    previous.push(item.text);
+    return true;
   };
-  for (let i = preceding.length - 1; i >= 0 && previous.length < 3; i--) collect(preceding[i]!.remark);
-  for (let i = remarks.length - 1; i >= 0 && previous.length < 3; i--) collect(remarks[i]!);
+  let blocked = false;
+  for (let i = preceding.length - 1; i >= 0 && previous.length < 3; i--) {
+    if (!collect(preceding[i]!.remark)) {
+      blocked = true;
+      break;
+    }
+  }
+  if (!blocked) for (let i = remarks.length - 1; i >= 0 && previous.length < 3; i--) if (!collect(remarks[i]!)) break;
   return isConservativeNoop(r.text, previous);
 };
 

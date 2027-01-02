@@ -169,6 +169,32 @@ describe("toExtractOps", () => {
     expect(ops).toEqual([{ op: "add", ref: "新1", parent: "n2", kind: "案", text: "2カ所に絞る案", evidence: ["r2"] }]);
   });
 
+  it("条件つきの新しい案には提案者の条件付き賛成を付ける", () => {
+    const map: MeetingMap = {
+      nodes: {
+        ...emptyMap("定例").nodes,
+        n1: { id: "n1", parent: "root", kind: "議題", text: "導入", evidence: ["r1"] },
+      },
+      order: ["root", "n1"],
+      nextId: 2,
+    };
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      項目: [{ 本文: "予算内なら試験導入する", 種類: "案", 論点: "", 担当: "", 担当の話者: "", 期限: "", 提案の条件: "予算内なら", 提案の懸念: "残り予算が不明" }],
+    };
+    const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "予算内なら試験導入してはどうか" }), map);
+    expect(ops).toEqual([{
+      op: "add",
+      ref: "新1",
+      parent: "n1",
+      kind: "案",
+      text: "予算内なら試験導入する",
+      evidence: ["r2"],
+      positions: [{ stance: "条件付き賛成", evidence: ["r2"], condition: "予算内なら", concern: "残り予算が不明" }],
+    }]);
+  });
+
   it("空文字・相手/自分の担当を除外し、類似TODOは重複追加せず根拠追記し、未決表現の決定は論点・案へ落とす", () => {
     const map: MeetingMap = {
       nodes: {
@@ -413,5 +439,58 @@ describe("localExtractUpdaterLayer", () => {
     };
     const ops = toExtractOps(raw, remark({ id: "r2", start: 10, text: "遅れると怒られる" }), map);
     expect(ops).toEqual([{ op: "add", ref: "新1", parent: "n3", kind: "課題", text: "SNS告知は遅れると怒られる", evidence: ["r2"] }]);
+  });
+});
+
+describe("案への立場の抽出", () => {
+  const proposalMap = (): MeetingMap => ({
+    nodes: {
+      ...emptyMap("定例").nodes,
+      n1: { id: "n1", parent: "root", kind: "議題", text: "導入", evidence: ["r1"] },
+      n2: { id: "n2", parent: "n1", kind: "案", text: "試験導入する", evidence: ["r1"], planStatus: "検討中" },
+      n3: { id: "n3", parent: "n1", kind: "案", text: "全面導入する", evidence: ["r1"], planStatus: "却下" },
+      n4: { id: "n4", parent: "root", kind: "議題", text: "終わった話題", evidence: ["r1"], talkStatus: "済み" },
+      n5: { id: "n5", parent: "n4", kind: "案", text: "以前の案", evidence: ["r1"], planStatus: "検討中" },
+    },
+    order: ["root", "n1", "n2", "n3", "n4", "n5"],
+    nextId: 6,
+  });
+
+  it("検討中で話し中の案だけを立場の対象にし、条件と懸念の欄をスキーマに出す", () => {
+    const req = extractRequest(proposalMap(), [], remark({ id: "r2", start: 10, text: "予算内なら賛成です" }));
+    const rootSchema = req.jsonSchema as { properties: Record<string, unknown> };
+    expect(rootSchema.properties).toHaveProperty("立場");
+    const stanceSchema = JSON.stringify(rootSchema.properties["立場"]);
+    expect(stanceSchema).toContain("n2");
+    expect(stanceSchema).not.toContain("n3");
+    expect(stanceSchema).not.toContain("n5");
+    expect(stanceSchema).toContain("条件");
+    expect(stanceSchema).toContain("懸念");
+    expect(Object.keys(rootSchema.properties).at(-1)).toBe("項目");
+    const section = req.prompt.split("## 立場を付けられる案")[1]!.split("## 直前の1発言")[0]!;
+    expect(section).toContain("n2 試験導入する");
+    expect(section).not.toContain("n3 全面導入する");
+    expect(section).not.toContain("n5 以前の案");
+    expect(req.system).toContain("相づちだけ・沈黙");
+  });
+
+  it("立場の抽出結果を、根拠発言つきの案 update へ変換する", () => {
+    const raw: RemarkExtract = {
+      議題: { id: "n1", 題: "" },
+      済み: "なし",
+      立場: [
+        { 案: "n2", 種類: "条件付き賛成", 条件: "予算内なら", 懸念: "残り予算が不明" },
+        { 案: "n3", 種類: "賛成", 条件: "", 懸念: "" },
+      ],
+      項目: [],
+    };
+    expect(toExtractOps(raw, remark({ id: "r2", start: 10, text: "予算内なら賛成です" }), proposalMap())).toEqual([
+      {
+        op: "update",
+        node: "n2",
+        evidence: ["r2"],
+        positions: [{ stance: "条件付き賛成", evidence: ["r2"], condition: "予算内なら", concern: "残り予算が不明" }],
+      },
+    ]);
   });
 });

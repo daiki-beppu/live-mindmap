@@ -6,6 +6,7 @@ import {
   InferredSpeakerName,
   pointStatus,
   ROOT_ID,
+  POSITION_STANCES,
   type DiffInput,
   type DiffOutput,
   type DiffUpdateError,
@@ -91,12 +92,15 @@ const BASE_SYSTEM = `あなたは会議のマインドマップを差分で更�
 4. 親: 既存の論点・案・課題・要点を具体化・補足・理由づけ・反論する項目なら、その親ノードIDを選ぶ（議題直下に並べすぎず階層化する）。独立した新しい論点やTODOは「議題直下」。
 5. 論点（決定のときだけ）: その決定が答えている既存の論点IDか短い問い。決定以外は ""。
 6. 担当の話者（TODOのときだけ）: 名前が出ないまま話し手が自分から引き受けたとき（「私がやります」）だけその発言の話者（例 相手 A / 自分）を書く（それ以外は ""）。
+7. 提案の条件・提案の懸念（種類が案のときだけ）: 提案自体に「予算内なら」のような条件があれば提案の条件へ、残っている懸念があれば提案の懸念へ短く書く。無ければ空文字。案以外では空文字。
 
 議題と済み:
 - 既存の話し中の議題IDをそのまま使うのが基本。ただし1つの議題に子が8件以上たまり別の観点・店舗・テーマへ移ったら、詰め込まず「新しい議題」を選び、20字以内の議題名を「題」に書く。
 - 新しい議題へ移るときは、終わった前の議題IDを「済み」に入れる。結論が出て終わった論点IDでもよい。終わっていなければ「なし」。
 
-TODOの完了: 新しい発言が、現在のマップにあるTODOをやり終えた・完了したと明確に報告したときだけ、そのTODO idを配列に入れる。進行中や予定の確認だけでは入れない。なければ空配列。`;
+TODOの完了: 新しい発言が、現在のマップにあるTODOをやり終えた・完了したと明確に報告したときだけ、そのTODO idを配列に入れる。進行中や予定の確認だけでは入れない。なければ空配列。
+
+立場: 新しい発言が「立場を付けられる案」への賛成・条件付き賛成・反対を明示したときだけ入れる。話した人の分だけ返し、全員分や未表明は返さない。条件には「予算内なら」のような条件、懸念には残っている懸念を短く書き、無ければ空文字。相づちだけ・沈黙・賛否の読み取れない感想では入れない。「いいですね」だけなら賛成にしない。案は一覧にある id だけを使う。`;
 
 const SOLO_RULES = `
 壁打ち: 一人で次の会議のアジェンダや論点を整理するセッション。議題は会議で扱う候補のまとまりとして簡潔に立て、論点・案・課題・要点の構造を優先する。決定とTODOは、話し手が明示的に方針を決めたとき、または後でやると言ったときだけ抽出する。`;
@@ -121,6 +125,8 @@ type ExtractItem = {
   readonly 親?: string;
   readonly 論点: string;
   readonly 担当の話者: string;
+  readonly 提案の条件?: string;
+  readonly 提案の懸念?: string;
 };
 
 const makeItemSchema = (attachable: readonly string[]) => Schema.Struct({
@@ -131,11 +137,14 @@ const makeItemSchema = (attachable: readonly string[]) => Schema.Struct({
   ...(attachable.length > 0 ? { 親: Schema.Literals(["議題直下", ...attachable]) } : {}),
   論点: Schema.String.check(Schema.isMaxLength(30)),
   担当の話者: Schema.String.check(Schema.isMaxLength(15)),
+  提案の条件: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(90))),
+  提案の懸念: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(90))),
 });
 
 export type RemarkExtract = {
   readonly 議題: { readonly id: string; readonly 題: string };
   readonly 済み: string;
+  readonly 立場?: readonly { readonly 案: string; readonly 種類: (typeof POSITION_STANCES)[number]; readonly 条件: string; readonly 懸念: string }[];
   readonly 名前?: readonly InferredSpeakerName[];
   readonly 補足の削除?: readonly string[];
   readonly 脱線?: readonly { readonly id: string; readonly digression: boolean; readonly evidence: string }[];
@@ -289,6 +298,25 @@ function renderOpenMap(map: MeetingMap) {
   return { lines, topics, closable, attachable: attachable.slice(-MAX_ATTACHABLE_PARENTS), todos };
 }
 
+function proposalTargets(map: MeetingMap): { readonly id: string; readonly text: string }[] {
+  const open = map.order.flatMap((id) => {
+    const node = map.nodes[id]!;
+    if (node.kind !== "案" || node.planStatus === "却下") return [];
+    for (let cur = node.parent; cur !== null; cur = map.nodes[cur]?.parent ?? null) {
+      if (map.nodes[cur]?.talkStatus) return [];
+    }
+    return [{ id, text: node.text }];
+  });
+  return open.slice(-8);
+}
+
+const makeStanceSchema = (targets: readonly { readonly id: string }[]) => Schema.Struct({
+  案: Schema.Literals(targets.map((target) => target.id)),
+  種類: Schema.Literals(POSITION_STANCES),
+  条件: Schema.String.check(Schema.isMaxLength(90)),
+  懸念: Schema.String.check(Schema.isMaxLength(90)),
+});
+
 export function extractRequest(
   map: MeetingMap,
   recent: DiffInput["recent"],
@@ -297,6 +325,7 @@ export function extractRequest(
   usage: SessionUsage = "meeting",
 ): ExtractRequest {
   const { lines, topics, closable, attachable, todos } = renderOpenMap(map);
+  const positionsTargets = proposalTargets(map);
   const lastRecent = recent.slice(-1);
   const hasLabeledSpeaker = [...lastRecent, remark].some((r) => r.speaker !== undefined && LABELED_SPEAKER.test(r.speaker));
   const supplements = supplementsOf(map);
@@ -319,6 +348,7 @@ export function extractRequest(
         }
       : {}),
     ...(todos.length > 0 ? { TODOの完了: Schema.optionalKey(Schema.Array(Schema.Literals(todos))) } : {}),
+    ...(positionsTargets.length > 0 ? { 立場: Schema.optionalKey(Schema.Array(makeStanceSchema(positionsTargets)).check(Schema.isMaxLength(MAX_ITEMS))) } : {}),
     項目: Schema.Array(makeItemSchema(attachable)).check(Schema.isMaxLength(MAX_ITEMS)),
   };
   const schema = Schema.Struct(fields);
@@ -337,6 +367,7 @@ export function extractRequest(
     "",
     ...(supplements.length > 0 ? ["## 補足（削除の確認用。親の情報を含む）", JSON.stringify(supplements), ""] : []),
     ...(digressionTopics.length > 0 ? ["## 脱線の確認用の議題（済みも含む）", JSON.stringify(digressionTopics), ""] : []),
+    ...(positionsTargets.length > 0 ? ["## 立場を付けられる案", ...positionsTargets.map((target) => `- ${target.id} ${target.text}`), ""] : []),
     "## 直前の1発言（背景のみ・ここからは抽出しない）",
     lastRecent.length > 0 ? lastRecent.map((r) => remarkLine(r, { name: nameOfSpeaker(r, speakerNames) })).join("\n") : "（なし）",
     "",
@@ -421,6 +452,24 @@ function resolveItemParent(
   return topic;
 }
 
+const optionalDetail = (value: string | undefined): string | undefined => {
+  if (value === undefined || blank(value)) return undefined;
+  return value.trim();
+};
+
+const proposalPosition = (item: ExtractItem, evidence: string[]) => {
+  if (item.種類 !== "案") return undefined;
+  const condition = optionalDetail(item.提案の条件);
+  const concern = optionalDetail(item.提案の懸念);
+  if (condition === undefined && concern === undefined) return undefined;
+  return {
+    stance: condition === undefined ? "賛成" as const : "条件付き賛成" as const,
+    evidence,
+    ...(condition === undefined ? {} : { condition }),
+    ...(concern === undefined ? {} : { concern }),
+  };
+};
+
 function itemToOps(
   item: ExtractItem,
   topic: string,
@@ -448,7 +497,8 @@ function itemToOps(
   const parent = resolveItemParent(item, topic, points, map);
   const ref = nextRef();
   if (item.種類 === "論点") points.set(ref, body);
-  return [{ op: "add", ref, parent, kind: item.種類, text: body, evidence }];
+  const position = proposalPosition(item, evidence);
+  return [{ op: "add", ref, parent, kind: item.種類, text: body, evidence, ...(position === undefined ? {} : { positions: [position] }) }];
 }
 
 function findSimilarNode(
@@ -492,6 +542,26 @@ function partitionItems(items: RemarkExtract["項目"], map: MeetingMap, evidenc
   return { uniqueItems, evidenceUpdates };
 }
 
+const stanceOps = (raw: RemarkExtract, remark: Remark, map: MeetingMap): DiffOutput["ops"] => {
+  const targets = new Set(proposalTargets(map).map((target) => target.id));
+  const byTarget = new Map<string, NonNullable<RemarkExtract["立場"]>[number][]>();
+  for (const stance of raw.立場 ?? []) {
+    if (!targets.has(stance.案)) continue;
+    byTarget.set(stance.案, [...(byTarget.get(stance.案) ?? []), stance]);
+  }
+  return [...byTarget.entries()].map(([node, stances]) => ({
+    op: "update" as const,
+    node,
+    evidence: [remark.id],
+    positions: stances.map((stance) => ({
+      stance: stance.種類,
+      evidence: [remark.id],
+      ...(blank(stance.条件) ? {} : { condition: stance.条件.trim() }),
+      ...(blank(stance.懸念) ? {} : { concern: stance.懸念.trim() }),
+    })),
+  }));
+};
+
 const rawUpdateOps = (raw: RemarkExtract, map: MeetingMap, evidence: readonly string[]): DiffOutput["ops"] => [
   ...(raw.脱線 ?? []).flatMap((item) => item.id === "新しい議題" ? [] : [{ op: "update" as const, node: item.id, digression: item.digression, evidence: [item.evidence] }]),
   ...[...new Set(raw.TODOの完了 ?? [])].flatMap((node) => map.nodes[node]?.todoStatus === "完了" ? [] : [{ op: "update" as const, node, todoStatus: "完了" as const, evidence: [...evidence] }]),
@@ -519,6 +589,7 @@ export function toExtractOps(raw: RemarkExtract, remark: Remark, map: MeetingMap
   for (const item of uniqueItems) {
     ops.push(...itemToOps(item, topic, points, map, evidence, nextRef));
   }
+  ops.push(...stanceOps(raw, remark, map));
   ops.push(...rawUpdateOps(raw, map, evidence));
   ops.push(...closeOpsFor(raw, topic, topicOps, map, ops));
   return ops;

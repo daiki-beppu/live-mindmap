@@ -248,6 +248,98 @@ describe("sidePanel の Scene: 根拠のパネル（選択と連動して今と�
     );
   });
 
+
+  it("案を選ぶと、参加者ごとの立場・条件・残っている懸念と根拠の発言を出し、発言だけの人は未表明にする", () => {
+    const positionRemarks: Remark[] = [
+      { id: "r1", track: "相手", speaker: "相手 A", start: 65, end: 70, text: "予算内なら賛成です" },
+      { id: "r2", track: "相手", speaker: "相手 B", start: 125, end: 130, text: "反対です" },
+      { id: "r3", track: "相手", speaker: "相手 C", start: 135, end: 140, text: "なるほど" },
+    ];
+    const nodes: SnapshotNode[] = [
+      node("root", null, "会議"),
+      node("A", "root", "議題", { text: "導入", evidence: ["r1"] }),
+      node("P", "A", "案", {
+        text: "試験導入する",
+        evidence: ["r1", "r2"],
+        positions: [
+          { speaker: "相手 A", stance: "条件付き賛成", evidence: ["r1"], condition: "予算内なら", concern: "残り予算が不明" },
+          { speaker: "相手 B", stance: "反対", evidence: ["r2"] },
+        ],
+      }),
+    ];
+    const snapshot: Snapshot = { nodes, round: 1, changes: [], remarks: positionRemarks, speakers: ["相手 A", "相手 B", "相手 C"], now: 140 };
+    const model = { ...modelOf(snapshot, { ...INITIAL_VIEWING, selection: Option.some({ id: "P", byKey: false }) }), speakerNames: { "相手 A": "佐藤" } };
+    scene(
+      app,
+      given(model),
+      mounted,
+      expectScene(selector(".positions__heading")).toHaveText("立場"),
+      expectScene(selector(".positions__note")).toHaveText("沈黙や相づちだけでは未表明のままです"),
+      tap((s) => {
+        const panel = Option.getOrThrow(find(".positions")(s.html));
+        expect(textOf(panel, ".positions__speaker")).toEqual(["佐藤", "相手 B", "相手 C"]);
+        expect(textOf(panel, ".positions__stance")).toEqual(["条件付き賛成", "反対", "未表明"]);
+        expect(textOf(panel, ".positions__detail")).toEqual(["条件: 予算内なら", "残っている懸念: 残り予算が不明"]);
+        expect(textOf(panel, ".positions__quote-time")).toEqual(["01:05", "02:05"]);
+        expect(textOf(panel, ".positions__quote-text")).toEqual(["予算内なら賛成です", "反対です"]);
+        expect(findAll(".positions__item")(panel)).toHaveLength(3);
+        expect(findAll("li.positions__quote")(panel)).toHaveLength(2);
+      }),
+    );
+  });
+
+  it("未特定の相手の立場は同じ人にまとめず、発言ごとに並べる", () => {
+    const anonymousRemarks: Remark[] = [
+      { id: "r1", track: "相手", start: 65, end: 70, text: "賛成です" },
+      { id: "r2", track: "相手", start: 125, end: 130, text: "反対です" },
+    ];
+    const nodes: SnapshotNode[] = [
+      node("root", null, "会議"),
+      node("A", "root", "議題", { text: "導入", evidence: ["r1"] }),
+      node("P", "A", "案", {
+        text: "試験導入する",
+        evidence: ["r1", "r2"],
+        positions: [
+          { speaker: "相手", stance: "賛成", evidence: ["r1"] },
+          { speaker: "相手", stance: "反対", evidence: ["r2"] },
+        ],
+      }),
+    ];
+    const snapshot: Snapshot = { nodes, round: 1, changes: [], remarks: anonymousRemarks, speakers: ["相手"], now: 140 };
+    scene(
+      app,
+      given(modelOf(snapshot, { ...INITIAL_VIEWING, selection: Option.some({ id: "P", byKey: false }) })),
+      mounted,
+      tap((s) => {
+        const panel = Option.getOrThrow(find(".positions")(s.html));
+        expect(textOf(panel, ".positions__speaker")).toEqual(["相手（未特定）", "相手（未特定）"]);
+        expect(textOf(panel, ".positions__stance")).toEqual(["賛成", "反対"]);
+        expect(textOf(panel, ".positions__note")).toContain("相手（未特定）は話者を区別できないため、発言ごとに残します");
+        expect(findAll(".positions__item")(panel)).toHaveLength(2);
+      }),
+    );
+  });
+
+  it("古いスナップショットの案では、出した人を賛成とみなし、発言者一覧は根拠発言から復元する", () => {
+    const nodes: SnapshotNode[] = [
+      node("root", null, "会議"),
+      node("A", "root", "議題", { text: "導入", evidence: ["r1"] }),
+      node("P", "A", "案", { text: "試験導入する", evidence: ["r2"], proposer: "相手" }),
+    ];
+    const snapshot: Snapshot = { nodes, round: 1, changes: [], remarks: REMARKS, now: 200 };
+    scene(
+      app,
+      given(modelOf(snapshot, { ...INITIAL_VIEWING, selection: Option.some({ id: "P", byKey: false }) })),
+      mounted,
+      tap((s) => {
+        const panel = Option.getOrThrow(find(".positions")(s.html));
+        expect(textOf(panel, ".positions__speaker")).toEqual(["自分", "相手（未特定）"]);
+        expect(textOf(panel, ".positions__stance")).toEqual(["未表明", "賛成"]);
+        expect(textOf(panel, ".positions__quote-text")).toEqual(["了解です"]);
+      }),
+    );
+  });
+
   it("まとめのノード（議題 N 件）を指すと、種別・本文は出て、発言は「根拠の発言はありません」", () => {
     const bundledNodes: SnapshotNode[] = [
       node("root", null, "会議"),
