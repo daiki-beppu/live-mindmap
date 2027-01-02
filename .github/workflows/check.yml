@@ -17,7 +17,7 @@ jobs:
       pull-requests: read
     outputs:
       ts: ${{ steps.filter.outputs.ts }}
-      swift: ${{ steps.filter.outputs.swift }}
+      helperStatic: ${{ steps.filter.outputs.helperStatic }}
       external: ${{ steps.filter.outputs.external }}
     steps:
       - id: filter
@@ -26,16 +26,16 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-            printf '%s\n' ts=true swift=true external=false >> "$GITHUB_OUTPUT"; exit 0
+            printf '%s\n' ts=true helperStatic=true external=false >> "$GITHUB_OUTPUT"; exit 0
           fi
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
           code=$(printf '%s\n' "$files" | grep -Ev '^(docs/|LICENSE$)|\.md$' || true)
-          ts=false; swift=false; external=false
+          ts=false; helperStatic=false; external=false
           if printf '%s\n' "$code" | grep -Ev '^helper/' | grep -q .; then ts=true; fi
           if printf '%s\n' "$code" | grep -Fqx -e 'helper/package.json' -e 'helper/Tests/HelperCoreTests/Fixtures/helper-events.jsonl'; then ts=true; fi
-          if printf '%s\n' "$code" | grep -Eq '^(helper/|\.github/workflows/)'; then swift=true; fi
+          if printf '%s\n' "$code" | grep -Eq '^(helper/|\.github/workflows/)'; then helperStatic=true; fi
           if printf '%s\n' "$files" | grep -Eq '^server/(managed-deps/|scripts/install-managed-deps\.ts$|src/managedDeps\.ts$)'; then external=true; fi
-          printf '%s\n' "ts=$ts" "swift=$swift" "external=$external" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "ts=$ts" "helperStatic=$helperStatic" "external=$external" >> "$GITHUB_OUTPUT"
 
   tests:
     needs: changes
@@ -43,9 +43,7 @@ jobs:
     with:
       run-ts: ${{ needs.changes.outputs.ts == 'true' }}
       run-external: ${{ needs.changes.outputs.external == 'true' }}
-      # macos-26 runner が割り当たる前に job が abandon されて check が落ちるので、PR のゲートからは外す。
-      # helper の検証は手元の macOS で行う。再開するときは swift == 'true' に戻す。
-      run-helper: false
+      run-helper-static: ${{ needs.changes.outputs.helperStatic == 'true' }}
       restore-caches: true
       save-shared-caches: true
       save-main-caches: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -70,7 +68,7 @@ jobs:
           printf '%s' "$TEST_RESULTS_JSON" | jq -e -s '
             length == 1 and (.[0] |
               type == "object" and
-              (keys == ["e2e", "external", "heavy", "helper", "light", "ts", "unit"]) and
+              (keys == ["e2e", "external", "heavy", "helper-static", "light", "ts", "unit"]) and
               all(.[]; type == "object" and (.result | type == "string")))
           ' > /dev/null
           bad=$(printf '%s' "$TEST_RESULTS_JSON" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"')

@@ -26,10 +26,10 @@ describe("check ジョブの判定", () => {
   it("success・skipped だけなら通り、それ以外の値が 1 つでもあれば落ちてジョブ名と結果を出す", () => {
     expect(runStep(needsJson(allSuccess), parentsSuccess).status).toBe(0);
     expect(runStep(needsJson(Object.fromEntries(jobNames.map((job) => [job, "skipped"]))), parentsSuccess).status).toBe(0);
-    expect(runStep(needsJson({ ...allSuccess, helper: "skipped" }), parentsSuccess).status).toBe(0);
-    const r = runStep(needsJson({ ...allSuccess, helper: "timed_out" }), parentsSuccess);
+    expect(runStep(needsJson({ ...allSuccess, "helper-static": "skipped" }), parentsSuccess).status).toBe(0);
+    const r = runStep(needsJson({ ...allSuccess, "helper-static": "timed_out" }), parentsSuccess);
     expect(r.status).not.toBe(0);
-    expect(`${r.stdout}${r.stderr}`).toMatch(/helper\W+timed_out/);
+    expect(`${r.stdout}${r.stderr}`).toMatch(/helper-static\W+timed_out/);
   });
 
   it.each(Object.keys(allSuccess))("%s の不許可の結果なら必須 check を失敗にする", (job) => {
@@ -60,8 +60,8 @@ describe("check ジョブの判定", () => {
   it.each([
     "", "{", "{}", "null", "[]", "true",
     needsJson({ ...allSuccess, unexpected: "success" }),
-    JSON.stringify({ ...JSON.parse(needsJson(allSuccess)), helper: {} }),
-    JSON.stringify({ ...JSON.parse(needsJson(allSuccess)), helper: "success" }),
+    JSON.stringify({ ...JSON.parse(needsJson(allSuccess)), "helper-static": {} }),
+    JSON.stringify({ ...JSON.parse(needsJson(allSuccess)), "helper-static": "success" }),
     `${needsJson(allSuccess)}\n${needsJson(allSuccess)}`,
   ])("呼び出し成功でも子結果が欠落・不正なら失敗する (%j)", (json) => {
     expect(runStep(json, parentsSuccess).status).not.toBe(0);

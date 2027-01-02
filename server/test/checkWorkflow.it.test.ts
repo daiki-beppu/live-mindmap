@@ -1,10 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { jobLines, root, runScriptOf } from "./fixtures/checkWorkflow.ts";
-import { selectionOf, testIds } from "./swiftTestSelection.ts";
 
 const runInlineSteps = (job: string): string[][] => {
   const dir = mkdtempSync(join(tmpdir(), "workflow-managed-deps-"));
@@ -46,49 +45,27 @@ describe("e2e ジョブ", () => {
 
 });
 
-describe("helper ジョブ", () => {
-  const helperRuns = (): string[] =>
-    jobLines("helper")
+describe("helper-static ジョブ", () => {
+  it("Linux で helper の静的検査だけを実行する", () => {
+    const lines = jobLines("helper-static");
+    expect(lines.join("\n")).toContain("runs-on: ubuntu-24.04");
+    const commands = lines
       .map((l) => l.trim())
       .filter((l) => /^(- )?run:/.test(l))
       .map((l) => l.replace(/^(- )?run:\s*/, ""));
-
-  const swiftTestRuns = (): string[] => helperRuns()
-    .map((c) => c.replace(/^set -o pipefail;\s*/, ""))
-    .filter((c) => c.startsWith("swift test"));
-
-  const packageScripts = (JSON.parse(readFileSync(join(root, "helper/package.json"), "utf8")) as { scripts: Record<string, string> })
-    .scripts;
-  const packageSwiftTest = (name: string): string => {
-    const command = (packageScripts[name] ?? "").split("&&").map((c) => c.trim()).find((c) => c.startsWith("swift test"));
-    expect(command, name).toBeDefined();
-    return command!;
-  };
-
-  const ciScripts = ["test", "test:it", "test:it:heavy"];
-  const ciLayers = ["unit", "it", "heavy"] as const;
-
-  it("3 ステップは unit・軽い IT・重い IT の順に、定義どおりの層だけを選ぶ", () => {
-    const tests = swiftTestRuns();
-    expect(tests).toHaveLength(3);
-    ciLayers.forEach((layer, i) => {
-      const selects = selectionOf(tests[i]!);
-      for (const [l, ids] of Object.entries(testIds)) {
-        for (const id of ids) expect(selects(id), `${layer} ステップ: ${id} (${l})`).toBe(l === layer);
-      }
-    });
+    expect(commands).toEqual([
+      "node --test scripts/checkTestLayers.test.ts",
+      "node scripts/checkTestLayers.ts",
+    ]);
   });
 
-  it("3 ステップの層の選び方は package.json の test・test:it・test:it:heavy と同じテストを選ぶ", () => {
-    const tests = swiftTestRuns();
-    expect(tests).toHaveLength(3);
-    ciScripts.forEach((name, i) => {
-      const ci = selectionOf(tests[i]!);
-      const pkg = selectionOf(packageSwiftTest(name));
-      for (const id of Object.values(testIds).flat()) expect(ci(id), `${name}: ${id}`).toBe(pkg(id));
-    });
+  it("全ワークフローが macOS ランナーを使わない", () => {
+    const dir = join(root, ".github/workflows");
+    const workflows = readdirSync(dir).filter((name) => /\.ya?ml$/.test(name));
+    for (const name of workflows) {
+      expect(readFileSync(join(dir, name), "utf8"), name).not.toMatch(/runs-on:\s*macos/);
+    }
   });
-
 });
 const filterOutputs = (files: string[], event = "pull_request"): Record<string, string> => {
   const dir = mkdtempSync(join(tmpdir(), "changes-filter-"));
@@ -124,24 +101,24 @@ const filterOutputs = (files: string[], event = "pull_request"): Record<string, 
 };
 
 describe("changes ジョブの振り分け", () => {
-  it("helper/package.json だけの変更は ts のジョブを走らせる（swift も走る）", () => {
-    expect(filterOutputs(["helper/package.json"])).toEqual({ ts: "true", swift: "true", external: "false" });
+  it("helper/package.json だけの変更は ts のジョブを走らせる（helper-static も走る）", () => {
+    expect(filterOutputs(["helper/package.json"])).toEqual({ ts: "true", helperStatic: "true", external: "false" });
   });
 
-  it("helper/Sources の下だけの変更は ts を飛ばし、swift だけ走らせる", () => {
-    expect(filterOutputs(["helper/Sources/Foo.swift"])).toEqual({ ts: "false", swift: "true", external: "false" });
+  it("helper/Sources の下だけの変更は ts を飛ばし、helper-static だけ走らせる", () => {
+    expect(filterOutputs(["helper/Sources/Foo.swift"])).toEqual({ ts: "false", helperStatic: "true", external: "false" });
   });
 
   it("helper/ の package.json 以外のファイルだけの変更は ts を飛ばす", () => {
-    expect(filterOutputs(["helper/scripts/checkTestLayers.ts", "helper/Package.swift"])).toEqual({ ts: "false", swift: "true", external: "false" });
+    expect(filterOutputs(["helper/scripts/checkTestLayers.ts", "helper/Package.swift"])).toEqual({ ts: "false", helperStatic: "true", external: "false" });
   });
 
   it("入れ子の package.json（helper/Sources/x/package.json）は例外にしない", () => {
     expect(filterOutputs(["helper/Sources/x/package.json"]).ts).toBe("false");
   });
 
-  it("docs だけの変更は ts も swift も飛ばす", () => {
-    expect(filterOutputs(["docs/a.md", "README.md", "LICENSE"])).toEqual({ ts: "false", swift: "false", external: "false" });
+  it("docs だけの変更は ts も helper-static も飛ばす", () => {
+    expect(filterOutputs(["docs/a.md", "README.md", "LICENSE"])).toEqual({ ts: "false", helperStatic: "false", external: "false" });
   });
 
   it("docs と helper/package.json の変更なら ts が走る", () => {
@@ -149,11 +126,11 @@ describe("changes ジョブの振り分け", () => {
   });
 
   it("server の変更は ts を走らせる", () => {
-    expect(filterOutputs(["server/src/a.ts"])).toEqual({ ts: "true", swift: "false", external: "false" });
+    expect(filterOutputs(["server/src/a.ts"])).toEqual({ ts: "true", helperStatic: "false", external: "false" });
   });
 
   it("main への push は両方走らせる", () => {
-    expect(filterOutputs([], "push")).toEqual({ ts: "true", swift: "true", external: "false" });
+    expect(filterOutputs([], "push")).toEqual({ ts: "true", helperStatic: "true", external: "false" });
   });
 });
 
@@ -183,7 +160,7 @@ describe("external の CI 実行", () => {
   });
 
   it("対象パスを含む main push でも external を有効にしない", () => {
-    expect(filterOutputs(["server/src/managedDeps.ts"], "push")).toEqual({ ts: "true", swift: "true", external: "false" });
+    expect(filterOutputs(["server/src/managedDeps.ts"], "push")).toEqual({ ts: "true", helperStatic: "true", external: "false" });
   });
 
   it("管理依存を導入してから専用のテストコマンドを実行する", () => {

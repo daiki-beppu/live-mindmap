@@ -72,8 +72,8 @@ private func makeTransferTokenFile(_ token: String) throws -> (root: URL, path: 
     return (root, path)
 }
 
-@Suite("設定サーバーのクライアント")
-struct SettingsClientTests {
+@Suite("設定サーバーのクライアント", .timeLimit(.minutes(1)))
+struct SettingsClientITTests {
 
     @Test("モデル転送の合図はサーバーが示すファイルからその都度読む")
     func readModelTransferToken() throws {
@@ -233,8 +233,8 @@ struct SettingsClientTests {
     }
 }
 
-@Suite("settings の引数解釈")
-struct SettingsArgumentsTests {
+@Suite("settings の引数解釈", .timeLimit(.minutes(1)))
+struct SettingsArgumentsITTests {
     @Test("既定では live-mindmap のサーバーポート 4319 を使う")
     func defaultPort() throws {
         #expect(try parseSettingsArguments([], environment: [:]).get().port == 4319)
