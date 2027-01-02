@@ -137,8 +137,10 @@ const coverage = (map: MeetingMap): ReadonlyMap<string, string> => {
     const node = map.nodes[id]!;
     if (node.id === ROOT_ID || node.kind === "補足" || node.evidence.length === 0) continue;
     // 事前論点には根拠がなくても、直下の決定がその問いへの答えになる。
+    // 複数観点を含む論点名をそのまま足すと、一部だけの決定で別観点まで消える。
     const parent = node.kind === "決定" && node.parent !== null ? map.nodes[node.parent] : undefined;
-    const text = parent?.kind === "論点" ? `${parent.text}\n${node.text}` : node.text;
+    const parentDimensions = parent?.kind === "論点" ? DIMENSIONS.filter((dimension) => includesKeyword(parent.text, dimension)) : [];
+    const text = parent?.kind === "論点" && parentDimensions.length === 1 ? `${parent.text}\n${node.text}` : node.text;
     for (const dimension of DIMENSIONS) {
       if (!covered.has(dimension.key) && includesKeyword(text, dimension)) covered.set(dimension.key, node.id);
     }
