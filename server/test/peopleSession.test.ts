@@ -62,6 +62,7 @@ describe("セッション: 案の出した人と TODO の担当の話者", () =>
       expect(byId(nodes, "n3").proposer).toBe("相手 B");
       expect(byId(nodes, "n4").proposer).toBe("相手");
       expect(byId(nodes, "n5").proposer).toBe("自分");
+      expect((yield* session.snapshot).speakers).toEqual(["相手 A", "相手 B", "相手", "自分", "相手 C"]);
     }));
 
   it.effect("更新では変わらず、統合では根拠の最も早い発言が早いほうの出した人が残る", () =>
@@ -158,7 +159,7 @@ describe("セッション: 案の出した人と TODO の担当の話者", () =>
         expect(n, n.id).not.toHaveProperty("proposer");
         expect(n, n.id).not.toHaveProperty("assigneeSpeaker");
       }
-      const withoutPeople = (nodes: typeof live.nodes) => nodes.map(({ proposer: _p, assigneeSpeaker: _a, ...rest }) => rest);
+      const withoutPeople = (nodes: typeof live.nodes) => nodes.map(({ proposer: _p, assigneeSpeaker: _a, positions: _positions, ...rest }) => rest);
       expect(withoutPeople(after.nodes)).toEqual(withoutPeople(live.nodes));
     }));
 });

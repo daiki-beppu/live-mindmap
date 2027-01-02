@@ -727,3 +727,95 @@ describe("applyOps: TODO の完了状態", () => {
     expect(got.map.nodes.n2!.todoStatus).toBeUndefined();
   });
 });
+
+describe("applyOps: 案への立場", () => {
+  const labeledRemarks: ReadonlyMap<string, Remark> = new Map([
+    { ...remarkAt("r1", 10), speaker: "相手 A", text: "試験導入はどうか" },
+    { ...remarkAt("r2", 20), speaker: "相手 B", text: "予算内なら賛成です" },
+    { ...remarkAt("r3", 30), speaker: "相手 B", text: "やはり反対です" },
+    { ...remarkAt("r4", 40), speaker: "相手 C", text: "私は賛成です" },
+  ].map((r) => [r.id, r]));
+  const stampLabeled = (map: MeetingMap, ops: Op[], stamp = { round: 2, at: 50 }) => applyOps(map, ops, known, stamp, labeledRemarks);
+
+  it("案の追加では出した人を賛成として記録し、根拠発言から話者を復元する", () => {
+    const got = stampLabeled(base(), [
+      { op: "add", ref: "p", parent: "n2", kind: "案", text: "試験導入する", evidence: ["r2", "r1"], proposer: "相手 A" },
+    ]);
+    expect(got.dropped).toEqual([]);
+    expect(node(got.map, "n7").evidence).toEqual(["r2", "r1"]);
+    expect(node(got.map, "n7")).toMatchObject({
+      proposer: "相手 A",
+      positions: [{ speaker: "相手 A", stance: "賛成", evidence: ["r1"], at: 50 }],
+    });
+  });
+
+  it("立場の更新は話者ごとに入れ替わり、条件と残っている懸念を残す", () => {
+    const first = stampLabeled(base(), [
+      { op: "update", node: "n3", evidence: ["r2"], positions: [{ stance: "条件付き賛成", evidence: ["r2"], condition: "予算内なら", concern: "残り予算が不明" }] },
+    ]);
+    expect(first.dropped).toEqual([]);
+    expect(node(first.map, "n3").positions).toEqual([
+      { speaker: "相手 B", stance: "条件付き賛成", evidence: ["r2"], condition: "予算内なら", concern: "残り予算が不明", at: 50 },
+    ]);
+    expect(node(first.map, "n3").evidence).toEqual(["r1", "r2"]);
+    expect(first.changeOrder).toEqual(["n3"]);
+
+    const second = stampLabeled(first.map, [
+      { op: "update", node: "n3", evidence: ["r3"], positions: [{ stance: "反対", evidence: ["r3"] }] },
+      { op: "update", node: "n3", evidence: ["r4"], positions: [{ stance: "賛成", evidence: ["r4"] }] },
+    ]);
+    expect(second.dropped).toEqual([]);
+    expect(node(second.map, "n3").positions).toEqual([
+      { speaker: "相手 B", stance: "反対", evidence: ["r3"], at: 50 },
+      { speaker: "相手 C", stance: "賛成", evidence: ["r4"], at: 50 },
+    ]);
+  });
+
+  it("明示した条件つきの提案は、自動の賛成ではなく明示した立場を残す", () => {
+    const got = stampLabeled(base(), [
+      {
+        op: "add", ref: "p", parent: "n2", kind: "案", text: "予算内なら試験導入する", evidence: ["r1"], proposer: "相手 A",
+        positions: [{ stance: "条件付き賛成", evidence: ["r1"], condition: "予算内なら" }],
+      },
+    ]);
+    expect(got.dropped).toEqual([]);
+    expect(node(got.map, "n7").positions).toEqual([
+      { speaker: "相手 A", stance: "条件付き賛成", evidence: ["r1"], condition: "予算内なら", at: 50 },
+    ]);
+  });
+
+  it("案以外への立場・複数話者またがる根拠は理由つきで落とす", () => {
+    const wrongKind = stampLabeled(base(), [
+      { op: "update", node: "n2", evidence: ["r2"], positions: [{ stance: "賛成", evidence: ["r2"] }] },
+    ]);
+    expect(wrongKind.dropped[0]?.reason).toBe("立場を持つのは案だけ");
+    expect(node(wrongKind.map, "n2")).not.toHaveProperty("positions");
+
+    const mixed = stampLabeled(base(), [
+      { op: "update", node: "n3", evidence: ["r2", "r4"], positions: [{ stance: "賛成", evidence: ["r2", "r4"] }] },
+    ]);
+    expect(mixed.dropped[0]?.reason).toBe("立場の根拠は同じ話者の発言に限る");
+    expect(node(mixed.map, "n3")).not.toHaveProperty("positions");
+  });
+
+  it("案の統合では立場を引き継ぎ、同じ話者は新しい方を残す", () => {
+    const first = stampLabeled(base(), [
+      { op: "add", ref: "p1", parent: "n2", kind: "案", text: "統合元", evidence: ["r1"], proposer: "相手 A" },
+      { op: "add", ref: "p2", parent: "n2", kind: "案", text: "統合先", evidence: ["r2"] },
+    ]);
+    const sourceId = first.refs.p1!;
+    const targetId = first.refs.p2!;
+    const targetUpdated = stampLabeled(first.map, [
+      { op: "update", node: targetId, evidence: ["r2"], positions: [{ stance: "条件付き賛成", evidence: ["r2"], condition: "予算内なら" }] },
+    ], { round: 3, at: 55 });
+    const sourceUpdated = stampLabeled(targetUpdated.map, [
+      { op: "update", node: sourceId, evidence: ["r3"], positions: [{ stance: "反対", evidence: ["r3"] }] },
+    ], { round: 4, at: 60 });
+    const merged = stampLabeled(sourceUpdated.map, [{ op: "combine", from: sourceId, into: targetId }], { round: 5, at: 70 });
+    expect(merged.dropped).toEqual([]);
+    expect(node(merged.map, targetId).positions).toEqual([
+      { speaker: "相手 B", stance: "反対", evidence: ["r3"], at: 60 },
+      { speaker: "相手 A", stance: "賛成", evidence: ["r1"], at: 50 },
+    ]);
+  });
+});

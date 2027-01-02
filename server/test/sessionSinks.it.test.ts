@@ -91,7 +91,7 @@ describe("SessionSinks（実物 Layer）", () => {
       return calls === 1 ? Effect.fail(new DiffUpdatePaused({ reason: "ChatGPT の利用上限", message: "合成の利用上限" })) : Effect.succeed({ ops: [] });
     }) }));
     const exportLayer = sinksLayer({ updaterLayer, capture: (snapshot) => Effect.gen(function* () {
-      const { now, ...map } = snapshot;
+      const { now, speakers: _speakers, ...map } = snapshot;
       expect(map).toEqual(published[0]);
       expect(now).toBe(3);
       yield* TestClock.adjust(600_000);

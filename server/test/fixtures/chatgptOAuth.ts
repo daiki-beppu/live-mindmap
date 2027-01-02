@@ -93,8 +93,8 @@ function handleResponses(state: OAuthState, req: IncomingMessage, url: URL, text
     const criteriaField = withCriteria ? { criteria: null } : {};
     answer = {
       ops: evidence.length === 0 ? [] : [
-        { op: "add", ref: `t-${call}`, parent: "root", kind: "議題", text: "採用", evidence, assignee: null, assigneeSpeaker: null, ...criteriaField, due: null, digression: null },
-        { op: "add", ref: `p-${call}`, parent: `t-${call}`, kind: "要点", text: "採用の進め方", evidence, assignee: null, assigneeSpeaker: null, ...criteriaField, due: null, digression: null },
+        { op: "add", ref: `t-${call}`, parent: "root", kind: "議題", text: "採用", evidence, assignee: null, assigneeSpeaker: null, ...criteriaField, due: null, digression: null, positions: null },
+        { op: "add", ref: `p-${call}`, parent: `t-${call}`, kind: "要点", text: "採用の進め方", evidence, assignee: null, assigneeSpeaker: null, ...criteriaField, due: null, digression: null, positions: null },
       ],
       names: null,
     };

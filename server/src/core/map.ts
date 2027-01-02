@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { earliestRemark, type Remark } from "./remark.ts";
+import { earliestRemark, speakerOf, type Remark } from "./remark.ts";
 import { InferredSpeakerName } from "./speakerNames.ts";
 
 export const KINDS = ["議題", "論点", "案", "決定", "課題", "TODO", "要点", "補足"] as const;
@@ -16,6 +16,31 @@ export type PointStatus = typeof PointStatus["Type"];
 export const TodoStatus = Schema.Literals(["未完了", "完了"]);
 export type TodoStatus = typeof TodoStatus["Type"];
 
+export const POSITION_STANCES = ["賛成", "条件付き賛成", "反対"] as const;
+export const PositionStance = Schema.Literals(POSITION_STANCES);
+export type PositionStance = typeof PositionStance["Type"];
+
+const PositionEvidence = Schema.mutable(Schema.Array(Schema.String)).check(Schema.isMinLength(1));
+const PositionDetail = Schema.NonEmptyString.check(Schema.isMaxLength(90));
+
+export const PositionInput = Schema.Struct({
+  stance: PositionStance,
+  evidence: PositionEvidence,
+  condition: Schema.optionalKey(PositionDetail),
+  concern: Schema.optionalKey(PositionDetail),
+});
+export type PositionInput = typeof PositionInput["Type"];
+
+export const ProposalPosition = Schema.Struct({
+  speaker: Schema.String,
+  stance: PositionStance,
+  evidence: PositionEvidence,
+  condition: Schema.optionalKey(Schema.String),
+  concern: Schema.optionalKey(Schema.String),
+  at: Schema.optionalKey(Schema.Finite),
+});
+export type ProposalPosition = typeof ProposalPosition["Type"];
+
 export const ROOT_ID = "root";
 
 const NodeFields = {
@@ -27,6 +52,7 @@ const NodeFields = {
   assignee: Schema.optionalKey(Schema.mutableKey(Schema.String)),
   assigneeSpeaker: Schema.optionalKey(Schema.mutableKey(Schema.String)),
   proposer: Schema.optionalKey(Schema.mutableKey(Schema.String)),
+  positions: Schema.optionalKey(Schema.mutableKey(Schema.Array(ProposalPosition))),
   criteria: Schema.optionalKey(Schema.mutableKey(Schema.Array(Schema.String))),
   due: Schema.optionalKey(Schema.String),
   evidence: Schema.mutable(Schema.Array(Schema.String)),
@@ -66,6 +92,7 @@ export const Op = Schema.Union([
     assignee: Schema.optionalKey(Schema.String),
     assigneeSpeaker: Schema.optionalKey(AssigneeSpeaker),
     proposer: Schema.optionalKey(Schema.String),
+    positions: Schema.optionalKey(Schema.Array(PositionInput)),
     criteria: Schema.optionalKey(Schema.Array(Schema.String)),
     due: Schema.optionalKey(Schema.String),
     digression: Schema.optionalKey(Schema.Boolean),
@@ -80,6 +107,7 @@ export const Op = Schema.Union([
     criteria: Schema.optionalKey(Schema.Array(Schema.String)),
     assignee: Schema.optionalKey(Schema.String),
     assigneeSpeaker: Schema.optionalKey(AssigneeSpeaker),
+    positions: Schema.optionalKey(Schema.Array(PositionInput)),
     digression: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({ op: Schema.Literal("combine"), from: NodeRef, into: NodeRef }),
@@ -125,7 +153,14 @@ export function emptyMap(title: string): MeetingMap {
 export const withTitle = (map: MeetingMap, title: string): MeetingMap =>
   ({ ...map, nodes: { ...map.nodes, [ROOT_ID]: { ...map.nodes[ROOT_ID]!, text: title } } });
 
-export const cloneNode = (n: MapNode): MapNode => ({ ...n, evidence: [...n.evidence], ...(n.criteria ? { criteria: [...n.criteria] } : {}) });
+const clonePosition = (position: ProposalPosition): ProposalPosition => ({ ...position, evidence: [...position.evidence] });
+
+export const cloneNode = (n: MapNode): MapNode => ({
+  ...n,
+  evidence: [...n.evidence],
+  ...(n.criteria ? { criteria: [...n.criteria] } : {}),
+  ...(n.positions ? { positions: n.positions.map(clonePosition) } : {}),
+});
 
 export const supportsCriteria = (kind: MapNode["kind"]): boolean => kind === "案" || kind === "論点" || kind === "決定";
 
@@ -254,15 +289,99 @@ function evidenceError(known: ReadonlySet<string>, evidence: string[]): string |
   return null;
 }
 
-function newNode(op: Omit<OpOf<"add">, "kind"> & { kind: Exclude<Kind, "補足"> }, id: string, parent: string, round: number, allowed: readonly string[]): MapNode {
+const opEvidence = (evidence: readonly string[], positions: readonly PositionInput[] | undefined): string[] => [
+  ...new Set([...evidence, ...(positions ?? []).flatMap((position) => position.evidence)]),
+];
+
+const detailOf = (value: string | undefined): string | undefined => {
+  const trimmed = value?.trim();
+  return trimmed === "" ? undefined : trimmed;
+};
+
+function materializePosition(input: PositionInput, remarks: ReadonlyMap<string, Remark>, at: number): ProposalPosition | string {
+  const evidence = [...new Set(input.evidence)];
+  const speakers = new Set(evidence.flatMap((id) => {
+    const remark = remarks.get(id);
+    return remark === undefined ? [] : [speakerOf(remark)];
+  }));
+  if (speakers.size !== 1) return "立場の根拠は同じ話者の発言に限る";
+  const condition = detailOf(input.condition);
+  const concern = detailOf(input.concern);
+  return {
+    speaker: [...speakers][0]!,
+    stance: input.stance,
+    evidence,
+    ...(condition === undefined ? {} : { condition }),
+    ...(concern === undefined ? {} : { concern }),
+    at,
+  };
+}
+
+function positionRequestError(kind: MapNode["kind"], requested: readonly PositionInput[] | undefined, remarks: ReadonlyMap<string, Remark>): string | null {
+  if (requested === undefined || requested.length === 0) return null;
+  if (kind !== "案") return "立場を持つのは案だけ";
+  for (const input of requested) {
+    const position = materializePosition(input, remarks, 0);
+    if (typeof position === "string") return position;
+  }
+  return null;
+}
+
+const samePosition = (a: ProposalPosition, b: ProposalPosition): boolean =>
+  a.speaker === b.speaker && a.stance === b.stance && a.condition === b.condition && a.concern === b.concern
+  && a.evidence.length === b.evidence.length && a.evidence.every((id, index) => id === b.evidence[index]);
+
+function upsertPosition(positions: ProposalPosition[], next: ProposalPosition): boolean {
+  const index = positions.findIndex((position) => position.speaker === next.speaker);
+  if (index < 0) {
+    positions.push(next);
+    return true;
+  }
+  if (samePosition(positions[index]!, next)) return false;
+  positions[index] = next;
+  return true;
+}
+
+function positionsForAdd(op: OpOf<"add">, remarks: ReadonlyMap<string, Remark>, at: number): ProposalPosition[] | string {
+  const positions: ProposalPosition[] = [];
+  if (op.kind === "案" && op.proposer !== undefined) {
+    const evidence = [...new Set(op.evidence.filter((id) => {
+      const remark = remarks.get(id);
+      return remark !== undefined && speakerOf(remark) === op.proposer;
+    }))];
+    if (evidence.length > 0) upsertPosition(positions, { speaker: op.proposer, stance: "賛成", evidence, at });
+  }
+  for (const input of op.positions ?? []) {
+    const position = materializePosition(input, remarks, at);
+    if (typeof position === "string") return position;
+    upsertPosition(positions, position);
+  }
+  return positions;
+}
+
+function updatePositions(node: MapNode, requested: readonly PositionInput[] | undefined, remarks: ReadonlyMap<string, Remark>, at: number): boolean {
+  if (requested === undefined) return false;
+  const positions = (node.positions ?? []).map(clonePosition);
+  let changed = false;
+  for (const input of requested) {
+    const position = materializePosition(input, remarks, at);
+    if (typeof position === "string") continue;
+    changed = upsertPosition(positions, position) || changed;
+  }
+  if (changed) node.positions = positions;
+  return changed;
+}
+
+function newNode(op: Omit<OpOf<"add">, "kind"> & { kind: Exclude<Kind, "補足"> }, id: string, parent: string, round: number, allowed: readonly string[], positions: readonly ProposalPosition[]): MapNode {
   const criteria = normalizedCriteria(op.kind, op.criteria ?? [], allowed);
   return {
-    id, parent, kind: op.kind, text: op.text, evidence: [...op.evidence],
+    id, parent, kind: op.kind, text: op.text, evidence: opEvidence(op.evidence, op.positions),
     evidenceRound: round,
     ...(criteria.length ? { criteria } : {}),
     ...(op.digression ? { digression: true } : {}),
     ...(op.kind === "案" ? { planStatus: "検討中" as const } : {}),
     ...(op.kind === "案" && op.proposer ? { proposer: op.proposer } : {}),
+    ...(op.kind === "案" && positions.length > 0 ? { positions: positions.map(clonePosition) } : {}),
     ...(op.kind === "TODO" ? { todoStatus: "未完了" as const } : {}),
     ...(op.kind === "TODO" && op.assignee ? { assignee: op.assignee } : {}),
     ...(op.kind === "TODO" && !op.assignee && op.assigneeSpeaker ? { assigneeSpeaker: op.assigneeSpeaker } : {}),
@@ -275,11 +394,13 @@ function applyAdd(s: ApplyState, op: OpOf<"add">): Applied {
   if (op.kind === "補足") return "差分更新では補足を追加できない";
   if (map.nodes[op.ref] || s.refs.has(op.ref)) return "仮 ID が既存の ID と重なる";
   const parentId = resolveId(s, op.parent);
-  const err = parentError(map.nodes[parentId], op.kind) ?? evidenceError(s.known, op.evidence)
-    ?? digressionError(map, op.kind, parentId, op.digression);
+  const err = parentError(map.nodes[parentId], op.kind) ?? evidenceError(s.known, opEvidence(op.evidence, op.positions))
+    ?? positionRequestError(op.kind, op.positions, s.remarks) ?? digressionError(map, op.kind, parentId, op.digression);
   if (err) return err;
+  const positions = positionsForAdd(op, s.remarks, s.at);
+  if (typeof positions === "string") return positions;
   const id = `n${map.nextId++}`;
-  map.nodes[id] = newNode({ ...op, kind: op.kind }, id, parentId, s.round, s.criteria);
+  map.nodes[id] = newNode({ ...op, kind: op.kind }, id, parentId, s.round, s.criteria, positions);
   map.order.push(id);
   s.refs.set(op.ref, id);
   reopenUp(map, id);
@@ -312,15 +433,17 @@ function updateCriteria(node: MapNode, requested: readonly string[] | undefined,
   return changed;
 }
 
-function updateFields(n: MapNode, op: OpOf<"update">, round: number, allowed: readonly string[]) {
-  const evidenceAdded = op.evidence.some((u) => !n.evidence.includes(u));
+function updateFields(n: MapNode, op: OpOf<"update">, round: number, allowed: readonly string[], remarks: ReadonlyMap<string, Remark>, at: number) {
+  const opEvidenceIds = opEvidence(op.evidence, op.positions);
+  const evidenceAdded = opEvidenceIds.some((u) => !n.evidence.includes(u));
   const assigned = assignmentOf(n, op);
   const criteriaChanged = updateCriteria(n, op.criteria, allowed);
+  const positionsChanged = updatePositions(n, op.positions, remarks, at);
   const todoStatusChanged = n.kind === "TODO" && op.todoStatus !== undefined && op.todoStatus !== n.todoStatus;
   const contentChanged = (!!op.text && op.text !== n.text)
     || (!!op.planStatus && op.planStatus !== n.planStatus)
     || todoStatusChanged
-    || assigned.changed || criteriaChanged;
+    || assigned.changed || criteriaChanged || positionsChanged;
   if (evidenceAdded) n.evidenceRound = round;
   if (op.text) n.text = op.text;
   if (op.planStatus) n.planStatus = op.planStatus;
@@ -328,7 +451,7 @@ function updateFields(n: MapNode, op: OpOf<"update">, round: number, allowed: re
   assigned.apply();
   if (op.digression === true) n.digression = true;
   else if (op.digression === false) delete n.digression;
-  for (const u of op.evidence) if (!n.evidence.includes(u)) n.evidence.push(u);
+  for (const u of opEvidenceIds) if (!n.evidence.includes(u)) n.evidence.push(u);
   return { contentChanged, evidenceAdded };
 }
 
@@ -338,9 +461,10 @@ function applyUpdate(s: ApplyState, op: OpOf<"update">): Applied {
   if (n.kind === "補足") return "差分更新では補足を更新できない";
   if (op.planStatus && n.kind !== "案") return "状態を持つのは案だけ";
   if (op.todoStatus && n.kind !== "TODO") return "完了状態を持つのは TODO だけ";
-  const err = evidenceError(s.known, op.evidence) ?? digressionError(s.map, n.kind, n.parent, op.digression);
+  const err = evidenceError(s.known, opEvidence(op.evidence, op.positions)) ?? positionRequestError(n.kind, op.positions, s.remarks)
+    ?? digressionError(s.map, n.kind, n.parent, op.digression);
   if (err) return err;
-  const { contentChanged, evidenceAdded } = updateFields(n, op, s.round, s.criteria);
+  const { contentChanged, evidenceAdded } = updateFields(n, op, s.round, s.criteria, s.remarks, s.at);
   const digressionOnly = op.digression !== undefined && !contentChanged;
   if (!digressionOnly) {
     reopenUp(s.map, n.id);
@@ -393,6 +517,26 @@ function combineChildren(map: MeetingMap, from: string, into: string): void {
   }
 }
 
+function mergePositions(src: MapNode, dst: MapNode): void {
+  if (src.positions === undefined || src.positions.length === 0) return;
+  const positions = (dst.positions ?? []).map(clonePosition);
+  let changed = false;
+  for (const source of src.positions.map(clonePosition)) {
+    const index = positions.findIndex((position) => position.speaker === source.speaker);
+    if (index < 0) {
+      positions.push(source);
+      changed = true;
+      continue;
+    }
+    const current = positions[index]!;
+    if ((source.at ?? -Infinity) > (current.at ?? -Infinity)) {
+      positions[index] = source;
+      changed = true;
+    }
+  }
+  if (changed) dst.positions = positions;
+}
+
 function applyCombine(s: ApplyState, op: OpOf<"combine">): Applied {
   const src = target(s, op.from), dst = target(s, op.into);
   if (!src || !dst || src.id === dst.id) return "対象が無い";
@@ -403,6 +547,7 @@ function applyCombine(s: ApplyState, op: OpOf<"combine">): Applied {
   if (dst.kind === "案") {
     const proposer = mergedProposer(s, src, dst);
     if (proposer === undefined) delete dst.proposer; else dst.proposer = proposer;
+    mergePositions(src, dst);
   }
   for (const u of src.evidence) if (!dst.evidence.includes(u)) dst.evidence.push(u);
   const fromRound = src.evidenceRound;

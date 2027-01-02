@@ -16,6 +16,7 @@ export const Snapshot = Schema.Struct({
   round: Schema.mutableKey(Schema.Finite),
   changes: Schema.mutableKey(Schema.mutable(Schema.Array(ChangeEntry))),
   remarks: Schema.mutableKey(Schema.mutable(Schema.Array(Remark))),
+  speakers: Schema.optionalKey(Schema.mutableKey(Schema.Array(Schema.String))),
   currentTopic: Schema.optionalKey(Schema.mutableKey(Schema.String)),
   lastChanged: Schema.optionalKey(Schema.mutableKey(Schema.String)),
   now: Schema.optionalKey(Schema.mutableKey(Schema.Finite)),

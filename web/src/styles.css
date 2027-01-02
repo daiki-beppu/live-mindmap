@@ -107,6 +107,23 @@ body { font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--co
 .evidence h2 { margin: 0 0 8px; font-size: 14px; }
 .evidence p { margin: 0 0 6px; }
 .evidence ul { margin: 0; padding: 0; list-style: none; }
+.positions { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--color-gray-200); }
+.positions__heading { margin: 0 0 4px; font-size: 13px; }
+.positions__list, .positions__quotes { margin: 0; padding: 0; list-style: none; }
+.positions__note, .positions__empty, .positions__missing, .positions__quote-time { color: var(--color-gray-500); }
+.positions__note { font-size: 12px; }
+.positions__item { padding-block: 6px; border-bottom: 1px solid var(--color-gray-100); }
+.positions__item:last-child { border-bottom: 0; }
+.positions__row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.positions__speaker { font-weight: 600; overflow-wrap: anywhere; }
+.positions__stance { flex: none; font-size: 12px; }
+.positions__stance--agree { color: var(--color-green-800); }
+.positions__stance--conditional, .positions__stance--disagree { color: var(--color-orange-700); }
+.positions__stance--unknown { color: var(--color-gray-500); }
+.positions__detail { overflow-wrap: anywhere; }
+.positions__quote { padding-block: 3px; font-size: 12px; }
+.positions__quote-time { margin-right: 6px; font-variant-numeric: tabular-nums; }
+.positions__quote-text { overflow-wrap: anywhere; }
 .todos h2 { margin: 0 0 8px; font-size: 14px; }
 .todos ul { margin: 0; padding: 0; list-style: none; }
 .todos p { margin: 0; }

@@ -1849,8 +1849,18 @@ describe("議題・論点の済みと閉じる（close）", () => {
         const open = yield* replay(tree, noopHand, noopHand);
         expect(closedIds(closed.snap)).toEqual(ALL);
         const json = yield* closed.session.exportJson;
-        const norm = <T extends { evidence: readonly { text: string; track: "自分" | "相手" }[]; children: T[] }>(n: T): T =>
-          ({ ...n, evidence: n.evidence.map((e) => ({ id: "r", start: 0, end: 0, text: e.text, track: e.track })), children: n.children.map(norm) });
+        const norm = <T extends { evidence: readonly { text: string; track: "自分" | "相手" }[]; children: T[] }>(n: T): T => {
+          const positions = "positions" in n && Array.isArray(n.positions)
+            ? {
+              positions: (n.positions as readonly { evidence: readonly string[]; at?: number }[]).map((position) => ({
+                ...position,
+                evidence: position.evidence.map(() => "r"),
+                ...(position.at === undefined ? {} : { at: 0 }),
+              })),
+            }
+            : {};
+          return { ...n, ...positions, evidence: n.evidence.map((e) => ({ id: "r", start: 0, end: 0, text: e.text, track: e.track })), children: n.children.map(norm) };
+        };
         const files = exportFiles({ root: norm(json.root) });
         const openJson = yield* open.session.exportJson;
         const openFiles = exportFiles({ root: norm(openJson.root) });

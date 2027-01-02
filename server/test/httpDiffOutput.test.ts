@@ -9,9 +9,9 @@ import {
 } from "../src/httpDiffOutput.ts";
 import { assertStrictJsonSchema } from "./fixtures/strictJsonSchema.ts";
 
-const update = { op: "update", node: "n1", evidence: ["r1"], text: null, planStatus: null, todoStatus: null, assignee: null, assigneeSpeaker: null, criteria: null, digression: null };
-const plainUpdate = { op: "update", node: "n1", evidence: ["r1"], text: null, planStatus: null, todoStatus: null, assignee: null, assigneeSpeaker: null, digression: null };
-const plainAdd = { op: "add", ref: "a", parent: "n1", kind: "案", text: "試験導入", evidence: ["r1"], assignee: null, assigneeSpeaker: null, due: null, digression: null };
+const update = { op: "update", node: "n1", evidence: ["r1"], text: null, planStatus: null, todoStatus: null, assignee: null, assigneeSpeaker: null, criteria: null, digression: null, positions: null };
+const plainUpdate = { op: "update", node: "n1", evidence: ["r1"], text: null, planStatus: null, todoStatus: null, assignee: null, assigneeSpeaker: null, digression: null, positions: null };
+const plainAdd = { op: "add", ref: "a", parent: "n1", kind: "案", text: "試験導入", evidence: ["r1"], assignee: null, assigneeSpeaker: null, due: null, digression: null, positions: null };
 
 const opMembers = (schema: Record<string, unknown>) =>
   ((schema.properties as { ops: { items: { anyOf: Array<{ properties: Record<string, unknown> }> } } }).ops.items.anyOf);
@@ -69,6 +69,12 @@ describe("HTTP の差分操作の厳密な構造化出力", () => {
     for (const bad of [{ ...plainAdd, criteria: null }, { ...plainAdd, criteria: ["軸"] }, { ...plainUpdate, criteria: null }, { ...plainUpdate, criteria: [] }]) {
       expect((yield* Effect.result(decodeHttpPlainDiffOutput(JSON.stringify({ ops: [bad], names: null }))))._tag).toBe("Failure");
     }
+  }));
+
+  it.effect("立場の null を省略へ戻し、条件と懸念を内部操作へ残す", () => Effect.gen(function* () {
+    const position = { stance: "条件付き賛成", evidence: ["r2"], condition: "予算内なら", concern: null };
+    const result = yield* decodeHttpDiffOutput(JSON.stringify({ ops: [{ ...update, positions: [position] }], names: null }));
+    expect(result).toEqual({ ops: [{ op: "update", node: "n1", evidence: ["r1"], positions: [{ stance: "条件付き賛成", evidence: ["r2"], condition: "予算内なら" }] }] });
   }));
 
   it.effect("null の未知属性と、必須属性の欠落を受け付けない", () => Effect.gen(function* () {
